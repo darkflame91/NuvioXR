@@ -1,0 +1,1489 @@
+{
+ "version": 1,
+ "description": "NuvioXR test media catalog. expect = what detection should report; truth (optional) = what the file really is when expect is a fallback.",
+ "items": [
+  {
+   "id": "2d_1080p_h264_mp4",
+   "title": "2D 1080p H.264 SDR 30fps (MP4)",
+   "path": "2d/ref_1080p_h264_sdr_30fps.mp4",
+   "group": "2d",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "30 s. Flash + beep each second, timecode, frame counter: A/V sync and dropped-frame reference."
+  },
+  {
+   "id": "2d_1080p_h264_mkv",
+   "title": "2D 1080p H.264 SDR 30fps (MKV)",
+   "path": "2d/ref_1080p_h264_sdr_30fps.mkv",
+   "group": "2d",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "Same content, Matroska container."
+  },
+  {
+   "id": "2d_2160p_hevc_sdr",
+   "title": "2D 4K HEVC SDR",
+   "path": "2d/ref_2160p_hevc_sdr_30fps.mp4",
+   "group": "2d",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "Rendered at 1080p, lanczos-upscaled to 3840x2160 (flat detail), HEVC Main, BT.709."
+  },
+  {
+   "id": "2d_2160p_hevc_hdr10",
+   "title": "2D 4K HEVC HDR10 (PQ)",
+   "path": "2d/ref_2160p_hevc_hdr10_30fps.mp4",
+   "group": "2d",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "HDR10",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "Main10, BT.2020/PQ, mastering display P3-D65 0.0001-1000 nits, MaxCLL 1000, MaxFALL 400. Bottom strip = luminance patches 0..1000 nits (labelled): check tone mapping/clipping."
+  },
+  {
+   "id": "2d_2160p_hevc_hlg",
+   "title": "2D 4K HEVC HLG",
+   "path": "2d/ref_2160p_hevc_hlg_30fps.mp4",
+   "group": "2d",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "HLG",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "Main10, BT.2020/ARIB STD-B67. Same patch strip."
+  },
+  {
+   "id": "2d_fps_23_976",
+   "title": "2D 1080p 23.976 fps",
+   "path": "2d/fps_23.976_1080p.mp4",
+   "group": "2d",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "20 s. Frame-rate switching / judder / refresh-rate selection test (exact rational rate)."
+  },
+  {
+   "id": "2d_fps_25",
+   "title": "2D 1080p 25 fps",
+   "path": "2d/fps_25_1080p.mp4",
+   "group": "2d",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "20 s. Frame-rate switching / judder / refresh-rate selection test (exact rational rate)."
+  },
+  {
+   "id": "2d_fps_29_97",
+   "title": "2D 1080p 29.97 fps",
+   "path": "2d/fps_29.97_1080p.mp4",
+   "group": "2d",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "20 s. Frame-rate switching / judder / refresh-rate selection test (exact rational rate)."
+  },
+  {
+   "id": "2d_fps_59_94",
+   "title": "2D 1080p 59.94 fps",
+   "path": "2d/fps_59.94_1080p.mp4",
+   "group": "2d",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "20 s. Frame-rate switching / judder / refresh-rate selection test (exact rational rate)."
+  },
+  {
+   "id": "real_bbb_1080p",
+   "title": "Big Buck Bunny 1080p (60 s cut)",
+   "path": "real/bbb_1080p_60s.mp4",
+   "group": "real",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "download",
+   "notes": "Real content for perceptual checks. (c) Blender Foundation, CC-BY 3.0. Produced by make_test_media.sh from fetch_test_sources.sh download."
+  },
+  {
+   "id": "3d_fsbs_nometa",
+   "title": "FSBS (no metadata)",
+   "path": "3d/fsbs_3840x1080_nometa.mkv",
+   "group": "3d",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "Bare file, name carries no token: detection gives 2D unless a heuristic fires (32:9 aspect for FSBS only). Manual override must work. Left eye = blue tint 'LEFT EYE', right eye = orange 'RIGHT EYE'; disparity NEAR +24px, SCREEN 0, FAR -20px, ball +16px. Left eye first (left).",
+   "truth": {
+    "layout": "SBS_FULL",
+    "stereo": "LR"
+   }
+  },
+  {
+   "id": "3d_fsbs_meta_mkv",
+   "title": "FSBS (MKV StereoMode)",
+   "path": "3d/fsbs_3840x1080_meta.mkv",
+   "group": "3d",
+   "expect": {
+    "layout": "SBS_FULL",
+    "projection": "FLAT",
+    "stereo": "LR",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "generated",
+   "notes": "Matroska StereoMode=1 written by mkvmerge. Left eye = blue tint 'LEFT EYE', right eye = orange 'RIGHT EYE'; disparity NEAR +24px, SCREEN 0, FAR -20px, ball +16px. Left eye first (left)."
+  },
+  {
+   "id": "3d_hsbs_nometa",
+   "title": "HSBS (no metadata)",
+   "path": "3d/hsbs_1920x1080_nometa.mkv",
+   "group": "3d",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "Bare file, name carries no token: detection gives 2D unless a heuristic fires (32:9 aspect for FSBS only). Manual override must work. Left eye = blue tint 'LEFT EYE', right eye = orange 'RIGHT EYE'; disparity NEAR +24px, SCREEN 0, FAR -20px, ball +16px. Left eye first (left).",
+   "truth": {
+    "layout": "SBS_HALF",
+    "stereo": "LR"
+   }
+  },
+  {
+   "id": "3d_hsbs_meta_mkv",
+   "title": "HSBS (MKV StereoMode)",
+   "path": "3d/hsbs_1920x1080_meta.mkv",
+   "group": "3d",
+   "expect": {
+    "layout": "SBS_HALF",
+    "projection": "FLAT",
+    "stereo": "LR",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "generated",
+   "notes": "Matroska StereoMode=1 written by mkvmerge. Left eye = blue tint 'LEFT EYE', right eye = orange 'RIGHT EYE'; disparity NEAR +24px, SCREEN 0, FAR -20px, ball +16px. Left eye first (left)."
+  },
+  {
+   "id": "3d_ftb_nometa",
+   "title": "FTB (no metadata)",
+   "path": "3d/ftb_1920x2160_nometa.mkv",
+   "group": "3d",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "Bare file, name carries no token: detection gives 2D unless a heuristic fires (32:9 aspect for FSBS only). Manual override must work. Left eye = blue tint 'LEFT EYE', right eye = orange 'RIGHT EYE'; disparity NEAR +24px, SCREEN 0, FAR -20px, ball +16px. Left eye first (top).",
+   "truth": {
+    "layout": "TB_FULL",
+    "stereo": "TB"
+   }
+  },
+  {
+   "id": "3d_ftb_meta_mkv",
+   "title": "FTB (MKV StereoMode)",
+   "path": "3d/ftb_1920x2160_meta.mkv",
+   "group": "3d",
+   "expect": {
+    "layout": "TB_FULL",
+    "projection": "FLAT",
+    "stereo": "TB",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "generated",
+   "notes": "Matroska StereoMode=3 written by mkvmerge. Left eye = blue tint 'LEFT EYE', right eye = orange 'RIGHT EYE'; disparity NEAR +24px, SCREEN 0, FAR -20px, ball +16px. Left eye first (top)."
+  },
+  {
+   "id": "3d_htb_nometa",
+   "title": "HTB (no metadata)",
+   "path": "3d/htb_1920x1080_nometa.mkv",
+   "group": "3d",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "Bare file, name carries no token: detection gives 2D unless a heuristic fires (32:9 aspect for FSBS only). Manual override must work. Left eye = blue tint 'LEFT EYE', right eye = orange 'RIGHT EYE'; disparity NEAR +24px, SCREEN 0, FAR -20px, ball +16px. Left eye first (top).",
+   "truth": {
+    "layout": "TB_HALF",
+    "stereo": "TB"
+   }
+  },
+  {
+   "id": "3d_htb_meta_mkv",
+   "title": "HTB (MKV StereoMode)",
+   "path": "3d/htb_1920x1080_meta.mkv",
+   "group": "3d",
+   "expect": {
+    "layout": "TB_HALF",
+    "projection": "FLAT",
+    "stereo": "TB",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "generated",
+   "notes": "Matroska StereoMode=3 written by mkvmerge. Left eye = blue tint 'LEFT EYE', right eye = orange 'RIGHT EYE'; disparity NEAR +24px, SCREEN 0, FAR -20px, ball +16px. Left eye first (top)."
+  },
+  {
+   "id": "3d_fsbs_meta_mp4",
+   "title": "FSBS (MP4 st3d)",
+   "path": "3d/fsbs_3840x1080_meta.mp4",
+   "group": "3d",
+   "expect": {
+    "layout": "SBS_FULL",
+    "projection": "FLAT",
+    "stereo": "LR",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "generated",
+   "notes": "ISO st3d box (left-right) injected with google/spatial-media. Note: st3d has no half/full flag."
+  },
+  {
+   "id": "3d_hsbs_meta_mp4",
+   "title": "HSBS (MP4 st3d)",
+   "path": "3d/hsbs_1920x1080_meta.mp4",
+   "group": "3d",
+   "expect": {
+    "layout": "SBS_HALF",
+    "projection": "FLAT",
+    "stereo": "LR",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "generated",
+   "notes": "ISO st3d box (left-right) injected with google/spatial-media. Note: st3d has no half/full flag."
+  },
+  {
+   "id": "3d_ftb_meta_mp4",
+   "title": "FTB (MP4 st3d)",
+   "path": "3d/ftb_1920x2160_meta.mp4",
+   "group": "3d",
+   "expect": {
+    "layout": "TB_FULL",
+    "projection": "FLAT",
+    "stereo": "TB",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "generated",
+   "notes": "ISO st3d box (top-bottom) injected with google/spatial-media. Note: st3d has no half/full flag."
+  },
+  {
+   "id": "3d_htb_meta_mp4",
+   "title": "HTB (MP4 st3d)",
+   "path": "3d/htb_1920x1080_meta.mp4",
+   "group": "3d",
+   "expect": {
+    "layout": "TB_HALF",
+    "projection": "FLAT",
+    "stereo": "TB",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "generated",
+   "notes": "ISO st3d box (top-bottom) injected with google/spatial-media. Note: st3d has no half/full flag."
+  },
+  {
+   "id": "3d_token_hsbs",
+   "title": "Filename token: Movie.2024.3D.HSBS.1080p.mkv",
+   "path": "3d/Movie.2024.3D.HSBS.1080p.mkv",
+   "group": "3d",
+   "expect": {
+    "layout": "SBS_HALF",
+    "projection": "FLAT",
+    "stereo": "LR",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "filename"
+   },
+   "origin": "generated",
+   "notes": "Hardlink of the hsbs nometa file; only the name tells the layout (token HSBS)."
+  },
+  {
+   "id": "3d_token_halfsbs",
+   "title": "Filename token: Movie.2024.3D.Half-SBS.1080p.mkv",
+   "path": "3d/Movie.2024.3D.Half-SBS.1080p.mkv",
+   "group": "3d",
+   "expect": {
+    "layout": "SBS_HALF",
+    "projection": "FLAT",
+    "stereo": "LR",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "filename"
+   },
+   "origin": "generated",
+   "notes": "Hardlink of the hsbs nometa file; only the name tells the layout (token Half-SBS)."
+  },
+  {
+   "id": "3d_token_fsbs",
+   "title": "Filename token: Movie.2024.3D.FSBS.1080p.mkv",
+   "path": "3d/Movie.2024.3D.FSBS.1080p.mkv",
+   "group": "3d",
+   "expect": {
+    "layout": "SBS_FULL",
+    "projection": "FLAT",
+    "stereo": "LR",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "filename"
+   },
+   "origin": "generated",
+   "notes": "Hardlink of the fsbs nometa file; only the name tells the layout (token FSBS (content is 3840x1080))."
+  },
+  {
+   "id": "3d_token_sbs",
+   "title": "Filename token: Movie.2024.3D.SBS.1080p.mkv",
+   "path": "3d/Movie.2024.3D.SBS.1080p.mkv",
+   "group": "3d",
+   "expect": {
+    "layout": "SBS_FULL",
+    "projection": "FLAT",
+    "stereo": "LR",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "filename"
+   },
+   "origin": "generated",
+   "notes": "Hardlink of the fsbs nometa file; only the name tells the layout (bare token SBS; content is 3840x1080 so SBS_FULL is correct (ambiguous token: half vs full decided by aspect ratio))."
+  },
+  {
+   "id": "3d_token_htb",
+   "title": "Filename token: Movie.2024.3D.HTB.1080p.mkv",
+   "path": "3d/Movie.2024.3D.HTB.1080p.mkv",
+   "group": "3d",
+   "expect": {
+    "layout": "TB_HALF",
+    "projection": "FLAT",
+    "stereo": "TB",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "filename"
+   },
+   "origin": "generated",
+   "notes": "Hardlink of the htb nometa file; only the name tells the layout (token HTB)."
+  },
+  {
+   "id": "3d_token_hou",
+   "title": "Filename token: Movie.2024.3D.H-OU.1080p.mkv",
+   "path": "3d/Movie.2024.3D.H-OU.1080p.mkv",
+   "group": "3d",
+   "expect": {
+    "layout": "TB_HALF",
+    "projection": "FLAT",
+    "stereo": "TB",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "filename"
+   },
+   "origin": "generated",
+   "notes": "Hardlink of the htb nometa file; only the name tells the layout (token H-OU)."
+  },
+  {
+   "id": "3d_token_ftb",
+   "title": "Filename token: Movie.2024.3D.FTB.1080p.mkv",
+   "path": "3d/Movie.2024.3D.FTB.1080p.mkv",
+   "group": "3d",
+   "expect": {
+    "layout": "TB_FULL",
+    "projection": "FLAT",
+    "stereo": "TB",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "filename"
+   },
+   "origin": "generated",
+   "notes": "Hardlink of the ftb nometa file; only the name tells the layout (token FTB (content is 1920x2160))."
+  },
+  {
+   "id": "3d_token_tab",
+   "title": "Filename token: Movie.2024.3D.TAB.1080p.mkv",
+   "path": "3d/Movie.2024.3D.TAB.1080p.mkv",
+   "group": "3d",
+   "expect": {
+    "layout": "TB_FULL",
+    "projection": "FLAT",
+    "stereo": "TB",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "filename"
+   },
+   "origin": "generated",
+   "notes": "Hardlink of the ftb nometa file; only the name tells the layout (token TAB (ambiguous half/full; content 1920x2160 => full by aspect))."
+  },
+  {
+   "id": "3d_mvhevc_1080p",
+   "title": "MV-HEVC 1080p labelled (Apple encoder)",
+   "path": "3d/mvhevc_1080p_labelled.mov",
+   "group": "3d-mvhevc",
+   "expect": {
+    "layout": "MV_HEVC",
+    "projection": "FLAT",
+    "stereo": "MULTIVIEW",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "generated",
+   "notes": "Made by make_mvhevc.swift from the FSBS source (VideoToolbox, 2 layers, hero eye left, baseline 63.5 mm, HFOV 90). 2D fallback = left view (blue 'LEFT EYE')."
+  },
+  {
+   "id": "3d_mvhevc_fate",
+   "title": "MV-HEVC FFmpeg FATE multiview.mov",
+   "path": "ext/fate_hevc_multiview.mov",
+   "group": "3d-mvhevc",
+   "expect": {
+    "layout": "MV_HEVC",
+    "projection": "FLAT",
+    "stereo": "MULTIVIEW",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "download",
+   "notes": "Tiny real MV-HEVC sample (146 KB). Reference for rewriter bit-exactness (P4.1)."
+  },
+  {
+   "id": "3d_mvhevc_fate_annexb",
+   "title": "FATE frame-packing-multiview.hevc (raw)",
+   "path": "ext/fate_hevc_frame-packing-multiview.hevc",
+   "group": "3d-mvhevc",
+   "expect": {
+    "layout": "MV_HEVC",
+    "projection": "FLAT",
+    "stereo": "MULTIVIEW",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "download",
+   "notes": "Raw Annex B HEVC elementary stream with multiview/frame-packing SEI; rewriter unit-test input."
+  },
+  {
+   "id": "mvc_itu_mvcnv_2",
+   "title": "ITU-T H.264.1 conformance MVCNV-2",
+   "path": "ext/mvc/MVCNV-2.264",
+   "group": "3d-mvc",
+   "expect": {
+    "layout": "MVC",
+    "projection": "FLAT",
+    "stereo": "MULTIVIEW",
+    "audio": "NONE",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "download",
+   "notes": "Annex B elementary stream, NAL 20 present. two-view, small. Not playable by name: tests the rewriter / probes (P4)."
+  },
+  {
+   "id": "mvc_itu_mvcnv_3",
+   "title": "ITU-T H.264.1 conformance MVCNV-3",
+   "path": "ext/mvc/MVCNV-3.264",
+   "group": "3d-mvc",
+   "expect": {
+    "layout": "MVC",
+    "projection": "FLAT",
+    "stereo": "MULTIVIEW",
+    "audio": "NONE",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "download",
+   "notes": "Annex B elementary stream, NAL 20 present. two-view, small. Not playable by name: tests the rewriter / probes (P4)."
+  },
+  {
+   "id": "mvc_itu_mvcds_4",
+   "title": "ITU-T H.264.1 conformance MVCDS-4",
+   "path": "ext/mvc/MVCDS-4.264",
+   "group": "3d-mvc",
+   "expect": {
+    "layout": "MVC",
+    "projection": "FLAT",
+    "stereo": "MULTIVIEW",
+    "audio": "NONE",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "download",
+   "notes": "Annex B elementary stream, NAL 20 present. two-view, small. Not playable by name: tests the rewriter / probes (P4)."
+  },
+  {
+   "id": "mvc_itu_mvcsps_1",
+   "title": "ITU-T H.264.1 conformance MVCSPS-1",
+   "path": "ext/mvc/MVCSPS-1.264",
+   "group": "3d-mvc",
+   "expect": {
+    "layout": "MVC",
+    "projection": "FLAT",
+    "stereo": "MULTIVIEW",
+    "audio": "NONE",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "download",
+   "notes": "Annex B elementary stream, NAL 20 present. SPS handling. Not playable by name: tests the rewriter / probes (P4)."
+  },
+  {
+   "id": "mvc_itu_mvcict_1",
+   "title": "ITU-T H.264.1 conformance MVCICT-1",
+   "path": "ext/mvc/MVCICT-1.264",
+   "group": "3d-mvc",
+   "expect": {
+    "layout": "MVC",
+    "projection": "FLAT",
+    "stereo": "MULTIVIEW",
+    "audio": "NONE",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "download",
+   "notes": "Annex B elementary stream, NAL 20 present. inter-view prediction. Not playable by name: tests the rewriter / probes (P4)."
+  },
+  {
+   "id": "mvc_itu_mvcrp_3",
+   "title": "ITU-T H.264.1 conformance MVCRP_3",
+   "path": "ext/mvc/MVCRP_3.264",
+   "group": "3d-mvc",
+   "expect": {
+    "layout": "MVC",
+    "projection": "FLAT",
+    "stereo": "MULTIVIEW",
+    "audio": "NONE",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "download",
+   "notes": "Annex B elementary stream, NAL 20 present. reference picture handling. Not playable by name: tests the rewriter / probes (P4)."
+  },
+  {
+   "id": "mvc_itu_mvcnv1",
+   "title": "ITU-T H.264.1 conformance MVCNV1",
+   "path": "ext/mvc/MVCNV1.264",
+   "group": "3d-mvc",
+   "expect": {
+    "layout": "MVC",
+    "projection": "FLAT",
+    "stereo": "MULTIVIEW",
+    "audio": "NONE",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "download",
+   "notes": "Annex B elementary stream, NAL 20 present. 3.2 MB. Not playable by name: tests the rewriter / probes (P4)."
+  },
+  {
+   "id": "mvc_ssif_small",
+   "title": "FFmpeg small-00000.ssif (MVC)",
+   "path": "ext/ffmpeg_3D_small-00000.ssif",
+   "group": "3d-mvc",
+   "expect": {
+    "layout": "MVC",
+    "projection": "FLAT",
+    "stereo": "MULTIVIEW",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "download",
+   "notes": "10 MB cut of a Blu-ray 3D SSIF."
+  },
+  {
+   "id": "mvc_mts_999",
+   "title": "FFmpeg 999.MTS (3D)",
+   "path": "ext/ffmpeg_3D_999.MTS",
+   "group": "3d-mvc",
+   "expect": {
+    "layout": "MVC",
+    "projection": "FLAT",
+    "stereo": "MULTIVIEW",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "download",
+   "notes": "5 MB; see SOURCES.md verification column for the NAL scan result."
+  },
+  {
+   "id": "mvc_trailer_mts",
+   "title": "FFmpeg Trailer 3D_MVC.mts",
+   "path": "ext/ffmpeg_Trailer_3D_MVC.mts",
+   "group": "3d-mvc",
+   "expect": {
+    "layout": "MVC",
+    "projection": "FLAT",
+    "stereo": "MULTIVIEW",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "download",
+   "notes": "445 MB MVC M2TS (PIDs 0x1011/0x1012 style) - key MVC test, downloaded once, not generated."
+  },
+  {
+   "id": "3d_sisvel_tile",
+   "title": "Sisvel 3D tile-format TS",
+   "path": "ext/ffmpeg_3D_Sisvel3DTile.ts",
+   "group": "3d",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "download",
+   "notes": "Sisvel tile frame-compatible 3D (unsupported layout; must play as 2D)."
+  },
+  {
+   "id": "3d_lg_cinema",
+   "title": "LG Cinema 3D World demo (M2TS)",
+   "path": "ext/ffmpeg_3D_lg_cinema_3d_world_2-DWEU.m2ts",
+   "group": "3d",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "download",
+   "notes": "Real HSBS content (1920x1080 H.264 + AC3, no NAL 20, no metadata): perceptual 3D check; needs manual override or a filename token copy. Demo content of unclear licence: local testing only.",
+   "truth": {
+    "layout": "SBS_HALF",
+    "stereo": "LR"
+   }
+  },
+  {
+   "id": "vr_erp360_mono_nometa",
+   "title": "ERP 360 mono (no metadata)",
+   "path": "vr/erp360_mono_3840x1920_nometa.mkv",
+   "group": "vr",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "Bare MKV: detection falls back to 2D (or an aspect heuristic); manual override must work. Labelled cubemap (FRONT/BACK/LEFT/RIGHT/UP/DOWN, 15-degree yaw/pitch grid, yaw + is LEFT) via v360; HUD clocks every 90 degrees; orbiting ball. Stereo: blue left/orange right tint, ball +/-8 px.",
+   "truth": {
+    "layout": "MONO",
+    "projection": "ERP_360",
+    "stereo": "MONO"
+   }
+  },
+  {
+   "id": "vr_erp360_mono_meta_mkv",
+   "title": "ERP 360 mono (MKV Projection/StereoMode)",
+   "path": "vr/erp360_mono_3840x1920_meta.mkv",
+   "group": "vr",
+   "expect": {
+    "layout": "MONO",
+    "projection": "ERP_360",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "generated",
+   "notes": "Matroska Projection element (type 1 equirect). Labelled cubemap (FRONT/BACK/LEFT/RIGHT/UP/DOWN, 15-degree yaw/pitch grid, yaw + is LEFT) via v360; HUD clocks every 90 degrees; orbiting ball. Stereo: blue left/orange right tint, ball +/-8 px."
+  },
+  {
+   "id": "vr_erp360_mono_meta_mp4",
+   "title": "ERP 360 mono (MP4 sv3d/st3d)",
+   "path": "vr/erp360_mono_3840x1920_meta.mp4",
+   "group": "vr",
+   "expect": {
+    "layout": "MONO",
+    "projection": "ERP_360",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "generated",
+   "notes": "ISO sv3d (equi)  injected with google/spatial-media. Labelled cubemap (FRONT/BACK/LEFT/RIGHT/UP/DOWN, 15-degree yaw/pitch grid, yaw + is LEFT) via v360; HUD clocks every 90 degrees; orbiting ball. Stereo: blue left/orange right tint, ball +/-8 px."
+  },
+  {
+   "id": "vr_erp360_tb_nometa",
+   "title": "ERP 360 stereo TB (no metadata)",
+   "path": "vr/erp360_tb_2880x2880_nometa.mkv",
+   "group": "vr",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "Bare MKV: detection falls back to 2D (or an aspect heuristic); manual override must work. Labelled cubemap (FRONT/BACK/LEFT/RIGHT/UP/DOWN, 15-degree yaw/pitch grid, yaw + is LEFT) via v360; HUD clocks every 90 degrees; orbiting ball. Stereo: blue left/orange right tint, ball +/-8 px.",
+   "truth": {
+    "layout": "TB_FULL",
+    "projection": "ERP_360",
+    "stereo": "TB"
+   }
+  },
+  {
+   "id": "vr_erp360_tb_meta_mkv",
+   "title": "ERP 360 stereo TB (MKV Projection/StereoMode)",
+   "path": "vr/erp360_tb_2880x2880_meta.mkv",
+   "group": "vr",
+   "expect": {
+    "layout": "TB_FULL",
+    "projection": "ERP_360",
+    "stereo": "TB",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "generated",
+   "notes": "Matroska Projection element (type 1 equirect), StereoMode set. Labelled cubemap (FRONT/BACK/LEFT/RIGHT/UP/DOWN, 15-degree yaw/pitch grid, yaw + is LEFT) via v360; HUD clocks every 90 degrees; orbiting ball. Stereo: blue left/orange right tint, ball +/-8 px."
+  },
+  {
+   "id": "vr_erp360_tb_meta_mp4",
+   "title": "ERP 360 stereo TB (MP4 sv3d/st3d)",
+   "path": "vr/erp360_tb_2880x2880_meta.mp4",
+   "group": "vr",
+   "expect": {
+    "layout": "TB_FULL",
+    "projection": "ERP_360",
+    "stereo": "TB",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "generated",
+   "notes": "ISO sv3d (equi) + st3d injected with google/spatial-media. Labelled cubemap (FRONT/BACK/LEFT/RIGHT/UP/DOWN, 15-degree yaw/pitch grid, yaw + is LEFT) via v360; HUD clocks every 90 degrees; orbiting ball. Stereo: blue left/orange right tint, ball +/-8 px."
+  },
+  {
+   "id": "vr_erp180_sbs_nometa",
+   "title": "ERP 180 (VR180) stereo SBS (no metadata)",
+   "path": "vr/erp180_sbs_3840x1920_nometa.mkv",
+   "group": "vr",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "Bare MKV: detection falls back to 2D (or an aspect heuristic); manual override must work. Labelled cubemap (FRONT/BACK/LEFT/RIGHT/UP/DOWN, 15-degree yaw/pitch grid, yaw + is LEFT) via v360; HUD clocks every 90 degrees; orbiting ball. Stereo: blue left/orange right tint, ball +/-8 px.",
+   "truth": {
+    "layout": "SBS_FULL",
+    "projection": "ERP_180",
+    "stereo": "LR"
+   }
+  },
+  {
+   "id": "vr_erp180_sbs_meta_mkv",
+   "title": "ERP 180 (VR180) stereo SBS (MKV Projection/StereoMode)",
+   "path": "vr/erp180_sbs_3840x1920_meta.mkv",
+   "group": "vr",
+   "expect": {
+    "layout": "SBS_FULL",
+    "projection": "ERP_180",
+    "stereo": "LR",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "generated",
+   "notes": "Matroska Projection element (type 1 equirect, 180 bounds in ProjectionPrivate), StereoMode set. Labelled cubemap (FRONT/BACK/LEFT/RIGHT/UP/DOWN, 15-degree yaw/pitch grid, yaw + is LEFT) via v360; HUD clocks every 90 degrees; orbiting ball. Stereo: blue left/orange right tint, ball +/-8 px."
+  },
+  {
+   "id": "vr_erp180_sbs_meta_mp4",
+   "title": "ERP 180 (VR180) stereo SBS (MP4 sv3d/st3d)",
+   "path": "vr/erp180_sbs_3840x1920_meta.mp4",
+   "group": "vr",
+   "expect": {
+    "layout": "SBS_FULL",
+    "projection": "ERP_180",
+    "stereo": "LR",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "generated",
+   "notes": "ISO sv3d (equi + VR180 bounds) + st3d injected with google/spatial-media. Labelled cubemap (FRONT/BACK/LEFT/RIGHT/UP/DOWN, 15-degree yaw/pitch grid, yaw + is LEFT) via v360; HUD clocks every 90 degrees; orbiting ball. Stereo: blue left/orange right tint, ball +/-8 px."
+  },
+  {
+   "id": "vr_heq180_mono_nometa",
+   "title": "HEQ 180 mono (half-equirect) (no metadata)",
+   "path": "vr/heq180_mono_1920x1920_nometa.mkv",
+   "group": "vr",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "Bare MKV: detection falls back to 2D (or an aspect heuristic); manual override must work. Labelled cubemap (FRONT/BACK/LEFT/RIGHT/UP/DOWN, 15-degree yaw/pitch grid, yaw + is LEFT) via v360; HUD clocks every 90 degrees; orbiting ball. Stereo: blue left/orange right tint, ball +/-8 px.",
+   "truth": {
+    "layout": "MONO",
+    "projection": "HEQ_180",
+    "stereo": "MONO"
+   }
+  },
+  {
+   "id": "vr_heq180_mono_meta_mkv",
+   "title": "HEQ 180 mono (half-equirect) (MKV Projection/StereoMode)",
+   "path": "vr/heq180_mono_1920x1920_meta.mkv",
+   "group": "vr",
+   "expect": {
+    "layout": "MONO",
+    "projection": "HEQ_180",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "generated",
+   "notes": "Matroska Projection element (type 1 equirect, 180 bounds in ProjectionPrivate). Labelled cubemap (FRONT/BACK/LEFT/RIGHT/UP/DOWN, 15-degree yaw/pitch grid, yaw + is LEFT) via v360; HUD clocks every 90 degrees; orbiting ball. Stereo: blue left/orange right tint, ball +/-8 px."
+  },
+  {
+   "id": "vr_heq180_mono_meta_mp4",
+   "title": "HEQ 180 mono (half-equirect) (MP4 sv3d/st3d)",
+   "path": "vr/heq180_mono_1920x1920_meta.mp4",
+   "group": "vr",
+   "expect": {
+    "layout": "MONO",
+    "projection": "HEQ_180",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "generated",
+   "notes": "ISO sv3d (equi + VR180 bounds)  injected with google/spatial-media. Labelled cubemap (FRONT/BACK/LEFT/RIGHT/UP/DOWN, 15-degree yaw/pitch grid, yaw + is LEFT) via v360; HUD clocks every 90 degrees; orbiting ball. Stereo: blue left/orange right tint, ball +/-8 px."
+  },
+  {
+   "id": "vr_cubemap3x2_nometa",
+   "title": "Cubemap 3x2 mono (no metadata)",
+   "path": "vr/cubemap3x2_mono_3072x2048_nometa.mkv",
+   "group": "vr",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "Bare MKV: detection falls back to 2D (or an aspect heuristic); manual override must work. Labelled cubemap (FRONT/BACK/LEFT/RIGHT/UP/DOWN, 15-degree yaw/pitch grid, yaw + is LEFT) via v360; HUD clocks every 90 degrees; orbiting ball. Stereo: blue left/orange right tint, ball +/-8 px.",
+   "truth": {
+    "layout": "MONO",
+    "projection": "CUBEMAP_3X2",
+    "stereo": "MONO"
+   }
+  },
+  {
+   "id": "vr_cubemap3x2_meta_mkv",
+   "title": "Cubemap 3x2 mono (MKV Projection/StereoMode)",
+   "path": "vr/cubemap3x2_mono_3072x2048_meta.mkv",
+   "group": "vr",
+   "expect": {
+    "layout": "MONO",
+    "projection": "CUBEMAP_3X2",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "generated",
+   "notes": "Matroska Projection element (type 2 cubemap). Labelled cubemap (FRONT/BACK/LEFT/RIGHT/UP/DOWN, 15-degree yaw/pitch grid, yaw + is LEFT) via v360; HUD clocks every 90 degrees; orbiting ball. Stereo: blue left/orange right tint, ball +/-8 px."
+  },
+  {
+   "id": "vr_eac_nometa",
+   "title": "EAC mono (YouTube 3x2) (no metadata)",
+   "path": "vr/eac_mono_3072x2048_nometa.mkv",
+   "group": "vr",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "Bare MKV: detection falls back to 2D (or an aspect heuristic); manual override must work. Labelled cubemap (FRONT/BACK/LEFT/RIGHT/UP/DOWN, 15-degree yaw/pitch grid, yaw + is LEFT) via v360; HUD clocks every 90 degrees; orbiting ball. Stereo: blue left/orange right tint, ball +/-8 px.",
+   "truth": {
+    "layout": "MONO",
+    "projection": "EAC",
+    "stereo": "MONO"
+   }
+  },
+  {
+   "id": "vr_fisheye180_nometa",
+   "title": "Fisheye 180 SBS (no metadata)",
+   "path": "vr/fisheye180_sbs_3840x1920_nometa.mkv",
+   "group": "vr",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "Bare MKV: detection falls back to 2D (or an aspect heuristic); manual override must work. Labelled cubemap (FRONT/BACK/LEFT/RIGHT/UP/DOWN, 15-degree yaw/pitch grid, yaw + is LEFT) via v360; HUD clocks every 90 degrees; orbiting ball. Stereo: blue left/orange right tint, ball +/-8 px.",
+   "truth": {
+    "layout": "SBS_FULL",
+    "projection": "FISHEYE_180",
+    "stereo": "LR"
+   }
+  },
+  {
+   "id": "vr_fisheye190_nometa",
+   "title": "Fisheye 190 SBS (no metadata)",
+   "path": "vr/fisheye190_sbs_3840x1920_nometa.mkv",
+   "group": "vr",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "Bare MKV: detection falls back to 2D (or an aspect heuristic); manual override must work. Labelled cubemap (FRONT/BACK/LEFT/RIGHT/UP/DOWN, 15-degree yaw/pitch grid, yaw + is LEFT) via v360; HUD clocks every 90 degrees; orbiting ball. Stereo: blue left/orange right tint, ball +/-8 px.",
+   "truth": {
+    "layout": "SBS_FULL",
+    "projection": "FISHEYE_190",
+    "stereo": "LR"
+   }
+  },
+  {
+   "id": "vr_fisheye200_nometa",
+   "title": "Fisheye 200 SBS (no metadata)",
+   "path": "vr/fisheye200_sbs_3840x1920_nometa.mkv",
+   "group": "vr",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "Bare MKV: detection falls back to 2D (or an aspect heuristic); manual override must work. Labelled cubemap (FRONT/BACK/LEFT/RIGHT/UP/DOWN, 15-degree yaw/pitch grid, yaw + is LEFT) via v360; HUD clocks every 90 degrees; orbiting ball. Stereo: blue left/orange right tint, ball +/-8 px.",
+   "truth": {
+    "layout": "SBS_FULL",
+    "projection": "FISHEYE_200",
+    "stereo": "LR"
+   }
+  },
+  {
+   "id": "vr_erp360_mono_nometa_mp4",
+   "title": "ERP 360 mono (MP4, no sv3d/st3d)",
+   "path": "vr/erp360_mono_3840x1920_nometa.mp4",
+   "group": "vr",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "Same video as the meta MP4 but without sv3d/st3d: detection falls back to 2D; manual override must work. Labelled cubemap (FRONT/BACK/LEFT/RIGHT/UP/DOWN, 15-degree yaw/pitch grid, yaw + is LEFT) via v360; HUD clocks every 90 degrees; orbiting ball. Stereo: blue left/orange right tint, ball +/-8 px.",
+   "truth": {
+    "layout": "MONO",
+    "projection": "ERP_360",
+    "stereo": "MONO"
+   }
+  },
+  {
+   "id": "vr_erp180_sbs_nometa_mp4",
+   "title": "ERP 180 (VR180) stereo SBS (MP4, no sv3d/st3d)",
+   "path": "vr/erp180_sbs_3840x1920_nometa.mp4",
+   "group": "vr",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "Same video as the meta MP4 but without sv3d/st3d: detection falls back to 2D; manual override must work. Labelled cubemap (FRONT/BACK/LEFT/RIGHT/UP/DOWN, 15-degree yaw/pitch grid, yaw + is LEFT) via v360; HUD clocks every 90 degrees; orbiting ball. Stereo: blue left/orange right tint, ball +/-8 px.",
+   "truth": {
+    "layout": "SBS_FULL",
+    "projection": "ERP_180",
+    "stereo": "LR"
+   }
+  },
+  {
+   "id": "vr_token_360",
+   "title": "Filename token: Movie.2024.360.mkv",
+   "path": "vr/Movie.2024.360.mkv",
+   "group": "vr",
+   "expect": {
+    "layout": "MONO",
+    "projection": "ERP_360",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "filename"
+   },
+   "origin": "generated",
+   "notes": "Hardlink of vr_erp360_mono_nometa; only the file name carries the format."
+  },
+  {
+   "id": "vr_token_360_3d_tb",
+   "title": "Filename token: Movie.2024.360.3D.TB.mkv",
+   "path": "vr/Movie.2024.360.3D.TB.mkv",
+   "group": "vr",
+   "expect": {
+    "layout": "TB_FULL",
+    "projection": "ERP_360",
+    "stereo": "TB",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "filename"
+   },
+   "origin": "generated",
+   "notes": "Hardlink of vr_erp360_tb_nometa; only the file name carries the format."
+  },
+  {
+   "id": "vr_token_vr180_3d_sbs",
+   "title": "Filename token: Movie.2024.VR180.3D.SBS.mkv",
+   "path": "vr/Movie.2024.VR180.3D.SBS.mkv",
+   "group": "vr",
+   "expect": {
+    "layout": "SBS_FULL",
+    "projection": "ERP_180",
+    "stereo": "LR",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "filename"
+   },
+   "origin": "generated",
+   "notes": "Hardlink of vr_erp180_sbs_nometa; only the file name carries the format."
+  },
+  {
+   "id": "vr_token_vr180_heq",
+   "title": "Filename token: Movie.2024.VR180.HEQ.mkv",
+   "path": "vr/Movie.2024.VR180.HEQ.mkv",
+   "group": "vr",
+   "expect": {
+    "layout": "MONO",
+    "projection": "HEQ_180",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "filename"
+   },
+   "origin": "generated",
+   "notes": "Hardlink of vr_heq180_mono_nometa; only the file name carries the format."
+  },
+  {
+   "id": "vr_token_360_cubemap",
+   "title": "Filename token: Movie.2024.360.CUBEMAP.mkv",
+   "path": "vr/Movie.2024.360.CUBEMAP.mkv",
+   "group": "vr",
+   "expect": {
+    "layout": "MONO",
+    "projection": "CUBEMAP_3X2",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "filename"
+   },
+   "origin": "generated",
+   "notes": "Hardlink of vr_cubemap3x2_nometa; only the file name carries the format."
+  },
+  {
+   "id": "vr_token_360_eac",
+   "title": "Filename token: Movie.2024.360.EAC.mkv",
+   "path": "vr/Movie.2024.360.EAC.mkv",
+   "group": "vr",
+   "expect": {
+    "layout": "MONO",
+    "projection": "EAC",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "filename"
+   },
+   "origin": "generated",
+   "notes": "Hardlink of vr_eac_nometa; only the file name carries the format."
+  },
+  {
+   "id": "vr_token_fisheye180_3d_sbs",
+   "title": "Filename token: Movie.2024.FISHEYE180.3D.SBS.mkv",
+   "path": "vr/Movie.2024.FISHEYE180.3D.SBS.mkv",
+   "group": "vr",
+   "expect": {
+    "layout": "SBS_FULL",
+    "projection": "FISHEYE_180",
+    "stereo": "LR",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "filename"
+   },
+   "origin": "generated",
+   "notes": "Hardlink of vr_fisheye180_nometa; only the file name carries the format."
+  },
+  {
+   "id": "vr_token_fisheye190_3d_sbs",
+   "title": "Filename token: Movie.2024.FISHEYE190.3D.SBS.mkv",
+   "path": "vr/Movie.2024.FISHEYE190.3D.SBS.mkv",
+   "group": "vr",
+   "expect": {
+    "layout": "SBS_FULL",
+    "projection": "FISHEYE_190",
+    "stereo": "LR",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "filename"
+   },
+   "origin": "generated",
+   "notes": "Hardlink of vr_fisheye190_nometa; only the file name carries the format."
+  },
+  {
+   "id": "vr_token_mkx200_3d_sbs",
+   "title": "Filename token: Movie.2024.MKX200.3D.SBS.mkv",
+   "path": "vr/Movie.2024.MKX200.3D.SBS.mkv",
+   "group": "vr",
+   "expect": {
+    "layout": "SBS_FULL",
+    "projection": "FISHEYE_200",
+    "stereo": "LR",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "filename"
+   },
+   "origin": "generated",
+   "notes": "Hardlink of vr_fisheye200_nometa; only the file name carries the format."
+  },
+  {
+   "id": "vr_cubemap_atlas",
+   "title": "Labelled cubemap atlas (PNG, reference)",
+   "path": "vr/cubemap_labelled_atlas.png",
+   "group": "vr-ref",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "NONE",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "Source atlas: face order r,l,u,d,f,b (v360 c3x2). Not playable video."
+  },
+  {
+   "id": "ambi_aac_meta",
+   "title": "360 ERP + FOA AmbiX AAC (sv3d + SA3D)",
+   "path": "audio/ambi_foa_erp360_aac.mp4",
+   "group": "spatial-audio",
+   "expect": {
+    "layout": "MONO",
+    "projection": "ERP_360",
+    "stereo": "MONO",
+    "audio": "FOA_AMBIX",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "generated",
+   "notes": "First-order ambisonic AmbiX (ACN W,Y,Z,X; SN3D) 1 kHz beeps every 0.5 s; source jumps FRONT 0-6 s, LEFT 6-12, BACK 12-18, RIGHT 18-24, UP 24-30; on-screen text + red marker show the true direction. With head tracking the sound must stay world-fixed. AAC 4.0 4ch."
+  },
+  {
+   "id": "ambi_aac_nometa",
+   "title": "360 ERP + 4ch AAC (no metadata)",
+   "path": "audio/ambi_foa_erp360_aac_nometa.mp4",
+   "group": "spatial-audio",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "MULTICH_4",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "Same without sv3d/SA3D: must play as 2D with 4-channel downmix; manual override must work. First-order ambisonic AmbiX (ACN W,Y,Z,X; SN3D) 1 kHz beeps every 0.5 s; source jumps FRONT 0-6 s, LEFT 6-12, BACK 12-18, RIGHT 18-24, UP 24-30; on-screen text + red marker show the true direction. With head tracking the sound must stay world-fixed.",
+   "truth": {
+    "projection": "ERP_360",
+    "audio": "FOA_AMBIX"
+   }
+  },
+  {
+   "id": "ambi_opus_meta",
+   "title": "360 ERP + FOA Opus 4ch (sv3d + SA3D if tagging worked)",
+   "path": "audio/ambi_foa_erp360_opus.mp4",
+   "group": "spatial-audio",
+   "expect": {
+    "layout": "MONO",
+    "projection": "ERP_360",
+    "stereo": "MONO",
+    "audio": "FOA_AMBIX",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "generated",
+   "notes": "First-order ambisonic AmbiX (ACN W,Y,Z,X; SN3D) 1 kHz beeps every 0.5 s; source jumps FRONT 0-6 s, LEFT 6-12, BACK 12-18, RIGHT 18-24, UP 24-30; on-screen text + red marker show the true direction. With head tracking the sound must stay world-fixed. Opus mapping family 255 in MP4; SA3D tagging may be absent, see README."
+  },
+  {
+   "id": "ambi_opus_nometa",
+   "title": "360 ERP + Opus 4ch (no metadata)",
+   "path": "audio/ambi_foa_erp360_opus_nometa.mp4",
+   "group": "spatial-audio",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "MULTICH_4",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "First-order ambisonic AmbiX (ACN W,Y,Z,X; SN3D) 1 kHz beeps every 0.5 s; source jumps FRONT 0-6 s, LEFT 6-12, BACK 12-18, RIGHT 18-24, UP 24-30; on-screen text + red marker show the true direction. With head tracking the sound must stay world-fixed.",
+   "truth": {
+    "projection": "ERP_360",
+    "audio": "FOA_AMBIX"
+   }
+  },
+  {
+   "id": "ambi_hl_meta",
+   "title": "360 ERP + FOA + head-locked stereo (SA3D, 6ch Opus)",
+   "path": "audio/ambi_foa_headlocked_erp360_opus.mp4",
+   "group": "spatial-audio",
+   "expect": {
+    "layout": "MONO",
+    "projection": "ERP_360",
+    "stereo": "MONO",
+    "audio": "FOA_AMBIX_HEADLOCKED",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "generated",
+   "notes": "First-order ambisonic AmbiX (ACN W,Y,Z,X; SN3D) 1 kHz beeps every 0.5 s; source jumps FRONT 0-6 s, LEFT 6-12, BACK 12-18, RIGHT 18-24, UP 24-30; on-screen text + red marker show the true direction. With head tracking the sound must stay world-fixed. Channels 5-6 = head-locked stereo (440 Hz left / 660 Hz right, quiet): must NOT rotate with the head."
+  },
+  {
+   "id": "ambi_hl_nometa",
+   "title": "360 ERP + 6ch Opus (no metadata)",
+   "path": "audio/ambi_foa_headlocked_erp360_opus_nometa.mp4",
+   "group": "spatial-audio",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "MULTICH_6",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "First-order ambisonic AmbiX (ACN W,Y,Z,X; SN3D) 1 kHz beeps every 0.5 s; source jumps FRONT 0-6 s, LEFT 6-12, BACK 12-18, RIGHT 18-24, UP 24-30; on-screen text + red marker show the true direction. With head tracking the sound must stay world-fixed.",
+   "truth": {
+    "projection": "ERP_360",
+    "audio": "FOA_AMBIX_HEADLOCKED"
+   }
+  },
+  {
+   "id": "sub_ext_srt",
+   "title": "External SRT (sidecar) on 2D 1080p",
+   "path": "subs/sub_ext_srt.mp4",
+   "group": "subtitles",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "Sidecars sub_ext_srt.en.srt / .de.srt (cue 3 uses {\\an8} top; italics/bold/colour; unicode; long line). Hardlink of the 2D reference.",
+   "sidecars": [
+    "subs/sub_ext_srt.en.srt",
+    "subs/sub_ext_srt.de.srt"
+   ]
+  },
+  {
+   "id": "sub_srt_file",
+   "title": "SRT file only",
+   "path": "subs/sub_ext_srt.en.srt",
+   "group": "subtitles",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "NONE",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "Sidecar file served for external-subtitle loading tests."
+  },
+  {
+   "id": "sub_ass_embedded",
+   "title": "Embedded ASS (styled + positioned)",
+   "path": "subs/sub_ass_embedded.mkv",
+   "group": "subtitles",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "Styles Default/Top/Box/Italic, \\an7\\pos(100,200) green, \\move, \\fad, second layer top-right."
+  },
+  {
+   "id": "sub_pgs_embedded",
+   "title": "Embedded PGS bitmap",
+   "path": "subs/sub_pgs_embedded.mkv",
+   "group": "subtitles",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "Hand-built PGS (.sup, 1920x1080): cues bottom, TOP (y=120), two-line, bottom. Bitmap placement must be preserved."
+  },
+  {
+   "id": "sub_multi_embedded",
+   "title": "Embedded ASS + SRT en + SRT de(forced) + PGS",
+   "path": "subs/sub_multi_embedded.mkv",
+   "group": "subtitles",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "Track-selection test: ASS default, SRT en, SRT de forced flag, PGS. Names/languages set."
+  },
+  {
+   "id": "sub_ass_file",
+   "title": "ASS file only",
+   "path": "subs/styled.ass",
+   "group": "subtitles",
+   "expect": {
+    "layout": "MONO",
+    "projection": "FLAT",
+    "stereo": "MONO",
+    "audio": "NONE",
+    "hdr": "SDR",
+    "source": "default"
+   },
+   "origin": "generated",
+   "notes": "Sidecar ASS."
+  }
+ ]
+}
