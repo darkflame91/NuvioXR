@@ -19,4 +19,28 @@ internal object XrNative {
 
     /** Blocks until the render thread finished, then frees the handle. Never call from a session callback. */
     @JvmStatic external fun nativeDestroySession(handle: Long)
+
+    // P0.6: scene, textures, display, timing (see XrImmersiveSession).
+    @JvmStatic external fun nativeSetQuad(
+        handle: Long, id: Int, content: Int, textureId: Int, zOrder: Int, visible: Boolean, params: FloatArray,
+    )
+
+    @JvmStatic external fun nativeRemoveQuad(handle: Long, id: Int)
+
+    @JvmStatic external fun nativeCreateExternalTexture(handle: Long, id: Int)
+
+    /** Render thread only. */
+    @JvmStatic external fun nativeSetExternalTextureFrame(handle: Long, id: Int, transform: FloatArray, timestampNs: Long)
+
+    @JvmStatic external fun nativeRequestRefreshRate(handle: Long, hz: Float)
+
+    /** [current, supported...]; empty without XR_FB_display_refresh_rate. */
+    @JvmStatic external fun nativeGetRefreshRates(handle: Long): FloatArray?
+
+    @JvmStatic external fun nativeSetPassthrough(handle: Long, enabled: Boolean)
+
+    @JvmStatic external fun nativeGetFeatures(handle: Long): Int
+
+    /** 5 longs per sample: displayTimeNs, periodNs, cpuNs, waitNs, layers. */
+    @JvmStatic external fun nativeDrainFrameSamples(handle: Long): LongArray?
 }

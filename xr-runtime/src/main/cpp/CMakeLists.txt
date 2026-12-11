@@ -13,11 +13,15 @@ add_library(nuvio_xr SHARED
         xr_session_runner.cpp
         egl_context.cpp
         xr_probe.cpp
-        xr_capabilities.cpp)
+        xr_capabilities.cpp
+        quad_renderer.cpp
+        xr_input.cpp
+        xr_passthrough.cpp)
 
 target_compile_definitions(nuvio_xr PRIVATE
         XR_USE_PLATFORM_ANDROID
-        XR_USE_GRAPHICS_API_OPENGL_ES)
+        XR_USE_GRAPHICS_API_OPENGL_ES
+        XR_USE_TIMESPEC)
 
 target_compile_options(nuvio_xr PRIVATE -Wall -Wextra -Wno-missing-field-initializers -Werror=return-type -fvisibility=hidden)
 

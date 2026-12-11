@@ -1,0 +1,42 @@
+// Controller input through OpenXR actions: per hand the aim pose (ray origin + direction, -Z forward) and the
+// trigger value. Bindings: Oculus Touch and the KHR simple controller (select/click -> trigger). Seed of P2.5
+// (more buttons, thumbstick -> D-pad keys, hand tracking pinch come later).
+#pragma once
+
+#include <string>
+
+#include "xr_common.h"
+
+namespace nuvioxr {
+
+struct HandState {
+    bool active = false;     // an interaction profile is bound and the trigger action is active
+    bool poseValid = false;  // aim pose located (position + orientation valid)
+    XrPosef aim{{0, 0, 0, 1}, {0, 0, 0}};
+    float trigger = 0.0f;
+};
+
+class ControllerInput {
+public:
+    static constexpr int kHands = 2;  // 0 = left, 1 = right
+
+    // Creates the action set, suggests bindings, attaches it to the session and creates the aim spaces.
+    // Returns false (input disabled, rendering unaffected) on failure.
+    bool Init(XrInstance instance, XrSession session);
+    // xrSyncActions + trigger states + aim poses at displayTime (call only while the session is FOCUSED).
+    void Sync(XrSession session, XrSpace baseSpace, XrTime displayTime, HandState out[kHands]);
+    // Current interaction profile path of a hand ("" if none), e.g. /interaction_profiles/oculus/touch_controller.
+    std::string CurrentProfile(XrInstance instance, XrSession session, int hand) const;
+    void Destroy();
+
+    bool ready() const { return actionSet_ != XR_NULL_HANDLE; }
+
+private:
+    XrActionSet actionSet_ = XR_NULL_HANDLE;
+    XrAction aimAction_ = XR_NULL_HANDLE;
+    XrAction triggerAction_ = XR_NULL_HANDLE;
+    XrPath handPaths_[kHands] = {XR_NULL_PATH, XR_NULL_PATH};
+    XrSpace aimSpaces_[kHands] = {XR_NULL_HANDLE, XR_NULL_HANDLE};
+};
+
+}  // namespace nuvioxr

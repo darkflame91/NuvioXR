@@ -1,0 +1,92 @@
+package com.nuvio.xr.runtime.panel
+
+import android.app.Presentation
+import android.content.Context
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.View
+import com.nuvio.xr.runtime.XrExternalTexture
+import com.nuvio.xr.runtime.XrLog
+import com.nuvio.xr.runtime.input.PanelPointer
+
+/**
+ * A 2D UI panel for the immersive scene (ARCHITECTURE.md §4): a private [VirtualDisplay] renders into an
+ * [XrExternalTexture]'s surface, a [Presentation] on that display hosts any View (a ComposeView in practice), and
+ * the texture is drawn on an [com.nuvio.xr.runtime.XrQuad]. Pointer input arrives as [PanelPointer.Event]s (from
+ * the controller ray) and is dispatched into the Presentation's window as touch MotionEvents — our own view tree,
+ * so no INJECT_EVENTS permission is needed.
+ *
+ * Main thread only. Proven in P0.6d; P2.4 hosts the player controls this way.
+ */
+class XrPanel(
+    context: Context,
+    val texture: XrExternalTexture,
+    val widthPx: Int,
+    val heightPx: Int,
+    densityDpi: Int,
+) {
+    val virtualDisplay: VirtualDisplay
+    val presentation: Presentation
+    private var downTime = 0L
+
+    init {
+        val displayManager = context.getSystemService(DisplayManager::class.java)
+        // Private (not PUBLIC) display owned by this app; PRESENTATION lets a Presentation window use it.
+        virtualDisplay = displayManager.createVirtualDisplay(
+            "NuvioXR-panel-${texture.id}", widthPx, heightPx, densityDpi, texture.surface,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY,
+        )
+        presentation = Presentation(context, virtualDisplay.display)
+        XrLog.i(COMPONENT, "created", "display" to virtualDisplay.display.displayId, "size" to "${widthPx}x$heightPx",
+            "dpi" to densityDpi)
+    }
+
+    /** Sets the panel content and shows the Presentation. */
+    fun show(content: View) {
+        presentation.setContentView(content)
+        presentation.show()
+    }
+
+    /**
+     * Dispatches a pointer event as a MotionEvent (DOWN/MOVE/UP as touchscreen; HOVER_* as mouse hover).
+     * Returns whether the view tree consumed it.
+     */
+    fun dispatch(event: PanelPointer.Event): Boolean {
+        val now = SystemClock.uptimeMillis()
+        val (action, isTouch) = when (event.action) {
+            PanelPointer.Action.DOWN -> {
+                downTime = now
+                MotionEvent.ACTION_DOWN to true
+            }
+            PanelPointer.Action.MOVE -> MotionEvent.ACTION_MOVE to true
+            PanelPointer.Action.UP -> MotionEvent.ACTION_UP to true
+            PanelPointer.Action.HOVER_MOVE -> MotionEvent.ACTION_HOVER_MOVE to false
+            PanelPointer.Action.HOVER_EXIT -> MotionEvent.ACTION_HOVER_EXIT to false
+        }
+        val motion = MotionEvent.obtain(if (isTouch) downTime else now, now, action, event.x, event.y, 0)
+        return try {
+            if (isTouch) {
+                motion.source = InputDevice.SOURCE_TOUCHSCREEN
+                presentation.dispatchTouchEvent(motion)
+            } else {
+                motion.source = InputDevice.SOURCE_MOUSE
+                presentation.window?.decorView?.dispatchGenericMotionEvent(motion) ?: false
+            }
+        } finally {
+            motion.recycle()
+        }
+    }
+
+    fun release() {
+        runCatching { presentation.dismiss() }
+        virtualDisplay.release()
+        XrLog.i(COMPONENT, "released")
+    }
+
+    private companion object {
+        const val COMPONENT = "panel"
+    }
+}

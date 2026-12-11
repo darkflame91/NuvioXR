@@ -1,0 +1,191 @@
+package com.nuvio.tv.xr.probe
+
+import android.content.Context
+import android.view.Surface
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DecoderReuseEvaluation
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import com.nuvio.xr.runtime.XrExternalTexture
+import com.nuvio.xr.runtime.XrImmersiveSession
+import com.nuvio.xr.runtime.XrQuad
+import com.nuvio.xr.runtime.diag.FrameStatsAggregator
+import com.nuvio.xr.runtime.diag.ProbeRecorder
+import com.nuvio.xr.runtime.diag.ProbeStatus
+import com.nuvio.xr.runtime.diag.VideoLatchStats
+import com.nuvio.xr.runtime.math.Pose
+import com.nuvio.xr.runtime.math.Vec3
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+
+/**
+ * Probe b (PROBE-ONLY): a plain Media3 ExoPlayer renders into an external texture (SurfaceTexture →
+ * GL_TEXTURE_EXTERNAL_OES) drawn on a quad. Per item: time to first frame, decoder counters, frames shown per second,
+ * buffers never shown, A/V offset estimate. Items: `url` extra, else 1080p H.264 and 4K HEVC from the test server.
+ * The app's own player integration is P2.6.
+ */
+class ExoTextureProbe(host: ProbeHost) : BaseImmersiveProbe(host, "b", "ExoPlayer → SurfaceTexture → quad") {
+
+    private var player: ExoPlayer? = null
+
+    override suspend fun run(): String {
+        val urls = host.request.url?.let(::listOf) ?: listOf(XrProbes.DEFAULT_1080P_H264, XrProbes.DEFAULT_2160P_HEVC)
+        val seconds = host.request.durationS ?: 18
+        val texture = createTexture() ?: run {
+            recorder.check("external texture", ProbeStatus.FAIL, "texture not created")
+            return "no external texture"
+        }
+        recorder.check("external texture", ProbeStatus.PASS, "id ${texture.id}")
+        val summaries = urls.mapIndexed { index, url -> playItem(index, url, seconds, texture) }
+        session.removeQuad(QUAD_ID)
+        return summaries.joinToString("; ")
+    }
+
+    @androidx.annotation.OptIn(UnstableApi::class)
+    private suspend fun playItem(index: Int, url: String, seconds: Int, texture: XrExternalTexture): String {
+        val name = url.substringAfterLast('/')
+        recorder.event("item", url)
+        val startNs = System.nanoTime()
+        val stats = VideoLatchStats(startNs)
+        val exo = ProbePlayers.create(host.activity, recorder, "item$index")
+        player = exo
+        exo.setVideoFrameMetadataListener { _, releaseTimeNs, _, _ -> stats.onRelease(releaseTimeNs) }
+        exo.addListener(object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    val aspect = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
+                    session.setQuad(videoQuad(texture, aspect))
+                }
+            }
+        })
+        session.setQuad(videoQuad(texture, 16f / 9f))
+        session.frameListener = XrImmersiveSession.FrameListener { frame ->
+            frame.latches.forEach { l ->
+                if (l.textureId == texture.id) stats.onLatch(l.timestampNs, l.arrivalNs, l.latchNs, l.displayNs, l.framesConsumed)
+            }
+        }
+        exo.setVideoSurface(texture.surface)
+        exo.setMediaItem(MediaItem.fromUri(url))
+        exo.repeatMode = Player.REPEAT_MODE_ONE
+        exo.prepare()
+        exo.playWhenReady = true
+        drainFrames()
+        delay(seconds * 1_000L)
+        val frames = FrameStatsAggregator.summarize(drainFrames())
+        val counters = ProbePlayers.counters(exo)
+        val format = exo.videoFormat
+        val error = exo.playerError
+        session.frameListener = null
+        exo.clearVideoSurface(texture.surface)
+        exo.release()
+        player = null
+
+        val s = stats.summary()
+        val contentFps = format?.frameRate?.takeIf { it > 0 }?.toDouble()
+        recorder.metric("item$index", linkedMapOf(
+            "url" to url,
+            "video" to format?.let { "${it.sampleMimeType} ${it.width}x${it.height} ${it.frameRate}fps ${it.codecs ?: ""}".trim() },
+            "contentFps" to contentFps,
+            "decoder" to counters,
+            "texture" to stats.summaryMap(),
+            "xrFrames" to frames,
+            "playerError" to error?.let { "${it.errorCodeName}: ${it.message}" },
+        ))
+        val rendered = (counters["renderedOutputBufferCount"] as? Int) ?: 0
+        val dropped = (counters["droppedBufferCount"] as? Int) ?: 0
+        val ttff = s.firstFrameDisplayMs
+        recorder.check("$name: playing", error == null && rendered > 0,
+            "rendered=$rendered error=${error?.errorCodeName ?: "none"}")
+        recorder.check("$name: first frame < 5 s", ttff != null && ttff < 5_000, "first frame displayed at ${ttff?.let { "%.0f ms".format(it) }}")
+        recorder.check("$name: shown fps ≥ 95% of content", s.shownFps != null && contentFps != null && s.shownFps!! >= 0.95 * contentFps,
+            "shown ${s.shownFps?.let { "%.2f".format(it) }} fps, content $contentFps fps, never shown ${s.buffersNeverShown}")
+        recorder.check("$name: decoder drops ≤ 1%", rendered > 0 && dropped <= rendered / 100,
+            "dropped=$dropped of rendered=$rendered (max consecutive ${counters["maxConsecutiveDroppedBufferCount"]})")
+        val offset = s.avOffsetMs
+        recorder.check("$name: |A/V offset p50| ≤ 45 ms", offset != null && abs(offset.p50) <= 45.0,
+            offset?.let { "p50 %.1f ms (min %.1f, p95 %.1f, max %.1f); timestamp match %.2f".format(it.p50, it.min, it.p95, it.max, s.timestampMatchRatio ?: -1.0) } ?: "no data")
+        recorder.check("$name: XR loop missed frames < 1%", frames != null && frames.missedPercent < 1.0,
+            frames?.let { "%.1f fps, %.2f%% missed".format(it.measuredFps, it.missedPercent) } ?: "no samples")
+        return "$name: ttff ${ttff?.let { "%.0f".format(it) }} ms, shown ${s.shownFps?.let { "%.1f".format(it) }}/${contentFps} fps, " +
+            "dropped $dropped, A/V p50 ${offset?.let { "%.1f".format(it.p50) }} ms"
+    }
+
+    private fun videoQuad(texture: XrExternalTexture, aspect: Float): XrQuad {
+        val width = 2.4f
+        return XrQuad(QUAD_ID, Pose(Vec3(0f, 0f, -2.5f)), width, width / aspect, XrQuad.Content.EXTERNAL_TEXTURE, texture.id)
+    }
+
+    override fun cleanup() {
+        session.frameListener = null
+        player?.release()
+        player = null
+    }
+
+    private companion object {
+        const val QUAD_ID = 10
+    }
+}
+
+/** Plain Media3 ExoPlayer for the probes, with logging into the probe's recorder (PROBE-ONLY). */
+@androidx.annotation.OptIn(UnstableApi::class)
+internal object ProbePlayers {
+
+    fun create(context: Context, recorder: ProbeRecorder, label: String): ExoPlayer {
+        val player = ExoPlayer.Builder(context).build()
+        player.addAnalyticsListener(object : AnalyticsListener {
+            override fun onVideoDecoderInitialized(
+                eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long,
+                initializationDurationMs: Long,
+            ) {
+                recorder.event("$label.decoder", "$decoderName (init ${initializationDurationMs} ms)")
+                recorder.metric("$label.decoderName", decoderName)
+            }
+
+            override fun onVideoInputFormatChanged(
+                eventTime: AnalyticsListener.EventTime, format: androidx.media3.common.Format,
+                decoderReuseEvaluation: DecoderReuseEvaluation?,
+            ) {
+                recorder.event("$label.format", "${format.sampleMimeType} ${format.width}x${format.height} ${format.frameRate}")
+            }
+
+            override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
+                recorder.event("$label.renderedFirstFrame", (output as? Surface)?.let { "surface" } ?: output.javaClass.simpleName)
+            }
+
+            override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
+                recorder.event("$label.droppedFrames", "$droppedFrames in $elapsedMs ms")
+            }
+
+            override fun onPlaybackStateChanged(eventTime: AnalyticsListener.EventTime, state: Int) {
+                recorder.event("$label.state", when (state) {
+                    Player.STATE_IDLE -> "IDLE"; Player.STATE_BUFFERING -> "BUFFERING"
+                    Player.STATE_READY -> "READY"; Player.STATE_ENDED -> "ENDED"; else -> "$state"
+                })
+            }
+
+            override fun onPlayerError(eventTime: AnalyticsListener.EventTime, error: PlaybackException) {
+                recorder.error("$label: ${error.errorCodeName}: ${error.message}")
+            }
+        })
+        return player
+    }
+
+    fun counters(player: ExoPlayer): Map<String, Any?> {
+        val c = player.videoDecoderCounters ?: return emptyMap()
+        c.ensureUpdated()
+        return linkedMapOf(
+            "decoderInitCount" to c.decoderInitCount,
+            "queuedInputBufferCount" to c.queuedInputBufferCount,
+            "renderedOutputBufferCount" to c.renderedOutputBufferCount,
+            "skippedOutputBufferCount" to c.skippedOutputBufferCount,
+            "droppedBufferCount" to c.droppedBufferCount,
+            "droppedInputBufferCount" to c.droppedInputBufferCount,
+            "maxConsecutiveDroppedBufferCount" to c.maxConsecutiveDroppedBufferCount,
+            "droppedToKeyframeCount" to c.droppedToKeyframeCount,
+        )
+    }
+}

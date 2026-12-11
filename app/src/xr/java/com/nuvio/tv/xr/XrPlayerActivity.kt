@@ -2,9 +2,19 @@ package com.nuvio.tv.xr
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import com.nuvio.tv.xr.probe.ExoTextureProbe
+import com.nuvio.tv.xr.probe.HybridSwitchProbe
+import com.nuvio.tv.xr.probe.ImmersiveProbe
+import com.nuvio.tv.xr.probe.MpvTextureProbe
+import com.nuvio.tv.xr.probe.PanelProbe
+import com.nuvio.tv.xr.probe.ProbeHost
+import com.nuvio.tv.xr.probe.SceneProbe
+import com.nuvio.tv.xr.probe.XrProbes
 import com.nuvio.xr.runtime.XrImmersiveSession
 import com.nuvio.xr.runtime.XrLog
 import com.nuvio.xr.runtime.XrSessionState
@@ -14,12 +24,23 @@ import com.nuvio.xr.runtime.XrSessionState
  * Meta Quest / Khronos and the Android XR full-space start mode; runs in its own task so MainActivity (the 2D panel)
  * stays alive behind it.
  *
- * P0.2 skeleton: hosts the minimal session from :xr-runtime (black frames) and finishes when the session ends.
+ * Today: hosts the session from :xr-runtime (black frames) and finishes when the session ends. In debug builds an
+ * extra `probe=<a..e>` (P0.6, see [XrProbes]) runs a feasibility probe in the session and leaves when it is done.
  * Later tasks add the screen rig, video texture, controls panel and the player handoff (ARCHITECTURE.md §2–§4).
  */
 class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
 
     private var session: XrImmersiveSession? = null
+    private var probe: ImmersiveProbe? = null
+    private var probeStarted = false
+    private val createdNs = System.nanoTime()
+    private val handler = Handler(Looper.getMainLooper())
+    private val probeStartTimeout = Runnable {
+        if (!probeStarted) {
+            XrLog.w(COMPONENT, "probe start timeout: session not visible", "state" to session?.state)
+            probe?.onStartTimeout()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,13 +64,28 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
             return
         }
         session = newSession
+        XrProbes.immersiveRequest(intent)?.let { request -> startProbe(newSession, request) }
+    }
+
+    private fun startProbe(session: XrImmersiveSession, request: XrProbes.Request) {
+        val host = ProbeHost(this, session, request, createdNs) { session.requestExit() }
+        probe = when (request.id) {
+            "a" -> SceneProbe(host)
+            "b" -> ExoTextureProbe(host)
+            "c" -> MpvTextureProbe(host)
+            "d" -> PanelProbe(host)
+            "e" -> HybridSwitchProbe.vrLeg(host)
+            else -> null
+        }
+        XrLog.i(COMPONENT, "probe requested", "probe" to request.id, "runId" to request.runId, "url" to request.url)
+        handler.postDelayed(probeStartTimeout, PROBE_START_TIMEOUT_MS)
     }
 
     /** `adb shell am start -n <appId>/com.nuvio.tv.xr.XrPlayerActivity -a com.nuvio.xr.action.EXIT_IMMERSIVE` ends
      *  the session cleanly (singleTask delivers it here); used by tests and, later, by the 2D handoff. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        XrLog.i(COMPONENT, "onNewIntent", "action" to intent.action)
+        XrLog.i(COMPONENT, "onNewIntent", "action" to intent.action, "probe" to intent.getStringExtra(XrProbes.EXTRA_PROBE))
         if (intent.action == ACTION_EXIT_IMMERSIVE) session?.requestExit() ?: finish()
     }
 
@@ -65,15 +101,43 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
 
     override fun onStateChanged(state: XrSessionState) {
         XrLog.d(COMPONENT, "session state", "state" to state)
+        val current = probe ?: return
+        current.onSessionState(state)
+        if (!probeStarted && state.isVisible) {
+            probeStarted = true
+            handler.removeCallbacks(probeStartTimeout)
+            current.start()
+        }
+    }
+
+    override fun onRefreshRateRequested(hz: Float, xrResultCode: Int) {
+        probe?.onRefreshRateRequested(hz, xrResultCode)
+    }
+
+    override fun onRefreshRateChanged(fromHz: Float, toHz: Float) {
+        probe?.onRefreshRateChanged(fromHz, toHz)
+    }
+
+    override fun onPassthroughChanged(requested: Boolean, enabled: Boolean, xrResultCode: Int) {
+        probe?.onPassthroughChanged(requested, enabled, xrResultCode)
+    }
+
+    override fun onInteractionProfileChanged(left: String, right: String) {
+        probe?.onInteractionProfileChanged(left, right)
     }
 
     override fun onSessionEnded(xrResultCode: Int, reason: String) {
         XrLog.i(COMPONENT, "session ended; finishing", "result" to xrResultCode, "reason" to reason)
+        handler.removeCallbacks(probeStartTimeout)
+        probe?.onSessionEnded(xrResultCode, reason)
         if (!isFinishing) finish()
     }
 
     override fun onDestroy() {
         XrLog.i(COMPONENT, "onDestroy", "finishing" to isFinishing)
+        handler.removeCallbacks(probeStartTimeout)
+        probe?.onActivityDestroyed()
+        probe = null
         session?.close()
         session = null
         super.onDestroy()
@@ -83,5 +147,6 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
         /** Intent action that makes a running XrPlayerActivity end its session and finish. */
         const val ACTION_EXIT_IMMERSIVE = "com.nuvio.xr.action.EXIT_IMMERSIVE"
         private const val COMPONENT = "XrPlayerActivity"
+        private const val PROBE_START_TIMEOUT_MS = 20_000L
     }
 }

@@ -1,0 +1,97 @@
+package com.nuvio.tv.xr.probe
+
+import android.app.Activity
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import com.nuvio.tv.BuildConfig
+import com.nuvio.tv.xr.XrPlayerActivity
+import com.nuvio.xr.runtime.XrLog
+
+/**
+ * Registry of the P0.6 feasibility probes (PROBE-ONLY scaffolding; the reusable parts live in :xr-runtime).
+ *
+ * Probes a–e run inside [XrPlayerActivity] (immersive), started with extra `probe=<a..e>`; f and g are separate
+ * activities owned by P0.6f-g, looked up by class name and skipped when absent. [com.nuvio.tv.xr.XrDiagnosticsActivity]
+ * lists all of them and forwards `--es probe <id>` from adb. Results: `xr-diag/probe-<id>-<runId>.json`,
+ * `probe-<id>-latest.json` and the index `probes-latest.json` (XrDiag.writeProbeReport), pulled by
+ * `xr-scripts/device.sh pull-logs`.
+ *
+ * Probes only run in debug builds ([enabled]): XrPlayerActivity is exported, and a probe plays arbitrary URLs.
+ */
+object XrProbes {
+    const val EXTRA_PROBE = "probe"
+    const val EXTRA_URL = "url"
+    const val EXTRA_RUN_ID = "runId"
+    /** Optional override of a probe's main measuring window (seconds). */
+    const val EXTRA_DURATION_S = "durationS"
+
+    /** Local test media server, reached through `adb reverse tcp:8765` (TESTING.md §2–3). */
+    const val MEDIA_BASE = "http://127.0.0.1:8765"
+    const val DEFAULT_1080P_H264 = "$MEDIA_BASE/2d/ref_1080p_h264_sdr_30fps.mp4"
+    const val DEFAULT_2160P_HEVC = "$MEDIA_BASE/2d/ref_2160p_hevc_sdr_30fps.mp4"
+
+    enum class Kind { IMMERSIVE, ACTIVITY }
+
+    data class Info(val id: String, val title: String, val kind: Kind, val className: String)
+
+    private val immersiveClass: String = XrPlayerActivity::class.java.name
+
+    val ALL: List<Info> = listOf(
+        Info("a", "OpenXR loop: test quad, frame timing, refresh rates, passthrough", Kind.IMMERSIVE, immersiveClass),
+        Info("b", "ExoPlayer → SurfaceTexture → quad (1080p H.264, 4K HEVC)", Kind.IMMERSIVE, immersiveClass),
+        Info("c", "mpv → SurfaceTexture → quad (dragons, outcome only)", Kind.IMMERSIVE, immersiveClass),
+        Info("d", "Compose panel via VirtualDisplay + Presentation, ray → MotionEvent", Kind.IMMERSIVE, immersiveClass),
+        Info("e", "Hybrid switch MainActivity ↔ XrPlayerActivity with a live player", Kind.IMMERSIVE, immersiveClass),
+        Info("f", "2D-window controller input events", Kind.ACTIVITY, "com.nuvio.tv.xr.probe.input.XrInputProbeActivity"),
+        Info("g", "Decoder capabilities for 3D", Kind.ACTIVITY, "com.nuvio.tv.xr.probe.decode.XrDecodeProbeActivity"),
+    )
+
+    /** Upstream's debug build type is not debuggable here, so check the build type rather than FLAG_DEBUGGABLE. */
+    val enabled: Boolean get() = BuildConfig.BUILD_TYPE == "debug"
+
+    fun info(id: String?): Info? = ALL.firstOrNull { it.id == id?.trim()?.lowercase() }
+
+    /** True when the probe's activity is part of this build (f/g may not exist yet). */
+    fun isAvailable(context: Context, info: Info): Boolean = runCatching {
+        val cls = Class.forName(info.className)
+        Activity::class.java.isAssignableFrom(cls) &&
+            context.packageManager.getActivityInfo(ComponentName(context, info.className), 0) != null
+    }.getOrDefault(false)
+
+    /** Intent that starts probe [id], or null if unknown/unavailable/disabled. */
+    fun launchIntent(context: Context, id: String, runId: String?, url: String?, durationS: Int?): Intent? {
+        if (!enabled) return null
+        val info = info(id) ?: return null
+        if (!isAvailable(context, info)) {
+            XrLog.w(COMPONENT, "probe activity not in this build; skipped", "probe" to id, "class" to info.className)
+            return null
+        }
+        return Intent().setClassName(context, info.className).apply {
+            putExtra(EXTRA_PROBE, info.id)
+            runId?.let { putExtra(EXTRA_RUN_ID, it) }
+            url?.let { putExtra(EXTRA_URL, it) }
+            durationS?.let { putExtra(EXTRA_DURATION_S, it) }
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    /** Probe requested from an XrPlayerActivity intent (a–e only), or null. */
+    fun immersiveRequest(intent: Intent?): Request? {
+        if (intent == null || !enabled) return null
+        val info = info(intent.getStringExtra(EXTRA_PROBE)) ?: return null
+        if (info.kind != Kind.IMMERSIVE) return null
+        return Request(
+            id = info.id,
+            runId = intent.getStringExtra(EXTRA_RUN_ID)?.takeIf { it.isNotBlank() } ?: newRunId(info.id),
+            url = intent.getStringExtra(EXTRA_URL)?.takeIf { it.isNotBlank() },
+            durationS = intent.getIntExtra(EXTRA_DURATION_S, 0).takeIf { it > 0 },
+        )
+    }
+
+    data class Request(val id: String, val runId: String, val url: String?, val durationS: Int?)
+
+    fun newRunId(id: String): String = "probe-$id-${System.currentTimeMillis()}"
+
+    private const val COMPONENT = "probe"
+}

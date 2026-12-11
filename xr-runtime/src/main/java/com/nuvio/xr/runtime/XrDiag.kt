@@ -5,6 +5,8 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import com.nuvio.xr.runtime.diag.CapabilityReport
 import com.nuvio.xr.runtime.diag.CapabilityReportJson
+import com.nuvio.xr.runtime.diag.ProbeReport
+import com.nuvio.xr.runtime.diag.ProbeReportJson
 import com.nuvio.xr.runtime.diag.RollingFileSink
 import java.io.File
 import java.text.SimpleDateFormat
@@ -22,6 +24,8 @@ import java.util.concurrent.TimeUnit
  *   internal storage if there is none). Times are UTC. Debug-level lines go to the file only in debuggable builds or
  *   when the manifest sets meta-data [VERBOSE_META_DATA] (xr debug builds do; upstream's debug type is not debuggable).
  * - [writeReport] stores capability reports there as `capabilities-<UTC time>.json` plus `capabilities-latest.json`.
+ * - [writeProbeReport] stores feasibility probe results (P0.6) as `probe-<id>-<runId>.json` + `probe-<id>-latest.json`
+ *   and refreshes `probes-latest.json`, the index of the latest result of every probe.
  *
  * Started for every process of the xr flavor by [com.nuvio.xr.runtime.diag.XrDiagInitProvider] (declared in this
  * module's manifest, so no upstream code is involved). Before [init] (and in JVM tests) the file side is a no-op.
@@ -31,6 +35,7 @@ object XrDiag {
     const val DIR_NAME = "xr-diag"
     const val LOG_FILE = "nuvioxr.log"
     const val LATEST_REPORT = "capabilities-latest.json"
+    const val PROBE_INDEX = "probes-latest.json"
     const val VERBOSE_META_DATA = "com.nuvio.xr.diag.VERBOSE"
 
     @Volatile private var appContext: Context? = null
@@ -103,6 +108,40 @@ object XrDiag {
         flush()
         return file
     }
+
+    /**
+     * Writes a probe report as `probe-<id>-<runId or UTC time>.json` and `probe-<id>-latest.json`, then rebuilds
+     * `probes-latest.json` from every `probe-*-latest.json` in the directory (so probes written by other code with the
+     * same naming are indexed too). Blocking I/O: call off the main thread. Returns the run-specific file.
+     */
+    fun writeProbeReport(context: Context, report: ProbeReport): File {
+        val dir = directory(context.applicationContext ?: context)
+        val json = ProbeReportJson.encode(report)
+        val id = safeName(report.probe)
+        val suffix = report.runId?.let(::safeName)?.takeIf { it.isNotEmpty() } ?: timestamp("yyyyMMdd-HHmmss")
+        val file = File(dir, "probe-$id-$suffix.json")
+        writeAtomically(file, json)
+        writeAtomically(File(dir, "probe-$id-latest.json"), json)
+        runCatching { writeProbeIndex(dir) }.onFailure { XrLog.w("diag", "probe index failed", throwable = it) }
+        XrLog.i(
+            "diag", "probe report written", "probe" to report.probe, "status" to report.status,
+            "runId" to report.runId, "path" to file.absolutePath,
+        )
+        flush()
+        return file
+    }
+
+    private fun writeProbeIndex(dir: File) {
+        val latest = dir.listFiles { f -> f.name.startsWith("probe-") && f.name.endsWith("-latest.json") }
+            .orEmpty()
+            .mapNotNull { f -> ProbeReportJson.parseOrNull(f.readText(Charsets.UTF_8))?.let { f.name to it } }
+            .toMap()
+        val index = ProbeReportJson.index(timestamp("yyyy-MM-dd'T'HH:mm:ss'Z'"), latest)
+        writeAtomically(File(dir, PROBE_INDEX), ProbeReportJson.encodeIndex(index))
+    }
+
+    /** File-name-safe version of an id: anything but letters, digits, '.', '_' and '-' becomes '_'. */
+    fun safeName(text: String): String = text.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80)
 
     /** UTC time in [pattern], e.g. for report names. */
     fun timestamp(pattern: String, millis: Long = System.currentTimeMillis()): String =

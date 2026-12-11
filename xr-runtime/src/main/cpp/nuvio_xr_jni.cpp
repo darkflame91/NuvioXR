@@ -48,12 +48,34 @@ public:
         if (ClearPending(env, "onNativeStateChanged")) onStateChanged_ = nullptr;
         onSessionEnded_ = env->GetMethodID(cls, "onNativeSessionEnded", "(ILjava/lang/String;)V");
         if (ClearPending(env, "onNativeSessionEnded")) onSessionEnded_ = nullptr;
+        // P0.6 callbacks (optional: a missing one is skipped).
+        onFrame_ = env->GetMethodID(cls, "onNativeFrame", "(JJJI[F)V");
+        if (ClearPending(env, "onNativeFrame")) onFrame_ = nullptr;
+        onTextureCreated_ = env->GetMethodID(cls, "onNativeTextureCreated", "(II)V");
+        if (ClearPending(env, "onNativeTextureCreated")) onTextureCreated_ = nullptr;
+        onRateRequested_ = env->GetMethodID(cls, "onNativeRefreshRateRequested", "(FI)V");
+        if (ClearPending(env, "onNativeRefreshRateRequested")) onRateRequested_ = nullptr;
+        onRateChanged_ = env->GetMethodID(cls, "onNativeRefreshRateChanged", "(FF)V");
+        if (ClearPending(env, "onNativeRefreshRateChanged")) onRateChanged_ = nullptr;
+        onPassthrough_ = env->GetMethodID(cls, "onNativePassthroughChanged", "(ZZI)V");
+        if (ClearPending(env, "onNativePassthroughChanged")) onPassthrough_ = nullptr;
+        onProfiles_ = env->GetMethodID(cls, "onNativeInteractionProfileChanged",
+                                       "(Ljava/lang/String;Ljava/lang/String;)V");
+        if (ClearPending(env, "onNativeInteractionProfileChanged")) onProfiles_ = nullptr;
         env->DeleteLocalRef(cls);
+        jfloatArray input = env->NewFloatArray(kInputFloats);
+        if (input != nullptr) {
+            input_ = static_cast<jfloatArray>(env->NewGlobalRef(input));
+            env->DeleteLocalRef(input);
+        }
+        ClearPending(env, "input array");
     }
 
     void Release(JNIEnv* env) {
         if (target_ != nullptr) env->DeleteGlobalRef(target_);
         target_ = nullptr;
+        if (input_ != nullptr) env->DeleteGlobalRef(input_);
+        input_ = nullptr;
     }
 
     bool valid() const { return target_ != nullptr && onStateChanged_ != nullptr && onSessionEnded_ != nullptr; }
@@ -71,6 +93,74 @@ public:
         jstring jReason = env->NewStringUTF(reason != nullptr ? reason : "");
         env->CallVoidMethod(target_, onSessionEnded_, static_cast<jint>(result), jReason);
         env->DeleteLocalRef(jReason);
+        ClearException(env);
+    }
+
+    // Input layout per hand (kHandFloats): active, poseValid, px, py, pz, qx, qy, qz, qw, trigger.
+    // Mirrored by com.nuvio.xr.runtime.input.ControllerFrame.
+    void OnFrame(const nuvioxr::FrameInfo& frame) override {
+        JNIEnv* env = Env();
+        if (env == nullptr || onFrame_ == nullptr || input_ == nullptr) return;
+        float values[kInputFloats];
+        for (int hand = 0; hand < nuvioxr::ControllerInput::kHands; ++hand) {
+            const nuvioxr::HandState& h = frame.hands[hand];
+            float* v = values + hand * kHandFloats;
+            v[0] = h.active ? 1.0f : 0.0f;
+            v[1] = h.poseValid ? 1.0f : 0.0f;
+            v[2] = h.aim.position.x;
+            v[3] = h.aim.position.y;
+            v[4] = h.aim.position.z;
+            v[5] = h.aim.orientation.x;
+            v[6] = h.aim.orientation.y;
+            v[7] = h.aim.orientation.z;
+            v[8] = h.aim.orientation.w;
+            v[9] = h.trigger;
+        }
+        env->SetFloatArrayRegion(input_, 0, kInputFloats, values);
+        const jint flags = (frame.shouldRender ? 1 : 0) | (frame.focused ? 2 : 0);
+        env->CallVoidMethod(target_, onFrame_, static_cast<jlong>(frame.frameIndex),
+                            static_cast<jlong>(frame.predictedDisplayMonotonicNs),
+                            static_cast<jlong>(frame.displayPeriodNs), flags, input_);
+        ClearException(env);
+    }
+
+    void OnExternalTextureCreated(int32_t id, uint32_t glName) override {
+        JNIEnv* env = Env();
+        if (env == nullptr || onTextureCreated_ == nullptr) return;
+        env->CallVoidMethod(target_, onTextureCreated_, static_cast<jint>(id), static_cast<jint>(glName));
+        ClearException(env);
+    }
+
+    void OnRefreshRateRequested(float hz, XrResult result) override {
+        JNIEnv* env = Env();
+        if (env == nullptr || onRateRequested_ == nullptr) return;
+        env->CallVoidMethod(target_, onRateRequested_, static_cast<jfloat>(hz), static_cast<jint>(result));
+        ClearException(env);
+    }
+
+    void OnRefreshRateChanged(float fromHz, float toHz) override {
+        JNIEnv* env = Env();
+        if (env == nullptr || onRateChanged_ == nullptr) return;
+        env->CallVoidMethod(target_, onRateChanged_, static_cast<jfloat>(fromHz), static_cast<jfloat>(toHz));
+        ClearException(env);
+    }
+
+    void OnPassthroughChanged(bool requested, bool enabled, XrResult result) override {
+        JNIEnv* env = Env();
+        if (env == nullptr || onPassthrough_ == nullptr) return;
+        env->CallVoidMethod(target_, onPassthrough_, static_cast<jboolean>(requested), static_cast<jboolean>(enabled),
+                            static_cast<jint>(result));
+        ClearException(env);
+    }
+
+    void OnInteractionProfileChanged(const std::string& left, const std::string& right) override {
+        JNIEnv* env = Env();
+        if (env == nullptr || onProfiles_ == nullptr) return;
+        jstring jLeft = env->NewStringUTF(left.c_str());
+        jstring jRight = env->NewStringUTF(right.c_str());
+        env->CallVoidMethod(target_, onProfiles_, jLeft, jRight);
+        env->DeleteLocalRef(jLeft);
+        env->DeleteLocalRef(jRight);
         ClearException(env);
     }
 
@@ -94,9 +184,19 @@ private:
         }
     }
 
+    static constexpr int kHandFloats = 10;
+    static constexpr int kInputFloats = kHandFloats * nuvioxr::ControllerInput::kHands;
+
     jobject target_ = nullptr;
+    jfloatArray input_ = nullptr;
     jmethodID onStateChanged_ = nullptr;
     jmethodID onSessionEnded_ = nullptr;
+    jmethodID onFrame_ = nullptr;
+    jmethodID onTextureCreated_ = nullptr;
+    jmethodID onRateRequested_ = nullptr;
+    jmethodID onRateChanged_ = nullptr;
+    jmethodID onPassthrough_ = nullptr;
+    jmethodID onProfiles_ = nullptr;
 };
 
 struct NativeSession {
@@ -190,6 +290,103 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeDestroySession(J
     session->callbacks->Release(env);
     env->DeleteGlobalRef(session->activity);
     delete session;
+}
+
+// --- P0.6: scene, external textures, refresh rate, passthrough, frame timing ---
+
+// params: px, py, pz, qx, qy, qz, qw, width, height, r, g, b, a (13 floats).
+JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetQuad(JNIEnv* env, jclass, jlong handle, jint id,
+                                                                        jint content, jint textureId, jint zOrder,
+                                                                        jboolean visible, jfloatArray params) {
+    NativeSession* session = FromHandle(handle);
+    if (session == nullptr || params == nullptr || env->GetArrayLength(params) < 13) return;
+    float p[13];
+    env->GetFloatArrayRegion(params, 0, 13, p);
+    nuvioxr::QuadDesc quad;
+    quad.id = id;
+    quad.pose.position = {p[0], p[1], p[2]};
+    quad.pose.orientation = {p[3], p[4], p[5], p[6]};
+    quad.width = p[7];
+    quad.height = p[8];
+    quad.color[0] = p[9];
+    quad.color[1] = p[10];
+    quad.color[2] = p[11];
+    quad.color[3] = p[12];
+    quad.content = static_cast<nuvioxr::QuadContent>(content);
+    quad.textureId = textureId;
+    quad.zOrder = zOrder;
+    quad.visible = visible == JNI_TRUE;
+    session->runner->scene().SetQuad(quad);
+}
+
+JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeRemoveQuad(JNIEnv*, jclass, jlong handle, jint id) {
+    NativeSession* session = FromHandle(handle);
+    if (session != nullptr) session->runner->scene().RemoveQuad(id);
+}
+
+JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeCreateExternalTexture(JNIEnv*, jclass, jlong handle,
+                                                                                      jint id) {
+    NativeSession* session = FromHandle(handle);
+    if (session != nullptr) session->runner->CreateExternalTexture(id);
+}
+
+// Render thread only (inside onNativeFrame / onNativeTextureCreated).
+JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetExternalTextureFrame(JNIEnv* env, jclass,
+                                                                                        jlong handle, jint id,
+                                                                                        jfloatArray transform,
+                                                                                        jlong timestampNs) {
+    NativeSession* session = FromHandle(handle);
+    if (session == nullptr || transform == nullptr || env->GetArrayLength(transform) < 16) return;
+    float m[16];
+    env->GetFloatArrayRegion(transform, 0, 16, m);
+    session->runner->SetExternalTextureFrame(id, m, timestampNs);
+}
+
+JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeRequestRefreshRate(JNIEnv*, jclass, jlong handle,
+                                                                                   jfloat hz) {
+    NativeSession* session = FromHandle(handle);
+    if (session != nullptr) session->runner->RequestRefreshRate(hz);
+}
+
+JNIEXPORT jfloatArray JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeGetRefreshRates(JNIEnv* env, jclass,
+                                                                                       jlong handle) {
+    NativeSession* session = FromHandle(handle);
+    std::vector<float> rates;
+    if (session != nullptr) rates = session->runner->RefreshRates();
+    jfloatArray out = env->NewFloatArray(static_cast<jsize>(rates.size()));
+    if (out != nullptr && !rates.empty()) env->SetFloatArrayRegion(out, 0, static_cast<jsize>(rates.size()), rates.data());
+    return out;
+}
+
+JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetPassthrough(JNIEnv*, jclass, jlong handle,
+                                                                               jboolean enabled) {
+    NativeSession* session = FromHandle(handle);
+    if (session != nullptr) session->runner->SetPassthrough(enabled == JNI_TRUE);
+}
+
+JNIEXPORT jint JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeGetFeatures(JNIEnv*, jclass, jlong handle) {
+    NativeSession* session = FromHandle(handle);
+    return session != nullptr ? session->runner->Features() : 0;
+}
+
+// 5 longs per sample: displayTimeNs, periodNs, cpuNs, waitNs, layers.
+JNIEXPORT jlongArray JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeDrainFrameSamples(JNIEnv* env, jclass,
+                                                                                        jlong handle) {
+    NativeSession* session = FromHandle(handle);
+    std::vector<nuvioxr::FrameSample> samples;
+    if (session != nullptr) samples = session->runner->DrainFrameSamples();
+    std::vector<jlong> flat;
+    flat.reserve(samples.size() * 5);
+    for (const auto& s : samples) {
+        flat.push_back(s.displayTimeNs);
+        flat.push_back(s.periodNs);
+        flat.push_back(s.cpuNs);
+        flat.push_back(s.waitNs);
+        flat.push_back(s.layers);
+    }
+    jlongArray out = env->NewLongArray(static_cast<jsize>(flat.size()));
+    if (out != nullptr && !flat.empty()) env->SetLongArrayRegion(out, 0, static_cast<jsize>(flat.size()), flat.data());
+    return out;
 }
 
 }  // extern "C"
