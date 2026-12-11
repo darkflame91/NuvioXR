@@ -121,6 +121,34 @@
             </intent-filter>
         </activity>
 
+        <!-- Feasibility probes f (2D input) and g (decoder throughput), P0.6: 2D panels that write
+             xr-diag/probe-f|g-<runId>.json. Not exported in release; src/xrDebug exports them for adb
+             (xr-scripts/device.sh probe f|g). -->
+        <activity
+            android:name="com.nuvio.tv.xr.probe.input.XrInputProbeActivity"
+            android:exported="false"
+            android:label="NuvioXR input probe"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.Material.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="com.oculus.intent.category.2D" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name="com.nuvio.tv.xr.probe.decode.XrDecodeProbeActivity"
+            android:exported="false"
+            android:label="NuvioXR decode probe"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.Material.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="com.oculus.intent.category.2D" />
+            </intent-filter>
+        </activity>
+
         <!-- Launcher-icon aliases: keep the components (AppIconManager enables/disables them and queries their
              state, so removing them would crash), drop LEANBACK_LAUNCHER and keep a plain MAIN/LAUNCHER filter,
              tagged as a Meta Quest 2D panel (com.oculus.intent.category.2D).

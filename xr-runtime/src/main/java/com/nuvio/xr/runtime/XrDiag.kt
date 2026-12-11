@@ -25,7 +25,8 @@ import java.util.concurrent.TimeUnit
  *   when the manifest sets meta-data [VERBOSE_META_DATA] (xr debug builds do; upstream's debug type is not debuggable).
  * - [writeReport] stores capability reports there as `capabilities-<UTC time>.json` plus `capabilities-latest.json`.
  * - [writeProbeReport] stores feasibility probe results (P0.6) as `probe-<id>-<runId>.json` + `probe-<id>-latest.json`
- *   and refreshes `probes-latest.json`, the index of the latest result of every probe.
+ *   and refreshes `probes-latest.json`, the index of the latest result of every probe. Probes with a richer own format
+ *   (f, g) write it next to that as `probe-<id>-<runId>.detail.json` via [writeAtomically].
  *
  * Started for every process of the xr flavor by [com.nuvio.xr.runtime.diag.XrDiagInitProvider] (declared in this
  * module's manifest, so no upstream code is involved). Before [init] (and in JVM tests) the file side is a no-op.
@@ -147,7 +148,11 @@ object XrDiag {
     fun timestamp(pattern: String, millis: Long = System.currentTimeMillis()): String =
         SimpleDateFormat(pattern, Locale.ROOT).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(millis))
 
-    internal fun writeAtomically(target: File, text: String) {
+    /**
+     * Writes [text] to [target] via `<name>.tmp` + rename, so a reader (e.g. `adb shell` polling) never sees half a
+     * file. Blocking I/O. Also used by probes f/g for their detail files.
+     */
+    fun writeAtomically(target: File, text: String) {
         val tmp = File(target.parentFile, target.name + ".tmp")
         tmp.writeText(text, Charsets.UTF_8)
         if (!tmp.renameTo(target)) {

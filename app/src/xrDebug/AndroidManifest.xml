@@ -27,6 +27,17 @@
             android:exported="true"
             tools:replace="android:exported" />
 
+        <!-- Probes f and g (declared in src/xr, exported="false" there): exported in debug builds only, for
+             `adb shell am start` / xr-scripts/device.sh probe f|g. -->
+        <activity
+            android:name="com.nuvio.tv.xr.probe.input.XrInputProbeActivity"
+            android:exported="true"
+            tools:replace="android:exported" />
+        <activity
+            android:name="com.nuvio.tv.xr.probe.decode.XrDecodeProbeActivity"
+            android:exported="true"
+            tools:replace="android:exported" />
+
         <!-- Test library: second launcher icon in the headset, also reachable via adb. -->
         <activity
             android:name="com.nuvio.tv.xr.debug.XrTestLibraryActivity"

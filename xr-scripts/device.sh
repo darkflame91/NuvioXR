@@ -13,6 +13,8 @@ REPORTS_ROOT="${XR_REPORTS_DIR:-$HOME/NuvioXR-reports}"
 LAUNCH_ACTIVITY="com.nuvio.tv.xr.debug.XrTestLaunchActivity"
 LIBRARY_ACTIVITY="com.nuvio.tv.xr.debug.XrTestLibraryActivity"
 DIAG_ACTIVITY="com.nuvio.tv.xr.XrDiagnosticsActivity" # P0.3; exported only in debug builds (src/xrDebug manifest)
+INPUT_PROBE_ACTIVITY="com.nuvio.tv.xr.probe.input.XrInputProbeActivity"    # P0.6f; exported only in debug builds
+DECODE_PROBE_ACTIVITY="com.nuvio.tv.xr.probe.decode.XrDecodeProbeActivity" # P0.6g; exported only in debug builds
 
 ADB="${ADB:-}"
 if [[ -z "$ADB" ]]; then
@@ -267,6 +269,109 @@ cmd_pull_logs() {
   echo "$dir"
 }
 
+# Prints a short summary of a probe result file ($1, schema nuvioxr.probe) for probe id $2. f and g: also the tables
+# from their detail file ($3, probe-<id>-<runId>.detail.json) when it exists.
+probe_summary() {
+  python3 -I -c '
+import json, os, sys
+path, pid, detail = sys.argv[1], sys.argv[2], sys.argv[3]
+r = json.load(open(path))
+if pid in ("f", "g"):
+    print("probe %s: %s - %s" % (pid, r.get("status"), r.get("summary")))
+    for n in r.get("needsUser", []):
+        print("  needs user: " + n)
+    if not (detail and os.path.isfile(detail)):
+        print("  (no detail file %s)" % detail)
+        sys.exit(0)
+    r = json.load(open(detail))
+if pid == "g":
+    print("probe g: state=%s device=%s %s" % (r.get("state"), r.get("device", {}).get("model"), r.get("device", {}).get("socModel", "")))
+    fmt = "%-24s %-28s %8s %8s %6s %-9s %8s %6s %-9s"
+    print(fmt % ("item", "codec", "unpaced", "paced", "drop", "verdict", "2x", "drop", "2x verd."))
+    for s in r.get("summary", []):
+        v = lambda k: "-" if s.get(k) is None else str(s.get(k))
+        print(fmt % (s["id"][:24], v("codec")[:28], v("unpacedFps"), v("pacedFps"), v("pacedDropped"), v("verdict"),
+                     v("paced2xFps") if "paced2xFps" in s else "", v("paced2xDropped") if "paced2xFps" in s else "",
+                     v("doubleRateVerdict") if "doubleRateVerdict" in s else ""))
+        for e in s.get("errors", []):
+            print("    error: " + e[:160])
+elif pid == "f":
+    print("probe f: %s events (reason %s)" % (r.get("eventCount"), r.get("saveReason")))
+    for step, sigs in r.get("summary", {}).get("byStep", {}).items():
+        print("  [%s]" % step)
+        for sig, n in list(sigs.items())[:12]:
+            print("    %4d  %s" % (n, sig))
+else:
+    print(json.dumps(r, indent=1)[:3000])
+' "$1" "$2" "${3:-}"
+}
+
+# Feasibility probes (P0.6). a-e run inside XrDiagnosticsActivity (extra probe=<id>); f (2D input) and g (decoder
+# throughput) are their own activities. Each writes the nuvioxr.probe summary xr-diag/probe-<id>-<runId>.json (f on every
+# Save, g only at the end; their full results go to probe-<id>-<runId>.detail.json first); this waits for the summary,
+# then pulls xr-diag/ + logcat into the reports dir and prints a summary (f/g: from the detail file).
+cmd_probe() {
+  local id="${1:-}"
+  [[ "$id" =~ ^[a-g]$ ]] || die "usage: device.sh probe <a|b|c|d|e|f|g> [--url URL] [--only IDS] [--timeout S] [--keep-cache]"
+  shift
+  local url="" only="" timeout="" keep_cache=false
+  while (($#)); do
+    case "$1" in
+      --url) url="${2:?--url needs a value}"; shift 2 ;;
+      --only) only="${2:?--only needs item ids}"; shift 2 ;;
+      --timeout) timeout="${2:?--timeout needs seconds}"; shift 2 ;;
+      --keep-cache) keep_cache=true; shift ;;
+      *) die "probe: unknown option $1 (use --url URL, --only IDS (g), --timeout SECONDS, --keep-cache (g))" ;;
+    esac
+  done
+  [[ -z "$timeout" || "$timeout" =~ ^[0-9]+$ ]] || die "probe: --timeout must be a number of seconds"
+  local activity
+  case "$id" in
+    f) activity="$INPUT_PROBE_ACTIVITY"; timeout="${timeout:-600}" ;;
+    g) activity="$DECODE_PROBE_ACTIVITY"; timeout="${timeout:-900}" ;;
+    *) activity="$DIAG_ACTIVITY"; timeout="${timeout:-300}" ;;
+  esac
+  select_device
+  if ! a shell dumpsys package "$PKG" 2>/dev/null | tr -d '\r' | grep -q "$activity"; then
+    die "probe $id: $activity not in $PKG (install a current xr debug build: device.sh install)"
+  fi
+  local run_id; run_id="$(date +%Y%m%d-%H%M%S)-$$"
+  local remote="/sdcard/Android/data/$PKG/files/xr-diag/probe-$id-$run_id.json"
+  local cmd="am start -n $PKG/$activity --es probe $id --es runId $run_id"
+  [[ -n "$url" ]] && cmd+=" --es url $(shq "$url")"
+  [[ -n "$only" ]] && cmd+=" --es only $(shq "$only")"
+  [[ "$keep_cache" == true ]] && cmd+=" --ez keepCache true"
+  if [[ "$id" == g || -n "$url" ]]; then
+    ensure_reverse
+    server_up || info "warning: the test media server is not running (xr-scripts/device.sh serve); its items will be skipped"
+  fi
+  a shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+  a shell "$cmd" >/dev/null
+  echo "probe $id: started $activity (runId $run_id); waiting up to ${timeout}s for $remote"
+  [[ "$id" == f ]] && echo "probe f: in the headset, follow the on-screen steps (Next step), then press Save or Save & exit"
+  local waited=0 ready=""
+  while :; do
+    ready="$(a shell "[ -s $remote ] && echo yes" 2>/dev/null | tr -d '\r' || true)"
+    [[ "$ready" == yes ]] && break
+    if ((waited >= timeout)); then
+      local dir; dir="$(new_report_dir)"
+      pull_diag_into "$dir"
+      die "probe $id: no finished result after ${timeout}s (headset asleep/off-head or a system dialog blocking launches? see TESTING.md section 3). Logs: $dir"
+    fi
+    sleep 5
+    waited=$((waited + 5))
+    ((waited % 60 == 0)) && info "probe $id: still waiting (${waited}s)"
+  done
+  local dir; dir="$(new_report_dir)"
+  pull_diag_into "$dir"
+  local report="$dir/xr-diag/probe-$id-$run_id.json"
+  if [[ -s "$report" ]]; then
+    probe_summary "$report" "$id" "$dir/xr-diag/probe-$id-$run_id.detail.json" | tee "$dir/summary-probe-$id.txt" || true
+  fi
+  echo "probe $id: report $report"
+  echo "$dir"
+}
+
 cmd_screenshot() {
   select_device
   local dir; dir="$(new_report_dir)"
@@ -306,6 +411,12 @@ NuvioXR device helper (package $PKG)
   diag [--no-session] [--timeout S]
                                 run XrDiagnosticsActivity (debug builds), wait for its capability report, pull xr-diag/ +
                                 logcat to $REPORTS_ROOT/<timestamp>/ and print a summary; --no-session skips the OpenXR session probe
+  probe <a-g> [--url URL] [--only IDS] [--timeout S] [--keep-cache]
+                                run a feasibility probe (P0.6): a-e via XrDiagnosticsActivity (--es probe <id>), f = 2D input probe
+                                (needs a person in the headset; waits until Save), g = decoder throughput (unattended, ~6 min;
+                                needs serve + connect; --only filters item ids, --url probes one file); waits for
+                                xr-diag/probe-<id>-<runId>.json (f/g: details in .detail.json), pulls xr-diag/ + logcat to
+                                $REPORTS_ROOT/<timestamp>/, prints a summary
   pull-logs                     pull xr-diag/ (rolling log nuvioxr.log*, capability reports) + a logcat dump to $REPORTS_ROOT/<timestamp>/
   screenshot                    save a screenshot into the reports dir
   logcat [-d] [-c]              filtered logcat tail (NuvioXR, ExoPlayer, the app); -d dumps the buffer and exits; -c clears the buffer and exits
@@ -324,6 +435,7 @@ main() {
     play) cmd_play "$@" ;;
     library) cmd_library "$@" ;;
     diag) cmd_diag "$@" ;;
+    probe) cmd_probe "$@" ;;
     pull-logs) cmd_pull_logs "$@" ;;
     screenshot) cmd_screenshot "$@" ;;
     logcat) cmd_logcat "$@" ;;
