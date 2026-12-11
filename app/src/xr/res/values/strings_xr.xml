@@ -5,4 +5,7 @@
     <string name="xr_app_name" translatable="false">NuvioXR</string>
     <!-- Default-locale in-app name, overridden the same way upstream's src/debug/res does. -->
     <string name="app_name">NuvioXR</string>
+    <!-- Labels of the XR-only activities (src/xr/AndroidManifest.xml); developer-facing, not translated. -->
+    <string name="xr_player_activity_label" translatable="false">NuvioXR Immersive</string>
+    <string name="xr_diagnostics_activity_label" translatable="false">NuvioXR Diagnostics</string>
 </resources>

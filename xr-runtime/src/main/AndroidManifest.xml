@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Manifest entries for headsets live in the app's xr manifest (app/src/xr/AndroidManifest.xml). The OpenXR loader AAR
+     contributes the OPENXR permissions and the runtime-broker <queries>. -->
+<manifest />

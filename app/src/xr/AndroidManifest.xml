@@ -9,12 +9,112 @@
         android:name="android.permission.REQUEST_INSTALL_PACKAGES"
         tools:node="remove" />
 
+    <!-- ===== Headset declarations (P0.2). Sources and trade-offs: notes:RESEARCH "Manifest requirements".
+         Every feature is required="false" so the APK still installs on phones, TVs and emulators.
+         The OpenXR loader AAR (via :xr-runtime) adds the org.khronos.openxr.permission.OPENXR / OPENXR_SYSTEM
+         permissions and the runtime-broker <queries> (providers + OpenXRRuntimeService/OpenXRApiLayerService). -->
+
+    <!-- Meta Quest: 6DoF head tracking. required="false" = panel/hybrid app that also runs without it (Meta store
+         rules: VR-only apps use true; panel apps omit it or use false). -->
+    <uses-feature
+        android:name="android.hardware.vr.headtracking"
+        android:required="false"
+        android:version="1" />
+    <!-- Meta Quest: hand tracking supported (optional). Without it Horizon OS blocks launching the immersive
+         activity with a "controllers required" dialog whenever the controllers are asleep (seen on Quest 2). -->
+    <uses-feature
+        android:name="oculus.software.handtracking"
+        android:required="false" />
+    <uses-permission android:name="com.oculus.permission.HAND_TRACKING" />
+    <!-- Android XR (Galaxy XR): OpenXR API; version = minimum OpenXR version we need (1.0). -->
+    <uses-feature
+        android:name="android.software.xr.api.openxr"
+        android:required="false"
+        android:version="0x00010000" />
+
     <application
         android:label="@string/xr_app_name"
         tools:replace="android:label">
 
+        <!-- Meta Quest: headsets this build targets. -->
+        <meta-data
+            android:name="com.oculus.supportedDevices"
+            android:value="quest2|questpro|quest3|quest3s" />
+        <!-- Meta Quest: hands are a valid input (pinch/system gestures), so the app may start without controllers. -->
+        <meta-data
+            android:name="com.oculus.handtracking.version"
+            android:value="V2.0" />
+        <!-- Meta Quest: the immersive activity keeps running (input focus lost) while the system menu is open. -->
+        <meta-data
+            android:name="com.oculus.vr.focusaware"
+            android:value="true" />
+        <!-- Android XR: the OpenXR runtime library must be declared or it fails to load (ignored elsewhere). -->
+        <uses-native-library
+            android:name="libopenxr.google.so"
+            android:required="false" />
+        <!-- Android XR: every activity starts in Home Space (2D panels) unless it overrides this; only
+             XrPlayerActivity does (Full Space, unmanaged = OpenXR). -->
+        <property
+            android:name="android.window.PROPERTY_XR_ACTIVITY_START_MODE"
+            android:value="XR_ACTIVITY_START_MODE_HOME_SPACE" />
+        <!-- Pico: no application-level pvr.app.type=vr. It marks the whole app as VR, so MainActivity would no
+             longer open as a 2D window. Pico OS 5.9+ supports the Khronos loader (see RESEARCH.md). -->
+
+        <!-- MainActivity stays a 2D panel. Meta hybrid apps tag every activity as panel (2D) or immersive (VR). -->
+        <activity android:name=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="com.oculus.intent.category.2D" />
+            </intent-filter>
+        </activity>
+
+        <!-- Immersive OpenXR activity. Own task (taskAffinity + singleTask) so the 2D panel task (MainActivity, player)
+             stays alive behind it; same process so the player can be handed over in memory (ARCHITECTURE.md §2).
+             MAIN + DEFAULT without LAUNCHER: no own launcher icon; started by the app (or adb) with an explicit
+             intent. Excluded from recents: it is only meaningful when entered from the 2D app. -->
+        <activity
+            android:name="com.nuvio.tv.xr.XrPlayerActivity"
+            android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/xr_player_activity_label"
+            android:launchMode="singleTask"
+            android:resizeableActivity="false"
+            android:screenOrientation="landscape"
+            android:taskAffinity="${applicationId}.xr.immersive"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            tools:ignore="DiscouragedApi,LockedOrientationActivity">
+            <!-- Android XR: launch this activity in unmanaged Full Space (it renders with OpenXR). -->
+            <property
+                android:name="android.window.PROPERTY_XR_ACTIVITY_START_MODE"
+                android:value="XR_ACTIVITY_START_MODE_FULL_SPACE_UNMANAGED" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <!-- Meta Quest: immersive activity. -->
+                <category android:name="com.oculus.intent.category.VR" />
+                <!-- Khronos OpenXR standard immersive category (Pico, Android XR and other conformant runtimes). -->
+                <category android:name="org.khronos.openxr.intent.category.IMMERSIVE_HMD" />
+            </intent-filter>
+        </activity>
+
+        <!-- Diagnostics (P0.3 fills it): a normal 2D panel, exported so adb can start it. -->
+        <activity
+            android:name="com.nuvio.tv.xr.XrDiagnosticsActivity"
+            android:exported="true"
+            android:label="@string/xr_diagnostics_activity_label"
+            android:theme="@android:style/Theme.Material.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="com.oculus.intent.category.2D" />
+            </intent-filter>
+        </activity>
+
         <!-- Launcher-icon aliases: keep the components (AppIconManager enables/disables them and queries their
-             state, so removing them would crash), drop LEANBACK_LAUNCHER and keep a plain MAIN/LAUNCHER filter.
+             state, so removing them would crash), drop LEANBACK_LAUNCHER and keep a plain MAIN/LAUNCHER filter,
+             tagged as a Meta Quest 2D panel (com.oculus.intent.category.2D).
              Only AppIconDefault is enabled by default, so the headset shows a single launcher icon. -->
         <activity
             android:name=".launcher.AppIconDefault"
@@ -24,6 +124,7 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="com.oculus.intent.category.2D" />
             </intent-filter>
         </activity>
         <activity
@@ -34,6 +135,7 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="com.oculus.intent.category.2D" />
             </intent-filter>
         </activity>
         <activity
@@ -44,6 +146,7 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="com.oculus.intent.category.2D" />
             </intent-filter>
         </activity>
         <activity
@@ -54,6 +157,7 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="com.oculus.intent.category.2D" />
             </intent-filter>
         </activity>
         <activity
@@ -64,6 +168,7 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="com.oculus.intent.category.2D" />
             </intent-filter>
         </activity>
         <activity
@@ -74,6 +179,7 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="com.oculus.intent.category.2D" />
             </intent-filter>
         </activity>
     </application>

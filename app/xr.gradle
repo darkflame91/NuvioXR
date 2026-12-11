@@ -80,6 +80,11 @@ def xrUnitTestSources = tasks.register("xrFilterFullTestSources", XrFilteredSour
     if (testFull != null && testXr != null) testXr.extendsFrom(testFull)
 }
 
+// The OpenXR runtime module (and with it the Khronos loader, libopenxr_loader.so) only ships in xr builds.
+dependencies {
+    xrImplementation project(":xr-runtime")
+}
+
 androidComponents {
     onVariants(selector().withFlavor(new kotlin.Pair("distribution", xrFlavor))) { variant ->
         variant.sources.java.addGeneratedSourceDirectory(xrMainSources) { it.outputDirectory }
