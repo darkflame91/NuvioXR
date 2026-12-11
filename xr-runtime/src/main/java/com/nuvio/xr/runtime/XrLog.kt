@@ -5,25 +5,34 @@ import android.util.Log
 /**
  * Structured logging for NuvioXR. Every line uses logcat tag [TAG] (`NuvioXR`, shared with the native code) and the
  * form `[component] message key=value ...`, so `adb logcat -s NuvioXR` shows the whole XR story in order.
- * P0.3 adds the rolling file sink (`xr-diag/`) behind the same calls.
+ * Every line also goes to the rolling file `xr-diag/nuvioxr.log` once [XrDiag] is initialized (debug lines only in
+ * debuggable builds). Native code logs to logcat only (same tag).
  */
 object XrLog {
     const val TAG = "NuvioXR"
 
     fun d(component: String, message: String, vararg fields: Pair<String, Any?>) {
-        Log.d(TAG, format(component, message, fields))
+        val line = format(component, message, fields)
+        Log.d(TAG, line)
+        XrDiag.append('D', line, null)
     }
 
     fun i(component: String, message: String, vararg fields: Pair<String, Any?>) {
-        Log.i(TAG, format(component, message, fields))
+        val line = format(component, message, fields)
+        Log.i(TAG, line)
+        XrDiag.append('I', line, null)
     }
 
     fun w(component: String, message: String, vararg fields: Pair<String, Any?>, throwable: Throwable? = null) {
-        Log.w(TAG, format(component, message, fields), throwable)
+        val line = format(component, message, fields)
+        Log.w(TAG, line, throwable)
+        XrDiag.append('W', line, throwable)
     }
 
     fun e(component: String, message: String, vararg fields: Pair<String, Any?>, throwable: Throwable? = null) {
-        Log.e(TAG, format(component, message, fields), throwable)
+        val line = format(component, message, fields)
+        Log.e(TAG, line, throwable)
+        XrDiag.append('E', line, throwable)
     }
 
     /** `[component] message k1=v1 k2=v2`; values containing spaces are quoted. */

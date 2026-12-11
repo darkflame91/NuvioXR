@@ -34,13 +34,18 @@ class XrImmersiveSession(private val listener: Listener) {
         check(Looper.myLooper() == Looper.getMainLooper()) { "start() must run on the main thread" }
         if (handle != 0L) return true
         if (!XrRuntime.loadNative()) return false
+        // Registers this session so diagnostics never create a second XrInstance meanwhile (Quest: one per process).
+        // Waits for a running capability probe to finish first (bounded: the probe takes well under a second).
+        XrRuntime.immersiveSessionStarting()
         val newHandle = XrNative.nativeCreateSession(activity, this)
         if (newHandle == 0L) {
+            XrRuntime.immersiveSessionClosed()
             XrLog.e(COMPONENT, "native session creation failed")
             return false
         }
         if (!XrNative.nativeStartSession(newHandle)) {
             XrNative.nativeDestroySession(newHandle)
+            XrRuntime.immersiveSessionClosed()
             XrLog.e(COMPONENT, "render thread failed to start")
             return false
         }
@@ -60,6 +65,7 @@ class XrImmersiveSession(private val listener: Listener) {
         if (current == 0L) return
         handle = 0L
         XrNative.nativeDestroySession(current)
+        XrRuntime.immersiveSessionClosed()
         XrLog.i(COMPONENT, "closed")
     }
 

@@ -22,6 +22,8 @@ data class XrProbeResult(
         NO_HMD,
         /** Our native library is not available on this ABI/device. */
         NATIVE_UNAVAILABLE,
+        /** Not run: an immersive session is open in this process (one XrInstance per process on Quest). */
+        SKIPPED,
         /** Anything else; see [xrResultName]. */
         ERROR,
     }
@@ -45,6 +47,27 @@ data class XrProbeResult(
             extensionCount = 0,
         )
 
+        /** Classifies a native probe outcome (last XrResult + last stage reached). */
+        fun statusFor(result: Int, stage: String): Status = when {
+            result >= 0 && stage == "done" -> Status.AVAILABLE
+            result == XR_ERROR_RUNTIME_UNAVAILABLE -> Status.NO_RUNTIME
+            // The loader reports a missing runtime before an instance exists.
+            result < 0 && (stage == "loader" || stage == "extensions") -> Status.NO_RUNTIME
+            result == XR_ERROR_FORM_FACTOR_UNSUPPORTED || result == XR_ERROR_FORM_FACTOR_UNAVAILABLE -> Status.NO_HMD
+            else -> Status.ERROR
+        }
+
+        fun skipped(reason: String) = XrProbeResult(
+            status = Status.SKIPPED,
+            xrResult = 0,
+            xrResultName = reason,
+            stage = "skipped",
+            runtimeName = null,
+            runtimeVersion = null,
+            systemName = null,
+            extensionCount = 0,
+        )
+
         /**
          * Parses the array returned by the native probe:
          * `[xrResult, xrResultName, stage, runtimeName, runtimeVersion, systemName, extensionCount]`.
@@ -53,14 +76,7 @@ data class XrProbeResult(
             if (fields == null || fields.size < 7) return nativeUnavailable("malformed native probe result")
             val result = fields[0]?.toIntOrNull() ?: XR_ERROR_RUNTIME_FAILURE
             val stage = fields[2].orEmpty()
-            val status = when {
-                result >= 0 && stage == "done" -> Status.AVAILABLE
-                result == XR_ERROR_RUNTIME_UNAVAILABLE -> Status.NO_RUNTIME
-                // The loader reports a missing runtime before an instance exists.
-                result < 0 && (stage == "loader" || stage == "extensions") -> Status.NO_RUNTIME
-                result == XR_ERROR_FORM_FACTOR_UNSUPPORTED || result == XR_ERROR_FORM_FACTOR_UNAVAILABLE -> Status.NO_HMD
-                else -> Status.ERROR
-            }
+            val status = statusFor(result, stage)
             return XrProbeResult(
                 status = status,
                 xrResult = result,

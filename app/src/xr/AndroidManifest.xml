@@ -21,6 +21,16 @@
         android:name="oculus.software.handtracking"
         android:required="false" />
     <uses-permission android:name="com.oculus.permission.HAND_TRACKING" />
+    <!-- Meta Quest: passthrough is optional. Without this declaration Horizon OS does not even enumerate the
+         XR_FB_passthrough instance extension (seen on Quest 2, P0.3), so neither diagnostics nor P0.6a could use it. -->
+    <uses-feature
+        android:name="com.oculus.feature.PASSTHROUGH"
+        android:required="false" />
+    <!-- Implied by XrPlayerActivity's screenOrientation="landscape"; declared optional so stores do not filter out
+         devices without landscape support. -->
+    <uses-feature
+        android:name="android.hardware.screen.landscape"
+        android:required="false" />
     <!-- Android XR (Galaxy XR): OpenXR API; version = minimum OpenXR version we need (1.0). -->
     <uses-feature
         android:name="android.software.xr.api.openxr"
@@ -94,11 +104,15 @@
             </intent-filter>
         </activity>
 
-        <!-- Diagnostics (P0.3 fills it): a normal 2D panel, exported so adb can start it. -->
+        <!-- Diagnostics (P0.3): a normal 2D panel that writes capability reports to xr-diag/. Not exported in release
+             (only the app itself may start it); src/xrDebug/AndroidManifest.xml exports it in debug builds so
+             `adb shell am start` / xr-scripts/device.sh diag can launch it. singleTop: a new launch intent re-runs
+             the probes in the existing screen. -->
         <activity
             android:name="com.nuvio.tv.xr.XrDiagnosticsActivity"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/xr_diagnostics_activity_label"
+            android:launchMode="singleTop"
             android:theme="@android:style/Theme.Material.NoActionBar">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

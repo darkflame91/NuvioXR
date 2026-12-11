@@ -1,9 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- NuvioXR debug-only components (task P0.5). This manifest only exists in the xrDebug variant, so none of this
      ships in release builds. -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <application>
+
+        <!-- XrDiag: also write debug-level lines to xr-diag/nuvioxr.log (the debug build type is not debuggable here,
+             so FLAG_DEBUGGABLE cannot be used to detect it). -->
+        <meta-data
+            android:name="com.nuvio.xr.diag.VERBOSE"
+            android:value="true" />
 
         <!-- Headless: starts playback of a raw URL through MainActivity, then finishes. Driven by xr-scripts/device.sh. -->
         <activity
@@ -12,6 +19,13 @@
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:theme="@android:style/Theme.NoDisplay" />
+
+        <!-- Diagnostics (declared in src/xr/AndroidManifest.xml, exported="false" there): exported in debug builds only,
+             so `adb shell am start` (xr-scripts/device.sh diag) can launch it. Release builds keep it private. -->
+        <activity
+            android:name="com.nuvio.tv.xr.XrDiagnosticsActivity"
+            android:exported="true"
+            tools:replace="android:exported" />
 
         <!-- Test library: second launcher icon in the headset, also reachable via adb. -->
         <activity

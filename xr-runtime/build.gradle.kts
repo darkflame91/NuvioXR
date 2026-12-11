@@ -62,6 +62,9 @@ kotlin {
 
 dependencies {
     implementation("org.khronos.openxr:openxr_loader_for_android:$openXrLoaderVersion")
+    // Diagnostics report JSON (JsonElement builders only, no serialization compiler plugin). Already a dependency of
+    // the app (same catalog entry), so this adds nothing new to the APK.
+    implementation(libs.kotlinx.serialization.json)
 
     testImplementation("junit:junit:4.13.2")
     testImplementation(kotlin("test"))

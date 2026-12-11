@@ -12,7 +12,7 @@ TEST_ROOT="${XR_TEST_ROOT:-$HOME/NuvioXR-test-media}"
 REPORTS_ROOT="${XR_REPORTS_DIR:-$HOME/NuvioXR-reports}"
 LAUNCH_ACTIVITY="com.nuvio.tv.xr.debug.XrTestLaunchActivity"
 LIBRARY_ACTIVITY="com.nuvio.tv.xr.debug.XrTestLibraryActivity"
-DIAG_ACTIVITY="XrDiagnosticsActivity" # created by P0.3; matched by simple name in the package dump
+DIAG_ACTIVITY="com.nuvio.tv.xr.XrDiagnosticsActivity" # P0.3; exported only in debug builds (src/xrDebug manifest)
 
 ADB="${ADB:-}"
 if [[ -z "$ADB" ]]; then
@@ -207,21 +207,9 @@ cmd_library() {
   a shell am start -n "$PKG/$LIBRARY_ACTIVITY"
 }
 
-cmd_diag() {
-  select_device
-  local component
-  component="$(a shell dumpsys package "$PKG" 2>/dev/null | tr -d '\r' | grep -o "[A-Za-z0-9_.]*\.$DIAG_ACTIVITY" | head -n 1 || true)"
-  if [[ -z "$component" ]]; then
-    echo "diag: available after P0.3 (no $DIAG_ACTIVITY in $PKG yet)"
-    return 0
-  fi
-  a shell am start -n "$PKG/$component"
-  echo "diag: started $component; run 'device.sh pull-logs' when it has finished to fetch xr-diag/"
-}
-
-cmd_pull_logs() {
-  select_device
-  local dir; dir="$(new_report_dir)"
+# Pulls the app's xr-diag/ (logs + reports) and a logcat dump into $1.
+pull_diag_into() {
+  local dir="$1"
   local remote="/sdcard/Android/data/$PKG/files/xr-diag"
   if a shell "[ -d $remote ]" >/dev/null 2>&1; then
     a pull "$remote" "$dir/" >/dev/null
@@ -231,6 +219,51 @@ cmd_pull_logs() {
   fi
   a logcat -d -v threadtime >"$dir/logcat.txt" 2>/dev/null || true
   echo "logcat dump: $dir/logcat.txt"
+}
+
+cmd_diag() {
+  select_device
+  local session=true timeout=120
+  while (($#)); do
+    case "$1" in
+      --no-session) session=false ;;
+      --timeout) timeout="${2:?--timeout needs seconds}"; shift ;;
+      *) die "diag: unknown option $1 (use --no-session, --timeout SECONDS)" ;;
+    esac
+    shift
+  done
+  if ! a shell dumpsys package "$PKG" 2>/dev/null | tr -d '\r' | grep -q "$DIAG_ACTIVITY"; then
+    die "diag: $DIAG_ACTIVITY not in $PKG (install a current xr debug build: device.sh install)"
+  fi
+  local run_id="diag-$(date +%Y%m%d-%H%M%S)-$$"
+  local latest="/sdcard/Android/data/$PKG/files/xr-diag/capabilities-latest.json"
+  a shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+  a shell am start -n "$PKG/$DIAG_ACTIVITY" --es runId "$run_id" --ez openxrSession "$session" >/dev/null
+  echo "diag: started $DIAG_ACTIVITY (runId $run_id, openxrSession $session); waiting up to ${timeout}s for the report"
+  local waited=0
+  until a shell "grep -q $(shq "$run_id") $latest" >/dev/null 2>&1; do
+    if ((waited >= timeout)); then
+      local dir; dir="$(new_report_dir)"
+      pull_diag_into "$dir"
+      die "diag: no report for $run_id after ${timeout}s (headset asleep/off-head, or a system dialog blocking launches? see TESTING.md section 3). Logs: $dir"
+    fi
+    sleep 2
+    waited=$((waited + 2))
+  done
+  local dir; dir="$(new_report_dir)"
+  pull_diag_into "$dir"
+  local report="$dir/xr-diag/capabilities-latest.json"
+  if [[ -s "$report" ]]; then
+    python3 -I "$SCRIPT_DIR/lib/diag_summary.py" "$report" | tee "$dir/summary.txt" || true
+  fi
+  echo "diag: report $report"
+  echo "$dir"
+}
+
+cmd_pull_logs() {
+  select_device
+  local dir; dir="$(new_report_dir)"
+  pull_diag_into "$dir"
   echo "$dir"
 }
 
@@ -270,8 +303,10 @@ NuvioXR device helper (package $PKG)
   play <id> [--mode 2d|immersive] [--engine exo|mpv|auto] [--start-ms N] [--title T]
                                 start playback of a test-media item (id from manifest.json; unique substring ok)
   library                       open the in-headset XR Test Library screen
-  diag                          run diagnostics (available after P0.3)
-  pull-logs                     pull xr-diag/ + a logcat dump to $REPORTS_ROOT/<timestamp>/
+  diag [--no-session] [--timeout S]
+                                run XrDiagnosticsActivity (debug builds), wait for its capability report, pull xr-diag/ +
+                                logcat to $REPORTS_ROOT/<timestamp>/ and print a summary; --no-session skips the OpenXR session probe
+  pull-logs                     pull xr-diag/ (rolling log nuvioxr.log*, capability reports) + a logcat dump to $REPORTS_ROOT/<timestamp>/
   screenshot                    save a screenshot into the reports dir
   logcat [-d] [-c]              filtered logcat tail (NuvioXR, ExoPlayer, the app); -d dumps the buffer and exits; -c clears the buffer and exits
 

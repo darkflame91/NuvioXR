@@ -7,6 +7,9 @@ import android.content.Context
 internal object XrNative {
     @JvmStatic external fun nativeProbe(context: Context): Array<String?>
 
+    /** OpenXR capability report as UTF-8 JSON (fields: xr_capabilities.cpp). Creates and destroys its own instance. */
+    @JvmStatic external fun nativeCollectCapabilities(context: Context, withSession: Boolean): ByteArray?
+
     /** Returns a native handle (0 on failure). [target] receives onNativeStateChanged/onNativeSessionEnded. */
     @JvmStatic external fun nativeCreateSession(activity: Activity, target: XrImmersiveSession): Long
 

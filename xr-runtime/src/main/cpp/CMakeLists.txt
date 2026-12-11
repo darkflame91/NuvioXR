@@ -12,7 +12,8 @@ add_library(nuvio_xr SHARED
         nuvio_xr_jni.cpp
         xr_session_runner.cpp
         egl_context.cpp
-        xr_probe.cpp)
+        xr_probe.cpp
+        xr_capabilities.cpp)
 
 target_compile_definitions(nuvio_xr PRIVATE
         XR_USE_PLATFORM_ANDROID

@@ -3,6 +3,7 @@
 #include <mutex>
 #include <string>
 
+#include "xr_capabilities.h"
 #include "xr_common.h"
 #include "xr_probe.h"
 #include "xr_session_runner.h"
@@ -19,7 +20,12 @@ jobject ApplicationContext(JNIEnv* env, jobject context) {
     if (gAppContext != nullptr) return gAppContext;
     jclass contextClass = env->GetObjectClass(context);
     jmethodID getAppContext = env->GetMethodID(contextClass, "getApplicationContext", "()Landroid/content/Context;");
-    jobject appContext = env->CallObjectMethod(context, getAppContext);
+    jobject appContext = nullptr;
+    if (env->ExceptionCheck() || getAppContext == nullptr) {
+        env->ExceptionClear();
+    } else {
+        appContext = env->CallObjectMethod(context, getAppContext);
+    }
     env->DeleteLocalRef(contextClass);
     if (env->ExceptionCheck() || appContext == nullptr) {
         env->ExceptionClear();
@@ -36,8 +42,12 @@ public:
     JniCallbacks(JNIEnv* env, jobject target) {
         target_ = env->NewGlobalRef(target);
         jclass cls = env->GetObjectClass(target);
+        // A failed GetMethodID returns null *and* leaves a NoSuchMethodError pending; no further JNI call (including
+        // the next GetMethodID) may run with an exception pending, so check and clear after each lookup.
         onStateChanged_ = env->GetMethodID(cls, "onNativeStateChanged", "(I)V");
+        if (ClearPending(env, "onNativeStateChanged")) onStateChanged_ = nullptr;
         onSessionEnded_ = env->GetMethodID(cls, "onNativeSessionEnded", "(ILjava/lang/String;)V");
+        if (ClearPending(env, "onNativeSessionEnded")) onSessionEnded_ = nullptr;
         env->DeleteLocalRef(cls);
     }
 
@@ -68,6 +78,13 @@ private:
     static JNIEnv* Env() {
         JNIEnv* env = nullptr;
         return gVm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) == JNI_OK ? env : nullptr;
+    }
+    // Returns true (after logging and clearing it) if a Java exception is pending.
+    static bool ClearPending(JNIEnv* env, const char* what) {
+        if (!env->ExceptionCheck()) return false;
+        XR_LOGE("JNI lookup of %s failed", what);
+        env->ExceptionClear();
+        return true;
     }
     static void ClearException(JNIEnv* env) {
         if (env->ExceptionCheck()) {
@@ -118,6 +135,19 @@ JNIEXPORT jobjectArray JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeProbe(JN
     }
     env->DeleteLocalRef(stringClass);
     return array;
+}
+
+// Returns UTF-8 JSON bytes (not a jstring: NewStringUTF expects modified UTF-8 and runtime-provided strings such as
+// API layer descriptions are arbitrary UTF-8).
+JNIEXPORT jbyteArray JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeCollectCapabilities(JNIEnv* env, jclass,
+                                                                                       jobject context,
+                                                                                       jboolean withSession) {
+    std::string json = nuvioxr::CollectCapabilitiesJson(gVm, context, ApplicationContext(env, context),
+                                                        withSession == JNI_TRUE);
+    jbyteArray bytes = env->NewByteArray(static_cast<jsize>(json.size()));
+    if (bytes == nullptr) return nullptr;  // OutOfMemoryError pending; Kotlin sees it
+    env->SetByteArrayRegion(bytes, 0, static_cast<jsize>(json.size()), reinterpret_cast<const jbyte*>(json.data()));
+    return bytes;
 }
 
 JNIEXPORT jlong JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeCreateSession(JNIEnv* env, jclass, jobject activity,

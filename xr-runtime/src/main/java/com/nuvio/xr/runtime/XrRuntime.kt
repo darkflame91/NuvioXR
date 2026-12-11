@@ -2,6 +2,8 @@ package com.nuvio.xr.runtime
 
 import android.content.Context
 import android.content.pm.PackageManager
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
  * Entry point of the NuvioXR runtime. Everything here is safe to call on any device: on phones, TVs, emulators and
@@ -23,6 +25,32 @@ object XrRuntime {
 
     @Volatile private var nativeState: Boolean? = null
     private var nativeError: String? = null
+
+    /**
+     * Serializes everything that creates an XrInstance outside an immersive session (probe, capability report)
+     * against immersive session start. Meta Quest allows only one XrInstance per process: a probe while
+     * [XrImmersiveSession] runs fails with XR_ERROR_LIMIT_REACHED, and a session started during a probe could too.
+     */
+    private val instanceLock = Any()
+    private var activeImmersiveSessions = 0
+
+    /** True while an [XrImmersiveSession] exists in this process; OpenXR probes are skipped then. */
+    val isImmersiveSessionActive: Boolean get() = synchronized(instanceLock) { activeImmersiveSessions > 0 }
+
+    /** Reason reported when a probe is skipped because of an immersive session. */
+    const val SKIPPED_IMMERSIVE_SESSION =
+        "skipped: an immersive OpenXR session is open in this process (Meta Quest allows one XrInstance per process)"
+
+    internal fun immersiveSessionStarting() = synchronized(instanceLock) { activeImmersiveSessions++ }
+
+    internal fun immersiveSessionClosed() = synchronized(instanceLock) {
+        if (activeImmersiveSessions > 0) activeImmersiveSessions--
+    }
+
+    /** Runs [block] holding the instance lock unless an immersive session is open (then returns null). */
+    private inline fun <T> withoutImmersiveSession(block: () -> T): T? = synchronized(instanceLock) {
+        if (activeImmersiveSessions > 0) null else block()
+    }
 
     /** True once `libnuvio_xr.so` (and with it `libopenxr_loader.so`) is loaded. */
     val isNativeLoaded: Boolean get() = nativeState == true
@@ -63,7 +91,8 @@ object XrRuntime {
     fun probe(context: Context): XrProbeResult {
         if (!loadNative()) return XrProbeResult.nativeUnavailable(nativeError ?: "native library unavailable")
         val result = try {
-            XrProbeResult.fromNative(XrNative.nativeProbe(context))
+            withoutImmersiveSession { XrProbeResult.fromNative(XrNative.nativeProbe(context)) }
+                ?: XrProbeResult.skipped(SKIPPED_IMMERSIVE_SESSION)
         } catch (error: Throwable) {
             XrLog.e(COMPONENT, "probe crashed", throwable = error)
             XrProbeResult.nativeUnavailable(error.javaClass.simpleName)
@@ -76,4 +105,26 @@ object XrRuntime {
         )
         return result
     }
+
+    /**
+     * Full OpenXR capability collection for the diagnostics report (raw JSON from native code, parsed by
+     * [com.nuvio.xr.runtime.diag.OpenXrCapsParser]). Blocking, off the main thread. Never throws. Returns
+     * `{"skipped": reason}` while an immersive session is open, `{"nativeUnavailable": reason}` without native code.
+     * [withSession] also creates (never begins) a short-lived XrSession for swapchain formats, reference spaces and
+     * display refresh rates.
+     */
+    fun collectOpenXrCapabilitiesJson(context: Context, withSession: Boolean): String {
+        if (!loadNative()) return jsonReason("nativeUnavailable", nativeError ?: "native library unavailable")
+        return try {
+            withoutImmersiveSession {
+                XrNative.nativeCollectCapabilities(context, withSession)?.toString(Charsets.UTF_8)
+                    ?: jsonReason("error", "native returned null")
+            } ?: jsonReason("skipped", SKIPPED_IMMERSIVE_SESSION)
+        } catch (error: Throwable) {
+            XrLog.e(COMPONENT, "capability collection crashed", throwable = error)
+            jsonReason("error", "${error.javaClass.simpleName}: ${error.message}")
+        }
+    }
+
+    private fun jsonReason(key: String, reason: String): String = buildJsonObject { put(key, reason) }.toString()
 }
