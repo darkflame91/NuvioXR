@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- NuvioXR manifest overlay (merged over src/main and src/full/AndroidManifest.xml, which app/xr.gradle adds to xr).
-     Only trivially safe TV-only removals live here; broader feature stripping is task P1.1. -->
+     TV-only component removals (F1-F3, F12 in notes:FEATURE_INVENTORY, task P1.1a) live here; runtime hiding of
+     settings is done by XrFeaturePolicy hooks (P1.1b-d). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
@@ -37,9 +38,35 @@
         android:required="false"
         android:version="0x00010000" />
 
+    <!-- ===== TV-only removals (P1.1a). Code stays in the APK but is inert: every caller is gated by
+         the leanback check (F1-F3) or BuildConfig.FEATURE_EXTERNAL_PLAYBACK_KEEP_ALIVE_ENABLED=false (F12, app/xr.gradle). -->
+    <!-- F2: Android TV EPG provider permissions (no TV provider on a headset). -->
+    <uses-permission
+        android:name="com.android.providers.tv.permission.READ_EPG_DATA"
+        tools:node="remove" />
+    <uses-permission
+        android:name="com.android.providers.tv.permission.WRITE_EPG_DATA"
+        tools:node="remove" />
+    <!-- NOT removed: RECEIVE_BOOT_COMPLETED. The in-app updater (UpdateJobService, JobScheduler setPersisted(true))
+         needs it to survive reboots. Only TvChannelBootReceiver (F3) is removed. -->
+
     <application
         android:label="@string/xr_app_name"
         tools:replace="android:label">
+
+        <!-- F3: boot / INITIALIZE_PROGRAMS receiver that schedules the TV channel refresh (exported). -->
+        <receiver
+            android:name=".core.sync.androidtv.TvChannelBootReceiver"
+            tools:node="remove" />
+        <!-- F1: Android TV home channel / Watch Next refresh job. -->
+        <service
+            android:name=".core.sync.androidtv.TvChannelRefreshJobService"
+            tools:node="remove" />
+        <!-- F12: foreground service keeping the app alive while an external player is in front
+             (flag FEATURE_EXTERNAL_PLAYBACK_KEEP_ALIVE_ENABLED is false in xr, see app/xr.gradle). -->
+        <service
+            android:name=".core.player.ExternalPlaybackKeepAliveService"
+            tools:node="remove" />
 
         <!-- Meta Quest: headsets this build targets. -->
         <meta-data

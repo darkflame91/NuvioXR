@@ -26,6 +26,9 @@ android {
         // Same FEATURE_* flags as full, unchanged (copied, so new upstream flags follow automatically), including
         // FEATURE_IN_APP_UPDATES_ENABLED=true: xr ships full's in-app updater.
         fullFeatureFields.each { buildConfigField it.type, it.name, it.value }
+        // F12: no foreground keep-alive service while an external player is in front (its <service> is removed in
+        // src/xr/AndroidManifest.xml). Same value as playstore, so start()/stop() returning early is a proven path.
+        buildConfigField "boolean", "FEATURE_EXTERNAL_PLAYBACK_KEEP_ALIVE_ENABLED", "false"
         // In-app updater release coordinates (defaultConfig in app/build.gradle.kts: NuvioMedia/NuvioTV). Upstream's
         // releases carry full-flavor APKs with another application ID, so xr must not look there. The owner is the
         // fork's own GitHub account (so nobody else can create a repo under it and serve fake releases); the repo does
