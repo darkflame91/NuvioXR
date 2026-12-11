@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Launcher and application label of NuvioXR. Not translated, so every locale shows the product name
+         (main/res translates app_name per locale). Used by src/xr/AndroidManifest.xml. -->
+    <string name="xr_app_name" translatable="false">NuvioXR</string>
+    <!-- Default-locale in-app name, overridden the same way upstream's src/debug/res does. -->
+    <string name="app_name">NuvioXR</string>
+</resources>

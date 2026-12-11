@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- src/debug/res ("Nuvio Debug") outranks src/xr/res, so the xr debug names are set here. -->
+    <string name="xr_app_name" translatable="false">NuvioXR Debug</string>
+    <string name="app_name">NuvioXR Debug</string>
+</resources>

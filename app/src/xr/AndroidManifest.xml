@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- NuvioXR manifest overlay (merged over src/main; src/full/AndroidManifest.xml is not part of the xr flavor).
+     Only trivially safe TV-only removals live here; broader feature stripping is task P1.1. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Only the full flavor's in-app updater installs APKs; xr excludes the updater (see app/xr.gradle). -->
+    <uses-permission
+        android:name="android.permission.REQUEST_INSTALL_PACKAGES"
+        tools:node="remove" />
+
+    <application
+        android:label="@string/xr_app_name"
+        tools:replace="android:label">
+
+        <!-- Launcher-icon aliases: keep the components (AppIconManager enables/disables them and queries their
+             state, so removing them would crash), drop LEANBACK_LAUNCHER and keep a plain MAIN/LAUNCHER filter.
+             Only AppIconDefault is enabled by default, so the headset shows a single launcher icon. -->
+        <activity
+            android:name=".launcher.AppIconDefault"
+            android:label="@string/xr_app_name"
+            tools:replace="android:label">
+            <intent-filter tools:node="removeAll" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".launcher.AppIconArcticBlue"
+            android:label="@string/xr_app_name"
+            tools:replace="android:label">
+            <intent-filter tools:node="removeAll" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".launcher.AppIconEmerald"
+            android:label="@string/xr_app_name"
+            tools:replace="android:label">
+            <intent-filter tools:node="removeAll" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".launcher.AppIconRoseGold"
+            android:label="@string/xr_app_name"
+            tools:replace="android:label">
+            <intent-filter tools:node="removeAll" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".launcher.AppIconCopper"
+            android:label="@string/xr_app_name"
+            tools:replace="android:label">
+            <intent-filter tools:node="removeAll" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".launcher.AppIconGraphite"
+            android:label="@string/xr_app_name"
+            tools:replace="android:label">
+            <intent-filter tools:node="removeAll" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>

@@ -1,0 +1,93 @@
+// NuvioXR: the `xr` product flavor (Android VR headsets), kept out of app/build.gradle.kts so upstream merges stay easy.
+// Applied by the last line of app/build.gradle.kts (hook H2 in notes:UPSTREAM_HOOKS).
+//
+// Why Groovy and not xr.gradle.kts: an applied Kotlin script gets no `android {}` accessors and cannot see the AGP
+// classes of the applying script (adding AGP to its own buildscript classpath loads a second copy whose types do
+// not match the registered extensions), and Android Lint (lintVital, part of every assemble here) crashes analyzing
+// an applied .gradle.kts inside the module ("findFirCompiledSymbol only works on compiled declarations").
+
+// Copies a filtered set of source trees into one generated source root (registered per variant below). Used so xr can
+// reuse src/full minus the updater: AGP source-set excludes are not honoured by the Kotlin compiler.
+abstract class XrFilteredSourcesTask extends DefaultTask {
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract ConfigurableFileCollection getSources()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDirectory()
+
+    @javax.inject.Inject
+    abstract FileSystemOperations getFileSystem()
+
+    @TaskAction
+    void copySources() {
+        fileSystem.sync {
+            from(sources)
+            into(outputDirectory)
+        }
+    }
+}
+
+def xrFlavor = "xr"
+def xrApplicationId = "com.nuvio.xr"
+def xrDebugApplicationId = "com.nuvio.xr.debug"
+
+android {
+    defaultConfig {
+        // False for every flavor; the xr flavor overrides it.
+        buildConfigField "boolean", "IS_XR_BUILD", "false"
+    }
+
+    def fullFeatureFields = productFlavors.getByName("full").buildConfigFields.values()
+            .findAll { it.name.startsWith("FEATURE_") }
+    productFlavors.create(xrFlavor) {
+        dimension = "distribution"
+        // Release ID. The benchmark build type appends ".debug"; debug is set in onVariants below (hook H3).
+        applicationId = xrApplicationId
+        buildConfigField "boolean", "IS_XR_BUILD", "true"
+        // Same FEATURE_* flags as full (copied, so new upstream flags follow automatically), but no in-app updater.
+        fullFeatureFields.each { buildConfigField it.type, it.name, it.value }
+        buildConfigField "boolean", "FEATURE_IN_APP_UPDATES_ENABLED", "false"
+    }
+}
+
+// xr is based on full: plugin support (CloudStream shims, QuickJS) and the other full-only classes in src/full/java,
+// EXCEPT the in-app updater, which xr does not ship (src/full/AndroidManifest.xml with its services and permission is
+// not part of xr either). Upstream files added under src/full later are picked up automatically.
+def fullUpdaterSources = ["com/nuvio/tv/updater/**"]
+def xrMainSources = tasks.register("xrFilterFullSources", XrFilteredSourcesTask) {
+    sources.from(fileTree("src/full/java") {
+        exclude fullUpdaterSources
+        // xr has its own policy (in-app updates off): src/xr/java/com/nuvio/tv/core/build/AppFeaturePolicy.kt
+        exclude "com/nuvio/tv/core/build/AppFeaturePolicy.kt"
+    })
+    // No-op updater API that main code calls (UpdateViewModel, UpdateBannerHost), shared with the playstore flavor.
+    sources.from(fileTree("src/playstore/java") { include fullUpdaterSources })
+    outputDirectory.set(layout.buildDirectory.dir("generated/xr/fullSources/main"))
+}
+// Full-only unit tests (plugins etc.) also run for xr via :app:testXrDebugUnitTest, minus tests of the full updater.
+def xrUnitTestSources = tasks.register("xrFilterFullTestSources", XrFilteredSourcesTask) {
+    sources.from(fileTree("src/testFull/java") { exclude fullUpdaterSources })
+    outputDirectory.set(layout.buildDirectory.dir("generated/xr/fullSources/test"))
+}
+
+// Every full-only dependency also applies to xr (and testFull* to testXr*).
+["Implementation", "Api", "CompileOnly", "RuntimeOnly"].each { suffix ->
+    def full = configurations.findByName("full$suffix")
+    if (full != null) configurations.getByName("$xrFlavor$suffix").extendsFrom(full)
+    def testFull = configurations.findByName("testFull$suffix")
+    def testXr = configurations.findByName("testXr$suffix")
+    if (testFull != null && testXr != null) testXr.extendsFrom(testFull)
+}
+
+androidComponents {
+    onVariants(selector().withFlavor(new kotlin.Pair("distribution", xrFlavor))) { variant ->
+        variant.sources.java.addGeneratedSourceDirectory(xrMainSources) { it.outputDirectory }
+        variant.unitTest?.sources?.java?.addGeneratedSourceDirectory(xrUnitTestSources) { it.outputDirectory }
+    }
+    // Hook H3, zero-touch: app/build.gradle.kts sets every non-playstore debug variant to "com.nuviodebug.com" in an
+    // onVariants callback. Callbacks run in registration order and this script is applied after it, so this one wins.
+    onVariants(selector().withFlavor(new kotlin.Pair("distribution", xrFlavor)).withBuildType("debug")) { variant ->
+        variant.applicationId.set(xrDebugApplicationId)
+    }
+}
