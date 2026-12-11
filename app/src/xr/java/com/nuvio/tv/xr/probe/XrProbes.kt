@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.xr.XrPlayerActivity
+import com.nuvio.xr.runtime.XrDiag
 import com.nuvio.xr.runtime.XrLog
 
 /**
@@ -83,7 +84,7 @@ object XrProbes {
         if (info.kind != Kind.IMMERSIVE) return null
         return Request(
             id = info.id,
-            runId = intent.getStringExtra(EXTRA_RUN_ID)?.takeIf { it.isNotBlank() } ?: newRunId(info.id),
+            runId = intent.getStringExtra(EXTRA_RUN_ID)?.takeIf { it.isNotBlank() } ?: newRunId(),
             url = intent.getStringExtra(EXTRA_URL)?.takeIf { it.isNotBlank() },
             durationS = intent.getIntExtra(EXTRA_DURATION_S, 0).takeIf { it > 0 },
         )
@@ -91,7 +92,11 @@ object XrProbes {
 
     data class Request(val id: String, val runId: String, val url: String?, val durationS: Int?)
 
-    fun newRunId(id: String): String = "probe-$id-${System.currentTimeMillis()}"
+    /**
+     * Run id for a probe started without one (UI Run button, plain adb launch): UTC time to the millisecond. The probe
+     * id is not repeated, since report names already carry it (`probe-<id>-<runId>.json`).
+     */
+    fun newRunId(): String = XrDiag.timestamp("yyyyMMdd-HHmmss-SSS")
 
     private const val COMPONENT = "probe"
 }

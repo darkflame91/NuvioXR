@@ -119,7 +119,7 @@ class XrDecodeProbeActivity : ComponentActivity() {
     private fun start(intent: Intent?) {
         if (running) return
         val runId = intent?.getStringExtra(EXTRA_RUN_ID)?.takeIf { it.isNotBlank() }
-            ?: "g-${XrDiag.timestamp("yyyyMMdd-HHmmss")}"
+            ?: XrProbes.newRunId()
         val baseUrl = intent?.getStringExtra(EXTRA_BASE_URL)
         val url = intent?.getStringExtra(EXTRA_URL)
         val fps = intent?.getStringExtra(EXTRA_FPS)?.toDoubleOrNull()

@@ -47,6 +47,10 @@ XrResult Passthrough::SetEnabled(XrSession session, bool enable) {
             if (XR_FAILED(r = createLayer_(session, &layerInfo, &layer_))) {
                 XR_LOGE("xrCreatePassthroughLayerFB failed: %s", ResultName(r));
                 layer_ = XR_NULL_HANDLE;
+                // Destroy the half-built pair so the next enable recreates both (otherwise passthrough_ stays set,
+                // creation is skipped and start/resume run against a null layer).
+                destroyPassthrough_(passthrough_);
+                passthrough_ = XR_NULL_HANDLE;
                 return r;
             }
         }

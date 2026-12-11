@@ -83,6 +83,140 @@ new_report_dir() {
 
 server_up() { curl -sf --max-time 2 "http://127.0.0.1:$PORT/manifest.json" -o /dev/null 2>/dev/null; }
 
+# --- unattended runs: device lock, proximity override, background logcat, Guardian dialog --------------------------
+# Long runs (probe, diag) take a device lock so two runners (a person and an agent, or two agents) never drive the
+# headset at once. XR_DEVICE_LOCK overrides the path ("none" disables the lock); a lock older than 30 min is stale.
+LOCK_PATH="${XR_DEVICE_LOCK:-${TMPDIR:-/tmp}}"
+[[ -n "${XR_DEVICE_LOCK:-}" ]] || LOCK_PATH="${LOCK_PATH%/}/nuvioxr-device.lock"
+LOCK_STALE_MIN=30
+LOCK_HELD=false
+PROX_CLOSED=false
+LOGCAT_PID=""
+GUARDIAN_SEEN=0
+XR_PLAYER_ACTIVITY="com.nuvio.tv.xr.XrPlayerActivity"
+GUARDIAN_PATTERN="GuardianDialogActivity (has extras)"
+
+on_exit() {
+  if [[ -n "$LOGCAT_PID" ]]; then kill "$LOGCAT_PID" 2>/dev/null || true; fi
+  if [[ "$PROX_CLOSED" == true ]]; then
+    a shell am broadcast -a com.oculus.vrpowermanager.automation_disable >/dev/null 2>&1 || true
+  fi
+  release_lock
+}
+trap on_exit EXIT
+
+lock_owner() { cat "$LOCK_PATH/owner" 2>/dev/null || echo unknown; }
+
+# Takes the device lock (waits up to $XR_LOCK_WAIT s, default 900; breaks a lock older than 30 min).
+acquire_lock() {
+  [[ "$LOCK_PATH" == none || "$LOCK_HELD" == true ]] && return 0
+  local waited=0 max="${XR_LOCK_WAIT:-900}"
+  mkdir -p "$(dirname "$LOCK_PATH")"
+  while ! mkdir "$LOCK_PATH" 2>/dev/null; do
+    if [[ -n "$(find "$LOCK_PATH" -maxdepth 0 -mmin +"$LOCK_STALE_MIN" 2>/dev/null)" ]]; then
+      info "breaking stale device lock $LOCK_PATH (older than $LOCK_STALE_MIN min; owner: $(lock_owner))"
+      # atomic break: only the waiter whose mv succeeds removes the stale dir (a concurrent waiter that lost the race, or the
+      # new owner's fresh lock, is never touched); then everybody retries the mkdir
+      if mv "$LOCK_PATH" "$LOCK_PATH.stale.$$" 2>/dev/null; then
+        rm -rf "$LOCK_PATH.stale.$$"
+      fi
+      continue
+    fi
+    ((waited < max)) || die "device lock $LOCK_PATH still held after ${max}s (owner: $(lock_owner)); XR_DEVICE_LOCK=none skips the lock"
+    if ((waited % 60 == 0)); then info "device busy (lock $LOCK_PATH, owner: $(lock_owner)); waiting"; fi
+    sleep 10
+    waited=$((waited + 10))
+  done
+  LOCK_HELD=true
+  echo "pid $$ since $(date '+%Y-%m-%d %H:%M:%S'): device.sh ${DEVICE_SH_ARGS:-}" >"$LOCK_PATH/owner"
+}
+
+release_lock() {
+  [[ "$LOCK_HELD" == true ]] || return 0
+  rm -f "$LOCK_PATH/owner"
+  rmdir "$LOCK_PATH" 2>/dev/null || true
+  LOCK_HELD=false
+}
+
+# Keeps the display/tracking running off-head (Quest): undone by automation_disable in the EXIT trap.
+prox_close() {
+  a shell am broadcast -a com.oculus.vrpowermanager.prox_close >/dev/null 2>&1 || info "prox_close broadcast failed"
+  PROX_CLOSED=true
+}
+
+# Clears logcat and captures it into $1 in the background until exit (or stop_logcat).
+start_logcat() {
+  a logcat -c >/dev/null 2>&1 || true
+  "$ADB" -s "$SERIAL" logcat -v threadtime >"$1" 2>/dev/null &
+  LOGCAT_PID=$!
+  GUARDIAN_SEEN=0
+}
+
+stop_logcat() {
+  if [[ -n "$LOGCAT_PID" ]]; then kill "$LOGCAT_PID" 2>/dev/null || true; wait "$LOGCAT_PID" 2>/dev/null || true; fi
+  LOGCAT_PID=""
+}
+
+# The Guardian "tracking lost" dialog (headset on a desk) holds immersive apps; BACK dismisses it. $1: logcat file.
+dismiss_guardian() {
+  local n
+  n="$(grep -c "$GUARDIAN_PATTERN" "$1" 2>/dev/null || true)"
+  n="${n:-0}"
+  if ((n > GUARDIAN_SEEN)); then
+    GUARDIAN_SEEN=$n
+    info "Guardian dialog appeared -> KEYCODE_BACK"
+    a shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
+  fi
+}
+
+# Force-stops the app and waits $XR_SETTLE_S s (default 8). After an install ($1 = installed) vrshell relaunches the last panel
+# task ~5 s later, so: settle, force-stop (kills the relaunch), then a short 2 s settle. Without an install: force-stop, settle.
+force_stop_settle() {
+  if [[ "${1:-}" == installed ]]; then
+    sleep "${XR_SETTLE_S:-8}"
+    a shell am force-stop "$PKG" >/dev/null 2>&1 || true
+    sleep 2
+  else
+    a shell am force-stop "$PKG" >/dev/null 2>&1 || true
+    sleep "${XR_SETTLE_S:-8}"
+  fi
+}
+
+# Screenshot into $1 (screencap; on Quest also asks the system camera service, pulled later by pull_quest_screenshot).
+take_screenshot() {
+  local out="$1/screencap-$2.png"
+  a exec-out screencap -p >"$out" 2>/dev/null || true
+  [[ -s "$out" ]] || rm -f "$out"
+  a shell am startservice -n com.oculus.metacam/.capture.CaptureService -a TAKE_SCREENSHOT >/dev/null 2>&1 || true
+  info "screenshot requested at $2"
+}
+
+pull_quest_screenshot() {
+  local f
+  f="$(a shell 'ls -t /sdcard/Oculus/Screenshots/ 2>/dev/null | head -1' 2>/dev/null | tr -d '\r' || true)"
+  if [[ -n "$f" ]] && a pull "/sdcard/Oculus/Screenshots/$f" "$1/" >/dev/null 2>&1; then info "pulled Quest screenshot $f"; fi
+}
+
+# Installs the local xr debug APK if the installed one differs (sha256 of the installed base APK). Sets APK_INSTALLED=true
+# when it actually installed.
+APK_INSTALLED=false
+install_if_changed() {
+  local apk local_sha remote_path remote_sha=""
+  apk="$(find_apk)"
+  local_sha="$(shasum -a 256 "$apk" | awk '{print $1}')"
+  remote_path="$(a shell pm path "$PKG" 2>/dev/null | tr -d '\r' | sed -n 's/^package://p' | head -1 || true)"
+  if [[ -n "$remote_path" ]]; then
+    remote_sha="$(a shell sha256sum "$remote_path" 2>/dev/null | tr -d '\r' | awk '{print $1}' || true)"
+  fi
+  if [[ "$local_sha" == "$remote_sha" ]]; then
+    info "installed APK is current ($apk)"
+    return 0
+  fi
+  info "installed APK differs from $apk; installing"
+  a install -r "$apk" >&2
+  APK_INSTALLED=true
+}
+
 # --- commands ------------------------------------------------------------------------------------------------------
 
 cmd_connect() {
@@ -139,6 +273,8 @@ find_apk() {
 
 cmd_install() {
   select_device
+  if [[ "${1:-}" == "--if-changed" ]]; then install_if_changed; return 0; fi
+  [[ -z "${1:-}" ]] || die "install: unknown option $1 (use --if-changed)"
   local apk; apk="$(find_apk)"
   info "installing $apk on $SERIAL"
   a install -r "$apk"
@@ -171,10 +307,10 @@ cmd_play() {
   local id="" mode="" engine="" start_ms="" title_override=""
   while (($#)); do
     case "$1" in
-      --mode) mode="${2:?--mode needs 2d|immersive}"; shift 2 ;;
-      --engine) engine="${2:?--engine needs exo|mpv|auto}"; shift 2 ;;
-      --start-ms) start_ms="${2:?--start-ms needs a number}"; shift 2 ;;
-      --title) title_override="${2:?--title needs a value}"; shift 2 ;;
+      --mode) (($# >= 2)) || die "--mode needs 2d|immersive"; mode="$2"; shift 2 ;;
+      --engine) (($# >= 2)) || die "--engine needs exo|mpv|auto"; engine="$2"; shift 2 ;;
+      --start-ms) (($# >= 2)) || die "--start-ms needs a number"; start_ms="$2"; shift 2 ;;
+      --title) (($# >= 2)) || die "--title needs a value"; title_override="$2"; shift 2 ;;
       -*) die "play: unknown option $1" ;;
       *) [[ -z "$id" ]] || die "play: one item id only"; id="$1"; shift ;;
     esac
@@ -209,7 +345,8 @@ cmd_library() {
   a shell am start -n "$PKG/$LIBRARY_ACTIVITY"
 }
 
-# Pulls the app's xr-diag/ (logs + reports) and a logcat dump into $1.
+# Pulls the app's xr-diag/ (logs + reports) and a logcat dump into $1 (no dump when $2 is "no-logcat": the caller
+# captured logcat in the background).
 pull_diag_into() {
   local dir="$1"
   local remote="/sdcard/Android/data/$PKG/files/xr-diag"
@@ -219,18 +356,21 @@ pull_diag_into() {
   else
     info "no xr-diag/ on the device yet ($remote)"
   fi
-  a logcat -d -v threadtime >"$dir/logcat.txt" 2>/dev/null || true
-  echo "logcat dump: $dir/logcat.txt"
+  if [[ "${2:-}" != no-logcat ]]; then
+    a logcat -d -v threadtime >"$dir/logcat.txt" 2>/dev/null || true
+  fi
+  echo "logcat: $dir/logcat.txt"
 }
 
 cmd_diag() {
   select_device
-  local session=true timeout=120
+  local session=true timeout=120 prox=true
   while (($#)); do
     case "$1" in
       --no-session) session=false ;;
-      --timeout) timeout="${2:?--timeout needs seconds}"; shift ;;
-      *) die "diag: unknown option $1 (use --no-session, --timeout SECONDS)" ;;
+      --no-prox) prox=false ;;
+      --timeout) (($# >= 2)) || die "--timeout needs seconds"; timeout="$2"; shift ;;
+      *) die "diag: unknown option $1 (use --no-session, --no-prox, --timeout SECONDS)" ;;
     esac
     shift
   done
@@ -239,21 +379,27 @@ cmd_diag() {
   fi
   local run_id="diag-$(date +%Y%m%d-%H%M%S)-$$"
   local latest="/sdcard/Android/data/$PKG/files/xr-diag/capabilities-latest.json"
+  acquire_lock
+  local dir; dir="$(new_report_dir)"
+  [[ "$prox" == true ]] && prox_close
   a shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+  start_logcat "$dir/logcat.txt"
   a shell am start -n "$PKG/$DIAG_ACTIVITY" --es runId "$run_id" --ez openxrSession "$session" >/dev/null
   echo "diag: started $DIAG_ACTIVITY (runId $run_id, openxrSession $session); waiting up to ${timeout}s for the report"
   local waited=0
   until a shell "grep -q $(shq "$run_id") $latest" >/dev/null 2>&1; do
     if ((waited >= timeout)); then
-      local dir; dir="$(new_report_dir)"
-      pull_diag_into "$dir"
+      stop_logcat
+      pull_diag_into "$dir" no-logcat
       die "diag: no report for $run_id after ${timeout}s (headset asleep/off-head, or a system dialog blocking launches? see TESTING.md section 3). Logs: $dir"
     fi
     sleep 2
     waited=$((waited + 2))
+    dismiss_guardian "$dir/logcat.txt"
   done
-  local dir; dir="$(new_report_dir)"
-  pull_diag_into "$dir"
+  sleep 1
+  stop_logcat
+  pull_diag_into "$dir" no-logcat
   local report="$dir/xr-diag/capabilities-latest.json"
   if [[ -s "$report" ]]; then
     python3 -I "$SCRIPT_DIR/lib/diag_summary.py" "$report" | tee "$dir/summary.txt" || true
@@ -306,32 +452,51 @@ else:
 ' "$1" "$2" "${3:-}"
 }
 
-# Feasibility probes (P0.6). a-e run inside XrDiagnosticsActivity (extra probe=<id>); f (2D input) and g (decoder
-# throughput) are their own activities. Each writes the nuvioxr.probe summary xr-diag/probe-<id>-<runId>.json (f on every
-# Save, g only at the end; their full results go to probe-<id>-<runId>.detail.json first); this waits for the summary,
-# then pulls xr-diag/ + logcat into the reports dir and prints a summary (f/g: from the detail file).
+# Feasibility probes (P0.6), unattended runner. a-e start XrPlayerActivity directly (extra probe=<id>); f (2D input) and
+# g (decoder throughput) are their own activities. Each writes the nuvioxr.probe summary xr-diag/probe-<id>-<runId>.json
+# (f on every Save, g only at the end; their full results go to probe-<id>-<runId>.detail.json first).
+# Steps: device lock; optional reinstall; force-stop + settle; prox_close (not for f or with --no-prox); clear logcat
+# and capture it in the background; launch; wait for the summary (pressing BACK on the Guardian dialog, optional
+# screenshot); pull xr-diag/ into the reports dir; force-stop; print a summary (f/g: from the detail file).
 cmd_probe() {
   local id="${1:-}"
-  [[ "$id" =~ ^[a-g]$ ]] || die "usage: device.sh probe <a|b|c|d|e|f|g> [--url URL] [--only IDS] [--timeout S] [--keep-cache]"
+  local usage="usage: device.sh probe <a-g> [--url URL] [--duration S] [--only IDS] [--timeout S] [--keep-cache] [--no-prox] [--screenshot-at S] [--reinstall] [-- AM_ARGS...]"
+  [[ "$id" =~ ^[a-g]$ ]] || die "$usage"
   shift
-  local url="" only="" timeout="" keep_cache=false
+  local url="" only="" timeout="" keep_cache=false duration="" prox=true shot_at="" reinstall=false
+  local extra=()
   while (($#)); do
     case "$1" in
-      --url) url="${2:?--url needs a value}"; shift 2 ;;
-      --only) only="${2:?--only needs item ids}"; shift 2 ;;
-      --timeout) timeout="${2:?--timeout needs seconds}"; shift 2 ;;
+      --url) (($# >= 2)) || die "--url needs a value"; url="$2"; shift 2 ;;
+      --only) (($# >= 2)) || die "--only needs item ids"; only="$2"; shift 2 ;;
+      --timeout) (($# >= 2)) || die "--timeout needs seconds"; timeout="$2"; shift 2 ;;
+      --duration) (($# >= 2)) || die "--duration needs seconds"; duration="$2"; shift 2 ;;
+      --screenshot-at) (($# >= 2)) || die "--screenshot-at needs seconds"; shot_at="$2"; shift 2 ;;
       --keep-cache) keep_cache=true; shift ;;
-      *) die "probe: unknown option $1 (use --url URL, --only IDS (g), --timeout SECONDS, --keep-cache (g))" ;;
+      --no-prox) prox=false; shift ;;
+      --reinstall) reinstall=true; shift ;;
+      --) shift; extra=("$@"); break ;;
+      *) die "probe: unknown option $1 ($usage)" ;;
     esac
   done
-  [[ -z "$timeout" || "$timeout" =~ ^[0-9]+$ ]] || die "probe: --timeout must be a number of seconds"
-  local activity
+  local n
+  for n in "$timeout" "$duration" "$shot_at"; do
+    [[ -z "$n" || "$n" =~ ^[0-9]+$ ]] || die "probe: --timeout, --duration and --screenshot-at take whole seconds"
+  done
+  local activity default_timeout
   case "$id" in
-    f) activity="$INPUT_PROBE_ACTIVITY"; timeout="${timeout:-600}" ;;
-    g) activity="$DECODE_PROBE_ACTIVITY"; timeout="${timeout:-900}" ;;
-    *) activity="$DIAG_ACTIVITY"; timeout="${timeout:-300}" ;;
+    f) activity="$INPUT_PROBE_ACTIVITY"; default_timeout=600; prox=false ;;  # a person wears the headset
+    g) activity="$DECODE_PROBE_ACTIVITY"; default_timeout=900 ;;
+    *) activity="$XR_PLAYER_ACTIVITY"; default_timeout=300 ;;
   esac
+  # without --timeout: max(per-probe default, duration + 120 s of slack for startup and result writing)
+  if [[ -z "$timeout" ]]; then
+    timeout="$default_timeout"
+    if [[ -n "$duration" ]] && ((duration + 120 > timeout)); then timeout=$((duration + 120)); fi
+  fi
   select_device
+  acquire_lock
+  [[ "$reinstall" == true ]] && install_if_changed
   if ! a shell dumpsys package "$PKG" 2>/dev/null | tr -d '\r' | grep -q "$activity"; then
     die "probe $id: $activity not in $PKG (install a current xr debug build: device.sh install)"
   fi
@@ -339,31 +504,58 @@ cmd_probe() {
   local remote="/sdcard/Android/data/$PKG/files/xr-diag/probe-$id-$run_id.json"
   local cmd="am start -n $PKG/$activity --es probe $id --es runId $run_id"
   [[ -n "$url" ]] && cmd+=" --es url $(shq "$url")"
+  [[ -n "$duration" ]] && cmd+=" --ei durationS $duration"
   [[ -n "$only" ]] && cmd+=" --es only $(shq "$only")"
   [[ "$keep_cache" == true ]] && cmd+=" --ez keepCache true"
-  if [[ "$id" == g || -n "$url" ]]; then
+  local arg
+  for arg in "${extra[@]+"${extra[@]}"}"; do cmd+=" $(shq "$arg")"; done
+  if [[ "$id" == g || -n "$url" || "$id" =~ ^[bce]$ ]]; then
     ensure_reverse
-    server_up || info "warning: the test media server is not running (xr-scripts/device.sh serve); its items will be skipped"
+    server_up || info "warning: the test media server is not running (xr-scripts/device.sh serve); media will not load"
   fi
+  local dir; dir="$(new_report_dir)"
+  if [[ "$APK_INSTALLED" == true ]]; then
+    info "probe $id: APK was just installed; settle ${XR_SETTLE_S:-8}s, force-stop $PKG, settle 2s"
+    force_stop_settle installed
+  else
+    info "probe $id: force-stop $PKG and wait ${XR_SETTLE_S:-8}s"
+    force_stop_settle
+  fi
+  [[ "$prox" == true ]] && prox_close
   a shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
-  a shell "$cmd" >/dev/null
+  start_logcat "$dir/logcat.txt"
+  local am_out
+  am_out="$(a shell "$cmd" 2>&1 | tr -d '\r' || true)"
+  if grep -qE 'Error|Exception' <<<"$am_out"; then
+    stop_logcat
+    pull_diag_into "$dir" no-logcat
+    printf '%s\n' "$am_out" >&2
+    die "probe $id: am start failed (see above). Logs: $dir"
+  fi
   echo "probe $id: started $activity (runId $run_id); waiting up to ${timeout}s for $remote"
   [[ "$id" == f ]] && echo "probe f: in the headset, follow the on-screen steps (Next step), then press Save or Save & exit"
-  local waited=0 ready=""
-  while :; do
-    ready="$(a shell "[ -s $remote ] && echo yes" 2>/dev/null | tr -d '\r' || true)"
-    [[ "$ready" == yes ]] && break
+  local waited=0 shot_done=false
+  until [[ "$(a shell "[ -s $remote ] && echo yes" 2>/dev/null | tr -d '\r' || true)" == yes ]]; do
     if ((waited >= timeout)); then
-      local dir; dir="$(new_report_dir)"
-      pull_diag_into "$dir"
-      die "probe $id: no finished result after ${timeout}s (headset asleep/off-head or a system dialog blocking launches? see TESTING.md section 3). Logs: $dir"
+      stop_logcat
+      pull_diag_into "$dir" no-logcat
+      a shell am force-stop "$PKG" >/dev/null 2>&1 || true
+      die "probe $id: no result after ${timeout}s (headset asleep/off-head, \"Device is static\", or a system dialog blocking launches? see TESTING.md section 3). Logs: $dir"
     fi
-    sleep 5
-    waited=$((waited + 5))
-    ((waited % 60 == 0)) && info "probe $id: still waiting (${waited}s)"
+    sleep 3
+    waited=$((waited + 3))
+    dismiss_guardian "$dir/logcat.txt"
+    if [[ -n "$shot_at" && "$shot_done" == false ]] && ((waited >= shot_at)); then
+      shot_done=true
+      take_screenshot "$dir" "${waited}s"
+    fi
+    if ((waited % 60 == 0)); then info "probe $id: still waiting (${waited}s)"; fi
   done
-  local dir; dir="$(new_report_dir)"
-  pull_diag_into "$dir"
+  sleep 2
+  stop_logcat
+  pull_diag_into "$dir" no-logcat
+  a shell am force-stop "$PKG" >/dev/null 2>&1 || true
+  [[ -n "$shot_at" ]] && pull_quest_screenshot "$dir"
   local report="$dir/xr-diag/probe-$id-$run_id.json"
   if [[ -s "$report" ]]; then
     probe_summary "$report" "$id" "$dir/xr-diag/probe-$id-$run_id.detail.json" | tee "$dir/summary-probe-$id.txt" || true
@@ -404,28 +596,37 @@ NuvioXR device helper (package $PKG)
 
   connect                       pick the device (\$ANDROID_SERIAL, \$XR_DEVICE, else the single USB device), adb reverse tcp:$PORT
   serve [--stop]                start (or stop) xr-scripts/serve_test_media.py in the background on port $PORT
-  install                       install the xr debug APK (arm64-v8a if built, else universal)
+  install [--if-changed]        install the xr debug APK (arm64-v8a if built, else universal); --if-changed skips it when the
+                                installed APK has the same sha256
   play <id> [--mode 2d|immersive] [--engine exo|mpv|auto] [--start-ms N] [--title T]
                                 start playback of a test-media item (id from manifest.json; unique substring ok)
   library                       open the in-headset XR Test Library screen
-  diag [--no-session] [--timeout S]
+  diag [--no-session] [--no-prox] [--timeout S]
                                 run XrDiagnosticsActivity (debug builds), wait for its capability report, pull xr-diag/ +
-                                logcat to $REPORTS_ROOT/<timestamp>/ and print a summary; --no-session skips the OpenXR session probe
-  probe <a-g> [--url URL] [--only IDS] [--timeout S] [--keep-cache]
-                                run a feasibility probe (P0.6): a-e via XrDiagnosticsActivity (--es probe <id>), f = 2D input probe
-                                (needs a person in the headset; waits until Save), g = decoder throughput (unattended, ~6 min;
-                                needs serve + connect; --only filters item ids, --url probes one file); waits for
-                                xr-diag/probe-<id>-<runId>.json (f/g: details in .detail.json), pulls xr-diag/ + logcat to
-                                $REPORTS_ROOT/<timestamp>/, prints a summary
+                                logcat to $REPORTS_ROOT/<timestamp>/ and print a summary; --no-session skips the OpenXR session probe.
+                                Takes the device lock, sends prox_close (unless --no-prox), captures logcat, dismisses Guardian
+  probe <a-g> [--url URL] [--duration S] [--only IDS] [--timeout S] [--keep-cache] [--no-prox] [--screenshot-at S]
+        [--reinstall] [-- AM_ARGS...]
+                                run a feasibility probe (P0.6) unattended: a-e = XrPlayerActivity --es probe <id>, f = 2D input
+                                probe (needs a person in the headset; waits until Save; never sends prox_close), g = decoder
+                                throughput (~6 min; needs serve + connect; --only filters item ids). --url: media for b/c/e or one
+                                file for g; --duration -> --ei durationS; AM_ARGS are appended to am start. Takes the device lock,
+                                force-stops + waits 8 s, prox_close (unless --no-prox: use it when wearing the headset), captures
+                                logcat, presses BACK on the Guardian dialog, optional screenshot at S s, --reinstall installs the
+                                local APK if it differs. Waits for xr-diag/probe-<id>-<runId>.json (timeout a-e 300, f 600, g 900 s),
+                                pulls xr-diag/ + logcat to $REPORTS_ROOT/<timestamp>/, force-stops, prints a summary
   pull-logs                     pull xr-diag/ (rolling log nuvioxr.log*, capability reports) + a logcat dump to $REPORTS_ROOT/<timestamp>/
   screenshot                    save a screenshot into the reports dir
   logcat [-d] [-c]              filtered logcat tail (NuvioXR, ExoPlayer, the app); -d dumps the buffer and exits; -c clears the buffer and exits
 
-Env: ANDROID_SERIAL, XR_DEVICE (serial or host:port), XR_TEST_PORT ($PORT), XR_TEST_ROOT, XR_REPORTS_DIR, XR_REPORT_DIR, ADB.
+Env: ANDROID_SERIAL, XR_DEVICE (serial or host:port), XR_TEST_PORT ($PORT), XR_TEST_ROOT, XR_REPORTS_DIR, XR_REPORT_DIR, ADB,
+     XR_DEVICE_LOCK (device lock dir, default \${TMPDIR:-/tmp}/nuvioxr-device.lock, now $LOCK_PATH; "none" disables it),
+     XR_LOCK_WAIT (max wait for the lock, s, default 900), XR_SETTLE_S (settle wait after force-stop, s, default 8).
 EOF
 }
 
 main() {
+  DEVICE_SH_ARGS="$*"
   local cmd="${1:-help}"
   shift || true
   case "$cmd" in

@@ -115,6 +115,7 @@ object XrDiag {
      * `probes-latest.json` from every `probe-*-latest.json` in the directory (so probes written by other code with the
      * same naming are indexed too). Blocking I/O: call off the main thread. Returns the run-specific file.
      */
+    @Synchronized
     fun writeProbeReport(context: Context, report: ProbeReport): File {
         val dir = directory(context.applicationContext ?: context)
         val json = ProbeReportJson.encode(report)

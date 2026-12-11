@@ -87,7 +87,7 @@ class XrInputProbeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         runId = intent?.getStringExtra(EXTRA_RUN_ID)?.takeIf { it.isNotBlank() }
-            ?: "f-${XrDiag.timestamp("yyyyMMdd-HHmmss")}"
+            ?: XrProbes.newRunId()
         XrLog.i(COMPONENT, "start", "runId" to runId)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {

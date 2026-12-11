@@ -118,7 +118,7 @@ class XrDiagnosticsActivity : ComponentActivity() {
     }
 
     private fun launchProbe(id: String, runId: String?, url: String?, durationS: Int?) {
-        val launch = XrProbes.launchIntent(this, id, runId ?: XrProbes.newRunId(id), url, durationS)
+        val launch = XrProbes.launchIntent(this, id, runId ?: XrProbes.newRunId(), url, durationS)
         XrLog.i(COMPONENT, "probe forward", "probe" to id, "runId" to runId, "launched" to (launch != null))
         if (launch == null) return
         runCatching { startActivity(launch) }.onFailure {

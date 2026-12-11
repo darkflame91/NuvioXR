@@ -67,8 +67,8 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
         XrProbes.immersiveRequest(intent)?.let { request -> startProbe(newSession, request) }
     }
 
-    private fun startProbe(session: XrImmersiveSession, request: XrProbes.Request) {
-        val host = ProbeHost(this, session, request, createdNs) { session.requestExit() }
+    private fun startProbe(session: XrImmersiveSession, request: XrProbes.Request, startNs: Long = createdNs) {
+        val host = ProbeHost(this, session, request, startNs) { session.requestExit() }
         probe = when (request.id) {
             "a" -> SceneProbe(host)
             "b" -> ExoTextureProbe(host)
@@ -81,12 +81,43 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
         handler.postDelayed(probeStartTimeout, PROBE_START_TIMEOUT_MS)
     }
 
-    /** `adb shell am start -n <appId>/com.nuvio.tv.xr.XrPlayerActivity -a com.nuvio.xr.action.EXIT_IMMERSIVE` ends
-     *  the session cleanly (singleTask delivers it here); used by tests and, later, by the 2D handoff. */
+    /**
+     * `adb shell am start -n <appId>/com.nuvio.tv.xr.XrPlayerActivity -a com.nuvio.xr.action.EXIT_IMMERSIVE` ends
+     * the session cleanly (singleTask delivers it here); used by tests and, later, by the 2D handoff.
+     *
+     * A probe request (`--es probe <a..e>`) that arrives while the activity is already running starts that probe in the
+     * current session (at once if the session is visible, else on the next VISIBLE state, with the usual start
+     * timeout). If a probe is already loaded, the request is ignored with a warning: a probe ends by leaving immersive
+     * mode, so launch again after it finished (`device.sh probe` force-stops the app before every run).
+     */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         XrLog.i(COMPONENT, "onNewIntent", "action" to intent.action, "probe" to intent.getStringExtra(XrProbes.EXTRA_PROBE))
-        if (intent.action == ACTION_EXIT_IMMERSIVE) session?.requestExit() ?: finish()
+        if (intent.action == ACTION_EXIT_IMMERSIVE) {
+            session?.requestExit() ?: finish()
+            return
+        }
+        val request = XrProbes.immersiveRequest(intent) ?: return
+        val current = session
+        when {
+            current == null -> XrLog.w(COMPONENT, "probe request ignored: no session", "probe" to request.id)
+            probe != null -> XrLog.w(
+                COMPONENT, "probe request ignored: a probe is already loaded", "probe" to request.id,
+                "running" to probe?.id,
+            )
+            else -> {
+                setIntent(intent)
+                probeStarted = false
+                startProbe(current, request, System.nanoTime())
+                val loaded = probe ?: return
+                if (current.state.isVisible) {
+                    loaded.onSessionState(current.state)
+                    probeStarted = true
+                    handler.removeCallbacks(probeStartTimeout)
+                    loaded.start()
+                }
+            }
+        }
     }
 
     override fun onResume() {
