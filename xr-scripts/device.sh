@@ -1,0 +1,300 @@
+#!/usr/bin/env bash
+# NuvioXR device helper: connect, serve test media, install the xr debug APK, start playback from the Mac.
+# Usage: xr-scripts/device.sh <command> [args]     (see `help`, and notes:TESTING section 3)
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+PKG="${XR_PACKAGE:-com.nuvio.xr.debug}"
+PORT="${XR_TEST_PORT:-8765}"
+TEST_ROOT="${XR_TEST_ROOT:-$HOME/NuvioXR-test-media}"
+REPORTS_ROOT="${XR_REPORTS_DIR:-$HOME/NuvioXR-reports}"
+LAUNCH_ACTIVITY="com.nuvio.tv.xr.debug.XrTestLaunchActivity"
+LIBRARY_ACTIVITY="com.nuvio.tv.xr.debug.XrTestLibraryActivity"
+DIAG_ACTIVITY="XrDiagnosticsActivity" # created by P0.3; matched by simple name in the package dump
+
+ADB="${ADB:-}"
+if [[ -z "$ADB" ]]; then
+  if command -v adb >/dev/null 2>&1; then
+    ADB="$(command -v adb)"
+  elif [[ -x "$HOME/Library/Android/sdk/platform-tools/adb" ]]; then
+    ADB="$HOME/Library/Android/sdk/platform-tools/adb"
+  elif [[ -n "${ANDROID_HOME:-}" && -x "$ANDROID_HOME/platform-tools/adb" ]]; then
+    ADB="$ANDROID_HOME/platform-tools/adb"
+  fi
+fi
+
+die() { echo "device.sh: $*" >&2; exit 1; }
+info() { echo "device.sh: $*" >&2; }
+
+need_adb() { [[ -n "$ADB" ]] || die "adb not found (put it on PATH or set ADB=/path/to/adb)"; }
+
+# --- device selection --------------------------------------------------------------------------------------------
+SERIAL=""
+
+# Lists "serial" of every device in state `device`, one per line.
+adb_devices() { "$ADB" devices | awk 'NR>1 && $2=="device" {print $1}'; }
+
+# Sets SERIAL. Order: $ANDROID_SERIAL, $XR_DEVICE (serial, or host:port if already connected), the single USB device,
+# and only when none of those exists and XR_DEVICE=host:port: `adb connect` it.
+select_device() {
+  need_adb
+  [[ -n "$SERIAL" ]] && return 0
+  if [[ -n "${ANDROID_SERIAL:-}" ]]; then SERIAL="$ANDROID_SERIAL"; return 0; fi
+  local devices usb=() d
+  devices="$(adb_devices)"
+  if [[ -n "${XR_DEVICE:-}" ]]; then
+    if [[ "$XR_DEVICE" != *:* ]]; then SERIAL="$XR_DEVICE"; return 0; fi
+    if grep -qxF "$XR_DEVICE" <<<"$devices"; then SERIAL="$XR_DEVICE"; return 0; fi
+  fi
+  while IFS= read -r d; do
+    [[ -n "$d" && "$d" != *:* ]] && usb+=("$d")
+  done <<<"$devices"
+  if ((${#usb[@]} == 1)); then SERIAL="${usb[0]}"; return 0; fi
+  if ((${#usb[@]} > 1)); then die "several USB devices (${usb[*]}); set ANDROID_SERIAL or XR_DEVICE"; fi
+  if [[ "${XR_DEVICE:-}" == *:* ]]; then
+    info "no USB device; adb connect $XR_DEVICE"
+    "$ADB" connect "$XR_DEVICE" >&2 || true
+    if grep -qxF "$XR_DEVICE" <<<"$(adb_devices)"; then SERIAL="$XR_DEVICE"; return 0; fi
+    die "cannot reach $XR_DEVICE (wireless adb dropped? re-enable via USB: adb tcpip 5555)"
+  fi
+  die "no device found. Connect the headset over USB (developer mode on, authorise this Mac) or set XR_DEVICE=<ip>:5555"
+}
+
+a() { "$ADB" -s "$SERIAL" "$@"; }
+
+# Single-quotes a value for the device shell (adb shell joins its arguments into one command line).
+shq() { local s=${1//\'/\'\\\'\'}; printf "'%s'" "$s"; }
+
+ensure_reverse() {
+  if ! a reverse --list 2>/dev/null | grep -q "tcp:$PORT"; then
+    a reverse "tcp:$PORT" "tcp:$PORT" >/dev/null
+  fi
+}
+
+new_report_dir() {
+  local dir="${XR_REPORT_DIR:-$REPORTS_ROOT/$(date +%Y%m%d-%H%M%S)}"
+  mkdir -p "$dir"
+  echo "$dir"
+}
+
+server_up() { curl -sf --max-time 2 "http://127.0.0.1:$PORT/manifest.json" -o /dev/null 2>/dev/null; }
+
+# --- commands ------------------------------------------------------------------------------------------------------
+
+cmd_connect() {
+  select_device
+  local state
+  state="$(a get-state 2>/dev/null || true)"
+  [[ "$state" == "device" ]] || die "device $SERIAL is not ready (state: ${state:-unknown})"
+  a reverse "tcp:$PORT" "tcp:$PORT" >/dev/null
+  echo "device: $SERIAL ($(a shell getprop ro.product.model | tr -d '\r'), Android $(a shell getprop ro.build.version.release | tr -d '\r'))"
+  echo "adb reverse: tcp:$PORT -> Mac tcp:$PORT (headset reaches the test server at http://127.0.0.1:$PORT/)"
+  server_up || info "note: the test media server is not running; start it with: xr-scripts/device.sh serve"
+}
+
+cmd_serve() {
+  local pidfile="$TEST_ROOT/server.pid" logfile="$TEST_ROOT/server.log"
+  if [[ "${1:-}" == "--stop" ]]; then
+    local stopped=0
+    if [[ -f "$pidfile" ]]; then
+      local pid; pid="$(cat "$pidfile")"
+      if [[ -n "$pid" ]] && ps -p "$pid" -o command= 2>/dev/null | grep -q serve_test_media; then
+        kill "$pid" 2>/dev/null || true
+        stopped=1
+      fi
+      rm -f "$pidfile"
+    fi
+    if ((stopped)); then echo "stopped test media server"; else echo "no test media server of ours was running"; fi
+    return 0
+  fi
+  if server_up; then
+    echo "test media server already running on http://127.0.0.1:$PORT/"
+    return 0
+  fi
+  mkdir -p "$TEST_ROOT"
+  nohup python3 "$SCRIPT_DIR/serve_test_media.py" --port "$PORT" >"$logfile" 2>&1 &
+  echo $! >"$pidfile"
+  disown 2>/dev/null || true
+  local i
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    server_up && break
+    sleep 0.5
+  done
+  server_up || die "test media server did not come up; see $logfile"
+  echo "test media server started (pid $(cat "$pidfile")) on http://127.0.0.1:$PORT/  log: $logfile"
+}
+
+find_apk() {
+  local dir="$REPO_DIR/app/build/outputs/apk/xr/debug" apk
+  [[ -d "$dir" ]] || die "no APK directory $dir; build it first: ./gradlew -PuseLocalFfmpegDecoder=false :app:assembleXrDebug"
+  for apk in "$dir"/*arm64-v8a*.apk "$dir"/*universal*.apk "$dir"/*.apk; do
+    [[ -f "$apk" ]] && { echo "$apk"; return 0; }
+  done
+  die "no .apk in $dir; build it first: ./gradlew -PuseLocalFfmpegDecoder=false :app:assembleXrDebug"
+}
+
+cmd_install() {
+  select_device
+  local apk; apk="$(find_apk)"
+  info "installing $apk on $SERIAL"
+  a install -r "$apk"
+}
+
+# Prints "<absolute url>\t<title>" for an item id (exact, else unique substring) from the running server's manifest.
+resolve_item() {
+  local id="$1" json
+  server_up || die "test media server is not running on port $PORT; run: xr-scripts/device.sh serve"
+  json="$(curl -sf --max-time 5 "http://127.0.0.1:$PORT/manifest.json")" || die "cannot read manifest.json"
+  python3 -I -c '
+import json, sys
+want, port = sys.argv[1], sys.argv[2]
+items = json.load(sys.stdin)["items"]
+hit = [i for i in items if i["id"] == want] or [i for i in items if want in i["id"]]
+if len(hit) != 1:
+    sys.stderr.write(("unknown id %r" if not hit else "ambiguous id %r") % want + "\n")
+    for i in (hit or [i for i in items if want.split("_")[0] in i["id"]][:15] or items[:15]):
+        sys.stderr.write("  %s\n" % i["id"])
+    sys.exit(2)
+i = hit[0]
+if i.get("missing"):
+    sys.stderr.write("item %s is missing on the server (file %s not generated yet)\n" % (i["id"], i["path"]))
+    sys.exit(3)
+print("http://127.0.0.1:%s%s\t%s" % (port, i["url"], i["title"]))
+' "$id" "$PORT" <<<"$json"
+}
+
+cmd_play() {
+  local id="" mode="" engine="" start_ms="" title_override=""
+  while (($#)); do
+    case "$1" in
+      --mode) mode="${2:?--mode needs 2d|immersive}"; shift 2 ;;
+      --engine) engine="${2:?--engine needs exo|mpv|auto}"; shift 2 ;;
+      --start-ms) start_ms="${2:?--start-ms needs a number}"; shift 2 ;;
+      --title) title_override="${2:?--title needs a value}"; shift 2 ;;
+      -*) die "play: unknown option $1" ;;
+      *) [[ -z "$id" ]] || die "play: one item id only"; id="$1"; shift ;;
+    esac
+  done
+  [[ -n "$id" ]] || die "usage: device.sh play <id> [--mode 2d|immersive] [--engine exo|mpv|auto] [--start-ms N] [--title T]"
+  [[ -z "$mode" || "$mode" == "2d" || "$mode" == "immersive" ]] || die "play: --mode must be 2d or immersive"
+  [[ -z "$engine" || "$engine" == "exo" || "$engine" == "mpv" || "$engine" == "auto" ]] || die "play: --engine must be exo, mpv or auto"
+  [[ -z "$start_ms" || "$start_ms" =~ ^[0-9]+$ ]] || die "play: --start-ms must be a non-negative integer"
+
+  local resolved url title
+  resolved="$(resolve_item "$id")" || exit $?
+  url="${resolved%%$'\t'*}"
+  title="${resolved#*$'\t'}"
+  [[ -n "$title_override" ]] && title="$title_override"
+
+  select_device
+  ensure_reverse
+  a shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+
+  local cmd="am start -n $PKG/$LAUNCH_ACTIVITY --es url $(shq "$url") --es title $(shq "$title")"
+  [[ -n "$mode" ]] && cmd+=" --es mode $mode"
+  [[ -n "$engine" ]] && cmd+=" --es engine $engine"
+  [[ -n "$start_ms" ]] && cmd+=" --el startMs $start_ms"
+  info "play $id -> $url"
+  a shell "$cmd"
+}
+
+cmd_library() {
+  select_device
+  ensure_reverse
+  a shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+  a shell am start -n "$PKG/$LIBRARY_ACTIVITY"
+}
+
+cmd_diag() {
+  select_device
+  local component
+  component="$(a shell dumpsys package "$PKG" 2>/dev/null | tr -d '\r' | grep -o "[A-Za-z0-9_.]*\.$DIAG_ACTIVITY" | head -n 1 || true)"
+  if [[ -z "$component" ]]; then
+    echo "diag: available after P0.3 (no $DIAG_ACTIVITY in $PKG yet)"
+    return 0
+  fi
+  a shell am start -n "$PKG/$component"
+  echo "diag: started $component; run 'device.sh pull-logs' when it has finished to fetch xr-diag/"
+}
+
+cmd_pull_logs() {
+  select_device
+  local dir; dir="$(new_report_dir)"
+  local remote="/sdcard/Android/data/$PKG/files/xr-diag"
+  if a shell "[ -d $remote ]" >/dev/null 2>&1; then
+    a pull "$remote" "$dir/" >/dev/null
+    echo "pulled xr-diag/ to $dir/xr-diag"
+  else
+    info "no xr-diag/ on the device yet ($remote)"
+  fi
+  a logcat -d -v threadtime >"$dir/logcat.txt" 2>/dev/null || true
+  echo "logcat dump: $dir/logcat.txt"
+  echo "$dir"
+}
+
+cmd_screenshot() {
+  select_device
+  local dir; dir="$(new_report_dir)"
+  local out="$dir/screenshot-$(date +%H%M%S).png"
+  a exec-out screencap -p >"$out"
+  [[ -s "$out" ]] || die "empty screenshot (is the headset asleep or off-head?)"
+  echo "$out"
+}
+
+cmd_logcat() {
+  select_device
+  local dump=0 clear=0
+  while (($#)); do
+    case "$1" in
+      -d|--dump) dump=1 ;;
+      -c|--clear) clear=1 ;;
+      *) die "logcat: unknown option $1 (use -d to dump and exit, -c to clear the buffer and exit)" ;;
+    esac
+    shift
+  done
+  if ((clear)); then a logcat -c; return 0; fi
+  local flags=(-v threadtime)
+  ((dump)) && flags+=(-d)
+  a logcat "${flags[@]}" | grep --line-buffered -E "NuvioXR|ExoPlayer|MediaCodec|$PKG|AndroidRuntime|FATAL EXCEPTION|PlayerRuntime|PlayerViewModel" || true
+}
+
+cmd_help() {
+  cat <<EOF
+NuvioXR device helper (package $PKG)
+
+  connect                       pick the device (\$ANDROID_SERIAL, \$XR_DEVICE, else the single USB device), adb reverse tcp:$PORT
+  serve [--stop]                start (or stop) xr-scripts/serve_test_media.py in the background on port $PORT
+  install                       install the xr debug APK (arm64-v8a if built, else universal)
+  play <id> [--mode 2d|immersive] [--engine exo|mpv|auto] [--start-ms N] [--title T]
+                                start playback of a test-media item (id from manifest.json; unique substring ok)
+  library                       open the in-headset XR Test Library screen
+  diag                          run diagnostics (available after P0.3)
+  pull-logs                     pull xr-diag/ + a logcat dump to $REPORTS_ROOT/<timestamp>/
+  screenshot                    save a screenshot into the reports dir
+  logcat [-d] [-c]              filtered logcat tail (NuvioXR, ExoPlayer, the app); -d dumps the buffer and exits; -c clears the buffer and exits
+
+Env: ANDROID_SERIAL, XR_DEVICE (serial or host:port), XR_TEST_PORT ($PORT), XR_TEST_ROOT, XR_REPORTS_DIR, XR_REPORT_DIR, ADB.
+EOF
+}
+
+main() {
+  local cmd="${1:-help}"
+  shift || true
+  case "$cmd" in
+    connect) cmd_connect "$@" ;;
+    serve) cmd_serve "$@" ;;
+    install) cmd_install "$@" ;;
+    play) cmd_play "$@" ;;
+    library) cmd_library "$@" ;;
+    diag) cmd_diag "$@" ;;
+    pull-logs) cmd_pull_logs "$@" ;;
+    screenshot) cmd_screenshot "$@" ;;
+    logcat) cmd_logcat "$@" ;;
+    help|-h|--help) cmd_help ;;
+    *) cmd_help >&2; die "unknown command '$cmd'" ;;
+  esac
+}
+
+main "$@"

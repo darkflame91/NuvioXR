@@ -8,6 +8,7 @@ Builds a small, labelled test-media matrix outside the repo and serves it to the
 | `fetch_test_sources.sh` | Downloads public MV-HEVC / MVC / 3D / Big Buck Bunny samples, sha256 + `SOURCES.md`, ffprobe/NAL checks |
 | `make_mvhevc.swift` | AVFoundation/VideoToolbox MV-HEVC encoder (FSBS in, stereo MV-HEVC .mov out) |
 | `serve_test_media.py` | Range/HEAD HTTP server + `/manifest.json` built from `catalog.json` |
+| `device.sh` | Mac-to-headset helper: connect/adb reverse, serve, install, play, library, diag, pull-logs, screenshot, logcat (see `notes:TESTING` section 3) |
 | `catalog.json` | Checked-in catalog (id, title, path, group, expect, truth, notes). Regenerate: `python3 xr-scripts/lib/make_catalog.py [--table]` |
 | `lib/gen_pattern.py` | Pillow/numpy frame generator (flat 2D/3D, HDR PQ/HLG, labelled cubemap, VR overlay, ambisonic synth, PGS writer) |
 | `lib/nal_scan.py` | Counts H.264 NAL types (NAL 20 = MVC non-base view) |

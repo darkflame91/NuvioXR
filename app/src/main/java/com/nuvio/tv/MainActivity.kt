@@ -1116,6 +1116,14 @@ open class MainActivity : ComponentActivity() {
                         }
                     }
 
+                    // NuvioXR hook H10: debug-only test launches (com.nuvio.tv.xr.DebugLaunchRequests); inert otherwise.
+                    val debugLaunch by com.nuvio.tv.xr.DebugLaunchRequests.pending.collectAsState()
+                    LaunchedEffect(navController, debugLaunch) {
+                        val request = debugLaunch ?: return@LaunchedEffect
+                        com.nuvio.tv.xr.DebugLaunchRequests.consume(request)
+                        navController.navigate(request.route) { popUpTo(Screen.Player.route) { inclusive = true } }
+                    }
+
                     LaunchedEffect(navController, layoutChosen, pendingDeepLink) {
                         val url = pendingDeepLink ?: return@LaunchedEffect
                         if (!layoutChosen) return@LaunchedEffect
