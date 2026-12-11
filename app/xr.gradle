@@ -6,28 +6,6 @@
 // not match the registered extensions), and Android Lint (lintVital, part of every assemble here) crashes analyzing
 // an applied .gradle.kts inside the module ("findFirCompiledSymbol only works on compiled declarations").
 
-// Copies a filtered set of source trees into one generated source root (registered per variant below). Used so xr can
-// reuse src/full minus the updater: AGP source-set excludes are not honoured by the Kotlin compiler.
-abstract class XrFilteredSourcesTask extends DefaultTask {
-    @InputFiles
-    @PathSensitive(PathSensitivity.RELATIVE)
-    abstract ConfigurableFileCollection getSources()
-
-    @OutputDirectory
-    abstract DirectoryProperty getOutputDirectory()
-
-    @javax.inject.Inject
-    abstract FileSystemOperations getFileSystem()
-
-    @TaskAction
-    void copySources() {
-        fileSystem.sync {
-            from(sources)
-            into(outputDirectory)
-        }
-    }
-}
-
 def xrFlavor = "xr"
 def xrApplicationId = "com.nuvio.xr"
 def xrDebugApplicationId = "com.nuvio.xr.debug"
@@ -45,31 +23,29 @@ android {
         // Release ID. The benchmark build type appends ".debug"; debug is set in onVariants below (hook H3).
         applicationId = xrApplicationId
         buildConfigField "boolean", "IS_XR_BUILD", "true"
-        // Same FEATURE_* flags as full (copied, so new upstream flags follow automatically), but no in-app updater.
+        // Same FEATURE_* flags as full, unchanged (copied, so new upstream flags follow automatically), including
+        // FEATURE_IN_APP_UPDATES_ENABLED=true: xr ships full's in-app updater.
         fullFeatureFields.each { buildConfigField it.type, it.name, it.value }
-        buildConfigField "boolean", "FEATURE_IN_APP_UPDATES_ENABLED", "false"
+        // In-app updater release coordinates (defaultConfig in app/build.gradle.kts: NuvioMedia/NuvioTV). Upstream's
+        // releases carry full-flavor APKs with another application ID, so xr must not look there. The owner is the
+        // fork's own GitHub account (so nobody else can create a repo under it and serve fake releases); the repo does
+        // not exist: the release lookup gets a 404, UpdateRepository returns a failure and no update is
+        // offered (a manual "check for updates" shows "GitHub API error: 404"; the background job retries with
+        // JobScheduler backoff).
+        // To ship xr updates later (P6.5): set these to the fork's GitHub owner and repo, and publish releases whose
+        // tag is a version newer than versionName, with the xr APK(s) as assets (AbiSelector picks the asset by ABI
+        // from its file name; the APK must be signed with the same key as the installed app).
+        buildConfigField "String", "GITHUB_OWNER", '"darkflame91"'
+        buildConfigField "String", "GITHUB_REPO", '"NuvioXR-updates-not-configured"'
     }
 }
 
-// xr is based on full: plugin support (CloudStream shims, QuickJS) and the other full-only classes in src/full/java,
-// EXCEPT the in-app updater, which xr does not ship (src/full/AndroidManifest.xml with its services and permission is
-// not part of xr either). Upstream files added under src/full later are picked up automatically.
-def fullUpdaterSources = ["com/nuvio/tv/updater/**"]
-def xrMainSources = tasks.register("xrFilterFullSources", XrFilteredSourcesTask) {
-    sources.from(fileTree("src/full/java") {
-        exclude fullUpdaterSources
-        // xr has its own policy (in-app updates off): src/xr/java/com/nuvio/tv/core/build/AppFeaturePolicy.kt
-        exclude "com/nuvio/tv/core/build/AppFeaturePolicy.kt"
-    })
-    // No-op updater API that main code calls (UpdateViewModel, UpdateBannerHost), shared with the playstore flavor.
-    sources.from(fileTree("src/playstore/java") { include fullUpdaterSources })
-    outputDirectory.set(layout.buildDirectory.dir("generated/xr/fullSources/main"))
-}
-// Full-only unit tests (plugins etc.) also run for xr via :app:testXrDebugUnitTest, minus tests of the full updater.
-def xrUnitTestSources = tasks.register("xrFilterFullTestSources", XrFilteredSourcesTask) {
-    sources.from(fileTree("src/testFull/java") { exclude fullUpdaterSources })
-    outputDirectory.set(layout.buildDirectory.dir("generated/xr/fullSources/test"))
-}
+// xr is based on full and uses its sources in place (no copies): plugin support (CloudStream shims, QuickJS), the
+// in-app updater, AppFeaturePolicy and every other class in src/full/java, plus the full-only unit tests (so
+// :app:testXrDebugUnitTest runs them too). The playstore stubs are not part of xr. Files upstream adds to these
+// directories later follow automatically. src/full/AndroidManifest.xml is added per variant below.
+android.sourceSets.getByName(xrFlavor).java.srcDir("src/full/java")
+android.sourceSets.getByName("test${xrFlavor.capitalize()}").java.srcDir("src/testFull/java")
 
 // Every full-only dependency also applies to xr (and testFull* to testXr*).
 ["Implementation", "Api", "CompileOnly", "RuntimeOnly"].each { suffix ->
@@ -87,8 +63,36 @@ dependencies {
 
 androidComponents {
     onVariants(selector().withFlavor(new kotlin.Pair("distribution", xrFlavor))) { variant ->
-        variant.sources.java.addGeneratedSourceDirectory(xrMainSources) { it.outputDirectory }
-        variant.unitTest?.sources?.java?.addGeneratedSourceDirectory(xrUnitTestSources) { it.outputDirectory }
+        // full's manifest (updater JobService and receivers, UPDATE_PACKAGES_WITHOUT_USER_ACTION), used in place, not
+        // copied. Static manifests added through the variant API merge below src/xr/AndroidManifest.xml.
+        variant.sources.manifests.addStaticManifestFile("src/full/AndroidManifest.xml")
+
+        // Updater dex metadata (.dm files in assets/updater_dm), as upstream embeds for full in app/build.gradle.kts
+        // (its onVariants callback selects only full). Reuses upstream's EmbedUpdateDexMetadataTask: the class is
+        // declared inside build.gradle.kts and cannot be named here, so its type is taken from the matching full
+        // variant's task, which upstream registered earlier (variants are created in flavor order, full before xr).
+        // If that ever fails, the xr variant just ships without .dm files: the updater still works and installs
+        // updates without the baseline profile (UpdateDexMetadata.extract returns null).
+        if (variant.debuggable) return
+        def variantName = variant.name.capitalize()
+        def fullTaskName = "embed${variantName.replaceFirst(xrFlavor.capitalize(), "Full")}UpdateDexMetadata"
+        def embedTaskType = null
+        try {
+            embedTaskType = tasks.names.contains(fullTaskName) ? tasks.named(fullTaskName).type : null
+        } catch (Exception e) {
+            logger.warn("NuvioXR: cannot read the type of $fullTaskName (${e.class.simpleName}: ${e.message})")
+        }
+        if (embedTaskType == null) {
+            logger.warn("NuvioXR: $fullTaskName not found; ${variant.name} ships without embedded updater dex metadata")
+            return
+        }
+        def embedTask = tasks.register("embed${variantName}UpdateDexMetadata", embedTaskType) { task ->
+            task.dexMetadataDirectory.from(provider {
+                // named(Spec) only realizes the matching task; the task does not exist yet when this callback runs.
+                tasks.named { it == "compile${variantName}ArtProfile" }.collect { it.dexMetadataDirectory }
+            })
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(embedTask) { it.outputDirectory }
     }
     // Hook H3, zero-touch: app/build.gradle.kts sets every non-playstore debug variant to "com.nuviodebug.com" in an
     // onVariants callback. Callbacks run in registration order and this script is applied after it, so this one wins.
