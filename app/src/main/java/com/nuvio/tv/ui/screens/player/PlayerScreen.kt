@@ -3606,6 +3606,7 @@ private fun ProgressBar(
                 if (it.isFocused) onFocused?.invoke()
             }
             .focusable()
+            .then(com.nuvio.tv.xr.pointer.XrSeekBarPointer.modifier(duration, onSeekPreview, onSeekCommit)) // NuvioXR H6
             .semantics {
                 contentDescription = seekBarLabel
                 progressBarRangeInfo = ProgressBarRangeInfo(progress, 0f..1f)

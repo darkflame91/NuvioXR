@@ -412,6 +412,7 @@ open class MainActivity : ComponentActivity() {
         externalPlaybackTracker.activityLauncher = externalPlayerLauncher
 
         PluginRuntimeHooks.onActivityCreate(this)
+        com.nuvio.tv.xr.pointer.XrPointerInput.install(this) // NuvioXR H5: tap layer (no-op outside xr)
 
         window?.decorView?.post {
             val snapshot = com.nuvio.tv.core.player.DisplayCapabilities.detect(this)
