@@ -291,7 +291,7 @@ fun ThemeSettingsContent(
                 }
             }
 
-            SettingsGroupCard(
+            if (!com.nuvio.tv.xr.XrFeaturePolicy.hideAppIconPicker) SettingsGroupCard(
                 modifier = Modifier.fillMaxWidth(),
                 title = stringResource(R.string.appearance_launcher_artwork),
                 subtitle = stringResource(R.string.appearance_launcher_artwork_subtitle)
@@ -308,7 +308,7 @@ fun ThemeSettingsContent(
                 )
             }
 
-            AmbientModeSettingsCard()
+            if (com.nuvio.tv.xr.XrFeaturePolicy.allowAmbient) AmbientModeSettingsCard()
 
             SettingsGroupCard(
                 modifier = Modifier.fillMaxWidth(),
