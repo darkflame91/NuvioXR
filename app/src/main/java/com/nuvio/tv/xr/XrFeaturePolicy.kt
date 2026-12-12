@@ -11,7 +11,7 @@ import com.nuvio.tv.data.local.PlayerSettings
  * off on VR headsets. Everything is keyed on `BuildConfig.IS_XR_BUILD`; in every other flavor the flags
  * keep upstream behaviour and [adjustPlayerSettings] is the identity.
  *
- * Lives in `src/main` so the one-line upstream hooks (H11-H16 in notes:UPSTREAM_HOOKS) can
+ * Lives in `src/main` so the one-line upstream hooks (H11-H18 in notes:UPSTREAM_HOOKS) can
  * reference it from every flavor.
  */
 object XrFeaturePolicy {

@@ -263,7 +263,7 @@ internal fun InternalPlayerEngineDialog(
             stringResource(R.string.playback_player_auto),
             stringResource(R.string.playback_player_auto_desc)
         )
-    )
+    ).filter { it.value != InternalPlayerEngine.AUTO || !com.nuvio.tv.xr.XrFeaturePolicy.hideAutoEngine }
 
     SettingsSingleChoiceDialog(
         title = stringResource(R.string.playback_internal_player_engine),

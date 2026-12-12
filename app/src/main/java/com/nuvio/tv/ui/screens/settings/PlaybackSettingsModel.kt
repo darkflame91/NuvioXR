@@ -38,7 +38,8 @@ internal enum class PlaybackSection(
 
 internal fun visiblePlaybackSections(settings: PlayerSettings): List<PlaybackSection> =
     PlaybackSection.entries.filter { section ->
-        section != PlaybackSection.BUFFER_NETWORK || settings.usesExoPlayerEngine
+        (section != PlaybackSection.BUFFER_NETWORK || settings.usesExoPlayerEngine) &&
+            (section != PlaybackSection.VIDEO || !com.nuvio.tv.xr.XrFeaturePolicy.hideTvVideoSection)
     }
 
 internal val PlayerSettings.usesExoPlayerEngine: Boolean

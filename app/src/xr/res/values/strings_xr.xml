@@ -8,4 +8,6 @@
     <!-- Labels of the XR-only activities (src/xr/AndroidManifest.xml); developer-facing, not translated. -->
     <string name="xr_player_activity_label" translatable="false">NuvioXR Immersive</string>
     <string name="xr_diagnostics_activity_label" translatable="false">NuvioXR Diagnostics</string>
+    <!-- mpv is not supported on VR headsets (FEATURE_INVENTORY F18). English only: other locales keep the upstream label. -->
+    <string name="playback_engine_mvplayer">mpv — Here Be Dragons (unsupported)</string>
 </resources>
