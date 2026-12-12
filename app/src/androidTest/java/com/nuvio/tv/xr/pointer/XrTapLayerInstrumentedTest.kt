@@ -2,6 +2,7 @@ package com.nuvio.tv.xr.pointer
 
 import android.os.SystemClock
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.focusable
@@ -21,8 +22,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -183,12 +188,52 @@ class XrTapLayerInstrumentedTest {
     @Test
     fun hover_movesFocusToHoveredCard() {
         hover(centerOf("cardA"))
-        composeRule.waitForIdle()
+        waitForDwell()
         composeRule.onNodeWithTag("cardA").assertIsFocused()
         hover(centerOf("cardB"))
-        composeRule.waitForIdle()
+        waitForDwell()
         composeRule.onNodeWithTag("cardB").assertIsFocused()
         assertTrue("hover must not click: $clicks", clicks.isEmpty())
+    }
+
+    @Test
+    fun hover_doesNotTakeFocusBackAfterAKey() {
+        val a = centerOf("cardA")
+        hover(a)
+        waitForDwell()
+        composeRule.onNodeWithTag("cardA").assertIsFocused()
+        // The first D-pad key may only take the window out of touch mode (instrumentation starts in it).
+        repeat(2) {
+            if (!isFocused("cardB")) {
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+                composeRule.waitForIdle()
+            }
+        }
+        composeRule.onNodeWithTag("cardB").assertIsFocused()
+        // Jitter around the old spot (well under the intent distance) must not pull focus back to A.
+        val density = composeRule.activity.resources.displayMetrics.density
+        for (i in 1..6) {
+            hover(Offset(a.x + (if (i % 2 == 0) 12f else -12f) * density, a.y))
+            Thread.sleep(60)
+        }
+        waitForDwell()
+        composeRule.onNodeWithTag("cardB").assertIsFocused()
+    }
+
+    @Test
+    fun hover_ignoresAPartlyVisibleListItem() {
+        val (rowOrigin, rowSize) = boundsOf("row")
+        val rowRight = rowOrigin.x + rowSize.x
+        val partial = (0 until 40).map { "row$it" }.firstOrNull { tag ->
+            val nodes = composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes()
+            nodes.isNotEmpty() && boundsOf(tag).let { (o, s) -> o.x < rowRight - 8f && o.x + s.x > rowRight + 8f }
+        } ?: return // the row happens to end exactly on an item edge on this screen
+        val (o, s) = boundsOf(partial)
+        hover(Offset((o.x + rowRight) / 2f, o.y + s.y / 2f))
+        waitForDwell()
+        composeRule.onNodeWithTag(partial).assertIsNotFocused()
+        assertEquals(0, rowState.firstVisibleItemIndex)
+        assertEquals(0, rowState.firstVisibleItemScrollOffset)
     }
 
     @Test
@@ -247,6 +292,15 @@ class XrTapLayerInstrumentedTest {
             Thread.sleep(16)
         }
         send(MotionEvent.ACTION_UP, to, down)
+    }
+
+    private fun isFocused(tag: String): Boolean =
+        composeRule.onNodeWithTag(tag).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Focused) == true
+
+    /** Hover focus moves only after the pointer dwelt on a target ([XrHoverFocusPolicy.DWELL_MS], timer driven). */
+    private fun waitForDwell() {
+        Thread.sleep(XrHoverFocusPolicy.DWELL_MS + 200L)
+        composeRule.waitForIdle()
     }
 
     private fun hover(p: Offset) {

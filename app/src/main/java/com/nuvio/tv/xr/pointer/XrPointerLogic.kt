@@ -270,9 +270,9 @@ object XrPointerHitTest {
 }
 
 /**
- * Hover moves focus only when the pointer itself moved at least [minMovePx] since the last hover that
- * was acted on. Content that scrolls under a still pointer (a row scrolling to the newly focused card)
- * therefore never moves focus again, which would otherwise make rows crawl on their own.
+ * A hover counts as pointer activity only when the pointer itself moved at least [minMovePx] since the
+ * last hover that was acted on. Since P1.4a this only drives the player bridge's "pointer activity"
+ * (show/keep the controls, P1.3); hover → focus follows [XrHoverFocusPolicy] (XrHoverFocus.kt).
  */
 class XrHoverGate(private val minMovePx: Float) {
     private var hasAnchor = false

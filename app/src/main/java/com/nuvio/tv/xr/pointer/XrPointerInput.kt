@@ -17,6 +17,8 @@ import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.Window
 import android.view.inspector.WindowInspector
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -46,7 +48,8 @@ object XrPointerSemantics {
  *   the pointer, or replays the tap unchanged if nothing there is clickable;
  * - turns a long press into the OnLongClick action;
  * - lets drags through to the view tree, so lists scroll natively;
- * - moves focus to the clickable under a hovering pointer.
+ * - moves focus to the clickable under a hovering pointer, under the rules of [XrHoverFocusPolicy]
+ *   (intentional movement, key priority, dwell) and only to fully visible targets.
  *
  * No-op outside the xr flavor ([XrFeaturePolicy.isXr]); the pure rules live in XrPointerLogic.kt.
  */
@@ -141,6 +144,7 @@ private class XrPointerWindowCallback(
         }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) layer.onKeyInput()
         val mapped = XrControllerMapping.mapKey(event.keyCode) ?: return delegate.dispatchKeyEvent(event)
         return delegate.dispatchKeyEvent(
             KeyEvent(event.downTime, event.eventTime, event.action, mapped, event.repeatCount, event.metaState)
@@ -169,7 +173,24 @@ private class XrTapLayer(
     private val longPressTimeoutMs = ViewConfiguration.getLongPressTimeout().toLong()
     private val touchSlopPx = ViewConfiguration.get(decorView.context).scaledTouchSlop.toFloat()
     private val classifier = XrTapClassifier(touchSlopPx, longPressTimeoutMs)
+    /** Only for the player bridge's pointer activity (P1.3); hover focus uses [hoverFocus]. */
     private val hoverGate = XrHoverGate(touchSlopPx)
+    private val density = decorView.resources.displayMetrics.density
+    private val tolerancePx = XrHoverFocusPolicy.TOLERANCE_DP * density
+    private val hoverFocus = XrHoverFocusPolicy(
+        slopPx = touchSlopPx,
+        intentPx = XrHoverFocusPolicy.INTENT_DP * density,
+        dwellMs = XrHoverFocusPolicy.DWELL_MS,
+    )
+
+    /** The node the pointer last focused and its unclipped bounds then, to notice content moving under the pointer. */
+    private var anchorNode: SemanticsNode? = null
+    private var anchorBounds: XrBounds? = null
+    private var scheduledDwellAt = Long.MIN_VALUE
+    private val dwellCheck = Runnable {
+        scheduledDwellAt = Long.MIN_VALUE
+        if (hoverFocus.pointerKnown) evaluateHover(hoverFocus.pointerX, hoverFocus.pointerY, SystemClock.uptimeMillis())
+    }
     private var heldDown: MotionEvent? = null
     private val longPressCheck = Runnable { onLongPressTimeout() }
 
@@ -179,6 +200,14 @@ private class XrTapLayer(
             cancelLongPressCheck()
             releaseHeldDown()
             hoverGate.reset()
+            hoverFocus.onGestureStart()
+            cancelDwellCheck()
+        } else if (action == XrPointerAction.UP || action == XrPointerAction.CANCEL) {
+            // Whatever the gesture did (a tap below may refine this with the node it focused), hover needs
+            // fresh pointer movement before it takes focus again.
+            hoverFocus.onGestureEnd(event.x, event.y)
+            anchorNode = null
+            anchorBounds = null
         }
         val decision = classifier.onEvent(action, event.x, event.y, event.eventTime)
         // Player controls: only a real drag counts as pointer activity; in-slop jitter inside a tap does not.
@@ -228,6 +257,7 @@ private class XrTapLayer(
                 event.eventTime,
             )
             if (dir != null) {
+                onKeyInput()
                 // Synthetic keys bypass ViewRootImpl, so leave touch mode ourselves (public API, no-op if already out).
                 if (decorView.isInTouchMode) (decorView.findFocus() ?: decorView).requestFocusFromTouch()
                 val now = SystemClock.uptimeMillis()
@@ -237,12 +267,15 @@ private class XrTapLayer(
             return true
         }
         when (event.actionMasked) {
-            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE ->
-                if (hoverGate.onHover(event.x, event.y)) {
-                    if (isActivityWindow) XrPlayerPointerBridge.onPointerActivity()
-                    onHover(event.x, event.y)
-                }
-            MotionEvent.ACTION_HOVER_EXIT -> hoverGate.reset()
+            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
+                if (hoverGate.onHover(event.x, event.y) && isActivityWindow) XrPlayerPointerBridge.onPointerActivity()
+                evaluateHover(event.x, event.y, event.eventTime)
+            }
+            MotionEvent.ACTION_HOVER_EXIT -> {
+                hoverGate.reset()
+                hoverFocus.onExit()
+                cancelDwellCheck()
+            }
         }
         return deliver(event)
     }
@@ -257,7 +290,10 @@ private class XrTapLayer(
                 releaseHeldDown()
                 onUserInteraction?.invoke()
                 if (isActivityWindow) XrPlayerPointerBridge.onPointerActivity()
-                target.focus?.let(::requestFocus)
+                target.focus?.let {
+                    requestFocus(it)
+                    setAnchorNode(it)
+                }
                 val handled = target.click.config.getOrNull(SemanticsActions.OnClick)?.action?.invoke()
                 Log.d(XrPointerInput.TAG, "[pointer] tap click ${describe(target.click)} handled=$handled")
                 true
@@ -295,10 +331,92 @@ private class XrTapLayer(
         Log.d(XrPointerInput.TAG, "[pointer] long click ${describe(node)} handled=$handled")
     }
 
-    private fun onHover(x: Float, y: Float) {
-        val node = hitTest(x, y) { path -> XrPointerHitTest.resolveHoverFocus(path, ::traitsOf) } ?: return
-        requestFocus(node)
+    /** Key input in this window (real key or stick-derived D-pad): keys take priority over hover focus. */
+    fun onKeyInput() {
+        hoverFocus.onKey()
+        anchorNode = null
+        anchorBounds = null
+        cancelDwellCheck()
     }
+
+    /**
+     * A hover event (or the dwell timer) at ([x], [y]): maybe move focus there, see [XrHoverFocusPolicy].
+     * Never while this window lacks window focus (a dialog or overlay opened above it, possibly after the
+     * dwell timer was scheduled): focusing a node behind it could scroll content the user can't see.
+     */
+    private fun evaluateHover(x: Float, y: Float, nowMs: Long) {
+        val node = hoverFocus.onHover(
+            x = x,
+            y = y,
+            nowMs = nowMs,
+            anchorContentMoved = anchorContentMoved(),
+            resolve = {
+                if (!decorView.hasWindowFocus()) {
+                    null
+                } else {
+                    hitTest(x, y) { path -> XrPointerHitTest.resolveHoverFocus(path, ::traitsOf) }
+                        ?.takeIf(::isFullyVisible)
+                }
+            },
+            keyOf = { it.id },
+        )
+        if (node != null) {
+            requestFocus(node)
+            hoverFocus.onPointerFocus(x, y)
+            setAnchorNode(node)
+            Log.d(XrPointerInput.TAG, "[pointer] hover focus ${describe(node)}")
+        }
+        val deadline = hoverFocus.dwellDeadlineMs
+        if (deadline == null) {
+            cancelDwellCheck()
+        } else if (deadline != scheduledDwellAt) {
+            decorView.removeCallbacks(dwellCheck)
+            scheduledDwellAt = deadline
+            decorView.postDelayed(dwellCheck, (deadline - SystemClock.uptimeMillis()).coerceAtLeast(0L))
+        }
+    }
+
+    private fun cancelDwellCheck() {
+        decorView.removeCallbacks(dwellCheck)
+        scheduledDwellAt = Long.MIN_VALUE
+    }
+
+    private fun setAnchorNode(node: SemanticsNode) {
+        anchorNode = node
+        anchorBounds = unclippedBounds(node)
+    }
+
+    /** Whether the node the pointer last focused moved (scrolled, or left the screen) since then. */
+    private fun anchorContentMoved(): Boolean {
+        val node = anchorNode ?: return false
+        val before = anchorBounds
+        val now = unclippedBounds(node)
+        val moved = before == null || now == null || XrHoverFocusPolicy.centerMoved(before, now, tolerancePx)
+        // The policy keeps the flag until the next anchor; drop the reference to the (maybe stale) node.
+        if (moved) {
+            anchorNode = null
+            anchorBounds = null
+        }
+        return moved
+    }
+
+    /** Partly clipped targets (cut off by a list's viewport) never take hover focus: focusing them would scroll. */
+    private fun isFullyVisible(node: SemanticsNode): Boolean {
+        val coords = node.layoutInfo.takeIf { it.isAttached }?.coordinates?.takeIf { it.isAttached } ?: return false
+        val root = coords.findRootCoordinates()
+        return XrHoverFocusPolicy.isFullyVisible(
+            clipped = root.localBoundingBoxOf(coords, clipBounds = true).toXrBounds(),
+            full = root.localBoundingBoxOf(coords, clipBounds = false).toXrBounds(),
+            tolerancePx = tolerancePx,
+        )
+    }
+
+    private fun unclippedBounds(node: SemanticsNode): XrBounds? {
+        val coords = node.layoutInfo.takeIf { it.isAttached }?.coordinates?.takeIf { it.isAttached } ?: return null
+        return coords.findRootCoordinates().localBoundingBoxOf(coords, clipBounds = false).toXrBounds()
+    }
+
+    private fun Rect.toXrBounds() = XrBounds(left, top, right, bottom)
 
     /**
      * Runs [resolve] on the hit path of every Compose root in this window, topmost root first, and
