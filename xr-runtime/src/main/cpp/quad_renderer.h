@@ -1,6 +1,9 @@
-// Draws world-space quads into the eye swapchains: a procedural checker/grid test pattern, an external OES
-// texture (video or UI panel fed through a SurfaceTexture), or a solid color (cursor). Used by the probes (P0.6)
-// and the seed of the P2.1/P2.3 screen rig (flat quads only; curved meshes come later).
+// Draws quads: a procedural checker/grid test pattern, an external OES texture (video or UI panel fed through a
+// SurfaceTexture), or a solid color (cursor). Two uses:
+//  - world-space quads drawn into the eye swapchains of a projection layer (P0.6 path; since P2.0 only the cursor /
+//    laser and, with RenderPath::kProjection, everything, for A/B comparison);
+//  - the P2.0 copy pass (DrawFullscreen) that fills a compositor-layer swapchain from the content (quad_layers.h).
+// Flat quads only; curved meshes / cylinder layers come with the P2.3 screen rig.
 #pragma once
 
 #include <cstdint>
@@ -16,7 +19,16 @@ namespace nuvioxr {
 enum class QuadContent : int32_t {
     kChecker = 0,          // test pattern with colored corner markers (orientation check)
     kExternalTexture = 1,  // GL_TEXTURE_EXTERNAL_OES slot (see ExternalTexture)
-    kSolid = 2,            // flat color (cursor, backgrounds)
+    kSolid = 2,            // flat color (cursor, laser); drawn in the top projection layer above ALL compositor quad layers, so never use as a background/letterbox behind video on the layer path
+};
+
+// Layer filtering requested from XR_FB_composition_layer_settings (compositor-layer path only; ignored when the
+// runtime lacks the extension). Values match com.nuvio.xr.runtime.XrQuad.LayerFilter.nativeValue.
+enum class LayerFilter : int32_t {
+    kNone = 0,
+    kSuperSampling = 1,  // QUALITY_SUPER_SAMPLING: for minified content (video, text panels seen from afar)
+    kSharpening = 2,     // QUALITY_SHARPENING: for content close to 1:1
+    kBoth = 3,
 };
 
 // One quad of the scene, in the session's app space. The quad spans [-w/2, w/2] x [-h/2, h/2] in its local XY plane
@@ -31,6 +43,12 @@ struct QuadDesc {
     float color[4] = {1, 1, 1, 1};
     int32_t zOrder = 0;  // drawn in ascending order (no depth buffer)
     bool visible = true;
+    // Compositor-layer path (P2.0): content resolution (sizes the layer swapchain; 0 = unknown, derived from the quad
+    // aspect, see FitLayerSize) and the compositor filter. kSolid quads never become layers (cursor / laser stay in
+    // the top projection layer).
+    int32_t contentWidth = 0;
+    int32_t contentHeight = 0;
+    LayerFilter layerFilter = LayerFilter::kSuperSampling;
 };
 
 // A GL_TEXTURE_EXTERNAL_OES texture backing a Kotlin SurfaceTexture. Only touched on the render thread.
@@ -40,6 +58,7 @@ struct ExternalTexture {
     float transform[16];  // SurfaceTexture.getTransformMatrix (column-major)
     int64_t timestampNs = 0;
     bool hasFrame = false;
+    uint64_t frameCounter = 0;  // incremented per latched frame; the layer path copies once per new value
 };
 
 // Thread-safe quad registry: Kotlin (any thread) updates it, the render thread snapshots it once per frame.
@@ -47,8 +66,8 @@ class Scene {
 public:
     void SetQuad(const QuadDesc& quad);
     void RemoveQuad(int32_t id);
-    // Visible quads sorted by zOrder, then id.
-    std::vector<QuadDesc> Snapshot() const;
+    // Quads sorted by zOrder, then id; hidden ones only with includeHidden (the layer path keeps their swapchains).
+    std::vector<QuadDesc> Snapshot(bool includeHidden = false) const;
 
 private:
     mutable std::mutex mutex_;
@@ -59,12 +78,18 @@ class QuadRenderer {
 public:
     // Needs a current GLES3 context. linearOutput: true when the framebuffer is sRGB (shaders then output linear
     // values and the hardware encodes them; texture/pattern colors are treated as sRGB-encoded and decoded first).
-    bool Init(bool linearOutput);
+    // highPrecision: fragment shaders use highp (fp32 UVs). The P0.6 projection path keeps mediump (unchanged for the
+    // A/B comparison); the P2.0 copy pass uses highp so UVs near 1.0 do not snap to fp16 steps at 4K.
+    bool Init(bool linearOutput, bool highPrecision = false);
     void Destroy();
     bool ready() const { return vao_ != 0 && checker_.program != 0; }
     // Draws one quad. externalTexture may be null for non-texture content (an external quad without a frame yet is
     // drawn dark grey).
     void Draw(const Mat4& viewProjection, const QuadDesc& quad, const ExternalTexture* externalTexture);
+    // Copy pass: fills the whole current viewport with the quad's content (pose and size ignored). srcUvRect
+    // (u0, v0, uScale, vScale, in content UV space before the SurfaceTexture transform) selects the source region:
+    // {0, 0, 1, 1} = whole frame; stereo layouts (Phase 3) copy one region per eye.
+    void DrawFullscreen(const QuadDesc& quad, const ExternalTexture* externalTexture, const float srcUvRect[4]);
 
 private:
     struct Program {
@@ -74,10 +99,14 @@ private:
         GLint color = -1;
         GLint linearOut = -1;
         GLint sampler = -1;
+        GLint srcRect = -1;
     };
     bool Build(Program& p, const char* fragmentSource);
+    void DrawWith(const Mat4& mvp, const QuadDesc& quad, const ExternalTexture* externalTexture,
+                  const float srcUvRect[4], bool blendAllowed);
 
     bool linearOutput_ = true;
+    bool highPrecision_ = false;
     GLuint vao_ = 0;
     GLuint vbo_ = 0;
     Program checker_;

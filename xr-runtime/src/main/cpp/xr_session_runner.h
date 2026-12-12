@@ -1,7 +1,10 @@
 // OpenXR session for an immersive activity: instance, HMD system, EGL/GLES3 binding, session state machine,
-// per-eye swapchains and a frame loop that submits one projection layer (black, or transparent over passthrough)
-// with the scene's quads drawn into it. P0.6 added: quads + external (SurfaceTexture) textures, controller aim/trigger,
+// per-eye swapchains and a frame loop. P0.6 added: quads + external (SurfaceTexture) textures, controller aim/trigger,
 // XR_FB_display_refresh_rate, XR_FB_passthrough, per-frame timing samples and a per-frame callback into Kotlin.
+// P2.0: layer stack per frame (RenderPath::kCompositorLayers, the default):
+//   passthrough (when on) -> one XrCompositionLayerQuad per content quad in zOrder (video, subtitle, UI; quad_layers.h)
+//   -> a top projection layer (alpha) with the cursor/laser (kSolid quads), submitted only when it has something.
+// RenderPath::kProjection keeps the P0.6 path (every quad drawn into the projection layer) for A/B comparison.
 // P2.1 (render core) grows this further.
 #pragma once
 
@@ -16,6 +19,7 @@
 
 #include "egl_context.h"
 #include "frame_stats.h"
+#include "quad_layers.h"
 #include "quad_renderer.h"
 #include "xr_common.h"
 #include "xr_input.h"
@@ -55,6 +59,12 @@ public:
     virtual void OnInteractionProfileChanged(const std::string& /*left*/, const std::string& /*right*/) {}
 };
 
+// How scene quads reach the compositor. Values match com.nuvio.xr.runtime.XrImmersiveSession.RenderPath.nativeValue.
+enum class RenderPath : int32_t {
+    kCompositorLayers = 0,  // P2.0 default: one compositor quad layer per content quad
+    kProjection = 1,        // P0.6: everything drawn into the projection layer (A/B comparison only)
+};
+
 class XrSessionRunner {
 public:
     // activity: the immersive activity (JNI global ref owned by the caller, valid until Join() returns).
@@ -83,8 +93,14 @@ public:
     std::vector<float> RefreshRates() const;
     // Frame timing samples since the last drain.
     std::vector<FrameSample> DrainFrameSamples() { return frameStats_.Drain(); }
-    // Bit 0: refresh rate ext, 1: passthrough ext, 2: convert timespec, 3: controller input ready.
+    // Bit 0: refresh rate ext, 1: passthrough ext, 2: convert timespec, 3: controller input ready,
+    // 4: XR_FB_composition_layer_settings, 5: compositor-layer path ready.
     int32_t Features() const { return features_.load(); }
+    // Takes effect on the next frame; switching to kProjection frees the layer swapchains.
+    void SetRenderPath(RenderPath path) { renderPath_ = static_cast<int32_t>(path); }
+    RenderPath GetRenderPath() const { return static_cast<RenderPath>(renderPath_.load()); }
+    // Current compositor layers (empty on the projection path).
+    std::vector<LayerStats> LayerStatsSnapshot() const { return layers_.Stats(); }
 
 private:
     struct EyeSwapchain {
@@ -103,6 +119,8 @@ private:
     void HandleStateChange(XrSessionState state);
     bool RenderFrame();
     bool RenderEye(EyeSwapchain& eye, const XrView& view, const std::vector<QuadDesc>& quads, bool transparentClear);
+    // Renders both eyes with quads and fills layer_ (the projection layer). False on a swapchain failure.
+    bool RenderProjection(const std::vector<QuadDesc>& quads, uint32_t viewCount, bool transparent);
     void Teardown();
     void Post(std::function<void()> command);
     void RunCommands();
@@ -133,6 +151,9 @@ private:
     std::vector<EyeSwapchain> eyes_;
     std::vector<XrView> views_;
     std::vector<XrCompositionLayerProjectionView> projectionViews_;
+    XrCompositionLayerProjection projectionLayer_{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
+    std::vector<const XrCompositionLayerBaseHeader*> frameLayers_;
+    std::vector<QuadDesc> projectionQuads_;
     int64_t swapchainFormat_ = 0;
     XrEnvironmentBlendMode blendMode_ = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
     uint64_t frameCount_ = 0;
@@ -149,6 +170,14 @@ private:
     bool hasRefreshRateExt_ = false;
     bool hasPassthroughExt_ = false;
     bool hasTimespecExt_ = false;
+    bool hasLayerSettingsExt_ = false;
+    // P2.0 compositor layers.
+    QuadLayers layers_;
+    std::atomic<int32_t> renderPath_{static_cast<int32_t>(RenderPath::kCompositorLayers)};
+    int32_t lastLoggedPath_ = -1;
+    uint32_t maxLayerCount_ = 16;   // XrSystemGraphicsProperties.maxLayerCount
+    int32_t maxSwapchainWidth_ = 0;
+    int32_t maxSwapchainHeight_ = 0;
     std::atomic<int32_t> features_{0};
     PFN_xrEnumerateDisplayRefreshRatesFB enumerateRefreshRates_ = nullptr;
     PFN_xrGetDisplayRefreshRateFB getRefreshRate_ = nullptr;

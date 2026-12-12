@@ -25,7 +25,10 @@ class MpvTextureProbe(host: ProbeHost) : BaseImmersiveProbe(host, "c", "mpv → 
             recorder.check("external texture", ProbeStatus.FAIL, "texture not created")
             return "no external texture"
         }
-        session.setQuad(XrQuad(QUAD_ID, Pose(Vec3(0f, 0f, -2.5f)), 2.4f, 1.35f, XrQuad.Content.EXTERNAL_TEXTURE, texture.id))
+        session.setQuad(XrQuad(
+            QUAD_ID, Pose(Vec3(0f, 0f, -2.5f)), 2.4f, 1.35f, XrQuad.Content.EXTERNAL_TEXTURE, texture.id,
+            contentWidthPx = 1920, contentHeightPx = 1080, layerFilter = contentFilter,
+        ))
         val startNs = System.nanoTime()
         val stats = VideoLatchStats(startNs)
         session.frameListener = XrImmersiveSession.FrameListener { frame ->
@@ -70,6 +73,7 @@ class MpvTextureProbe(host: ProbeHost) : BaseImmersiveProbe(host, "c", "mpv → 
             props[key] = runCatching { instance.getPropertyString(key) }.getOrNull()
         }
         session.frameListener = null
+        recorder.metric("layers", layerMetrics())
         cleanup()
         val s = stats.summary()
         recorder.metric("mpv", props)

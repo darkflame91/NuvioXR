@@ -67,7 +67,10 @@ class PanelProbe(host: ProbeHost) : BaseImmersiveProbe(host, "d", "Compose panel
             recorder.check("VirtualDisplay + Presentation", ProbeStatus.FAIL, "${e.javaClass.simpleName}: ${e.message}")
             return "panel creation failed: ${e.javaClass.simpleName}"
         }
-        session.setQuad(XrQuad(PANEL_QUAD, panelPose, PANEL_W, PANEL_H, XrQuad.Content.EXTERNAL_TEXTURE, texture.id))
+        session.setQuad(XrQuad(
+            PANEL_QUAD, panelPose, PANEL_W, PANEL_H, XrQuad.Content.EXTERNAL_TEXTURE, texture.id,
+            contentWidthPx = WIDTH_PX, contentHeightPx = HEIGHT_PX, layerFilter = contentFilter,
+        ))
         session.frameListener = XrImmersiveSession.FrameListener { frame -> onFrame(frame, texture) }
 
         val ready = withTimeoutOrNull(5_000) {
@@ -145,6 +148,7 @@ class PanelProbe(host: ProbeHost) : BaseImmersiveProbe(host, "d", "Compose panel
             recorder.check("controller ray input", controllerDowns > 0 && panelHitFrames > 0,
                 "active $activeFrames frames, ray on panel $panelHitFrames, presses $controllerDowns, clicks ${controller["clicks"]}")
         }
+        recorder.metric("layers", layerMetrics())
         recorder.needsUser("Probe d: run with `durationS` 60, point a controller at the panel (white cursor dot " +
             "follows the ray), pull the trigger on 'Click me' (counter +1), drag the slider, drag the list up/down; " +
             "the panel text is crisp and readable at 1.5 m.")

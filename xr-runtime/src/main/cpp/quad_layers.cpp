@@ -1,0 +1,314 @@
+#include "quad_layers.h"
+
+#include <cmath>
+#include <cstring>
+#include <set>
+
+#include "layer_math.h"
+
+namespace nuvioxr {
+
+namespace {
+
+const float kFullRect[4] = {0, 0, 1, 1};
+
+bool SameColor(const float a[4], const float b[4]) { return std::memcmp(a, b, 4 * sizeof(float)) == 0; }
+
+float Distance(const XrVector3f& a, const XrVector3f& b) {
+    const float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+    return std::sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+}  // namespace
+
+bool QuadLayers::Init(const Config& config) {
+    config_ = config;
+    ready_ = copy_.Init(config.linearOutput, /*highPrecision=*/true);
+    if (!ready_) {
+        copy_.Destroy();
+        XR_LOGE("quad layers: copy shaders unavailable");
+        return false;
+    }
+    glGenFramebuffers(1, &framebuffer_);
+    XR_LOGI("quad layers ready (format 0x%llx, max %dx%d, composition_layer_settings=%d)",
+            static_cast<unsigned long long>(config.format), config.maxWidth, config.maxHeight,
+            config.layerSettingsExt);
+    return true;
+}
+
+void QuadLayers::Destroy() {
+    DestroyLayers();
+    copy_.Destroy();
+    if (framebuffer_ != 0) glDeleteFramebuffers(1, &framebuffer_);
+    framebuffer_ = 0;
+    ready_ = false;
+}
+
+void QuadLayers::DestroyLayers() {
+    for (auto& entry : layers_) DestroySwapchain(entry.second);
+    layers_.clear();
+    std::lock_guard<std::mutex> lock(statsMutex_);
+    stats_.clear();
+}
+
+bool QuadLayers::CreateSwapchain(Layer& layer, int32_t width, int32_t height) {
+    DestroySwapchain(layer);
+    const int32_t mips = MipLevels(width, height);
+    XrSwapchainCreateInfo info{XR_TYPE_SWAPCHAIN_CREATE_INFO};
+    info.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
+    info.format = config_.format;
+    info.sampleCount = 1;
+    info.width = static_cast<uint32_t>(width);
+    info.height = static_cast<uint32_t>(height);
+    info.faceCount = 1;
+    info.arraySize = 1;
+    info.mipCount = static_cast<uint32_t>(mips);
+    XrResult r = xrCreateSwapchain(config_.session, &info, &layer.swapchain);
+    if (XR_FAILED(r)) {
+        XR_LOGE("layer %d: xrCreateSwapchain %dx%d (%d mips) failed: %s", layer.id, width, height, mips, ResultName(r));
+        layer.swapchain = XR_NULL_HANDLE;
+        return false;
+    }
+    uint32_t count = 0;
+    r = xrEnumerateSwapchainImages(layer.swapchain, 0, &count, nullptr);
+    if (XR_SUCCEEDED(r)) {
+        layer.images.assign(count, {XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR});
+        r = xrEnumerateSwapchainImages(layer.swapchain, count, &count,
+                                       reinterpret_cast<XrSwapchainImageBaseHeader*>(layer.images.data()));
+    }
+    if (XR_FAILED(r)) {
+        XR_LOGE("layer %d: xrEnumerateSwapchainImages failed: %s", layer.id, ResultName(r));
+        DestroySwapchain(layer);
+        return false;
+    }
+    // The compositor uses its own sampler; trilinear + clamp here matches what it should do and is harmless.
+    for (const auto& image : layer.images) {
+        glBindTexture(GL_TEXTURE_2D, image.image);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mips > 1 ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+    layer.width = width;
+    layer.height = height;
+    layer.mipLevels = mips;
+    layer.hasImage = false;
+    XR_LOGI("layer %d: swapchain %dx%d, %d mips, %u images, format 0x%llx", layer.id, width, height, mips, count,
+            static_cast<unsigned long long>(config_.format));
+    return true;
+}
+
+void QuadLayers::DestroySwapchain(Layer& layer) {
+    if (layer.swapchain != XR_NULL_HANDLE) xrDestroySwapchain(layer.swapchain);
+    layer.swapchain = XR_NULL_HANDLE;
+    layer.images.clear();
+    layer.hasImage = false;
+}
+
+uint32_t QuadLayers::SettingsFlags(LayerFilter filter) const {
+    if (!config_.layerSettingsExt) return 0;
+    switch (filter) {
+        case LayerFilter::kSuperSampling: return XR_COMPOSITION_LAYER_SETTINGS_QUALITY_SUPER_SAMPLING_BIT_FB;
+        case LayerFilter::kSharpening: return XR_COMPOSITION_LAYER_SETTINGS_QUALITY_SHARPENING_BIT_FB;
+        case LayerFilter::kBoth:
+            return XR_COMPOSITION_LAYER_SETTINGS_QUALITY_SUPER_SAMPLING_BIT_FB |
+                   XR_COMPOSITION_LAYER_SETTINGS_QUALITY_SHARPENING_BIT_FB;
+        case LayerFilter::kNone:
+        default: return 0;
+    }
+}
+
+XrResult QuadLayers::Copy(Layer& layer, const QuadDesc& quad, const ExternalTexture* texture) {
+    uint32_t index = 0;
+    XrSwapchainImageAcquireInfo acquireInfo{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+    XrResult r = xrAcquireSwapchainImage(layer.swapchain, &acquireInfo, &index);
+    if (XR_FAILED(r)) {
+        XR_LOGE("layer %d: xrAcquireSwapchainImage failed: %s", layer.id, ResultName(r));
+        return r;
+    }
+    XrSwapchainImageWaitInfo waitInfo{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
+    waitInfo.timeout = XR_INFINITE_DURATION;
+    r = xrWaitSwapchainImage(layer.swapchain, &waitInfo);
+    if (XR_FAILED(r)) {
+        XR_LOGE("layer %d: xrWaitSwapchainImage failed: %s", layer.id, ResultName(r));
+        return r;
+    }
+    const GLuint image = layer.images[index].image;
+    if (layer.stats.copies == 0) {
+        while (glGetError() != GL_NO_ERROR) {
+        }  // drain stale errors so the check after the first copy is attributable
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, image, 0);
+    if (layer.stats.copies == 0) {
+        const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+        if (status != GL_FRAMEBUFFER_COMPLETE) XR_LOGE("layer %d: framebuffer incomplete: 0x%x", layer.id, status);
+    }
+    glViewport(0, 0, layer.width, layer.height);
+    glDisable(GL_BLEND);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_DEPTH_TEST);
+    // Clear first: lets a tiler skip loading the previous image (the draw covers every pixel anyway).
+    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    copy_.DrawFullscreen(quad, texture, kFullRect);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (layer.mipLevels > 1) {
+        glBindTexture(GL_TEXTURE_2D, image);
+        glGenerateMipmap(GL_TEXTURE_2D);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+    if (layer.stats.copies == 0) {
+        const GLenum err = glGetError();
+        if (err != GL_NO_ERROR) XR_LOGE("layer %d: GL error 0x%x after first copy/mipmap generation", layer.id, err);
+    }
+    XrSwapchainImageReleaseInfo releaseInfo{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+    r = xrReleaseSwapchainImage(layer.swapchain, &releaseInfo);
+    if (XR_FAILED(r)) {
+        XR_LOGE("layer %d: xrReleaseSwapchainImage failed: %s", layer.id, ResultName(r));
+        return r;
+    }
+    layer.hasImage = true;
+    layer.stats.copies++;
+    return XR_SUCCESS;
+}
+
+XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<int32_t, ExternalTexture>& textures,
+                            const XrView& eye, int32_t eyeWidthPx, uint32_t maxQuadLayers,
+                            std::vector<const XrCompositionLayerBaseHeader*>& out,
+                            std::vector<QuadDesc>& projectionQuads) {
+    // Layers whose quad left the scene: free their swapchains.
+    std::set<int32_t> ids;
+    for (const QuadDesc& quad : quads) ids.insert(quad.id);
+    for (auto it = layers_.begin(); it != layers_.end();) {
+        if (ids.count(it->first) == 0) {
+            XR_LOGI("layer %d: removed", it->first);
+            DestroySwapchain(it->second);
+            it = layers_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    // Stable storage for this frame's structs (the out pointers point into it).
+    quadStructs_.assign(quads.size(), XrCompositionLayerQuad{XR_TYPE_COMPOSITION_LAYER_QUAD});
+    settingsStructs_.assign(quads.size(), XrCompositionLayerSettingsFB{XR_TYPE_COMPOSITION_LAYER_SETTINGS_FB});
+    const float pixelsPerTangent = PixelsPerTangent(eyeWidthPx, eye.fov.angleLeft, eye.fov.angleRight);
+    uint32_t submitted = 0;
+    size_t slot = 0;
+
+    for (const QuadDesc& quad : quads) {
+        if (quad.content == QuadContent::kSolid) {
+            auto stale = layers_.find(quad.id);  // content changed to solid: its swapchain is no longer used
+            if (stale != layers_.end()) {
+                DestroySwapchain(stale->second);
+                layers_.erase(stale);
+            }
+            if (quad.visible) projectionQuads.push_back(quad);
+            continue;
+        }
+        Layer& layer = layers_[quad.id];
+        layer.id = quad.id;
+        layer.stats.id = quad.id;
+        layer.stats.visible = quad.visible;
+        if (!quad.visible) continue;  // keep the swapchain, submit nothing
+
+        const float aspect = quad.height > 0.0f ? quad.width / quad.height : 0.0f;
+        const LayerSize size =
+                FitLayerSize(quad.contentWidth, quad.contentHeight, aspect, config_.maxWidth, config_.maxHeight);
+        const bool sizeChanged = size.width != layer.width || size.height != layer.height;
+        if (sizeChanged) layer.failed = false;
+        if (submitted >= maxQuadLayers || layer.failed) {
+            projectionQuads.push_back(quad);
+            continue;
+        }
+        if (layer.swapchain == XR_NULL_HANDLE || sizeChanged) {
+            if (!CreateSwapchain(layer, size.width, size.height)) {
+                layer.failed = true;
+                layer.width = size.width;
+                layer.height = size.height;
+                XR_LOGW("layer %d: drawn into the projection layer instead", quad.id);
+                projectionQuads.push_back(quad);
+                continue;
+            }
+        }
+
+        const ExternalTexture* texture = nullptr;
+        if (quad.content == QuadContent::kExternalTexture) {
+            auto it = textures.find(quad.textureId);
+            if (it != textures.end()) texture = &it->second;
+        }
+        const bool hasFrame = texture != nullptr && texture->hasFrame;
+        const uint64_t frame = texture != nullptr ? texture->frameCounter : 0;
+        const bool changed = !layer.hasImage || layer.content != quad.content || layer.textureId != quad.textureId ||
+                             layer.sourceHadFrame != hasFrame || layer.sourceFrame != frame ||
+                             !SameColor(layer.color, quad.color);
+        if (changed) {
+            XrResult r = Copy(layer, quad, texture);
+            if (XR_FAILED(r)) return r;
+            layer.content = quad.content;
+            layer.textureId = quad.textureId;
+            layer.sourceFrame = frame;
+            layer.sourceHadFrame = hasFrame;
+            std::memcpy(layer.color, quad.color, sizeof(layer.color));
+        }
+
+        XrCompositionLayerQuad& q = quadStructs_[slot];
+        XrCompositionLayerSettingsFB& settings = settingsStructs_[slot];
+        ++slot;
+        // Content alpha below 1 (translucent panels): blend with what is below, straight alpha from the copy pass.
+        q.layerFlags = quad.color[3] < 1.0f ? XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT |
+                                                      XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT
+                                              : 0;
+        q.space = config_.space;
+        // Mono: one layer for both eyes. Stereo (Phase 3): two layers, LEFT / RIGHT, each with its eye's imageRect.
+        q.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+        q.subImage.swapchain = layer.swapchain;
+        q.subImage.imageRect.offset = {0, 0};
+        q.subImage.imageRect.extent = {layer.width, layer.height};
+        q.subImage.imageArrayIndex = 0;
+        q.pose = quad.pose;
+        q.size = {quad.width, quad.height};
+        const uint32_t flags = SettingsFlags(quad.layerFilter);
+        if (flags != 0) {
+            settings.layerFlags = flags;
+            q.next = &settings;
+        }
+        out.push_back(reinterpret_cast<const XrCompositionLayerBaseHeader*>(&q));
+        ++submitted;
+
+        const float distance = Distance(eye.pose.position, quad.pose.position);
+        layer.stats.width = layer.width;
+        layer.stats.height = layer.height;
+        layer.stats.mipLevels = layer.mipLevels;
+        layer.stats.distanceM = distance;
+        layer.stats.footprintPx = FootprintPx(quad.width, distance, pixelsPerTangent);
+        layer.stats.texelsPerPixel = TexelsPerPixel(layer.width, layer.stats.footprintPx);
+        layer.stats.settingsFlags = flags;
+    }
+
+    std::lock_guard<std::mutex> lock(statsMutex_);
+    stats_.clear();
+    for (const auto& entry : layers_) {
+        if (entry.second.swapchain != XR_NULL_HANDLE) stats_.push_back(entry.second.stats);
+    }
+    return XR_SUCCESS;
+}
+
+std::vector<LayerStats> QuadLayers::Stats() const {
+    std::lock_guard<std::mutex> lock(statsMutex_);
+    return stats_;
+}
+
+void QuadLayers::LogStats() const {
+    for (const LayerStats& s : Stats()) {
+        XR_LOGI("layer %d: %dx%d, %d mips, %.2f texels/eye px (quad %.0f px wide at %.2f m), %llu copies, "
+                "settings 0x%x%s",
+                s.id, s.width, s.height, s.mipLevels, s.texelsPerPixel, s.footprintPx, s.distanceM,
+                static_cast<unsigned long long>(s.copies), s.settingsFlags, s.visible ? "" : ", hidden");
+    }
+}
+
+}  // namespace nuvioxr

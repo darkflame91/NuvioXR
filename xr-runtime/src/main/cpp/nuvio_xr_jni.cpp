@@ -295,9 +295,12 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeDestroySession(J
 // --- P0.6: scene, external textures, refresh rate, passthrough, frame timing ---
 
 // params: px, py, pz, qx, qy, qz, qw, width, height, r, g, b, a (13 floats).
+// contentWidth/contentHeight/layerFilter: compositor-layer path (P2.0, see QuadDesc).
 JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetQuad(JNIEnv* env, jclass, jlong handle, jint id,
                                                                         jint content, jint textureId, jint zOrder,
-                                                                        jboolean visible, jfloatArray params) {
+                                                                        jboolean visible, jfloatArray params,
+                                                                        jint contentWidth, jint contentHeight,
+                                                                        jint layerFilter) {
     NativeSession* session = FromHandle(handle);
     if (session == nullptr || params == nullptr || env->GetArrayLength(params) < 13) return;
     float p[13];
@@ -316,6 +319,10 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetQuad(JNIEnv* 
     quad.textureId = textureId;
     quad.zOrder = zOrder;
     quad.visible = visible == JNI_TRUE;
+    quad.contentWidth = contentWidth;
+    quad.contentHeight = contentHeight;
+    quad.layerFilter = layerFilter >= 0 && layerFilter <= 3 ? static_cast<nuvioxr::LayerFilter>(layerFilter)
+                                                            : nuvioxr::LayerFilter::kSuperSampling;
     session->runner->scene().SetQuad(quad);
 }
 
@@ -386,6 +393,44 @@ JNIEXPORT jlongArray JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeDrainFrame
     }
     jlongArray out = env->NewLongArray(static_cast<jsize>(flat.size()));
     if (out != nullptr && !flat.empty()) env->SetLongArrayRegion(out, 0, static_cast<jsize>(flat.size()), flat.data());
+    return out;
+}
+
+// --- P2.0: compositor-layer path ---
+
+JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetRenderPath(JNIEnv*, jclass, jlong handle,
+                                                                              jint path) {
+    NativeSession* session = FromHandle(handle);
+    if (session == nullptr) return;
+    session->runner->SetRenderPath(path == static_cast<jint>(nuvioxr::RenderPath::kProjection)
+                                           ? nuvioxr::RenderPath::kProjection
+                                           : nuvioxr::RenderPath::kCompositorLayers);
+}
+
+// kLayerStatFloats floats per layer: id, width, height, mipLevels, copies, texelsPerPixel, footprintPx, distanceM,
+// settingsFlags, visible (1/0). Mirrored by com.nuvio.xr.runtime.XrLayerStats.fromNative.
+JNIEXPORT jfloatArray JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeGetLayerStats(JNIEnv* env, jclass,
+                                                                                     jlong handle) {
+    constexpr int kLayerStatFloats = 10;
+    NativeSession* session = FromHandle(handle);
+    std::vector<nuvioxr::LayerStats> stats;
+    if (session != nullptr) stats = session->runner->LayerStatsSnapshot();
+    std::vector<float> flat;
+    flat.reserve(stats.size() * kLayerStatFloats);
+    for (const auto& s : stats) {
+        flat.push_back(static_cast<float>(s.id));
+        flat.push_back(static_cast<float>(s.width));
+        flat.push_back(static_cast<float>(s.height));
+        flat.push_back(static_cast<float>(s.mipLevels));
+        flat.push_back(static_cast<float>(s.copies));
+        flat.push_back(s.texelsPerPixel);
+        flat.push_back(s.footprintPx);
+        flat.push_back(s.distanceM);
+        flat.push_back(static_cast<float>(s.settingsFlags));
+        flat.push_back(s.visible ? 1.0f : 0.0f);
+    }
+    jfloatArray out = env->NewFloatArray(static_cast<jsize>(flat.size()));
+    if (out != nullptr && !flat.empty()) env->SetFloatArrayRegion(out, 0, static_cast<jsize>(flat.size()), flat.data());
     return out;
 }
 

@@ -131,6 +131,21 @@ void XrSessionRunner::ThreadMain() {
     if (ok && !quads_.Init(swapchainFormat_ == kFormatSrgba8)) {
         XR_LOGW("quad renderer unavailable; frames stay black");
     }
+    if (ok) {
+        QuadLayers::Config layerConfig;
+        layerConfig.session = session_;
+        layerConfig.space = appSpace_;
+        layerConfig.format = swapchainFormat_;
+        layerConfig.linearOutput = swapchainFormat_ == kFormatSrgba8;
+        layerConfig.maxWidth = maxSwapchainWidth_;
+        layerConfig.maxHeight = maxSwapchainHeight_;
+        layerConfig.layerSettingsExt = hasLayerSettingsExt_;
+        if (layers_.Init(layerConfig)) {
+            features_ |= 32;
+        } else {
+            XR_LOGW("compositor-layer path unavailable; quads are drawn into the projection layer");
+        }
+    }
     if (!ok) {
         endReason_ = "setup failed";
         if (XR_SUCCEEDED(lastResult_)) lastResult_ = XR_ERROR_RUNTIME_FAILURE;  // EGL failure
@@ -202,13 +217,17 @@ bool XrSessionRunner::CreateInstance() {
     hasRefreshRateExt_ = HasExtension(extensions, XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
     hasPassthroughExt_ = HasExtension(extensions, XR_FB_PASSTHROUGH_EXTENSION_NAME);
     hasTimespecExt_ = HasExtension(extensions, XR_KHR_CONVERT_TIMESPEC_TIME_EXTENSION_NAME);
+    // P2.0: per-layer super-sampling / sharpening for the compositor quad layers (Quest).
+    hasLayerSettingsExt_ = HasExtension(extensions, XR_FB_COMPOSITION_LAYER_SETTINGS_EXTENSION_NAME);
     std::vector<const char*> enabledExtensions = {XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME,
                                                   XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME};
     if (hasRefreshRateExt_) enabledExtensions.push_back(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
     if (hasPassthroughExt_) enabledExtensions.push_back(XR_FB_PASSTHROUGH_EXTENSION_NAME);
     if (hasTimespecExt_) enabledExtensions.push_back(XR_KHR_CONVERT_TIMESPEC_TIME_EXTENSION_NAME);
-    XR_LOGI("optional extensions: display_refresh_rate=%d passthrough=%d convert_timespec=%d", hasRefreshRateExt_,
-            hasPassthroughExt_, hasTimespecExt_);
+    if (hasLayerSettingsExt_) enabledExtensions.push_back(XR_FB_COMPOSITION_LAYER_SETTINGS_EXTENSION_NAME);
+    XR_LOGI("optional extensions: display_refresh_rate=%d passthrough=%d convert_timespec=%d "
+            "composition_layer_settings=%d",
+            hasRefreshRateExt_, hasPassthroughExt_, hasTimespecExt_, hasLayerSettingsExt_);
     XrInstanceCreateInfoAndroidKHR androidInfo{XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
     androidInfo.applicationVM = vm_;
     androidInfo.applicationActivity = activity_;
@@ -258,6 +277,10 @@ bool XrSessionRunner::GetSystem() {
             props.systemName, props.vendorId, props.graphicsProperties.maxSwapchainImageWidth,
             props.graphicsProperties.maxSwapchainImageHeight, props.trackingProperties.orientationTracking,
             props.trackingProperties.positionTracking);
+    maxLayerCount_ = props.graphicsProperties.maxLayerCount;
+    maxSwapchainWidth_ = static_cast<int32_t>(props.graphicsProperties.maxSwapchainImageWidth);
+    maxSwapchainHeight_ = static_cast<int32_t>(props.graphicsProperties.maxSwapchainImageHeight);
+    XR_LOGI("max composition layers %u", maxLayerCount_);
 
     uint32_t viewCount = 0;
     XR_CHECK(xrEnumerateViewConfigurationViews(instance_, systemId_, kViewConfig, 0, &viewCount, nullptr));
@@ -312,7 +335,7 @@ bool XrSessionRunner::CreateSession() {
     blendMode_ = hasOpaque || blendModes.empty() ? XR_ENVIRONMENT_BLEND_MODE_OPAQUE : blendModes[0];
     XR_LOGI("%u blend modes, using %d", blendCount, blendMode_);
 
-    int32_t features = 0;
+    int32_t features = hasLayerSettingsExt_ ? 16 : 0;
     if (hasRefreshRateExt_ &&
         XR_SUCCEEDED(xrGetInstanceProcAddr(instance_, "xrEnumerateDisplayRefreshRatesFB",
                                            reinterpret_cast<PFN_xrVoidFunction*>(&enumerateRefreshRates_))) &&
@@ -346,7 +369,7 @@ bool XrSessionRunner::CreateSession() {
         convertTimeToTimespec_ = nullptr;
     }
     if (input_.Init(instance_, session_)) features |= 8;
-    features_ = features;
+    features_ |= features;
     return true;
 }
 
@@ -388,6 +411,7 @@ void XrSessionRunner::SetExternalTextureFrame(int32_t id, const float transform[
     std::memcpy(it->second.transform, transform, sizeof(it->second.transform));
     it->second.timestampNs = timestampNs;
     it->second.hasFrame = true;
+    it->second.frameCounter++;
 }
 
 void XrSessionRunner::RequestRefreshRate(float hz) {
@@ -595,11 +619,17 @@ bool XrSessionRunner::RenderFrame() {
     XrFrameBeginInfo beginInfo{XR_TYPE_FRAME_BEGIN_INFO};
     XR_CHECK(xrBeginFrame(session_, &beginInfo));
 
-    XrCompositionLayerProjection layer{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
-    const XrCompositionLayerBaseHeader* layers[2] = {};
-    uint32_t layerCount = 0;
+    frameLayers_.clear();
     const bool passthroughOn = passthrough_.enabled();
-    if (passthroughOn) layers[layerCount++] = passthrough_.Layer();
+    if (passthroughOn) frameLayers_.push_back(passthrough_.Layer());
+
+    // Render path for this frame. Leaving the layer path frees its swapchains.
+    const bool layerPath = GetRenderPath() == RenderPath::kCompositorLayers && layers_.ready() && quads_.ready();
+    if (!layerPath && layers_.layerCount() > 0) layers_.DestroyLayers();
+    if (lastLoggedPath_ != (layerPath ? 0 : 1)) {
+        lastLoggedPath_ = layerPath ? 0 : 1;
+        XR_LOGI("render path: %s", layerPath ? "compositor layers" : "projection layer (P0.6)");
+    }
 
     if (frameState.shouldRender) {
         XrViewLocateInfo locateInfo{XR_TYPE_VIEW_LOCATE_INFO};
@@ -611,35 +641,40 @@ bool XrSessionRunner::RenderFrame() {
         XR_CHECK(xrLocateViews(session_, &locateInfo, &viewState, static_cast<uint32_t>(views_.size()), &viewCount,
                                views_.data()));
         if ((viewState.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT) != 0 && viewCount == eyes_.size()) {
-            const std::vector<QuadDesc> quads = quads_.ready() ? scene_.Snapshot() : std::vector<QuadDesc>();
-            for (uint32_t i = 0; i < viewCount; ++i) {
-                if (!RenderEye(eyes_[i], views_[i], quads, passthroughOn)) return false;
-                XrCompositionLayerProjectionView& pv = projectionViews_[i];
-                pv = {XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW};
-                pv.pose = views_[i].pose;
-                pv.fov = views_[i].fov;
-                pv.subImage.swapchain = eyes_[i].handle;
-                pv.subImage.imageRect.offset = {0, 0};
-                pv.subImage.imageRect.extent = {eyes_[i].width, eyes_[i].height};
-                pv.subImage.imageArrayIndex = 0;
+            if (layerPath) {
+                // passthrough -> quad layers (zOrder) -> top projection layer (cursor / laser) if needed.
+                const std::vector<QuadDesc> quads = scene_.Snapshot(/*includeHidden=*/true);
+                projectionQuads_.clear();
+                const size_t before = frameLayers_.size();
+                // Keep one slot for the projection layer.
+                const uint32_t reserved = static_cast<uint32_t>(before) + 1;
+                const uint32_t maxQuadLayers = maxLayerCount_ > reserved ? maxLayerCount_ - reserved : 0;
+                XrResult r = layers_.Update(quads, textures_, views_[0], eyes_[0].width, maxQuadLayers, frameLayers_,
+                                            projectionQuads_);
+                if (XR_FAILED(r)) {
+                    lastResult_ = r;
+                    return false;
+                }
+                const bool haveQuadLayers = frameLayers_.size() > before;
+                // Without any quad layer the projection layer is the (black) scene itself, as on the P0.6 path.
+                if (!projectionQuads_.empty() || !haveQuadLayers) {
+                    if (!RenderProjection(projectionQuads_, viewCount, passthroughOn || haveQuadLayers)) return false;
+                    frameLayers_.push_back(reinterpret_cast<const XrCompositionLayerBaseHeader*>(&projectionLayer_));
+                }
+            } else {
+                const std::vector<QuadDesc> quads = quads_.ready() ? scene_.Snapshot() : std::vector<QuadDesc>();
+                if (!RenderProjection(quads, viewCount, passthroughOn)) return false;
+                frameLayers_.push_back(reinterpret_cast<const XrCompositionLayerBaseHeader*>(&projectionLayer_));
             }
-            layer.space = appSpace_;
-            layer.viewCount = viewCount;
-            layer.views = projectionViews_.data();
-            // Over passthrough the cleared (alpha 0) areas must let the passthrough layer show through.
-            if (passthroughOn) {
-                layer.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT |
-                                   XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
-            }
-            layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&layer);
         }
     }
+    const uint32_t layerCount = static_cast<uint32_t>(frameLayers_.size());
 
     XrFrameEndInfo endInfo{XR_TYPE_FRAME_END_INFO};
     endInfo.displayTime = frameState.predictedDisplayTime;
     endInfo.environmentBlendMode = blendMode_;
     endInfo.layerCount = layerCount;
-    endInfo.layers = layerCount > 0 ? layers : nullptr;
+    endInfo.layers = layerCount > 0 ? frameLayers_.data() : nullptr;
     XR_CHECK(xrEndFrame(session_, &endInfo));
     const int64_t frameEnd = NowNs();
     frameStats_.Push({frameState.predictedDisplayTime, frameState.predictedDisplayPeriod, frameEnd - waitEnd,
@@ -649,8 +684,33 @@ bool XrSessionRunner::RenderFrame() {
     if (frameCount_ == 0 || (frameCount_ % 600) == 0) {
         XR_LOGI("frame %llu (state %s, shouldRender %d, layers %u)", static_cast<unsigned long long>(frameCount_),
                 SessionStateName(state_), frameState.shouldRender, layerCount);
+        if (layerPath) layers_.LogStats();
     }
     ++frameCount_;
+    return true;
+}
+
+bool XrSessionRunner::RenderProjection(const std::vector<QuadDesc>& quads, uint32_t viewCount, bool transparent) {
+    for (uint32_t i = 0; i < viewCount; ++i) {
+        if (!RenderEye(eyes_[i], views_[i], quads, transparent)) return false;
+        XrCompositionLayerProjectionView& pv = projectionViews_[i];
+        pv = {XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW};
+        pv.pose = views_[i].pose;
+        pv.fov = views_[i].fov;
+        pv.subImage.swapchain = eyes_[i].handle;
+        pv.subImage.imageRect.offset = {0, 0};
+        pv.subImage.imageRect.extent = {eyes_[i].width, eyes_[i].height};
+        pv.subImage.imageArrayIndex = 0;
+    }
+    projectionLayer_ = {XR_TYPE_COMPOSITION_LAYER_PROJECTION};
+    projectionLayer_.space = appSpace_;
+    projectionLayer_.viewCount = viewCount;
+    projectionLayer_.views = projectionViews_.data();
+    // Over passthrough or over quad layers the cleared (alpha 0) areas must let the layers below show through.
+    if (transparent) {
+        projectionLayer_.layerFlags =
+                XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT | XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
+    }
     return true;
 }
 
@@ -694,6 +754,7 @@ bool XrSessionRunner::RenderEye(EyeSwapchain& eye, const XrView& view, const std
 void XrSessionRunner::Teardown() {
     passthrough_.Destroy();
     input_.Destroy();
+    layers_.Destroy();
     quads_.Destroy();
     for (auto& entry : textures_) {
         if (entry.second.name != 0) glDeleteTextures(1, &entry.second.name);

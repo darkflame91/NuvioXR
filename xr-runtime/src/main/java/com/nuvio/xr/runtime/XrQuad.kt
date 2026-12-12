@@ -4,8 +4,13 @@ import com.nuvio.xr.runtime.math.Pose
 
 /**
  * A flat quad in the immersive scene (session app space = OpenXR LOCAL: origin at the head when the session started,
- * -Z forward, meters). Drawn by the native renderer into the projection layer in ascending [zOrder] (no depth test).
- * The quad faces +Z, so `Pose(Vec3(0f, 0f, -2f))` puts it 2 m straight ahead, facing the viewer.
+ * -Z forward, meters). The quad faces +Z, so `Pose(Vec3(0f, 0f, -2f))` puts it 2 m straight ahead, facing the viewer.
+ *
+ * How it reaches the compositor depends on [XrImmersiveSession.renderPath]: on the default
+ * [XrImmersiveSession.RenderPath.COMPOSITOR_LAYERS] path every CHECKER / EXTERNAL_TEXTURE quad is its own OpenXR quad
+ * layer (own mipmapped swapchain, refilled once per new frame) stacked in ascending [zOrder], and SOLID quads (cursor,
+ * laser) are drawn into a projection layer on top of them; on [XrImmersiveSession.RenderPath.PROJECTION] (P0.6, A/B
+ * only) everything is drawn into the projection layer in ascending [zOrder] (no depth test).
  */
 data class XrQuad(
     val id: Int,
@@ -19,8 +24,37 @@ data class XrQuad(
     val color: Rgba = Rgba.WHITE,
     val zOrder: Int = 0,
     val visible: Boolean = true,
+    /**
+     * Resolution of the content in pixels (video size, panel size). Sizes the compositor-layer swapchain, which is
+     * filled 1:1 (scaled down only past the runtime's swapchain limit). 0 = unknown: 1920 px wide at the quad's
+     * aspect ratio. Changing it recreates the swapchain.
+     */
+    val contentWidthPx: Int = 0,
+    val contentHeightPx: Int = 0,
+    /** Compositor filtering of the layer (XR_FB_composition_layer_settings; ignored without the extension). */
+    val layerFilter: LayerFilter = LayerFilter.SUPER_SAMPLING,
 ) {
     enum class Content(val nativeValue: Int) { CHECKER(0), EXTERNAL_TEXTURE(1), SOLID(2) }
+
+    /**
+     * XR_FB_composition_layer_settings request (quality variants). SUPER_SAMPLING suits minified content (video, a
+     * panel seen from afar: texels per eye pixel > 1); SHARPENING suits content near 1:1. Only on the compositor-layer
+     * path; the runtime may ignore it.
+     */
+    enum class LayerFilter(val nativeValue: Int) {
+        NONE(0), SUPER_SAMPLING(1), SHARPENING(2), BOTH(3);
+
+        companion object {
+            /** Parses `none` / `ss` / `sharpen` / `both` (also the enum names); null for anything else. */
+            fun parse(value: String?): LayerFilter? = when (value?.trim()?.lowercase()) {
+                "none", "off" -> NONE
+                "ss", "supersampling", "super_sampling" -> SUPER_SAMPLING
+                "sharpen", "sharpening" -> SHARPENING
+                "both", "ss+sharpen" -> BOTH
+                else -> null
+            }
+        }
+    }
 
     data class Rgba(val r: Float, val g: Float, val b: Float, val a: Float = 1f) {
         companion object {

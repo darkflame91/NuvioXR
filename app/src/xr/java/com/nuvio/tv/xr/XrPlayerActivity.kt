@@ -58,6 +58,9 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
         })
 
         val newSession = XrImmersiveSession(this)
+        // P2.0 A/B switch (debug builds): `--es render projection` keeps the P0.6 projection-layer path.
+        XrProbes.renderPath(intent)?.let { newSession.renderPath = it }
+        XrLog.i(COMPONENT, "render path", "path" to newSession.renderPath)
         if (!newSession.start(this)) {
             XrLog.w(COMPONENT, "OpenXR session unavailable on this device; finishing")
             finish()
@@ -107,6 +110,7 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
             )
             else -> {
                 setIntent(intent)
+                request.renderPath?.let { current.renderPath = it }
                 probeStarted = false
                 startProbe(current, request, System.nanoTime())
                 val loaded = probe ?: return

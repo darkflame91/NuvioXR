@@ -15,6 +15,7 @@ add_library(nuvio_xr SHARED
         xr_probe.cpp
         xr_capabilities.cpp
         quad_renderer.cpp
+        quad_layers.cpp
         xr_input.cpp
         xr_passthrough.cpp)
 

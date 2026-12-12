@@ -11,8 +11,9 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * OpenXR session owned by an immersive activity: creates the instance, HMD system, GLES context, session and
- * swapchains on its own render thread and renders until the runtime or [requestExit] ends it. The frame is black
- * (or transparent over passthrough) with the scene's [XrQuad]s drawn into it.
+ * swapchains on its own render thread and renders until the runtime or [requestExit] ends it. The scene is black (or
+ * passthrough) with the [XrQuad]s on top: since P2.0 each content quad is its own OpenXR compositor quad layer
+ * ([renderPath], [layerStats]); the P0.6 projection-layer drawing stays selectable for A/B comparison.
  *
  * Usage from the activity: [start] in onCreate, [close] in onDestroy. When the runtime ends the session
  * (user quits from the system menu, EXITING, LOSS_PENDING, errors) [Listener.onSessionEnded] fires on the main
@@ -64,6 +65,34 @@ class XrImmersiveSession(private val listener: Listener) {
 
     data class RefreshRates(val currentHz: Float, val supportedHz: List<Float>)
 
+    /** How quads reach the compositor (see [XrQuad]). */
+    enum class RenderPath(val nativeValue: Int) {
+        /** P2.0 default: one OpenXR quad layer per content quad, cursor/laser in a top projection layer. */
+        COMPOSITOR_LAYERS(0),
+
+        /** P0.6: every quad drawn into the projection layer. Kept only for A/B comparison. */
+        PROJECTION(1);
+
+        companion object {
+            /** Parses `layers` / `projection` (also the enum names); null for anything else. */
+            fun parse(value: String?): RenderPath? = when (value?.trim()?.lowercase()) {
+                "layers", "layer", "compositor", "compositor_layers" -> COMPOSITOR_LAYERS
+                "projection", "proj", "legacy" -> PROJECTION
+                else -> null
+            }
+        }
+    }
+
+    /**
+     * Render path of the native loop; any thread, takes effect on the next frame (switching to PROJECTION frees the
+     * layer swapchains). Kept across [start] (set it before or after).
+     */
+    @Volatile var renderPath: RenderPath = RenderPath.COMPOSITOR_LAYERS
+        set(value) {
+            field = value
+            withHandle { XrNative.nativeSetRenderPath(it, value.nativeValue) }
+        }
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val lock = Any()
     private var handle = 0L
@@ -96,6 +125,7 @@ class XrImmersiveSession(private val listener: Listener) {
         }
         // Set before the thread starts so render-thread callbacks can already reach native code.
         synchronized(lock) { handle = newHandle }
+        XrNative.nativeSetRenderPath(newHandle, renderPath.nativeValue)
         if (!XrNative.nativeStartSession(newHandle)) {
             synchronized(lock) { handle = 0L }
             XrNative.nativeDestroySession(newHandle)
@@ -126,7 +156,10 @@ class XrImmersiveSession(private val listener: Listener) {
     fun setQuad(quad: XrQuad) {
         val params = quad.nativeParams()
         withHandle {
-            XrNative.nativeSetQuad(it, quad.id, quad.content.nativeValue, quad.textureId, quad.zOrder, quad.visible, params)
+            XrNative.nativeSetQuad(
+                it, quad.id, quad.content.nativeValue, quad.textureId, quad.zOrder, quad.visible, params,
+                quad.contentWidthPx, quad.contentHeightPx, quad.layerFilter.nativeValue,
+            )
         }
     }
 
@@ -164,8 +197,20 @@ class XrImmersiveSession(private val listener: Listener) {
         withHandle { XrNative.nativeSetPassthrough(it, enabled) }
     }
 
-    /** Native feature bits: 1 refresh rate ext, 2 passthrough ext, 4 timespec conversion, 8 controller input. */
+    /**
+     * Native feature bits: 1 refresh rate ext, 2 passthrough ext, 4 timespec conversion, 8 controller input,
+     * [FEATURE_LAYER_SETTINGS] XR_FB_composition_layer_settings, [FEATURE_COMPOSITOR_LAYERS] layer path ready.
+     */
     val features: Int get() = synchronized(lock) { if (handle != 0L) XrNative.nativeGetFeatures(handle) else 0 }
+
+    /**
+     * Compositor layers currently shown (swapchain size, mips, copies, texel-to-pixel ratio); empty on the
+     * PROJECTION path or before the first frame.
+     */
+    fun layerStats(): List<XrLayerStats> {
+        val raw = synchronized(lock) { if (handle != 0L) XrNative.nativeGetLayerStats(handle) else null }
+        return raw?.let(XrLayerStats::fromNative).orEmpty()
+    }
 
     /** Frame timing samples since the previous call (aggregate with [FrameStatsAggregator]). */
     fun drainFrameSamples(): List<FrameSampleData> {
@@ -261,7 +306,13 @@ class XrImmersiveSession(private val listener: Listener) {
         mainHandler.post { listener.onInteractionProfileChanged(left, right) }
     }
 
-    private companion object {
-        const val COMPONENT = "session"
+    companion object {
+        /** [features] bit: the runtime has XR_FB_composition_layer_settings (enabled). */
+        const val FEATURE_LAYER_SETTINGS = 16
+
+        /** [features] bit: the compositor-layer path is ready (else quads fall back to the projection layer). */
+        const val FEATURE_COMPOSITOR_LAYERS = 32
+
+        private const val COMPONENT = "session"
     }
 }

@@ -1,0 +1,116 @@
+// P2.0 compositor-layer path: every content quad of the scene (video, UI panel, test pattern) is shown as its own
+// OpenXR XrCompositionLayerQuad instead of being drawn into the projection layer.
+//
+// Per quad: one swapchain (the session's colour format, sRGB on Quest; full mip chain; size = content resolution,
+// see FitLayerSize), filled by a copy pass through our shader (QuadRenderer::DrawFullscreen, highp UVs) only when the
+// content changed (a new SurfaceTexture frame was latched, or the quad's content/colour changed), then glGenerateMipmap.
+// Frames without a new source frame re-submit the swapchain's last released image (no acquire, no GPU work).
+// XR_FB_composition_layer_settings super-sampling / sharpening is chained per layer when the runtime has it.
+// kSolid quads (cursor, laser) and quads whose swapchain could not be created are handed back to the caller, which
+// draws them into the top projection layer.
+//
+// Extension points: P2.2 tone mapping lives in the copy shader (quad_renderer.cpp, kExternalFragment); stereo content
+// (Phase 3) copies per-eye UV regions (DrawFullscreen srcUvRect) and submits one quad per eye (eyeVisibility LEFT /
+// RIGHT with the matching subImage.imageRect); P2.3 cylinder screens add XrCompositionLayerCylinderKHR next to the
+// quad struct (XR_KHR_composition_layer_cylinder) with the same swapchain handling.
+// Render thread only, except Stats().
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <mutex>
+#include <vector>
+
+#include "quad_renderer.h"
+#include "xr_common.h"
+
+namespace nuvioxr {
+
+// Diagnostics of one layer (also returned to Kotlin, see XrImmersiveSession.layerStats).
+struct LayerStats {
+    int32_t id = 0;
+    int32_t width = 0;
+    int32_t height = 0;
+    int32_t mipLevels = 0;
+    uint64_t copies = 0;          // copy passes so far (one per new source frame)
+    float texelsPerPixel = 0.0f;  // top-mip texels per eye-buffer pixel across the quad, from the left eye
+    float footprintPx = 0.0f;     // quad width in eye-buffer pixels
+    float distanceM = 0.0f;       // left eye to quad centre
+    uint32_t settingsFlags = 0;   // XrCompositionLayerSettingsFlagsFB applied (0 without the extension)
+    bool visible = false;
+};
+
+class QuadLayers {
+public:
+    struct Config {
+        XrSession session = XR_NULL_HANDLE;
+        XrSpace space = XR_NULL_HANDLE;
+        int64_t format = 0;          // swapchain format (same as the eye swapchains)
+        bool linearOutput = true;    // format is sRGB: shaders output linear, the hardware encodes
+        int32_t maxWidth = 0;        // XrSystemGraphicsProperties.maxSwapchainImageWidth/Height (0 = no limit)
+        int32_t maxHeight = 0;
+        bool layerSettingsExt = false;  // XR_FB_composition_layer_settings enabled on the instance
+    };
+
+    // Needs the GL context current. False if the copy shaders could not be built (the caller then keeps the
+    // projection path).
+    bool Init(const Config& config);
+    bool ready() const { return ready_; }
+    // Destroys every layer swapchain and the GL objects.
+    void Destroy();
+    // Destroys the layer swapchains only (switch to the projection path).
+    void DestroyLayers();
+    size_t layerCount() const { return layers_.size(); }
+
+    // Per frame, after xrBeginFrame. quads: the whole scene in zOrder (hidden ones included, so their swapchains
+    // survive a visibility toggle). Creates / resizes / destroys swapchains, copies changed content and appends one
+    // composition layer per visible content quad to `out` (pointers stay valid until the next Update). At most
+    // maxQuadLayers layers; quads beyond it, kSolid quads and quads without a swapchain go to projectionQuads.
+    // eye: the left eye's located view (texel-ratio diagnostics), eyeWidthPx its image width. Returns XR_SUCCESS or
+    // the failing XrResult of a swapchain acquire/wait/release (fatal for the frame loop, like an eye swapchain).
+    XrResult Update(const std::vector<QuadDesc>& quads, const std::map<int32_t, ExternalTexture>& textures,
+                    const XrView& eye, int32_t eyeWidthPx, uint32_t maxQuadLayers,
+                    std::vector<const XrCompositionLayerBaseHeader*>& out, std::vector<QuadDesc>& projectionQuads);
+
+    // Thread-safe snapshot of the current layers.
+    std::vector<LayerStats> Stats() const;
+    // Logs one line per layer (texel ratio, copies).
+    void LogStats() const;
+
+private:
+    struct Layer {
+        int32_t id = 0;
+        XrSwapchain swapchain = XR_NULL_HANDLE;
+        int32_t width = 0;
+        int32_t height = 0;
+        int32_t mipLevels = 1;
+        std::vector<XrSwapchainImageOpenGLESKHR> images;
+        bool hasImage = false;  // an image was released at least once (only then may a layer reference it)
+        // What the released image shows, to detect changes.
+        QuadContent content = QuadContent::kChecker;
+        int32_t textureId = 0;
+        uint64_t sourceFrame = 0;
+        bool sourceHadFrame = false;
+        float color[4] = {1, 1, 1, 1};
+        // Swapchain creation failed for this size: do not retry every frame (shown in the projection layer instead).
+        bool failed = false;
+        LayerStats stats;
+    };
+
+    bool CreateSwapchain(Layer& layer, int32_t width, int32_t height);
+    void DestroySwapchain(Layer& layer);
+    XrResult Copy(Layer& layer, const QuadDesc& quad, const ExternalTexture* texture);
+    uint32_t SettingsFlags(LayerFilter filter) const;
+
+    Config config_;
+    bool ready_ = false;
+    QuadRenderer copy_;  // highp variant of the projection-path shaders
+    GLuint framebuffer_ = 0;
+    std::map<int32_t, Layer> layers_;
+    std::vector<XrCompositionLayerQuad> quadStructs_;
+    std::vector<XrCompositionLayerSettingsFB> settingsStructs_;
+    mutable std::mutex statsMutex_;
+    std::vector<LayerStats> stats_;
+};
+
+}  // namespace nuvioxr

@@ -23,6 +23,7 @@ internal object XrNative {
     // P0.6: scene, textures, display, timing (see XrImmersiveSession).
     @JvmStatic external fun nativeSetQuad(
         handle: Long, id: Int, content: Int, textureId: Int, zOrder: Int, visible: Boolean, params: FloatArray,
+        contentWidth: Int, contentHeight: Int, layerFilter: Int,
     )
 
     @JvmStatic external fun nativeRemoveQuad(handle: Long, id: Int)
@@ -43,4 +44,10 @@ internal object XrNative {
 
     /** 5 longs per sample: displayTimeNs, periodNs, cpuNs, waitNs, layers. */
     @JvmStatic external fun nativeDrainFrameSamples(handle: Long): LongArray?
+
+    // P2.0: compositor-layer path.
+    @JvmStatic external fun nativeSetRenderPath(handle: Long, path: Int)
+
+    /** [XrLayerStats.FLOATS_PER_LAYER] floats per layer (layout: XrLayerStats.fromNative). */
+    @JvmStatic external fun nativeGetLayerStats(handle: Long): FloatArray?
 }

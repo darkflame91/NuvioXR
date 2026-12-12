@@ -5,6 +5,7 @@ import com.nuvio.xr.runtime.XrDiag
 import com.nuvio.xr.runtime.XrExternalTexture
 import com.nuvio.xr.runtime.XrImmersiveSession
 import com.nuvio.xr.runtime.XrLog
+import com.nuvio.xr.runtime.XrQuad
 import com.nuvio.xr.runtime.XrSessionState
 import com.nuvio.xr.runtime.diag.FrameSampleData
 import com.nuvio.xr.runtime.diag.ProbeRecorder
@@ -85,6 +86,13 @@ abstract class BaseImmersiveProbe(
         started = true
         recorder.event("start", "url=${host.request.url ?: "-"} durationS=${host.request.durationS ?: "-"}")
         recorder.metric("startDelayMs", (System.nanoTime() - host.createdNs) / 1e6)
+        val features = session.features
+        recorder.metric("render", linkedMapOf(
+            "path" to session.renderPath.name,
+            "compositorLayersReady" to (features and XrImmersiveSession.FEATURE_COMPOSITOR_LAYERS != 0),
+            "compositionLayerSettingsExt" to (features and XrImmersiveSession.FEATURE_LAYER_SETTINGS != 0),
+            "layerFilter" to contentFilter.name,
+        ))
         scope.launch {
             val summary = try {
                 run()
@@ -178,6 +186,12 @@ abstract class BaseImmersiveProbe(
     }
 
     protected fun drainFrames(): List<FrameSampleData> = session.drainFrameSamples()
+
+    /** Compositor filter for the probe's content quads (`layerFilter` extra, default super-sampling). */
+    protected val contentFilter: XrQuad.LayerFilter get() = host.request.contentFilter
+
+    /** Current compositor layers (swapchain, mips, copies, texel-to-pixel ratio) for a report metric. */
+    protected fun layerMetrics(): List<Map<String, Any?>> = session.layerStats().map { it.toMap() }
 
     protected suspend fun <T> Channel<T>.receiveWithin(timeoutMs: Long): T? = withTimeoutOrNull(timeoutMs) { receive() }
 

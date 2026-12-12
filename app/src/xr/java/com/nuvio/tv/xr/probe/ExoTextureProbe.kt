@@ -58,7 +58,7 @@ class ExoTextureProbe(host: ProbeHost) : BaseImmersiveProbe(host, "b", "ExoPlaye
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
                     val aspect = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
-                    session.setQuad(videoQuad(texture, aspect))
+                    session.setQuad(videoQuad(texture, aspect, videoSize.width, videoSize.height))
                 }
             }
         })
@@ -74,8 +74,13 @@ class ExoTextureProbe(host: ProbeHost) : BaseImmersiveProbe(host, "b", "ExoPlaye
         exo.prepare()
         exo.playWhenReady = true
         drainFrames()
+        val copiesBefore = layerCopies()
+        val latchedBefore = texture.framesLatched
         delay(seconds * 1_000L)
         val frames = FrameStatsAggregator.summarize(drainFrames())
+        val layers = layerMetrics()
+        val copies = layerCopies() - copiesBefore
+        val latched = texture.framesLatched - latchedBefore
         val counters = ProbePlayers.counters(exo)
         val format = exo.videoFormat
         val error = exo.playerError
@@ -93,8 +98,18 @@ class ExoTextureProbe(host: ProbeHost) : BaseImmersiveProbe(host, "b", "ExoPlaye
             "decoder" to counters,
             "texture" to stats.summaryMap(),
             "xrFrames" to frames,
+            "layers" to layers,
+            "layerCopies" to copies,
+            "framesLatched" to latched,
             "playerError" to error?.let { "${it.errorCodeName}: ${it.message}" },
         ))
+        if (session.renderPath == XrImmersiveSession.RenderPath.COMPOSITOR_LAYERS) {
+            // At most one copy pass per latch (a latch may consume several queued buffers); +2 for the placeholder
+            // fill and the swapchain re-creation on a resolution change, which copy without a new frame.
+            recorder.check("$name: compositor layer, one copy per new frame",
+                layers.isNotEmpty() && copies in 1..(latched + 2),
+                "copies $copies, buffers latched $latched, layers ${layers.joinToString { "${it["swapchain"]} ${it["texelsPerEyePx"]} texels/px" }}")
+        }
         val rendered = (counters["renderedOutputBufferCount"] as? Int) ?: 0
         val dropped = (counters["droppedBufferCount"] as? Int) ?: 0
         val ttff = s.firstFrameDisplayMs
@@ -114,10 +129,15 @@ class ExoTextureProbe(host: ProbeHost) : BaseImmersiveProbe(host, "b", "ExoPlaye
             "dropped $dropped, A/V p50 ${offset?.let { "%.1f".format(it.p50) }} ms"
     }
 
-    private fun videoQuad(texture: XrExternalTexture, aspect: Float): XrQuad {
+    private fun videoQuad(texture: XrExternalTexture, aspect: Float, widthPx: Int = 0, heightPx: Int = 0): XrQuad {
         val width = 2.4f
-        return XrQuad(QUAD_ID, Pose(Vec3(0f, 0f, -2.5f)), width, width / aspect, XrQuad.Content.EXTERNAL_TEXTURE, texture.id)
+        return XrQuad(
+            QUAD_ID, Pose(Vec3(0f, 0f, -2.5f)), width, width / aspect, XrQuad.Content.EXTERNAL_TEXTURE, texture.id,
+            contentWidthPx = widthPx, contentHeightPx = heightPx, layerFilter = contentFilter,
+        )
     }
+
+    private fun layerCopies(): Long = session.layerStats().firstOrNull { it.id == QUAD_ID }?.copies ?: 0L
 
     override fun cleanup() {
         session.frameListener = null

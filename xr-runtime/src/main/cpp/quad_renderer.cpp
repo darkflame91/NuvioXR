@@ -1,6 +1,7 @@
 #include "quad_renderer.h"
 
 #include <algorithm>
+#include <string>
 
 namespace nuvioxr {
 
@@ -11,11 +12,15 @@ layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aUv;
 uniform mat4 uMvp;
 uniform mat4 uTexTransform;
+// Source region in content UV space (u0, v0, uScale, vScale): {0, 0, 1, 1} = whole frame. Per-eye regions for stereo
+// content (Phase 3) are passed here by the copy pass.
+uniform vec4 uSrcRect;
 out vec2 vUv;
 out vec2 vLocal;
 void main() {
     gl_Position = uMvp * vec4(aPos, 0.0, 1.0);
-    vUv = (uTexTransform * vec4(aUv, 0.0, 1.0)).xy;
+    vec2 uv = uSrcRect.xy + aUv * uSrcRect.zw;
+    vUv = (uTexTransform * vec4(uv, 0.0, 1.0)).xy;
     vLocal = aUv;
 }
 )";
@@ -64,6 +69,8 @@ constexpr const char* kExternalFragment = "#version 300 es\n"
                                           "out vec4 oColor;\n" NUVIO_TO_LINEAR R"(
 void main() {
     vec4 s = texture(uTex, vUv);
+    // P2.2: transfer handling / PQ-HLG tone mapping goes here (in the compositor-layer path this runs once per new
+    // video frame in the copy pass, not per eye per display frame).
     vec3 c = s.rgb * uColor.rgb;
     oColor = vec4(uLinearOut == 1 ? toLinear(c) : c, uColor.a);
 }
@@ -97,6 +104,9 @@ GLuint Compile(GLenum type, const char* source) {
 }
 
 const float kIdentity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+const float kFullRect[4] = {0, 0, 1, 1};
+constexpr const char* kMediump = "precision mediump float;";
+constexpr const char* kHighp = "precision highp float;";
 
 }  // namespace
 
@@ -110,13 +120,13 @@ void Scene::RemoveQuad(int32_t id) {
     quads_.erase(id);
 }
 
-std::vector<QuadDesc> Scene::Snapshot() const {
+std::vector<QuadDesc> Scene::Snapshot(bool includeHidden) const {
     std::vector<QuadDesc> out;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         out.reserve(quads_.size());
         for (const auto& entry : quads_) {
-            if (entry.second.visible) out.push_back(entry.second);
+            if (includeHidden || entry.second.visible) out.push_back(entry.second);
         }
     }
     std::stable_sort(out.begin(), out.end(),
@@ -125,8 +135,13 @@ std::vector<QuadDesc> Scene::Snapshot() const {
 }
 
 bool QuadRenderer::Build(Program& p, const char* fragmentSource) {
+    std::string fragment(fragmentSource);
+    if (highPrecision_) {
+        const size_t at = fragment.find(kMediump);
+        if (at != std::string::npos) fragment.replace(at, std::char_traits<char>::length(kMediump), kHighp);
+    }
     GLuint vs = Compile(GL_VERTEX_SHADER, kVertexShader);
-    GLuint fs = Compile(GL_FRAGMENT_SHADER, fragmentSource);
+    GLuint fs = Compile(GL_FRAGMENT_SHADER, fragment.c_str());
     if (vs == 0 || fs == 0) {
         if (vs != 0) glDeleteShader(vs);
         if (fs != 0) glDeleteShader(fs);
@@ -153,11 +168,13 @@ bool QuadRenderer::Build(Program& p, const char* fragmentSource) {
     p.color = glGetUniformLocation(p.program, "uColor");
     p.linearOut = glGetUniformLocation(p.program, "uLinearOut");
     p.sampler = glGetUniformLocation(p.program, "uTex");
+    p.srcRect = glGetUniformLocation(p.program, "uSrcRect");
     return true;
 }
 
-bool QuadRenderer::Init(bool linearOutput) {
+bool QuadRenderer::Init(bool linearOutput, bool highPrecision) {
     linearOutput_ = linearOutput;
+    highPrecision_ = highPrecision;
     // Unit quad as a triangle strip: position (x, y) in [-0.5, 0.5], uv with (0, 0) at the bottom-left.
     const float vertices[] = {
             -0.5f, -0.5f, 0.0f, 0.0f,  //
@@ -194,7 +211,23 @@ void QuadRenderer::Destroy() {
 }
 
 void QuadRenderer::Draw(const Mat4& viewProjection, const QuadDesc& quad, const ExternalTexture* externalTexture) {
-    const Mat4 mvp = viewProjection * ModelMatrix(quad.pose, quad.width, quad.height, 1.0f);
+    DrawWith(viewProjection * ModelMatrix(quad.pose, quad.width, quad.height, 1.0f), quad, externalTexture, kFullRect,
+             true);
+}
+
+void QuadRenderer::DrawFullscreen(const QuadDesc& quad, const ExternalTexture* externalTexture,
+                                  const float srcUvRect[4]) {
+    // The unit quad spans [-0.5, 0.5]; scale by 2 to cover clip space [-1, 1] (uv (0, 0) = bottom-left = GL origin
+    // of the swapchain image, which OpenXR shows at the bottom of the quad layer).
+    Mat4 mvp = Mat4::Identity();
+    mvp.m[0] = 2.0f;
+    mvp.m[5] = 2.0f;
+    // No blending: the layer keeps straight (unpremultiplied) colour and alpha; the compositor blends.
+    DrawWith(mvp, quad, externalTexture, srcUvRect != nullptr ? srcUvRect : kFullRect, false);
+}
+
+void QuadRenderer::DrawWith(const Mat4& mvp, const QuadDesc& quad, const ExternalTexture* externalTexture,
+                            const float srcUvRect[4], bool blendAllowed) {
     const Program* p = &solid_;
     float color[4] = {quad.color[0], quad.color[1], quad.color[2], quad.color[3]};
     const float* texTransform = kIdentity;
@@ -216,7 +249,7 @@ void QuadRenderer::Draw(const Mat4& viewProjection, const QuadDesc& quad, const 
             break;
     }
     if (p->program == 0) return;
-    const bool blend = color[3] < 1.0f;
+    const bool blend = blendAllowed && color[3] < 1.0f;
     if (blend) {
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -224,6 +257,7 @@ void QuadRenderer::Draw(const Mat4& viewProjection, const QuadDesc& quad, const 
     glUseProgram(p->program);
     glUniformMatrix4fv(p->mvp, 1, GL_FALSE, mvp.m);
     if (p->texTransform >= 0) glUniformMatrix4fv(p->texTransform, 1, GL_FALSE, texTransform);
+    if (p->srcRect >= 0) glUniform4fv(p->srcRect, 1, srcUvRect);
     if (p->color >= 0) glUniform4fv(p->color, 1, color);
     if (p->linearOut >= 0) glUniform1i(p->linearOut, linearOutput_ ? 1 : 0);
     if (p == &external_) {

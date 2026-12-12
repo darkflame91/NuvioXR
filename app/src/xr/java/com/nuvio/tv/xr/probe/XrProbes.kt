@@ -7,7 +7,9 @@ import android.content.Intent
 import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.xr.XrPlayerActivity
 import com.nuvio.xr.runtime.XrDiag
+import com.nuvio.xr.runtime.XrImmersiveSession
 import com.nuvio.xr.runtime.XrLog
+import com.nuvio.xr.runtime.XrQuad
 
 /**
  * Registry of the P0.6 feasibility probes (PROBE-ONLY scaffolding; the reusable parts live in :xr-runtime).
@@ -26,6 +28,13 @@ object XrProbes {
     const val EXTRA_RUN_ID = "runId"
     /** Optional override of a probe's main measuring window (seconds). */
     const val EXTRA_DURATION_S = "durationS"
+    /**
+     * A/B switch (P2.0): `layers` (default: compositor quad layers) or `projection` (P0.6 path, quads drawn into the
+     * projection layer). E.g. `device.sh probe b -- --es render projection`.
+     */
+    const val EXTRA_RENDER = "render"
+    /** Compositor-layer filter for the probe's content quads: `none` / `ss` (default) / `sharpen` / `both`. */
+    const val EXTRA_LAYER_FILTER = "layerFilter"
 
     /** Local test media server, reached through `adb reverse tcp:8765` (TESTING.md §2–3). */
     const val MEDIA_BASE = "http://127.0.0.1:8765"
@@ -87,10 +96,26 @@ object XrProbes {
             runId = intent.getStringExtra(EXTRA_RUN_ID)?.takeIf { it.isNotBlank() } ?: newRunId(),
             url = intent.getStringExtra(EXTRA_URL)?.takeIf { it.isNotBlank() },
             durationS = intent.getIntExtra(EXTRA_DURATION_S, 0).takeIf { it > 0 },
+            renderPath = renderPath(intent),
+            layerFilter = XrQuad.LayerFilter.parse(intent.getStringExtra(EXTRA_LAYER_FILTER)),
         )
     }
 
-    data class Request(val id: String, val runId: String, val url: String?, val durationS: Int?)
+    /** Render path requested by [EXTRA_RENDER] (debug builds only), or null (keep the session default). */
+    fun renderPath(intent: Intent?): XrImmersiveSession.RenderPath? =
+        if (intent == null || !enabled) null else XrImmersiveSession.RenderPath.parse(intent.getStringExtra(EXTRA_RENDER))
+
+    data class Request(
+        val id: String,
+        val runId: String,
+        val url: String?,
+        val durationS: Int?,
+        val renderPath: XrImmersiveSession.RenderPath? = null,
+        /** Null: each probe's default ([XrQuad.LayerFilter.SUPER_SAMPLING]). */
+        val layerFilter: XrQuad.LayerFilter? = null,
+    ) {
+        val contentFilter: XrQuad.LayerFilter get() = layerFilter ?: XrQuad.LayerFilter.SUPER_SAMPLING
+    }
 
     /**
      * Run id for a probe started without one (UI Run button, plain adb launch): UTC time to the millisecond. The probe
