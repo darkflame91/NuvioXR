@@ -7,6 +7,7 @@ import android.content.ContextWrapper
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
+import android.view.KeyEvent
 import android.view.KeyboardShortcutGroup
 import android.view.Menu
 import android.view.MotionEvent
@@ -70,7 +71,7 @@ private class XrPointerSession(private val activity: Activity) {
         val current = window.callback ?: return
         if (current is XrPointerWindowCallback) return
         val decor = window.decorView
-        window.callback = XrPointerWindowCallback(current, XrTapLayer(decor, onUserInteraction))
+        window.callback = XrPointerWindowCallback(current, XrTapLayer(decor, onUserInteraction, isActivityWindow = onUserInteraction != null))
         // A Compose dialog takes window focus from the window below it: look for new dialog windows
         // then (WindowInspector needs API 29; headsets are far above that).
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -135,7 +136,16 @@ private class XrPointerWindowCallback(
         layer.dispatchTouchEvent(event, delegate::dispatchTouchEvent)
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
-        layer.dispatchGenericMotionEvent(event, delegate::dispatchGenericMotionEvent)
+        layer.dispatchGenericMotionEvent(event, delegate::dispatchGenericMotionEvent) { key ->
+            delegate.dispatchKeyEvent(key)
+        }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val mapped = XrControllerMapping.mapKey(event.keyCode) ?: return delegate.dispatchKeyEvent(event)
+        return delegate.dispatchKeyEvent(
+            KeyEvent(event.downTime, event.eventTime, event.action, mapped, event.repeatCount, event.metaState)
+        )
+    }
 
     // Java default methods of Window.Callback: forward them explicitly.
     override fun onProvideKeyboardShortcuts(
@@ -153,7 +163,9 @@ private class XrPointerWindowCallback(
 private class XrTapLayer(
     private val decorView: View,
     private val onUserInteraction: (() -> Unit)?,
+    private val isActivityWindow: Boolean,
 ) {
+    private val stickRepeater = XrStickRepeater()
     private val longPressTimeoutMs = ViewConfiguration.getLongPressTimeout().toLong()
     private val touchSlopPx = ViewConfiguration.get(decorView.context).scaledTouchSlop.toFloat()
     private val classifier = XrTapClassifier(touchSlopPx, longPressTimeoutMs)
@@ -169,6 +181,10 @@ private class XrTapLayer(
             hoverGate.reset()
         }
         val decision = classifier.onEvent(action, event.x, event.y, event.eventTime)
+        // Player controls: only a real drag counts as pointer activity; in-slop jitter inside a tap does not.
+        if (isActivityWindow && XrControllerMapping.shouldNotifyPlayerOnTouch(action, decision)) {
+            XrPlayerPointerBridge.onPointerActivity()
+        }
         if (action == XrPointerAction.DOWN && isNonPrimaryMouseButton(event)) {
             classifier.passThrough()
             return deliver(event)
@@ -199,10 +215,33 @@ private class XrTapLayer(
         }
     }
 
-    fun dispatchGenericMotionEvent(event: MotionEvent, deliver: (MotionEvent) -> Boolean): Boolean {
+    fun dispatchGenericMotionEvent(
+        event: MotionEvent,
+        deliver: (MotionEvent) -> Boolean,
+        sendKey: (KeyEvent) -> Boolean,
+    ): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_SCROLL && XrControllerMapping.isStickScroll(event.source)) {
+            // Controller thumbstick (probe f): becomes D-pad presses; a mouse wheel is left alone.
+            val dir = stickRepeater.onScroll(
+                event.getAxisValue(MotionEvent.AXIS_HSCROLL),
+                event.getAxisValue(MotionEvent.AXIS_VSCROLL),
+                event.eventTime,
+            )
+            if (dir != null) {
+                // Synthetic keys bypass ViewRootImpl, so leave touch mode ourselves (public API, no-op if already out).
+                if (decorView.isInTouchMode) (decorView.findFocus() ?: decorView).requestFocusFromTouch()
+                val now = SystemClock.uptimeMillis()
+                sendKey(KeyEvent(now, now, KeyEvent.ACTION_DOWN, dir.keyCode, 0))
+                sendKey(KeyEvent(now, now, KeyEvent.ACTION_UP, dir.keyCode, 0))
+            }
+            return true
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE ->
-                if (hoverGate.onHover(event.x, event.y)) onHover(event.x, event.y)
+                if (hoverGate.onHover(event.x, event.y)) {
+                    if (isActivityWindow) XrPlayerPointerBridge.onPointerActivity()
+                    onHover(event.x, event.y)
+                }
             MotionEvent.ACTION_HOVER_EXIT -> hoverGate.reset()
         }
         return deliver(event)
@@ -217,6 +256,7 @@ private class XrTapLayer(
             is XrPointerHitTest.TapTarget.Click -> {
                 releaseHeldDown()
                 onUserInteraction?.invoke()
+                if (isActivityWindow) XrPlayerPointerBridge.onPointerActivity()
                 target.focus?.let(::requestFocus)
                 val handled = target.click.config.getOrNull(SemanticsActions.OnClick)?.action?.invoke()
                 Log.d(XrPointerInput.TAG, "[pointer] tap click ${describe(target.click)} handled=$handled")
@@ -235,6 +275,7 @@ private class XrTapLayer(
                 deliver(up)
             }
             XrPointerHitTest.TapTarget.None -> {
+                if (isActivityWindow) XrPlayerPointerBridge.onBackgroundTap()
                 deliverHeldDown(deliver)
                 deliver(up)
             }

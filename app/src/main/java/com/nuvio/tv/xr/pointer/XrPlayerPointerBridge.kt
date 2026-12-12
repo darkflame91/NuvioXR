@@ -1,0 +1,79 @@
+package com.nuvio.tv.xr.pointer
+
+import android.os.SystemClock
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import com.nuvio.tv.ui.screens.player.PlayerEvent
+import com.nuvio.tv.ui.screens.player.PlayerUiState
+import com.nuvio.tv.ui.screens.player.PlayerViewModel
+import com.nuvio.tv.xr.XrFeaturePolicy
+
+/**
+ * Connects the tap layer to the player controls (task P1.3, hook H20). While the player screen is composed
+ * in xr it registers [Handler]; the tap layer of the activity window calls [onPointerActivity] for every
+ * touch/hover and [onBackgroundTap] for a tap that hit nothing clickable. Reuses the player's own
+ * `OnToggleControls` event and `scheduleHideControls()`, so timing and animation are upstream's.
+ */
+object XrPlayerPointerBridge {
+    interface Handler {
+        fun onPointerActivity()
+        fun onBackgroundTap()
+    }
+
+    private const val QUIET_AFTER_HIDE_MS = 1_000L
+
+    @Volatile
+    private var handler: Handler? = null
+
+    internal fun onPointerActivity() {
+        handler?.onPointerActivity()
+    }
+
+    internal fun onBackgroundTap() {
+        handler?.onBackgroundTap()
+    }
+
+    internal fun register(h: Handler) {
+        handler = h
+    }
+
+    internal fun unregister(h: Handler) {
+        if (handler === h) handler = null
+    }
+
+    /** Pure rule: a panel, dialog or the pause overlay (it dismisses itself on the replayed tap) owns the screen, so pointer activity must not touch the controls. */
+    internal fun overlayOpen(s: PlayerUiState): Boolean =
+        s.showPauseOverlay || s.showEpisodesPanel || s.showSourcesPanel || s.showPartyPanel || s.showChaptersPanel ||
+            s.showAudioOverlay || s.showSubtitleOverlay || s.showSubtitleStylePanel ||
+            s.showSpeedDialog || s.showDiscTitlesDialog || s.showSubtitleDelayOverlay ||
+            s.showSubtitleTimingDialog || s.showMoreDialog || s.showStreamInfoOverlay ||
+            s.error != null
+
+    /** Hook H20 (one line in `PlayerScreen`). No-op outside xr. */
+    @Composable
+    fun Bind(viewModel: PlayerViewModel, uiState: PlayerUiState) {
+        if (!XrFeaturePolicy.isXr) return
+        DisposableEffect(viewModel) {
+            val h = object : Handler {
+                private var quietUntil = 0L
+
+                override fun onPointerActivity() {
+                    val s = viewModel.uiState.value
+                    if (overlayOpen(s) || SystemClock.uptimeMillis() < quietUntil) return
+                    if (s.showControls) viewModel.scheduleHideControls()
+                    else viewModel.onEvent(PlayerEvent.OnToggleControls)
+                }
+
+                override fun onBackgroundTap() {
+                    val s = viewModel.uiState.value
+                    if (overlayOpen(s)) return
+                    // Hiding by tap: ignore hover jitter for a moment so the controls don't pop straight back.
+                    if (s.showControls) quietUntil = SystemClock.uptimeMillis() + QUIET_AFTER_HIDE_MS
+                    viewModel.onEvent(PlayerEvent.OnToggleControls)
+                }
+            }
+            register(h)
+            onDispose { unregister(h) }
+        }
+    }
+}
