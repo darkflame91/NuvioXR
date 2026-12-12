@@ -157,12 +157,80 @@ stop_logcat() {
   LOGCAT_PID=""
 }
 
+# Focus state of the headset: prints "app" (our package is top-resumed or has window focus), "guardian" (vrshell
+# FocusPlaceholderActivity is in front, or logcat shows our panel "backgrounded due to: guardian") or "other".
+app_focus_state() {
+  local act win
+  act="$(a shell dumpsys activity activities 2>/dev/null | tr -d '\r' | grep -E 'ResumedActivity' | head -12 || true)"
+  win="$(a shell dumpsys window 2>/dev/null | tr -d '\r' | grep -E 'mCurrentFocus' | head -2 || true)"
+  # several vrshell panels report a topResumedActivity line each: ours anywhere in the list counts as in front
+  if grep -qF "$PKG/" <<<"$act"$'\n'"$win"; then
+    echo app
+  elif grep -q "FocusPlaceholderActivity" <<<"$act"$'\n'"$win" ||
+    a logcat -d -t 1500 2>/dev/null | tr -d '\r' | grep -F "Panel (panelId:" | grep -F "($PKG/" | tail -1 | grep -qF "backgrounded due to: guardian"; then
+    echo guardian
+  else
+    echo other
+  fi
+}
+
+# After a launch: waits up to ~5 s for our activity to be top-resumed. If vrshell's Guardian overlay ("Finding position")
+# holds focus instead, says so and polls until our activity is resumed (max $XR_FOCUS_WAIT s, default 120).
+# $1 (optional): a device path whose existence (non-empty) means the app already produced its result: stop waiting.
+# Returns 0 when our activity is in front; 1 (after a warning) when it is not in front for another reason, e.g. the
+# headset is asleep/off-head (callers that have their own timeout carry on); 2 when the Guardian overlay was still
+# up after $XR_FOCUS_WAIT s (callers clean up and die).
+wait_app_focus() {
+  local st="" i waited=0 result="${1:-}" max="${XR_FOCUS_WAIT:-120}"
+  if ! [[ "$max" =~ ^[1-9][0-9]*$ ]]; then
+    info "warning: XR_FOCUS_WAIT='$max' is not a positive integer; using 120"
+    max=120
+  fi
+  for ((i = 0; i < 5; i++)); do
+    st="$(app_focus_state)"
+    [[ "$st" == app ]] && { info "focus check: $PKG is top-resumed"; return 0; }
+    [[ "$st" == guardian ]] && break
+    sleep 1
+  done
+  if [[ "$st" == guardian ]]; then
+    info "Guardian overlay has focus - clear it in the headset; waiting (up to ${max}s)..."
+    while [[ "$st" != app ]]; do
+      if ((waited >= max)); then
+        info "focus check: $PKG still not in front after ${max}s (Guardian overlay not cleared? XR_FOCUS_WAIT=S changes the wait)"
+        return 2
+      fi
+      sleep 3
+      waited=$((waited + 3))
+      st="$(app_focus_state)"
+      if [[ "$st" == other ]]; then
+        # our activity gone / result already written: stop waiting; otherwise a transient state while the overlay closes
+        if [[ -n "$result" && "$(a shell "[ -s $result ] && echo yes" 2>/dev/null | tr -d '\r' || true)" == yes ]] ||
+          [[ -z "$(a shell pidof "$PKG" 2>/dev/null | tr -d '\r' || true)" ]]; then
+          info "focus check: $PKG finished or exited while waiting; not waiting further"
+          return 1
+        fi
+        st=guardian
+      fi
+      if ((waited % 30 == 0)) && [[ "$st" != app ]]; then info "focus check: still waiting for the Guardian overlay (${waited}s)"; fi
+    done
+    info "focus check: Guardian overlay cleared after ${waited}s; $PKG is top-resumed"
+    return 0
+  fi
+  info "focus check: warning: $PKG is not top-resumed after 5 s and no Guardian overlay was seen (headset asleep/off-head, or another panel in front?)"
+  return 1
+}
+
 # The Guardian "tracking lost" dialog (headset on a desk) holds immersive apps; BACK dismisses it. $1: logcat file.
+# Not sent while our activity has window focus (mCurrentFocus); then the next poll re-checks.
 dismiss_guardian() {
   local n
   n="$(grep -c "$GUARDIAN_PATTERN" "$1" 2>/dev/null || true)"
   n="${n:-0}"
   if ((n > GUARDIAN_SEEN)); then
+    if a shell dumpsys window 2>/dev/null | tr -d '\r' | grep -E 'mCurrentFocus' | head -2 | grep -qF "$PKG/"; then
+      info "Guardian dialog logged but $PKG has window focus; not sending BACK"
+      return 0
+    fi
     GUARDIAN_SEEN=$n
     info "Guardian dialog appeared -> KEYCODE_BACK"
     a shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
@@ -336,6 +404,8 @@ cmd_play() {
   [[ -n "$start_ms" ]] && cmd+=" --el startMs $start_ms"
   info "play $id -> $url"
   a shell "$cmd"
+  local rc=0; wait_app_focus || rc=$?
+  ((rc != 2)) || die "focus check: $PKG still not in front after ${XR_FOCUS_WAIT:-120}s (Guardian overlay not cleared, XR_FOCUS_WAIT=S changes the wait)"
 }
 
 cmd_library() {
@@ -343,6 +413,8 @@ cmd_library() {
   ensure_reverse
   a shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
   a shell am start -n "$PKG/$LIBRARY_ACTIVITY"
+  local rc=0; wait_app_focus || rc=$?
+  ((rc != 2)) || die "focus check: $PKG still not in front after ${XR_FOCUS_WAIT:-120}s (Guardian overlay not cleared, XR_FOCUS_WAIT=S changes the wait)"
 }
 
 # Pulls the app's xr-diag/ (logs + reports) and a logcat dump into $1 (no dump when $2 is "no-logcat": the caller
@@ -533,13 +605,34 @@ cmd_probe() {
     die "probe $id: am start failed (see above). Logs: $dir"
   fi
   echo "probe $id: started $activity (runId $run_id); waiting up to ${timeout}s for $remote"
+  local frc=0; wait_app_focus "$remote" || frc=$?
+  if ((frc == 2)); then
+    stop_logcat
+    pull_diag_into "$dir" no-logcat
+    a shell am force-stop "$PKG" >/dev/null 2>&1 || true
+    die "probe $id: Guardian overlay still up after ${XR_FOCUS_WAIT:-120}s (clear \"Finding position\" in the headset; XR_FOCUS_WAIT=S changes the wait). Logs: $dir"
+  fi
   [[ "$id" == f ]] && echo "probe f: in the headset, follow the on-screen steps (Next step), then press Save or Save & exit"
   local waited=0 shot_done=false
   until [[ "$(a shell "[ -s $remote ] && echo yes" 2>/dev/null | tr -d '\r' || true)" == yes ]]; do
     if ((waited >= timeout)); then
+      if [[ "$id" == f ]]; then
+        # person-driven probe: force-stop skips onStop's auto-save, so send the app to the background first
+        info "probe f: timeout; sending the app to the background (HOME) so onStop auto-saves"
+        a shell input keyevent KEYCODE_HOME >/dev/null 2>&1 || true
+        local sv=0
+        until [[ "$(a shell "[ -s $remote ] && echo yes" 2>/dev/null | tr -d '\r' || true)" == yes ]] || ((sv >= 10)); do sleep 2; sv=$((sv + 2)); done
+        sleep 1
+      fi
       stop_logcat
       pull_diag_into "$dir" no-logcat
       a shell am force-stop "$PKG" >/dev/null 2>&1 || true
+      if [[ "$id" == f && -s "$dir/xr-diag/probe-$id-$run_id.json" ]]; then
+        echo "probe f: saved on timeout: $dir/xr-diag/probe-$id-$run_id.json"
+        probe_summary "$dir/xr-diag/probe-$id-$run_id.json" "$id" "$dir/xr-diag/probe-$id-$run_id.detail.json" | tee "$dir/summary-probe-$id.txt" || true
+        echo "$dir"
+        exit 0
+      fi
       die "probe $id: no result after ${timeout}s (headset asleep/off-head, \"Device is static\", or a system dialog blocking launches? see TESTING.md section 3). Logs: $dir"
     fi
     sleep 3
