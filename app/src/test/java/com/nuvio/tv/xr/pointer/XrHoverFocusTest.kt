@@ -232,3 +232,126 @@ class XrHoverVisibilityTest {
         assertFalse(XrHoverFocusPolicy.centerMoved(before, box(102f, 102f, 202f, 202f), 3f))
     }
 }
+
+/** P1.4c queries on the key anchor: [XrHoverFocusPolicy.isKeyAnchored] and [XrHoverFocusPolicy.tapSelectsFocus]. */
+class XrHoverFocusKeyAnchorTest {
+
+    private fun policy() = XrHoverFocusPolicy(slopPx = 10f, intentPx = 50f, dwellMs = 150L)
+
+    private fun XrHoverFocusPolicy.hover(x: Float, y: Float, t: Long) = onHover(x, y, t, false, resolve = { null as String? })
+
+    @Test
+    fun `no key, no anchor`() {
+        val p = policy()
+        assertFalse(p.isKeyAnchored())
+        assertFalse(p.tapSelectsFocus(0f, 0f))
+        p.hover(100f, 100f, 0L)
+        assertFalse(p.isKeyAnchored())
+        assertFalse(p.tapSelectsFocus(100f, 100f))
+    }
+
+    @Test
+    fun `a navigation key arms taps near the pointer`() {
+        val p = policy()
+        p.hover(100f, 100f, 0L)
+        p.onKey(selectsFocus = true)
+        assertTrue(p.isKeyAnchored())
+        assertTrue(p.tapSelectsFocus(100f, 100f))
+        assertTrue(p.tapSelectsFocus(149f, 100f)) // within the intent distance
+        assertFalse(p.tapSelectsFocus(150f, 100f)) // the tap itself is far: aim with the pointer
+    }
+
+    @Test
+    fun `other keys suppress hover but do not arm taps`() {
+        val p = policy()
+        p.hover(100f, 100f, 0L)
+        p.onKey() // default: not a navigation key (back, media, ...)
+        assertTrue(p.isKeyAnchored())
+        assertFalse(p.tapSelectsFocus(100f, 100f))
+        p.onKey(selectsFocus = true)
+        p.onKey(selectsFocus = false) // back after navigating disarms
+        assertFalse(p.tapSelectsFocus(100f, 100f))
+    }
+
+    @Test
+    fun `a select key keeps the current arming`() {
+        val p = policy()
+        p.hover(100f, 100f, 0L)
+        p.onKey(selectsFocus = true)
+        p.onKey(selectsFocus = null)
+        assertTrue(p.tapSelectsFocus(100f, 100f))
+        p.onKey(selectsFocus = false)
+        p.onKey(selectsFocus = null)
+        assertFalse(p.tapSelectsFocus(100f, 100f))
+    }
+
+    @Test
+    fun `a select key without an active key anchor does not arm`() {
+        val p = policy()
+        p.hover(100f, 100f, 0L)
+        p.onKey(selectsFocus = true)
+        p.onGestureEnd(100f, 100f) // a pointer gesture replaced the key anchor
+        assertFalse(p.isKeyAnchored())
+        p.onKey(selectsFocus = null)
+        assertFalse(p.tapSelectsFocus(100f, 100f))
+    }
+
+    @Test
+    fun `moving the intent distance releases the anchor for good`() {
+        val p = policy()
+        p.hover(100f, 100f, 0L)
+        p.onKey(selectsFocus = true)
+        p.hover(160f, 100f, 100L) // released
+        assertFalse(p.isKeyAnchored())
+        p.hover(100f, 100f, 200L) // back at the old spot: still released
+        assertFalse(p.tapSelectsFocus(100f, 100f))
+    }
+
+    @Test
+    fun `jitter within the intent distance keeps it armed`() {
+        val p = policy()
+        p.hover(100f, 100f, 0L)
+        p.onKey(selectsFocus = true)
+        for (i in 1..10) p.hover(100f + (i % 4) * 10f, 100f, i * 50L)
+        assertTrue(p.isKeyAnchored())
+        assertTrue(p.tapSelectsFocus(120f, 100f))
+    }
+
+    @Test
+    fun `a pointer gesture replaces the key anchor`() {
+        val p = policy()
+        p.hover(100f, 100f, 0L)
+        p.onKey(selectsFocus = true)
+        p.onGestureStart()
+        p.onGestureEnd(100f, 100f)
+        assertFalse(p.isKeyAnchored())
+        assertFalse(p.tapSelectsFocus(100f, 100f))
+        // The adapter re-arms after a tap that selected the focus (it counts as a select key press).
+        p.onKey(selectsFocus = true)
+        assertTrue(p.tapSelectsFocus(100f, 100f))
+    }
+
+    @Test
+    fun `a navigation key with the pointer outside arms any tap until the first hover anchors it`() {
+        val p = policy()
+        p.hover(0f, 0f, 0L)
+        p.onExit()
+        p.onKey(selectsFocus = true)
+        assertTrue(p.isKeyAnchored())
+        assertTrue(p.tapSelectsFocus(500f, 500f))
+        p.hover(300f, 300f, 100L) // anchors here
+        assertTrue(p.tapSelectsFocus(310f, 300f))
+        assertFalse(p.tapSelectsFocus(500f, 500f))
+    }
+
+    @Test
+    fun `window focus loss disarms focus-select but keeps the hover anchor`() {
+        val p = policy()
+        p.hover(100f, 100f, 0L)
+        p.onKey(selectsFocus = true)
+        assertTrue(p.tapSelectsFocus(100f, 100f))
+        p.disarmFocusSelect()
+        assertFalse(p.tapSelectsFocus(100f, 100f))
+        assertTrue(p.isKeyAnchored())
+    }
+}

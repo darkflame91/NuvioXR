@@ -43,6 +43,8 @@ class XrHoverFocusPolicy(
     private var anchorPending = false
     private var contentMoved = false
     private var movedPastSlop = false
+    /** P1.4c: the current key anchor arms tap-selects-focus (only read while [isKeyAnchored]). */
+    private var keySelectsFocus = false
 
     private var candidateKey: Any? = null
     private var candidateSinceMs = 0L
@@ -118,8 +120,14 @@ class XrHoverFocusPolicy(
     /** A touch gesture started: no dwell runs underneath it. */
     fun onGestureStart() = clearCandidate()
 
-    /** Any key input (real or stick-derived): hover must not take focus back until the pointer clearly moves. */
-    fun onKey() {
+    /**
+     * Any key input (real or stick-derived): hover must not take focus back until the pointer clearly moves.
+     * [selectsFocus] (P1.4c, see [XrFocusSelect.keyArmsFocusSelect]): whether this key arms "a tap near the
+     * anchor selects the focused node" ([tapSelectsFocus]); true for focus navigation, false for other keys,
+     * null keeps what the active key anchor had (a select key leaves focus where it is).
+     */
+    fun onKey(selectsFocus: Boolean? = false) {
+        val armed = selectsFocus ?: (keySelectsFocus && isKeyAnchored())
         clearCandidate()
         if (pointerKnown) {
             anchorPending = false
@@ -127,6 +135,29 @@ class XrHoverFocusPolicy(
         } else {
             anchorPending = true
         }
+        keySelectsFocus = armed
+    }
+
+    /** The window lost window focus (a dialog opened): taps no longer select the focus; the anchor stays. */
+    fun disarmFocusSelect() {
+        keySelectsFocus = false
+    }
+
+    /** Whether a key anchor is active: the last input was a key and the pointer has not moved [intentPx] since. */
+    fun isKeyAnchored(): Boolean = anchorPending || anchorKind == AnchorKind.KEY
+
+    /**
+     * P1.4c: whether a tap (touch DOWN) at ([x], [y]) should select the focused node instead of the node under
+     * the pointer: the active key anchor came from focus navigation ([onKey] with `selectsFocus`) and ([x], [y])
+     * is less than [intentPx] from it (hover events may not have reported the latest move). With the pointer
+     * position unknown at the key (anchor still pending), any tap counts.
+     */
+    fun tapSelectsFocus(x: Float, y: Float): Boolean {
+        if (!keySelectsFocus || !isKeyAnchored()) return false
+        if (anchorPending) return true
+        val dx = x - anchorX
+        val dy = y - anchorY
+        return dx * dx + dy * dy < intentPx * intentPx
     }
 
     /** The pointer left the window. Anchors stay: re-entering near one is still not an intentional move. */

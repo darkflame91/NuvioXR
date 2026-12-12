@@ -7,6 +7,7 @@ import android.content.ContextWrapper
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.KeyboardShortcutGroup
 import android.view.Menu
@@ -49,7 +50,9 @@ object XrPointerSemantics {
  * - turns a long press into the OnLongClick action;
  * - lets drags through to the view tree, so lists scroll natively;
  * - moves focus to the clickable under a hovering pointer, under the rules of [XrHoverFocusPolicy]
- *   (intentional movement, key priority, dwell) and only to fully visible targets.
+ *   (intentional movement, key priority, dwell) and only to fully visible targets;
+ * - right after stick/D-pad navigation (pointer not moved 48 dp since), turns a tap or long press into a
+ *   DPAD_CENTER press or hold on the focused control instead ([XrFocusSelect], P1.4c).
  *
  * No-op outside the xr flavor ([XrFeaturePolicy.isXr]); the pure rules live in XrPointerLogic.kt.
  */
@@ -74,7 +77,17 @@ private class XrPointerSession(private val activity: Activity) {
         val current = window.callback ?: return
         if (current is XrPointerWindowCallback) return
         val decor = window.decorView
-        window.callback = XrPointerWindowCallback(current, XrTapLayer(decor, onUserInteraction, isActivityWindow = onUserInteraction != null))
+        val layer = XrTapLayer(
+            decorView = decor,
+            onUserInteraction = onUserInteraction,
+            isActivityWindow = onUserInteraction != null,
+            sendKey = { key -> current.dispatchKeyEvent(key) },
+        )
+        window.callback = XrPointerWindowCallback(current, layer)
+        // A dialog opened by a focus-select must not leave the key anchor armed: disarm on window-focus loss.
+        decor.viewTreeObserver.addOnWindowFocusChangeListener(
+            ViewTreeObserver.OnWindowFocusChangeListener { hasFocus -> if (!hasFocus) layer.onWindowFocusLost() }
+        )
         // A Compose dialog takes window focus from the window below it: look for new dialog windows
         // then (WindowInspector needs API 29; headsets are far above that).
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -139,13 +152,12 @@ private class XrPointerWindowCallback(
         layer.dispatchTouchEvent(event, delegate::dispatchTouchEvent)
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
-        layer.dispatchGenericMotionEvent(event, delegate::dispatchGenericMotionEvent) { key ->
-            delegate.dispatchKeyEvent(key)
-        }
+        layer.dispatchGenericMotionEvent(event, delegate::dispatchGenericMotionEvent)
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN) layer.onKeyInput()
-        val mapped = XrControllerMapping.mapKey(event.keyCode) ?: return delegate.dispatchKeyEvent(event)
+        val mapped = XrControllerMapping.mapKey(event.keyCode)
+        if (event.action == KeyEvent.ACTION_DOWN) layer.onKeyInput(XrFocusSelect.keyArmsFocusSelect(mapped ?: event.keyCode))
+        if (mapped == null) return delegate.dispatchKeyEvent(event)
         return delegate.dispatchKeyEvent(
             KeyEvent(event.downTime, event.eventTime, event.action, mapped, event.repeatCount, event.metaState)
         )
@@ -163,11 +175,15 @@ private class XrPointerWindowCallback(
     }
 }
 
-/** Per-window gesture handling: [XrTapClassifier] + semantics hit testing. Main thread only. */
+/**
+ * Per-window gesture handling: [XrTapClassifier] + semantics hit testing. Main thread only. [sendKey] delivers
+ * a synthetic key to this window's original callback (bypassing the key remap and [onKeyInput]).
+ */
 private class XrTapLayer(
     private val decorView: View,
     private val onUserInteraction: (() -> Unit)?,
     private val isActivityWindow: Boolean,
+    private val sendKey: (KeyEvent) -> Boolean,
 ) {
     private val stickRepeater = XrStickRepeater()
     private val longPressTimeoutMs = ViewConfiguration.getLongPressTimeout().toLong()
@@ -194,12 +210,26 @@ private class XrTapLayer(
     private var heldDown: MotionEvent? = null
     private val longPressCheck = Runnable { onLongPressTimeout() }
 
+    /** P1.4c: at this gesture's DOWN a focus-navigation key anchor was active nearby ([XrHoverFocusPolicy.tapSelectsFocus]). */
+    private var selectArmedAtDown = false
+    /**
+     * P1.4c: the focused node at an armed DOWN. Quest trigger presses are touchscreen events, which put the window
+     * in touch mode before they reach us; a node that is not focusable in touch mode (foundation `clickable`) may
+     * lose focus before the UP, so the select falls back to this node (TV Material surfaces keep focus anyway).
+     */
+    private var focusedAtDown: SemanticsNode? = null
+    /** P1.4c: downTime of the DPAD_CENTER held by a long press on the focused node, until the gesture ends. */
+    private var heldSelectDownTime = NO_HELD_SELECT
+
     fun dispatchTouchEvent(event: MotionEvent, deliver: (MotionEvent) -> Boolean): Boolean {
         val action = event.toPointerAction()
         if (action == XrPointerAction.DOWN) {
+            finishHeldSelect(canceled = true) // the previous gesture never ended
             cancelLongPressCheck()
             releaseHeldDown()
             hoverGate.reset()
+            selectArmedAtDown = hoverFocus.tapSelectsFocus(event.x, event.y)
+            focusedAtDown = if (selectArmedAtDown) findFocusedNode() else null
             hoverFocus.onGestureStart()
             cancelDwellCheck()
         } else if (action == XrPointerAction.UP || action == XrPointerAction.CANCEL) {
@@ -208,6 +238,8 @@ private class XrTapLayer(
             hoverFocus.onGestureEnd(event.x, event.y)
             anchorNode = null
             anchorBounds = null
+            // A long press held DPAD_CENTER on the focused node: release it (and re-arm the key anchor).
+            finishHeldSelect(canceled = action == XrPointerAction.CANCEL)
         }
         val decision = classifier.onEvent(action, event.x, event.y, event.eventTime)
         // Player controls: only a real drag counts as pointer activity; in-slop jitter inside a tap does not.
@@ -218,7 +250,7 @@ private class XrTapLayer(
             classifier.passThrough()
             return deliver(event)
         }
-        return when (decision) {
+        val handled = when (decision) {
             XrTapClassifier.Decision.HOLD -> {
                 if (action == XrPointerAction.DOWN) {
                     heldDown = MotionEvent.obtain(event)
@@ -242,12 +274,13 @@ private class XrTapLayer(
                 onTap(event, deliver)
             }
         }
+        if (action == XrPointerAction.UP || action == XrPointerAction.CANCEL) focusedAtDown = null
+        return handled
     }
 
     fun dispatchGenericMotionEvent(
         event: MotionEvent,
         deliver: (MotionEvent) -> Boolean,
-        sendKey: (KeyEvent) -> Boolean,
     ): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_SCROLL && XrControllerMapping.isStickScroll(event.source)) {
             // Controller thumbstick (probe f): becomes D-pad presses; a mouse wheel is left alone.
@@ -257,12 +290,9 @@ private class XrTapLayer(
                 event.eventTime,
             )
             if (dir != null) {
-                onKeyInput()
-                // Synthetic keys bypass ViewRootImpl, so leave touch mode ourselves (public API, no-op if already out).
-                if (decorView.isInTouchMode) (decorView.findFocus() ?: decorView).requestFocusFromTouch()
-                val now = SystemClock.uptimeMillis()
-                sendKey(KeyEvent(now, now, KeyEvent.ACTION_DOWN, dir.keyCode, 0))
-                sendKey(KeyEvent(now, now, KeyEvent.ACTION_UP, dir.keyCode, 0))
+                onKeyInput(selectsFocus = true)
+                leaveTouchMode()
+                sendKeyPress(dir.keyCode)
             }
             return true
         }
@@ -281,6 +311,16 @@ private class XrTapLayer(
     }
 
     private fun onTap(up: MotionEvent, deliver: (MotionEvent) -> Boolean): Boolean {
+        if (selectArmedAtDown) {
+            val focused = focusedSelectTarget()
+            if (focused != null) {
+                // P1.4c: stick/D-pad navigation then trigger (or X) = select the focused node, like DPAD_CENTER.
+                beginFocusedSelect(focused, "tap")
+                onKeyInput(selectsFocus = true)
+                sendKeyPress(KeyEvent.KEYCODE_DPAD_CENTER)
+                return true
+            }
+        }
         val x = classifier.downX
         val y = classifier.downY
         val target = hitTest(x, y) { path -> XrPointerHitTest.resolveTap(path, ::traitsOf) }
@@ -320,6 +360,26 @@ private class XrTapLayer(
 
     private fun onLongPressTimeout() {
         if (!classifier.isLongPressDue(SystemClock.uptimeMillis())) return
+        if (selectArmedAtDown) {
+            val focused = focusedSelectTarget()
+            if (focused != null) {
+                // P1.4c: a held trigger after stick navigation = a held select key on the focused node, so
+                // TV Material (repeat 1 = long click) and upstream key long-press handlers decide what it does.
+                // The key goes up when the gesture ends (dispatchTouchEvent → finishHeldSelect).
+                classifier.consume()
+                beginFocusedSelect(focused, "long press")
+                val now = SystemClock.uptimeMillis()
+                heldSelectDownTime = now
+                sendKey(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 0))
+                sendKey(
+                    KeyEvent(
+                        now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 1, 0,
+                        KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_LONG_PRESS,
+                    )
+                )
+                return
+            }
+        }
         val node = hitTest(classifier.downX, classifier.downY) { path ->
             XrPointerHitTest.resolveLongClick(path, ::traitsOf)
         } ?: return
@@ -331,9 +391,15 @@ private class XrTapLayer(
         Log.d(XrPointerInput.TAG, "[pointer] long click ${describe(node)} handled=$handled")
     }
 
-    /** Key input in this window (real key or stick-derived D-pad): keys take priority over hover focus. */
-    fun onKeyInput() {
-        hoverFocus.onKey()
+    /** The window lost window focus (e.g. a dialog opened): disarm focus-select, keep the hover anchor. */
+    fun onWindowFocusLost() = hoverFocus.disarmFocusSelect()
+
+    /**
+     * Key input in this window (real key or stick-derived D-pad): keys take priority over hover focus.
+     * [selectsFocus]: see [XrHoverFocusPolicy.onKey] / [XrFocusSelect.keyArmsFocusSelect].
+     */
+    fun onKeyInput(selectsFocus: Boolean?) {
+        hoverFocus.onKey(selectsFocus)
         anchorNode = null
         anchorBounds = null
         cancelDwellCheck()
@@ -374,6 +440,79 @@ private class XrTapLayer(
             scheduledDwellAt = deadline
             decorView.postDelayed(dwellCheck, (deadline - SystemClock.uptimeMillis()).coerceAtLeast(0L))
         }
+    }
+
+    /**
+     * P1.4c: the focused semantics node a focus-select should press DPAD_CENTER on, or null to fall back to the
+     * normal tap at the pointer (see [XrFocusSelect.route]).
+     */
+    private fun focusedSelectTarget(): SemanticsNode? {
+        val focused = findFocusedNode() ?: focusedAtDown?.takeIf { it.layoutInfo.isAttached }
+        val route = XrFocusSelect.route(
+            armed = true,
+            windowFocused = decorView.hasWindowFocus(),
+            focused = focused?.let(::traitsOf),
+        )
+        return focused.takeIf { route == XrFocusSelect.Route.SELECT_FOCUSED }
+    }
+
+    private fun beginFocusedSelect(node: SemanticsNode, kind: String) {
+        releaseHeldDown()
+        onUserInteraction?.invoke()
+        // A select of the focused control: keep the player controls up, never toggle them (P1.3 bridge).
+        if (isActivityWindow) XrPlayerPointerBridge.onFocusedSelect()
+        leaveTouchMode()
+        // Focus dropped by touch mode during the press (see focusedAtDown): put it back before the key.
+        if (findFocusedNode()?.id != node.id) requestFocus(node)
+        Log.d(XrPointerInput.TAG, "[pointer] $kind selects focused ${describe(node)} (key anchor)")
+    }
+
+    /** Releases the DPAD_CENTER a focus-select long press is holding, if any; the key anchor stays armed. */
+    private fun finishHeldSelect(canceled: Boolean) {
+        val downTime = heldSelectDownTime
+        if (downTime == NO_HELD_SELECT) return
+        heldSelectDownTime = NO_HELD_SELECT
+        sendKey(
+            KeyEvent(
+                downTime, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER, 0, 0,
+                KeyCharacterMap.VIRTUAL_KEYBOARD, 0, if (canceled) KeyEvent.FLAG_CANCELED else 0,
+            )
+        )
+        onKeyInput(selectsFocus = true)
+    }
+
+    /** The deepest focused semantics node of the Compose root that holds view focus in this window, if any. */
+    private fun findFocusedNode(): SemanticsNode? {
+        val roots = ArrayList<ViewRootForTest>()
+        collectComposeRoots(decorView, roots)
+        for (i in roots.indices.reversed()) {
+            val root = roots[i]
+            if (!root.view.hasFocus()) continue
+            val semanticsRoot = try {
+                root.semanticsOwner.unmergedRootSemanticsNode
+            } catch (t: Throwable) {
+                Log.w(XrPointerInput.TAG, "[pointer] semantics unavailable: $t")
+                continue
+            }
+            XrFocusSelect.findFocused(
+                root = semanticsRoot,
+                children = { node -> node.children },
+                isFocused = { node -> node.config.getOrNull(SemanticsProperties.Focused) == true },
+            )?.let { return it }
+        }
+        return null
+    }
+
+    /** Synthetic keys bypass ViewRootImpl, so leave touch mode ourselves (public API, no-op if already out). */
+    private fun leaveTouchMode() {
+        if (decorView.isInTouchMode) (decorView.findFocus() ?: decorView).requestFocusFromTouch()
+    }
+
+    /** One press and release of [keyCode] through this window's original callback. */
+    private fun sendKeyPress(keyCode: Int) {
+        val now = SystemClock.uptimeMillis()
+        sendKey(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+        sendKey(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
     }
 
     private fun cancelDwellCheck() {
@@ -515,5 +654,9 @@ private class XrTapLayer(
             ?: c.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text
             ?: c.getOrNull(SemanticsProperties.TestTag)
         return "#${node.id}" + (label?.let { " \"${it.take(40)}\"" } ?: "")
+    }
+
+    private companion object {
+        const val NO_HELD_SELECT = Long.MIN_VALUE
     }
 }

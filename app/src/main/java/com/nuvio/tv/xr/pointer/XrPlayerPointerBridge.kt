@@ -11,13 +11,15 @@ import com.nuvio.tv.xr.XrFeaturePolicy
 /**
  * Connects the tap layer to the player controls (task P1.3, hook H20). While the player screen is composed
  * in xr it registers [Handler]; the tap layer of the activity window calls [onPointerActivity] for every
- * touch/hover and [onBackgroundTap] for a tap that hit nothing clickable. Reuses the player's own
+ * touch/hover, [onBackgroundTap] for a tap that hit nothing clickable and [onFocusedSelect] for a tap or long
+ * press that selected the focused control after stick/D-pad navigation (P1.4c). Reuses the player's own
  * `OnToggleControls` event and `scheduleHideControls()`, so timing and animation are upstream's.
  */
 object XrPlayerPointerBridge {
     interface Handler {
         fun onPointerActivity()
         fun onBackgroundTap()
+        fun onFocusedSelect()
     }
 
     private const val QUIET_AFTER_HIDE_MS = 1_000L
@@ -31,6 +33,11 @@ object XrPlayerPointerBridge {
 
     internal fun onBackgroundTap() {
         handler?.onBackgroundTap()
+    }
+
+    /** P1.4c: a tap/long press became a select of the focused control: keep the controls up, never toggle them. */
+    internal fun onFocusedSelect() {
+        handler?.onFocusedSelect()
     }
 
     internal fun register(h: Handler) {
@@ -70,6 +77,11 @@ object XrPlayerPointerBridge {
                     // Hiding by tap: ignore hover jitter for a moment so the controls don't pop straight back.
                     if (s.showControls) quietUntil = SystemClock.uptimeMillis() + QUIET_AFTER_HIDE_MS
                     viewModel.onEvent(PlayerEvent.OnToggleControls)
+                }
+
+                override fun onFocusedSelect() {
+                    val s = viewModel.uiState.value
+                    if (!overlayOpen(s) && s.showControls) viewModel.scheduleHideControls()
                 }
             }
             register(h)

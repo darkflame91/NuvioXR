@@ -43,7 +43,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * NuvioXR tap layer (P1.2) end to end: real input injected through the window manager reaches the
+ * NuvioXR tap layer (P1.2, P1.4a, P1.4c) end to end: real input injected through the window manager reaches the
  * window callback [XrPointerInput.install] wraps, exactly like the Quest controller laser in the 2D
  * window. Runs in every flavor ([XrPointerInput.install] and [XrSeekBarPointer.modifier] are forced on).
  */
@@ -217,6 +217,49 @@ class XrTapLayerInstrumentedTest {
             Thread.sleep(60)
         }
         waitForDwell()
+        composeRule.onNodeWithTag("cardB").assertIsFocused()
+    }
+
+    @Test
+    fun tapAfterDpadNavigation_selectsTheFocusedCard() {
+        hover(centerOf("cardA"))
+        waitForDwell()
+        composeRule.onNodeWithTag("cardA").assertIsFocused()
+        moveFocusRightToCardB()
+        // P1.4c: the pointer has not moved since the key, so the tap selects the focused card, not the pointed one.
+        tap(centerOf("cardA"))
+        composeRule.waitForIdle()
+        assertEquals(listOf("cardB"), clicks)
+        composeRule.onNodeWithTag("cardB").assertIsFocused()
+        // Still armed: a second tap selects it again.
+        tap(centerOf("cardA"))
+        composeRule.waitForIdle()
+        assertEquals(listOf("cardB", "cardB"), clicks)
+    }
+
+    @Test
+    fun tapAfterDpadNavigation_andAPointerMove_tapsAtThePointer() {
+        val a = centerOf("cardA")
+        hover(a)
+        waitForDwell()
+        moveFocusRightToCardB()
+        val density = composeRule.activity.resources.displayMetrics.density
+        val moved = Offset(a.x + 60f * density, a.y) // past the 48 dp intent distance, still on card A
+        hover(moved)
+        composeRule.waitForIdle()
+        tap(moved)
+        composeRule.waitForIdle()
+        assertEquals(listOf("cardA"), clicks)
+    }
+
+    private fun moveFocusRightToCardB() {
+        // The first D-pad key may only take the window out of touch mode (instrumentation starts in it).
+        repeat(2) {
+            if (!isFocused("cardB")) {
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+                composeRule.waitForIdle()
+            }
+        }
         composeRule.onNodeWithTag("cardB").assertIsFocused()
     }
 
