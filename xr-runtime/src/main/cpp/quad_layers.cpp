@@ -30,6 +30,7 @@ bool QuadLayers::Init(const Config& config) {
         return false;
     }
     glGenFramebuffers(1, &framebuffer_);
+    Resources().glFramebuffers++;
     XR_LOGI("quad layers ready (format 0x%llx, max %dx%d, composition_layer_settings=%d)",
             static_cast<unsigned long long>(config.format), config.maxWidth, config.maxHeight,
             config.layerSettingsExt);
@@ -39,9 +40,18 @@ bool QuadLayers::Init(const Config& config) {
 void QuadLayers::Destroy() {
     DestroyLayers();
     copy_.Destroy();
-    if (framebuffer_ != 0) glDeleteFramebuffers(1, &framebuffer_);
+    if (framebuffer_ != 0) {
+        glDeleteFramebuffers(1, &framebuffer_);
+        Resources().glFramebuffers--;
+    }
     framebuffer_ = 0;
     ready_ = false;
+}
+
+void QuadLayers::Rebind(XrSession session, XrSpace space) {
+    DestroyLayers();
+    config_.session = session;
+    config_.space = space;
 }
 
 void QuadLayers::DestroyLayers() {
@@ -69,6 +79,7 @@ bool QuadLayers::CreateSwapchain(Layer& layer, int32_t width, int32_t height) {
         layer.swapchain = XR_NULL_HANDLE;
         return false;
     }
+    Resources().xrSwapchains++;
     uint32_t count = 0;
     r = xrEnumerateSwapchainImages(layer.swapchain, 0, &count, nullptr);
     if (XR_SUCCEEDED(r)) {
@@ -100,7 +111,10 @@ bool QuadLayers::CreateSwapchain(Layer& layer, int32_t width, int32_t height) {
 }
 
 void QuadLayers::DestroySwapchain(Layer& layer) {
-    if (layer.swapchain != XR_NULL_HANDLE) xrDestroySwapchain(layer.swapchain);
+    if (layer.swapchain != XR_NULL_HANDLE) {
+        xrDestroySwapchain(layer.swapchain);
+        Resources().xrSwapchains--;
+    }
     layer.swapchain = XR_NULL_HANDLE;
     layer.images.clear();
     layer.hasImage = false;

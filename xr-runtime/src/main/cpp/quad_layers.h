@@ -60,6 +60,9 @@ public:
     void Destroy();
     // Destroys the layer swapchains only (switch to the projection path).
     void DestroyLayers();
+    // P2.1 session recreation (LOSS_PENDING): frees the swapchains of the old session (call before destroying it) and
+    // targets the new session and space. GL objects are kept.
+    void Rebind(XrSession session, XrSpace space);
     size_t layerCount() const { return layers_.size(); }
 
     // Per frame, after xrBeginFrame. quads: the whole scene in zOrder (hidden ones included, so their swapchains

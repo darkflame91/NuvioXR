@@ -7,6 +7,7 @@ import com.nuvio.xr.runtime.diag.FrameSampleData
 import com.nuvio.xr.runtime.diag.FrameStatsAggregator
 import com.nuvio.xr.runtime.input.ControllerFrame
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -16,14 +17,19 @@ import java.util.concurrent.atomic.AtomicInteger
  * ([renderPath], [layerStats]); the P0.6 projection-layer drawing stays selectable for A/B comparison.
  *
  * Usage from the activity: [start] in onCreate, [close] in onDestroy. When the runtime ends the session
- * (user quits from the system menu, EXITING, LOSS_PENDING, errors) [Listener.onSessionEnded] fires on the main
- * thread; the activity should then finish().
+ * (user quits from the system menu, EXITING, unrecoverable LOSS_PENDING, errors) [Listener.onSessionEnded] fires on
+ * the main thread; the activity should then finish().
  *
  * P0.6 added the scene API ([setQuad]), external textures ([createExternalTexture]: video/UI surfaces), per-frame
  * controller input and texture latches ([frameListener], render thread), refresh-rate control, passthrough and frame
- * timing samples. P2.1 grows this into the render core.
+ * timing samples. P2.1 made it the render core: the session lifecycle is decided by [XrSessionLifecycle] (sleep/wake
+ * and background pause and resume the same session; LOSS_PENDING recreates it), [close] never blocks (teardown runs
+ * on the render thread), multiview eye buffers ([setMultiview]), fixed foveation ([setFoveation]), black/passthrough
+ * environment ([setEnvironment]), refresh-rate query/request, and diagnostics ([renderInfo], [lifecycle],
+ * [resourceCounts]).
  *
- * Threading: every method is safe from any thread. Calls after [close] are ignored.
+ * Threading: every method is safe from any thread. Calls after [close] are ignored, and no [Listener] or
+ * [FrameListener] callback is delivered after it.
  */
 class XrImmersiveSession(private val listener: Listener) {
 
@@ -45,6 +51,24 @@ class XrImmersiveSession(private val listener: Listener) {
 
         /** Main thread. Interaction profile paths ("" = none), e.g. /interaction_profiles/oculus/touch_controller. */
         fun onInteractionProfileChanged(left: String, right: String) {}
+
+        /** Main thread. [XrSessionLifecycle.Phase] changed (pause on sleep/background, resume, recovery...). */
+        fun onPhaseChanged(phase: XrSessionLifecycle.Phase) {}
+
+        /** Main thread. What surrounds the screen now; [effective] falls back to BLACK if passthrough failed. */
+        fun onEnvironmentChanged(requested: XrEnvironment, effective: XrEnvironment, xrResultCode: Int) {}
+
+        /** Main thread. A reference space is about to change (recenter); quads follow the LOCAL space by themselves. */
+        fun onReferenceSpaceChanged(referenceSpaceType: Int, poseValid: Boolean) {}
+
+        /** Main thread. XR_EXT_user_presence: headset put on / taken off. */
+        fun onUserPresenceChanged(present: Boolean) {}
+
+        /** Main thread. After LOSS_PENDING the session was recreated ([xrResultCode] 0) or could not be. */
+        fun onSessionRecreated(attempt: Int, xrResultCode: Int) {}
+
+        /** Main thread. Foveation level applied to the eye buffers (or the error). */
+        fun onFoveationApplied(level: FoveationLevel, xrResultCode: Int) {}
     }
 
     /** Called on the render thread for every frame, after textures were latched and before drawing. Keep it short. */
@@ -64,6 +88,45 @@ class XrImmersiveSession(private val listener: Listener) {
     )
 
     data class RefreshRates(val currentHz: Float, val supportedHz: List<Float>)
+
+    /** Eye-buffer configuration as built by the native loop (P2.1). */
+    data class RenderInfo(
+        /** One 2-layer swapchain rendered with GL_OVR_multiview2 (else one swapchain per eye). */
+        val multiview: Boolean,
+        val eyeWidth: Int,
+        val eyeHeight: Int,
+        val eyeSwapchains: Int,
+        val foveationLevel: FoveationLevel,
+        /** XrResult of the last foveation update (0 = none attempted or success). */
+        val foveationResult: Int,
+        /** Session recreations after LOSS_PENDING / XR_ERROR_SESSION_LOST. */
+        val recoveries: Int,
+    ) {
+        fun toMap(): Map<String, Any?> = linkedMapOf(
+            "multiview" to multiview,
+            "eyeBuffer" to "${eyeWidth}x$eyeHeight",
+            "eyeSwapchains" to eyeSwapchains,
+            "foveationLevel" to foveationLevel.name,
+            "foveationResult" to foveationResult,
+            "recoveries" to recoveries,
+        )
+
+        companion object {
+            /** Layout of nuvio_xr_jni.cpp nativeGetRenderInfo. */
+            fun fromNative(values: IntArray): RenderInfo? {
+                if (values.size < 7) return null
+                return RenderInfo(
+                    multiview = values[0] != 0,
+                    eyeWidth = values[1],
+                    eyeHeight = values[2],
+                    eyeSwapchains = values[3],
+                    foveationLevel = FoveationLevel.fromNative(values[4]),
+                    foveationResult = values[5],
+                    recoveries = values[6],
+                )
+            }
+        }
+    }
 
     /** How quads reach the compositor (see [XrQuad]). */
     enum class RenderPath(val nativeValue: Int) {
@@ -90,29 +153,58 @@ class XrImmersiveSession(private val listener: Listener) {
     @Volatile var renderPath: RenderPath = RenderPath.COMPOSITOR_LAYERS
         set(value) {
             field = value
-            withHandle { XrNative.nativeSetRenderPath(it, value.nativeValue) }
+            withHandle {
+                XrNative.nativeSetRenderPath(it, value.nativeValue)
+                sendFoveation(it)  // the effective level depends on the path
+            }
         }
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val lock = Any()
     private var handle = 0L
+    /** Set by [close]: no listener callbacks after it. */
+    @Volatile private var closed = false
+    private val released = AtomicBoolean(false)
     @Volatile var state: XrSessionState = XrSessionState.UNKNOWN
+        private set
+
+    private val lifecycleModel = XrSessionLifecycle()
+
+    /** Current lifecycle phase (see [XrSessionLifecycle.Phase]). */
+    val phase: XrSessionLifecycle.Phase get() = lifecycleModel.currentPhase
+
+    @Volatile private var multiviewEnabled = true
+
+    /** Requested eye-buffer mode ([setMultiview]); [renderInfo] says what is active. */
+    val multiview: Boolean get() = multiviewEnabled
+    @Volatile var foveation: FoveationConfig = FoveationConfig.OFF
+        private set
+    @Volatile var environment: XrEnvironment = XrEnvironment.BLACK
         private set
 
     @Volatile var frameListener: FrameListener? = null
 
     private val textures = ConcurrentHashMap<Int, XrExternalTexture>()
     private val pendingTextures = ConcurrentHashMap<Int, PendingTexture>()
+    /** Textures to free on the render thread at the next frame ([releaseExternalTexture]). */
+    private val texturesToDelete = ConcurrentHashMap.newKeySet<Int>()
     private val nextTextureId = AtomicInteger(1)
 
     private class PendingTexture(val width: Int, val height: Int, val onReady: (XrExternalTexture) -> Unit)
 
     val isStarted: Boolean get() = synchronized(lock) { handle != 0L }
 
-    /** Starts the session thread. Returns false if native code or the session could not be created. */
+    /**
+     * Starts the session thread. Returns false if native code or the session could not be created, or if this object
+     * was already closed (a closed session cannot be restarted: create a new [XrImmersiveSession]).
+     */
     fun start(activity: Activity): Boolean {
         check(Looper.myLooper() == Looper.getMainLooper()) { "start() must run on the main thread" }
         if (isStarted) return true
+        if (closed) {
+            XrLog.w(COMPONENT, "start() after close(); create a new session")
+            return false
+        }
         if (!XrRuntime.loadNative()) return false
         // Registers this session so diagnostics never create a second XrInstance meanwhile (Quest: one per process).
         // Waits for a running capability probe to finish first (bounded: the probe takes well under a second).
@@ -123,13 +215,18 @@ class XrImmersiveSession(private val listener: Listener) {
             XrLog.e(COMPONENT, "native session creation failed")
             return false
         }
-        // Set before the thread starts so render-thread callbacks can already reach native code.
+        // Set before the thread starts so render-thread callbacks can already reach native code. Settings made before
+        // start are applied by the render thread once the session objects exist.
         synchronized(lock) { handle = newHandle }
         XrNative.nativeSetRenderPath(newHandle, renderPath.nativeValue)
+        XrNative.nativeSetMultiview(newHandle, multiviewEnabled)
+        sendFoveation(newHandle)
+        if (environment == XrEnvironment.PASSTHROUGH) XrNative.nativeSetPassthrough(newHandle, true)
         if (!XrNative.nativeStartSession(newHandle)) {
             synchronized(lock) { handle = 0L }
-            XrNative.nativeDestroySession(newHandle)
-            XrRuntime.immersiveSessionClosed()
+            closed = true
+            // No thread: frees the native session right away and calls onNativeReleased (registration released).
+            XrNative.nativeReleaseSession(newHandle)
             XrLog.e(COMPONENT, "render thread failed to start")
             return false
         }
@@ -139,16 +236,24 @@ class XrImmersiveSession(private val listener: Listener) {
 
     /** Asks the runtime to end the session (asynchronous; [Listener.onSessionEnded] follows). */
     fun requestExit() {
+        lifecycleModel.onExitRequested()
         withHandle { XrNative.nativeRequestExit(it) }
     }
 
-    /** Ends the session if needed and waits (bounded, ~3 s worst case) for teardown. Main thread, idempotent. */
+    /**
+     * Ends the session. Never blocks (P2.1): requests exit and hands teardown (session end, swapchains, EGL,
+     * XrInstance) to the render thread, which finishes within the native exit timeout (~3 s worst case). A new
+     * session may be started right away; its render thread waits for this one's XrInstance to be gone. Producers must
+     * have detached from external textures first. No listener callbacks after this. Main thread, idempotent.
+     */
     fun close() {
         val current = synchronized(lock) { handle.also { handle = 0L } }
         if (current == 0L) return
-        XrNative.nativeDestroySession(current)
-        XrRuntime.immersiveSessionClosed()
-        XrLog.i(COMPONENT, "closed")
+        closed = true
+        frameListener = null
+        lifecycleModel.onExitRequested()
+        XrNative.nativeReleaseSession(current)
+        XrLog.i(COMPONENT, "closed (teardown continues on the render thread)")
     }
 
     // --- Scene ---
@@ -178,6 +283,15 @@ class XrImmersiveSession(private val listener: Listener) {
         if (!withHandle { XrNative.nativeCreateExternalTexture(it, id) }) pendingTextures.remove(id)
     }
 
+    /**
+     * Frees an external texture before the session ends (P2.1): its SurfaceTexture and GL texture are released on the
+     * render thread at the next frame callback (or at session end, whichever comes first). The producer must have
+     * detached; quads still pointing at it show the "no frame" dark grey until they are changed or removed.
+     */
+    fun releaseExternalTexture(texture: XrExternalTexture) {
+        if (textures.containsKey(texture.id)) texturesToDelete.add(texture.id)
+    }
+
     // --- Display ---
 
     /** XR_FB_display_refresh_rate request; result in [Listener.onRefreshRateRequested] / [Listener.onRefreshRateChanged]. */
@@ -192,14 +306,61 @@ class XrImmersiveSession(private val listener: Listener) {
         return RefreshRates(values[0], values.drop(1))
     }
 
-    /** XR_FB_passthrough on/off; result in [Listener.onPassthroughChanged]. */
+    /** XR_FB_passthrough on/off; result in [Listener.onPassthroughChanged] and [Listener.onEnvironmentChanged]. */
     fun setPassthrough(enabled: Boolean) {
-        withHandle { XrNative.nativeSetPassthrough(it, enabled) }
+        setEnvironment(if (enabled) XrEnvironment.PASSTHROUGH else XrEnvironment.BLACK)
     }
 
     /**
+     * Black (default) or passthrough (XR_FB_passthrough, bottom layer). Falls back to black if passthrough is
+     * unavailable or fails; the outcome arrives in [Listener.onEnvironmentChanged]. Kept across sleep/wake and session
+     * recreation.
+     */
+    fun setEnvironment(value: XrEnvironment) {
+        environment = value
+        withHandle { XrNative.nativeSetPassthrough(it, value == XrEnvironment.PASSTHROUGH) }
+    }
+
+    /**
+     * Multiview eye buffers (GL_OVR_multiview2: both eyes in one pass into a 2-layer swapchain). On by default where
+     * supported; off (or unsupported) renders each eye separately. Switching recreates the eye swapchains. Kept
+     * across [start].
+     */
+    fun setMultiview(enabled: Boolean) {
+        multiviewEnabled = enabled
+        withHandle { XrNative.nativeSetMultiview(it, enabled) }
+    }
+
+    /**
+     * Fixed foveation of the eye buffers (XR_FB_foveation); off by default. Compositor quad layers (video, subtitles,
+     * UI) are never foveated; on the PROJECTION path it stays off unless [FoveationConfig.allowOnEyeBufferVideo]
+     * ([FoveationPolicy]). Result in [Listener.onFoveationApplied]. Kept across [start].
+     */
+    fun setFoveation(config: FoveationConfig) {
+        foveation = config
+        withHandle { sendFoveation(it) }
+    }
+
+    private fun sendFoveation(handle: Long) {
+        val config = foveation
+        val level = FoveationPolicy.effectiveLevel(config, renderPath)
+        XrNative.nativeSetFoveation(handle, level.nativeValue, config.dynamic, config.verticalOffsetDeg)
+    }
+
+    /** Eye-buffer configuration (multiview, size, foveation, recoveries); null before setup or after [close]. */
+    fun renderInfo(): RenderInfo? {
+        val raw = synchronized(lock) { if (handle != 0L) XrNative.nativeGetRenderInfo(handle) else null }
+        return raw?.let(RenderInfo::fromNative)
+    }
+
+    /** Lifecycle counters and transition history (sleep/wake, focus, recoveries). */
+    fun lifecycle(): XrSessionLifecycle.Snapshot = lifecycleModel.snapshot()
+
+    /**
      * Native feature bits: 1 refresh rate ext, 2 passthrough ext, 4 timespec conversion, 8 controller input,
-     * [FEATURE_LAYER_SETTINGS] XR_FB_composition_layer_settings, [FEATURE_COMPOSITOR_LAYERS] layer path ready.
+     * [FEATURE_LAYER_SETTINGS] XR_FB_composition_layer_settings, [FEATURE_COMPOSITOR_LAYERS] layer path ready, and
+     * P2.1 [FEATURE_MULTIVIEW], [FEATURE_FOVEATION], [FEATURE_EYE_TRACKED_FOVEATION_OFFERED],
+     * [FEATURE_RENDER_THREAD_REGISTERED], [FEATURE_USER_PRESENCE].
      */
     val features: Int get() = synchronized(lock) { if (handle != 0L) XrNative.nativeGetFeatures(handle) else 0 }
 
@@ -227,26 +388,54 @@ class XrImmersiveSession(private val listener: Listener) {
 
     // --- Called by native code on the render thread ---
 
+    /** Posts [block] to the main thread unless [close] was called (then the activity is going away). */
+    private inline fun post(crossinline block: () -> Unit) {
+        if (closed) return
+        mainHandler.post { if (!closed) block() }
+    }
+
+    /** Returns the [XrSessionLifecycle.Action] bits the native loop executes. */
     @Suppress("unused")
-    private fun onNativeStateChanged(nativeState: Int) {
+    private fun onNativeStateChanged(nativeState: Int, exitRequested: Boolean, canRecreate: Boolean): Int {
         val newState = XrSessionState.fromNative(nativeState)
+        val before = lifecycleModel.currentPhase
+        val actions = lifecycleModel.onState(newState, System.nanoTime(), exitRequested, canRecreate)
+        val phase = lifecycleModel.currentPhase
         state = newState
-        XrLog.i(COMPONENT, "state", "state" to newState)
-        mainHandler.post { listener.onStateChanged(newState) }
+        XrLog.i(
+            COMPONENT, "state", "state" to newState, "phase" to phase,
+            "actions" to XrSessionLifecycle.Action.describe(actions),
+        )
+        post { listener.onStateChanged(newState) }
+        if (phase != before) post { listener.onPhaseChanged(phase) }
+        return actions
     }
 
     // Once, before teardown (GL context still current): release SurfaceTextures here.
     @Suppress("unused")
     private fun onNativeSessionEnded(xrResultCode: Int, reason: String) {
         XrLog.i(COMPONENT, "ended", "result" to xrResultCode, "reason" to reason)
+        lifecycleModel.onEnded()
         textures.values.forEach { it.release() }
         textures.clear()
         pendingTextures.clear()
-        mainHandler.post { listener.onSessionEnded(xrResultCode, reason) }
+        texturesToDelete.clear()
+        post { listener.onPhaseChanged(XrSessionLifecycle.Phase.ENDED) }
+        post { listener.onSessionEnded(xrResultCode, reason) }
+    }
+
+    // Last call from native code: the render thread finished teardown (XrInstance destroyed) and the handle is freed.
+    @Suppress("unused")
+    private fun onNativeReleased() {
+        if (!released.compareAndSet(false, true)) return
+        XrRuntime.immersiveSessionClosed()
+        // Process-wide counts: all zero unless another session of this process is still alive (leak check per session).
+        XrLog.i(COMPONENT, "released", "resources" to resourceCounts())
     }
 
     @Suppress("unused")
     private fun onNativeFrame(index: Long, displayNs: Long, periodNs: Long, flags: Int, input: FloatArray) {
+        if (texturesToDelete.isNotEmpty()) deleteReleasedTextures()
         val latches = if (textures.isEmpty()) emptyList() else textures.values.mapNotNull { texture ->
             texture.latch(displayNs) { transform, timestamp ->
                 withHandle { XrNative.nativeSetExternalTextureFrame(it, texture.id, transform, timestamp) }
@@ -269,6 +458,18 @@ class XrImmersiveSession(private val listener: Listener) {
         }
     }
 
+    /** Render thread. */
+    private fun deleteReleasedTextures() {
+        val ids = texturesToDelete.toList()
+        texturesToDelete.removeAll(ids.toSet())
+        for (id in ids) {
+            val texture = textures.remove(id) ?: continue
+            texture.release()
+            withHandle { XrNative.nativeDeleteExternalTexture(it, id) }
+            XrLog.i(COMPONENT, "external texture released", "id" to id)
+        }
+    }
+
     @Suppress("unused")
     private fun onNativeTextureCreated(id: Int, glName: Int) {
         val pending = pendingTextures.remove(id) ?: return
@@ -280,30 +481,70 @@ class XrImmersiveSession(private val listener: Listener) {
         }
         textures[id] = texture
         XrLog.i(COMPONENT, "external texture ready", "id" to id, "size" to "${pending.width}x${pending.height}")
-        mainHandler.post { if (!texture.released) pending.onReady(texture) }
+        post { if (!texture.released) pending.onReady(texture) }
     }
 
     @Suppress("unused")
     private fun onNativeRefreshRateRequested(hz: Float, result: Int) {
-        mainHandler.post { listener.onRefreshRateRequested(hz, result) }
+        post { listener.onRefreshRateRequested(hz, result) }
     }
 
     @Suppress("unused")
     private fun onNativeRefreshRateChanged(fromHz: Float, toHz: Float) {
         XrLog.i(COMPONENT, "refresh rate changed", "from" to fromHz, "to" to toHz)
-        mainHandler.post { listener.onRefreshRateChanged(fromHz, toHz) }
+        post { listener.onRefreshRateChanged(fromHz, toHz) }
     }
 
     @Suppress("unused")
     private fun onNativePassthroughChanged(requested: Boolean, enabled: Boolean, result: Int) {
         XrLog.i(COMPONENT, "passthrough", "requested" to requested, "enabled" to enabled, "result" to result)
-        mainHandler.post { listener.onPassthroughChanged(requested, enabled, result) }
+        // A runtime-side passthrough failure (non-recoverable error) turns the environment black for good.
+        if (!enabled && requested && result < 0) environment = XrEnvironment.BLACK
+        val requestedEnv = if (requested) XrEnvironment.PASSTHROUGH else XrEnvironment.BLACK
+        val effective = XrEnvironment.effective(requestedEnv, enabled)
+        post {
+            listener.onPassthroughChanged(requested, enabled, result)
+            listener.onEnvironmentChanged(requestedEnv, effective, result)
+        }
     }
 
     @Suppress("unused")
     private fun onNativeInteractionProfileChanged(left: String, right: String) {
         XrLog.i(COMPONENT, "interaction profiles", "left" to left, "right" to right)
-        mainHandler.post { listener.onInteractionProfileChanged(left, right) }
+        post { listener.onInteractionProfileChanged(left, right) }
+    }
+
+    @Suppress("unused")
+    private fun onNativeReferenceSpaceChange(type: Int, changeTimeNs: Long, poseValid: Boolean) {
+        lifecycleModel.onReferenceSpaceChange()
+        XrLog.i(COMPONENT, "reference space change", "type" to type, "poseValid" to poseValid)
+        post { listener.onReferenceSpaceChanged(type, poseValid) }
+    }
+
+    @Suppress("unused")
+    private fun onNativeUserPresenceChanged(present: Boolean) {
+        lifecycleModel.onUserPresence(present)
+        XrLog.i(COMPONENT, "user presence", "present" to present)
+        post { listener.onUserPresenceChanged(present) }
+    }
+
+    @Suppress("unused")
+    private fun onNativeSessionRecreated(attempt: Int, result: Int) {
+        lifecycleModel.onSessionRecreated(result >= 0)
+        if (result >= 0) state = XrSessionState.UNKNOWN
+        XrLog.w(COMPONENT, "session recreated", "attempt" to attempt, "result" to result)
+        val phase = lifecycleModel.currentPhase
+        post {
+            listener.onSessionRecreated(attempt, result)
+            listener.onPhaseChanged(phase)
+        }
+    }
+
+    @Suppress("unused")
+    private fun onNativeFoveationApplied(level: Int, result: Int) {
+        val applied = FoveationLevel.fromNative(level)
+        XrLog.i(COMPONENT, "foveation", "level" to applied, "result" to result)
+        post { listener.onFoveationApplied(applied, result) }
     }
 
     companion object {
@@ -312,6 +553,37 @@ class XrImmersiveSession(private val listener: Listener) {
 
         /** [features] bit: the compositor-layer path is ready (else quads fall back to the projection layer). */
         const val FEATURE_COMPOSITOR_LAYERS = 32
+
+        /** [features] bit: GL_OVR_multiview2 usable (eye buffers are multiview unless [setMultiview] false). */
+        const val FEATURE_MULTIVIEW = 64
+
+        /** [features] bit: XR_FB_foveation (+ configuration, swapchain update state) enabled. */
+        const val FEATURE_FOVEATION = 128
+
+        /** [features] bit: the runtime offers XR_META_foveation_eye_tracked (detected only, not used). */
+        const val FEATURE_EYE_TRACKED_FOVEATION_OFFERED = 256
+
+        /** [features] bit: the render thread is registered with XR_KHR_android_thread_settings. */
+        const val FEATURE_RENDER_THREAD_REGISTERED = 512
+
+        /** [features] bit: XR_EXT_user_presence reports headset on/off. */
+        const val FEATURE_USER_PRESENCE = 1024
+
+        /** Names of [resourceCounts], in native order (resource_counters.h). */
+        val RESOURCE_NAMES = listOf(
+            "glTextures", "glFramebuffers", "glPrograms", "glBuffers", "glVertexArrays",
+            "xrSwapchains", "xrSpaces", "xrSessions", "xrInstances",
+        )
+
+        /**
+         * Process-wide counts of GL and OpenXR objects the render core created and has not destroyed (leak checks);
+         * empty if the native library is not loaded.
+         */
+        fun resourceCounts(): Map<String, Int> {
+            if (!XrRuntime.isNativeLoaded) return emptyMap()
+            val raw = XrNative.nativeGetResourceCounts() ?: return emptyMap()
+            return RESOURCE_NAMES.zip(raw.toList()).toMap(LinkedHashMap())
+        }
 
         private const val COMPONENT = "session"
     }

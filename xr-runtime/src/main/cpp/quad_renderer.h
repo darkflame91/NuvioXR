@@ -11,6 +11,7 @@
 #include <mutex>
 #include <vector>
 
+#include "resource_counters.h"
 #include "xr_common.h"
 #include "xr_math.h"
 
@@ -80,12 +81,17 @@ public:
     // values and the hardware encodes them; texture/pattern colors are treated as sRGB-encoded and decoded first).
     // highPrecision: fragment shaders use highp (fp32 UVs). The P0.6 projection path keeps mediump (unchanged for the
     // A/B comparison); the P2.0 copy pass uses highp so UVs near 1.0 do not snap to fp16 steps at 4K.
-    bool Init(bool linearOutput, bool highPrecision = false);
+    // multiview: build the GL_OVR_multiview2 variant (P2.1, projection layer into a 2-layer array image; draw with
+    // DrawMultiview only). Needs the extension (the caller checks it).
+    bool Init(bool linearOutput, bool highPrecision = false, bool multiview = false);
     void Destroy();
     bool ready() const { return vao_ != 0 && checker_.program != 0; }
     // Draws one quad. externalTexture may be null for non-texture content (an external quad without a frame yet is
     // drawn dark grey).
     void Draw(const Mat4& viewProjection, const QuadDesc& quad, const ExternalTexture* externalTexture);
+    // Multiview variant: draws the quad into both views of the bound multiview framebuffer in one call.
+    void DrawMultiview(const Mat4 viewProjection[2], const QuadDesc& quad, const ExternalTexture* externalTexture);
+    bool multiview() const { return multiview_; }
     // Copy pass: fills the whole current viewport with the quad's content (pose and size ignored). srcUvRect
     // (u0, v0, uScale, vScale, in content UV space before the SurfaceTexture transform) selects the source region:
     // {0, 0, 1, 1} = whole frame; stereo layouts (Phase 3) copy one region per eye.
@@ -102,11 +108,13 @@ private:
         GLint srcRect = -1;
     };
     bool Build(Program& p, const char* fragmentSource);
-    void DrawWith(const Mat4& mvp, const QuadDesc& quad, const ExternalTexture* externalTexture,
+    // mvp: mvpCount column-major 4x4 matrices (1, or 2 for multiview).
+    void DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad, const ExternalTexture* externalTexture,
                   const float srcUvRect[4], bool blendAllowed);
 
     bool linearOutput_ = true;
     bool highPrecision_ = false;
+    bool multiview_ = false;
     GLuint vao_ = 0;
     GLuint vbo_ = 0;
     Program checker_;

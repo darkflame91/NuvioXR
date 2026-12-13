@@ -25,6 +25,26 @@ void main() {
 }
 )";
 
+// P2.1 multiview variant (GL_OVR_multiview2): one draw renders both eyes into a 2-layer array swapchain image; the
+// per-eye MVP is picked by gl_ViewID_OVR. Fragment shaders are shared with the per-eye variant.
+constexpr const char* kVertexShaderMultiview = R"(#version 300 es
+#extension GL_OVR_multiview2 : require
+layout(num_views = 2) in;
+layout(location = 0) in vec2 aPos;
+layout(location = 1) in vec2 aUv;
+uniform mat4 uMvp[2];
+uniform mat4 uTexTransform;
+uniform vec4 uSrcRect;
+out vec2 vUv;
+out vec2 vLocal;
+void main() {
+    gl_Position = uMvp[gl_ViewID_OVR] * vec4(aPos, 0.0, 1.0);
+    vec2 uv = uSrcRect.xy + aUv * uSrcRect.zw;
+    vUv = (uTexTransform * vec4(uv, 0.0, 1.0)).xy;
+    vLocal = aUv;
+}
+)";
+
 // sRGB EOTF (exact piecewise). Video from MediaCodec arrives BT.709-ish encoded; treating it as sRGB is close enough
 // for the probes. P2.2 replaces this with proper transfer handling and tone mapping.
 #define NUVIO_TO_LINEAR \
@@ -140,7 +160,7 @@ bool QuadRenderer::Build(Program& p, const char* fragmentSource) {
         const size_t at = fragment.find(kMediump);
         if (at != std::string::npos) fragment.replace(at, std::char_traits<char>::length(kMediump), kHighp);
     }
-    GLuint vs = Compile(GL_VERTEX_SHADER, kVertexShader);
+    GLuint vs = Compile(GL_VERTEX_SHADER, multiview_ ? kVertexShaderMultiview : kVertexShader);
     GLuint fs = Compile(GL_FRAGMENT_SHADER, fragment.c_str());
     if (vs == 0 || fs == 0) {
         if (vs != 0) glDeleteShader(vs);
@@ -148,6 +168,7 @@ bool QuadRenderer::Build(Program& p, const char* fragmentSource) {
         return false;
     }
     p.program = glCreateProgram();
+    Resources().glPrograms++;
     glAttachShader(p.program, vs);
     glAttachShader(p.program, fs);
     glLinkProgram(p.program);
@@ -160,6 +181,7 @@ bool QuadRenderer::Build(Program& p, const char* fragmentSource) {
         glGetProgramInfoLog(p.program, sizeof(log) - 1, nullptr, log);
         XR_LOGE("program link failed: %s", log);
         glDeleteProgram(p.program);
+        Resources().glPrograms--;
         p.program = 0;
         return false;
     }
@@ -172,9 +194,10 @@ bool QuadRenderer::Build(Program& p, const char* fragmentSource) {
     return true;
 }
 
-bool QuadRenderer::Init(bool linearOutput, bool highPrecision) {
+bool QuadRenderer::Init(bool linearOutput, bool highPrecision, bool multiview) {
     linearOutput_ = linearOutput;
     highPrecision_ = highPrecision;
+    multiview_ = multiview;
     // Unit quad as a triangle strip: position (x, y) in [-0.5, 0.5], uv with (0, 0) at the bottom-left.
     const float vertices[] = {
             -0.5f, -0.5f, 0.0f, 0.0f,  //
@@ -184,6 +207,8 @@ bool QuadRenderer::Init(bool linearOutput, bool highPrecision) {
     };
     glGenVertexArrays(1, &vao_);
     glGenBuffers(1, &vbo_);
+    Resources().glVertexArrays++;
+    Resources().glBuffers++;
     glBindVertexArray(vao_);
     glBindBuffer(GL_ARRAY_BUFFER, vbo_);
     glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STATIC_DRAW);
@@ -195,24 +220,46 @@ bool QuadRenderer::Init(bool linearOutput, bool highPrecision) {
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     const bool ok = Build(checker_, kCheckerFragment) && Build(external_, kExternalFragment) &&
                     Build(solid_, kSolidFragment);
-    if (!ok) XR_LOGE("quad renderer init failed");
+    if (!ok) XR_LOGE("quad renderer init failed (multiview %d)", multiview);
     return ok;
 }
 
 void QuadRenderer::Destroy() {
     for (Program* p : {&checker_, &external_, &solid_}) {
-        if (p->program != 0) glDeleteProgram(p->program);
+        if (p->program != 0) {
+            glDeleteProgram(p->program);
+            Resources().glPrograms--;
+        }
         *p = Program{};
     }
-    if (vbo_ != 0) glDeleteBuffers(1, &vbo_);
-    if (vao_ != 0) glDeleteVertexArrays(1, &vao_);
+    if (vbo_ != 0) {
+        glDeleteBuffers(1, &vbo_);
+        Resources().glBuffers--;
+    }
+    if (vao_ != 0) {
+        glDeleteVertexArrays(1, &vao_);
+        Resources().glVertexArrays--;
+    }
     vbo_ = 0;
     vao_ = 0;
 }
 
 void QuadRenderer::Draw(const Mat4& viewProjection, const QuadDesc& quad, const ExternalTexture* externalTexture) {
-    DrawWith(viewProjection * ModelMatrix(quad.pose, quad.width, quad.height, 1.0f), quad, externalTexture, kFullRect,
-             true);
+    if (multiview_) return;  // a multiview program needs a multiview framebuffer (DrawMultiview)
+    const Mat4 mvp = viewProjection * ModelMatrix(quad.pose, quad.width, quad.height, 1.0f);
+    DrawWith(mvp.m, 1, quad, externalTexture, kFullRect, true);
+}
+
+void QuadRenderer::DrawMultiview(const Mat4 viewProjection[2], const QuadDesc& quad,
+                                 const ExternalTexture* externalTexture) {
+    if (!multiview_) return;
+    const Mat4 model = ModelMatrix(quad.pose, quad.width, quad.height, 1.0f);
+    const Mat4 left = viewProjection[0] * model;
+    const Mat4 right = viewProjection[1] * model;
+    float mvps[32];
+    std::copy(left.m, left.m + 16, mvps);
+    std::copy(right.m, right.m + 16, mvps + 16);
+    DrawWith(mvps, 2, quad, externalTexture, kFullRect, true);
 }
 
 void QuadRenderer::DrawFullscreen(const QuadDesc& quad, const ExternalTexture* externalTexture,
@@ -223,11 +270,12 @@ void QuadRenderer::DrawFullscreen(const QuadDesc& quad, const ExternalTexture* e
     mvp.m[0] = 2.0f;
     mvp.m[5] = 2.0f;
     // No blending: the layer keeps straight (unpremultiplied) colour and alpha; the compositor blends.
-    DrawWith(mvp, quad, externalTexture, srcUvRect != nullptr ? srcUvRect : kFullRect, false);
+    if (multiview_) return;  // copy passes use the per-eye (single view) programs
+    DrawWith(mvp.m, 1, quad, externalTexture, srcUvRect != nullptr ? srcUvRect : kFullRect, false);
 }
 
-void QuadRenderer::DrawWith(const Mat4& mvp, const QuadDesc& quad, const ExternalTexture* externalTexture,
-                            const float srcUvRect[4], bool blendAllowed) {
+void QuadRenderer::DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad,
+                            const ExternalTexture* externalTexture, const float srcUvRect[4], bool blendAllowed) {
     const Program* p = &solid_;
     float color[4] = {quad.color[0], quad.color[1], quad.color[2], quad.color[3]};
     const float* texTransform = kIdentity;
@@ -255,7 +303,7 @@ void QuadRenderer::DrawWith(const Mat4& mvp, const QuadDesc& quad, const Externa
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     }
     glUseProgram(p->program);
-    glUniformMatrix4fv(p->mvp, 1, GL_FALSE, mvp.m);
+    glUniformMatrix4fv(p->mvp, mvpCount, GL_FALSE, mvp);
     if (p->texTransform >= 0) glUniformMatrix4fv(p->texTransform, 1, GL_FALSE, texTransform);
     if (p->srcRect >= 0) glUniform4fv(p->srcRect, 1, srcUvRect);
     if (p->color >= 0) glUniform4fv(p->color, 1, color);

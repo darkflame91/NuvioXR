@@ -14,9 +14,13 @@ import com.nuvio.tv.xr.probe.MpvTextureProbe
 import com.nuvio.tv.xr.probe.PanelProbe
 import com.nuvio.tv.xr.probe.ProbeHost
 import com.nuvio.tv.xr.probe.SceneProbe
+import com.nuvio.tv.xr.probe.SoakProbe
 import com.nuvio.tv.xr.probe.XrProbes
+import com.nuvio.xr.runtime.FoveationLevel
+import com.nuvio.xr.runtime.XrEnvironment
 import com.nuvio.xr.runtime.XrImmersiveSession
 import com.nuvio.xr.runtime.XrLog
+import com.nuvio.xr.runtime.XrSessionLifecycle
 import com.nuvio.xr.runtime.XrSessionState
 
 /**
@@ -25,7 +29,10 @@ import com.nuvio.xr.runtime.XrSessionState
  * stays alive behind it.
  *
  * Today: hosts the session from :xr-runtime (black frames) and finishes when the session ends. In debug builds an
- * extra `probe=<a..e>` (P0.6, see [XrProbes]) runs a feasibility probe in the session and leaves when it is done.
+ * extra `probe=<a..e|s>` (P0.6, P2.1 soak; see [XrProbes]) runs a probe in the session and leaves when it is done, and
+ * `render` / `foveation` / `multiview` / `environment` extras set the render-core options ([XrProbes.applySessionOptions]).
+ * Headset sleep, background and focus loss pause and resume the same session (XrSessionLifecycle); onDestroy never
+ * waits for the render thread (P2.1: XrImmersiveSession.close is asynchronous).
  * Later tasks add the screen rig, video texture, controls panel and the player handoff (ARCHITECTURE.md §2–§4).
  */
 class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
@@ -58,9 +65,10 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
         })
 
         val newSession = XrImmersiveSession(this)
-        // P2.0 A/B switch (debug builds): `--es render projection` keeps the P0.6 projection-layer path.
-        XrProbes.renderPath(intent)?.let { newSession.renderPath = it }
-        XrLog.i(COMPONENT, "render path", "path" to newSession.renderPath)
+        // Debug builds: P2.0 A/B switch `--es render projection` (P0.6 projection-layer path) and the P2.1 options
+        // (`--es foveation high`, `--ez multiview false`, `--es environment passthrough`).
+        val options = XrProbes.applySessionOptions(intent, newSession)
+        XrLog.i(COMPONENT, "render path", "path" to newSession.renderPath, "options" to options)
         if (!newSession.start(this)) {
             XrLog.w(COMPONENT, "OpenXR session unavailable on this device; finishing")
             finish()
@@ -78,6 +86,7 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
             "c" -> MpvTextureProbe(host)
             "d" -> PanelProbe(host)
             "e" -> HybridSwitchProbe.vrLeg(host)
+            "s" -> SoakProbe(host)
             else -> null
         }
         XrLog.i(COMPONENT, "probe requested", "probe" to request.id, "runId" to request.runId, "url" to request.url)
@@ -110,7 +119,7 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
             )
             else -> {
                 setIntent(intent)
-                request.renderPath?.let { current.renderPath = it }
+                XrProbes.applySessionOptions(intent, current)
                 probeStarted = false
                 startProbe(current, request, System.nanoTime())
                 val loaded = probe ?: return
@@ -127,11 +136,51 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
     override fun onResume() {
         super.onResume()
         XrLog.i(COMPONENT, "onResume")
+        probe?.onLifecycleEvent("activity", "onResume")
     }
 
     override fun onPause() {
         XrLog.i(COMPONENT, "onPause")
+        probe?.onLifecycleEvent("activity", "onPause")
         super.onPause()
+    }
+
+    override fun onStop() {
+        XrLog.i(COMPONENT, "onStop")
+        probe?.onLifecycleEvent("activity", "onStop")
+        super.onStop()
+    }
+
+    // --- P2.1 lifecycle news (main thread). The session handles all of it itself; logged and forwarded to probes. ---
+
+    override fun onPhaseChanged(phase: XrSessionLifecycle.Phase) {
+        XrLog.i(COMPONENT, "session phase", "phase" to phase)
+        probe?.onLifecycleEvent("phase", phase.name)
+    }
+
+    override fun onEnvironmentChanged(requested: XrEnvironment, effective: XrEnvironment, xrResultCode: Int) {
+        XrLog.i(COMPONENT, "environment", "requested" to requested, "effective" to effective, "result" to xrResultCode)
+        probe?.onLifecycleEvent("environment", "requested=$requested effective=$effective result=$xrResultCode")
+    }
+
+    override fun onReferenceSpaceChanged(referenceSpaceType: Int, poseValid: Boolean) {
+        // LOCAL space recentred: every quad is placed in it, so the scene follows without our help.
+        XrLog.i(COMPONENT, "recenter", "space" to referenceSpaceType, "poseValid" to poseValid)
+        probe?.onLifecycleEvent("referenceSpace", "type=$referenceSpaceType poseValid=$poseValid")
+    }
+
+    override fun onUserPresenceChanged(present: Boolean) {
+        XrLog.i(COMPONENT, "user presence", "present" to present)
+        probe?.onLifecycleEvent("userPresence", if (present) "present" else "absent")
+    }
+
+    override fun onSessionRecreated(attempt: Int, xrResultCode: Int) {
+        XrLog.w(COMPONENT, "session recreated", "attempt" to attempt, "result" to xrResultCode)
+        probe?.onLifecycleEvent("sessionRecreated", "attempt=$attempt result=$xrResultCode")
+    }
+
+    override fun onFoveationApplied(level: FoveationLevel, xrResultCode: Int) {
+        probe?.onLifecycleEvent("foveation", "level=$level result=$xrResultCode")
     }
 
     override fun onStateChanged(state: XrSessionState) {

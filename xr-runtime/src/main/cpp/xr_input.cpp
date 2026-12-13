@@ -3,6 +3,8 @@
 #include <cstring>
 #include <vector>
 
+#include "resource_counters.h"
+
 namespace nuvioxr {
 
 namespace {
@@ -30,6 +32,34 @@ bool Suggest(XrInstance instance, const char* profile, const std::vector<XrActio
 }  // namespace
 
 bool ControllerInput::Init(XrInstance instance, XrSession session) {
+    DestroySessionObjects();
+    if (actionSet_ == XR_NULL_HANDLE && !CreateActions(instance)) return false;
+    XrResult r;
+    XrSessionActionSetsAttachInfo attach{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
+    attach.countActionSets = 1;
+    attach.actionSets = &actionSet_;
+    if (XR_FAILED(r = xrAttachSessionActionSets(session, &attach))) {
+        XR_LOGE("xrAttachSessionActionSets failed: %s", ResultName(r));
+        return false;
+    }
+    attached_ = true;
+    for (int hand = 0; hand < kHands; ++hand) {
+        XrActionSpaceCreateInfo spaceInfo{XR_TYPE_ACTION_SPACE_CREATE_INFO};
+        spaceInfo.action = aimAction_;
+        spaceInfo.subactionPath = handPaths_[hand];
+        spaceInfo.poseInActionSpace.orientation.w = 1.0f;
+        if (XR_FAILED(r = xrCreateActionSpace(session, &spaceInfo, &aimSpaces_[hand]))) {
+            XR_LOGW("aim space %d failed: %s", hand, ResultName(r));
+            aimSpaces_[hand] = XR_NULL_HANDLE;
+        } else {
+            Resources().xrSpaces++;
+        }
+    }
+    XR_LOGI("controller input ready (aim pose + trigger, touch/simple bindings)");
+    return true;
+}
+
+bool ControllerInput::CreateActions(XrInstance instance) {
     XrActionSetCreateInfo setInfo{XR_TYPE_ACTION_SET_CREATE_INFO};
     strncpy(setInfo.actionSetName, "nuvioxr_pointer", XR_MAX_ACTION_SET_NAME_SIZE - 1);
     strncpy(setInfo.localizedActionSetName, "NuvioXR pointer", XR_MAX_LOCALIZED_ACTION_SET_NAME_SIZE - 1);
@@ -75,32 +105,12 @@ bool ControllerInput::Init(XrInstance instance, XrSession session) {
         Destroy();
         return false;
     }
-
-    XrSessionActionSetsAttachInfo attach{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
-    attach.countActionSets = 1;
-    attach.actionSets = &actionSet_;
-    if (XR_FAILED(r = xrAttachSessionActionSets(session, &attach))) {
-        XR_LOGE("xrAttachSessionActionSets failed: %s", ResultName(r));
-        Destroy();
-        return false;
-    }
-    for (int hand = 0; hand < kHands; ++hand) {
-        XrActionSpaceCreateInfo spaceInfo{XR_TYPE_ACTION_SPACE_CREATE_INFO};
-        spaceInfo.action = aimAction_;
-        spaceInfo.subactionPath = handPaths_[hand];
-        spaceInfo.poseInActionSpace.orientation.w = 1.0f;
-        if (XR_FAILED(r = xrCreateActionSpace(session, &spaceInfo, &aimSpaces_[hand]))) {
-            XR_LOGW("aim space %d failed: %s", hand, ResultName(r));
-            aimSpaces_[hand] = XR_NULL_HANDLE;
-        }
-    }
-    XR_LOGI("controller input ready (aim pose + trigger, touch/simple bindings)");
     return true;
 }
 
 void ControllerInput::Sync(XrSession session, XrSpace baseSpace, XrTime displayTime, HandState out[kHands]) {
     for (int hand = 0; hand < kHands; ++hand) out[hand] = HandState{};
-    if (actionSet_ == XR_NULL_HANDLE) return;
+    if (!attached_) return;
     XrActiveActionSet active{actionSet_, XR_NULL_PATH};
     XrActionsSyncInfo syncInfo{XR_TYPE_ACTIONS_SYNC_INFO};
     syncInfo.countActiveActionSets = 1;
@@ -130,7 +140,7 @@ void ControllerInput::Sync(XrSession session, XrSpace baseSpace, XrTime displayT
 }
 
 std::string ControllerInput::CurrentProfile(XrInstance instance, XrSession session, int hand) const {
-    if (actionSet_ == XR_NULL_HANDLE || hand < 0 || hand >= kHands) return "";
+    if (!attached_ || hand < 0 || hand >= kHands) return "";
     XrInteractionProfileState state{XR_TYPE_INTERACTION_PROFILE_STATE};
     if (XR_FAILED(xrGetCurrentInteractionProfile(session, handPaths_[hand], &state)) ||
         state.interactionProfile == XR_NULL_PATH) {
@@ -142,11 +152,19 @@ std::string ControllerInput::CurrentProfile(XrInstance instance, XrSession sessi
     return buffer;
 }
 
-void ControllerInput::Destroy() {
+void ControllerInput::DestroySessionObjects() {
     for (auto& space : aimSpaces_) {
-        if (space != XR_NULL_HANDLE) xrDestroySpace(space);
+        if (space != XR_NULL_HANDLE) {
+            xrDestroySpace(space);
+            Resources().xrSpaces--;
+        }
         space = XR_NULL_HANDLE;
     }
+    attached_ = false;
+}
+
+void ControllerInput::Destroy() {
+    DestroySessionObjects();
     // Destroying the action set destroys its actions.
     if (actionSet_ != XR_NULL_HANDLE) xrDestroyActionSet(actionSet_);
     actionSet_ = XR_NULL_HANDLE;

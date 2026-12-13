@@ -1,14 +1,34 @@
 // OpenXR session for an immersive activity: instance, HMD system, EGL/GLES3 binding, session state machine,
-// per-eye swapchains and a frame loop. P0.6 added: quads + external (SurfaceTexture) textures, controller aim/trigger,
+// eye swapchains and a frame loop. P0.6 added: quads + external (SurfaceTexture) textures, controller aim/trigger,
 // XR_FB_display_refresh_rate, XR_FB_passthrough, per-frame timing samples and a per-frame callback into Kotlin.
 // P2.0: layer stack per frame (RenderPath::kCompositorLayers, the default):
 //   passthrough (when on) -> one XrCompositionLayerQuad per content quad in zOrder (video, subtitle, UI; quad_layers.h)
 //   -> a top projection layer (alpha) with the cursor/laser (kSolid quads), submitted only when it has something.
 // RenderPath::kProjection keeps the P0.6 path (every quad drawn into the projection layer) for A/B comparison.
-// P2.1 (render core) grows this further.
+// P2.1 (render core):
+//  - Lifecycle: every session state change asks SessionCallbacks::OnStateChanged for the actions to take (the Kotlin
+//    XrSessionLifecycle is the JVM-tested source of truth; DefaultLifecycleActions is the same table, used when the
+//    callback does not answer). Headset sleep / app in background = STOPPING -> end -> IDLE, later READY -> begin again
+//    with every resource kept. LOSS_PENDING (or XR_ERROR_SESSION_LOST) recreates the session (bounded); instance loss
+//    ends the loop. Reference-space changes (recenter) and XR_EXT_user_presence changes are forwarded.
+//  - Teardown never blocks the caller: ReleaseAsync hands the runner to its render thread, which tears down and frees
+//    it (and the JNI glue) as its last action. A process-wide gate makes a new session wait (on its own render thread)
+//    until the previous session's XrInstance is destroyed (Quest allows one instance per process).
+//  - Eye buffers: one 2-layer array swapchain rendered with GL_OVR_multiview2 when available (fallback: one swapchain
+//    per eye), foveatable via XR_FB_foveation (level set from Kotlin, off by default). Quad-layer swapchains are never
+//    foveated.
+//  - Frame pacing: xrWaitFrame -> OnFrame -> xrBeginFrame -> render -> xrEndFrame(predictedDisplayTime) every loop
+//    while the session runs; per-frame samples carry shouldRender / focused / discarded flags. The render thread is
+//    registered with XR_KHR_android_thread_settings (RENDERER_MAIN) where offered.
+//  - Instance gate: if exit is requested (release / close) while the render thread still waits for the previous
+//    session's instance, setup is abandoned before xrCreateInstance (the activity may be gone): no slot is taken and
+//    the end reason is "exit requested before setup"; Teardown/cleanup and the released callback still run.
+//  - Multiview framebuffer completeness is verified after every multiview swapchain creation (initial, recreation,
+//    ReconcileMultiview); if incomplete multiview is disabled for the session and per-eye swapchains are used.
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -18,6 +38,7 @@
 #include <vector>
 
 #include "egl_context.h"
+#include "foveation.h"
 #include "frame_stats.h"
 #include "quad_layers.h"
 #include "quad_renderer.h"
@@ -40,11 +61,25 @@ struct FrameInfo {
     HandState hands[ControllerInput::kHands];
 };
 
+// What the loop does after a session state change. Bit values match com.nuvio.xr.runtime.XrSessionLifecycle.Action.
+enum LifecycleAction : int32_t {
+    kActionNone = 0,
+    kActionBeginSession = 1,     // xrBeginSession (READY)
+    kActionEndSession = 2,       // xrEndSession (STOPPING)
+    kActionExitLoop = 4,         // leave the loop and tear down (EXITING, unrecoverable loss, exit before begin)
+    kActionRecreateSession = 8,  // destroy and recreate the session (LOSS_PENDING)
+};
+
+// The built-in lifecycle table (same as XrSessionLifecycle.decide in Kotlin): READY -> begin (exit if an exit was
+// requested), STOPPING -> end, EXITING -> exit, LOSS_PENDING -> recreate while allowed, else exit; others: nothing.
+int32_t DefaultLifecycleActions(XrSessionState state, bool exitRequested, bool canRecreate);
+
 // Receives callbacks on the render thread (which is attached to the JVM and has the GL context current).
 class SessionCallbacks {
 public:
     virtual ~SessionCallbacks() = default;
-    virtual void OnStateChanged(XrSessionState state) = 0;
+    // Returns the LifecycleAction bits to execute, or a negative value to use DefaultLifecycleActions.
+    virtual int32_t OnStateChanged(XrSessionState state, bool exitRequested, bool canRecreate) = 0;
     // Called once when the loop ends, before teardown. result is the last failing XrResult or XR_SUCCESS.
     virtual void OnSessionEnded(XrResult result, const char* reason) = 0;
     // Every frame while the session runs. The callee may latch SurfaceTextures (GL context is current) and update
@@ -57,6 +92,14 @@ public:
     virtual void OnRefreshRateChanged(float /*fromHz*/, float /*toHz*/) {}
     virtual void OnPassthroughChanged(bool /*requested*/, bool /*enabled*/, XrResult /*result*/) {}
     virtual void OnInteractionProfileChanged(const std::string& /*left*/, const std::string& /*right*/) {}
+    // P2.1: XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING (recenter etc.). changeTime: when it takes effect.
+    virtual void OnReferenceSpaceChange(XrReferenceSpaceType /*type*/, XrTime /*changeTime*/, bool /*poseValid*/) {}
+    // P2.1: XR_EXT_user_presence (headset put on / taken off), when the runtime supports it.
+    virtual void OnUserPresenceChanged(bool /*present*/) {}
+    // P2.1: a LOSS_PENDING recreation finished (attempt 1..n).
+    virtual void OnSessionRecreated(int32_t /*attempt*/, XrResult /*result*/) {}
+    // P2.1: a foveation level was applied to the eye swapchains (or failed).
+    virtual void OnFoveationApplied(int32_t /*level*/, XrResult /*result*/) {}
 };
 
 // How scene quads reach the compositor. Values match com.nuvio.xr.runtime.XrImmersiveSession.RenderPath.nativeValue.
@@ -65,9 +108,20 @@ enum class RenderPath : int32_t {
     kProjection = 1,        // P0.6: everything drawn into the projection layer (A/B comparison only)
 };
 
+// Snapshot of the eye-buffer setup (XrImmersiveSession.renderInfo).
+struct RenderInfo {
+    bool multiviewActive = false;
+    int32_t eyeWidth = 0;
+    int32_t eyeHeight = 0;
+    int32_t eyeSwapchains = 0;
+    int32_t foveationLevel = 0;  // applied level (XrFoveationLevelFB)
+    int32_t foveationResult = 0; // XrResult of the last apply (0 = success or never applied)
+    int32_t recoveries = 0;      // session recreations so far
+};
+
 class XrSessionRunner {
 public:
-    // activity: the immersive activity (JNI global ref owned by the caller, valid until Join() returns).
+    // activity: the immersive activity (JNI global ref owned by the caller, valid until the release cleanup runs).
     // appContext: process-lifetime global ref used to initialize the loader.
     XrSessionRunner(JavaVM* vm, jobject activity, jobject appContext, SessionCallbacks* callbacks);
     ~XrSessionRunner();
@@ -78,8 +132,11 @@ public:
     bool Start();
     // Asks the session to exit (xrRequestExitSession when running). Non-blocking.
     void RequestExit();
-    // Waits for the render thread to finish. Safe to call more than once.
-    void Join();
+    // Non-blocking end of life (P2.1): requests exit and hands `cleanup` to the render thread, which runs it as its
+    // very last action after teardown (cleanup may delete this runner). If the thread already finished, or never
+    // started, the (finished) thread is joined - which returns at once - and cleanup runs here with callerEnv.
+    // Call at most once; do not touch the runner afterwards.
+    void ReleaseAsync(std::function<void(JNIEnv*)> cleanup, JNIEnv* callerEnv);
 
     // --- Scene and features (thread-safe; commands run on the render thread at the start of the next loop) ---
     Scene& scene() { return scene_; }
@@ -87,26 +144,37 @@ public:
     void CreateExternalTexture(int32_t id);
     // Render thread only (from OnFrame / OnExternalTextureCreated): new frame latched into texture id.
     void SetExternalTextureFrame(int32_t id, const float transform[16], int64_t timestampNs);
+    // Render thread only (from OnFrame, after the Kotlin side released its SurfaceTexture): frees the GL texture.
+    void DeleteExternalTexture(int32_t id);
     void RequestRefreshRate(float hz);
     void SetPassthrough(bool enable);
+    // P2.1: multiview eye buffers on/off (default on; falls back to per-eye swapchains when unsupported). Before
+    // Start() it only sets the preference; later it recreates the eye swapchains if the active mode changes.
+    void SetMultiview(bool enabled);
+    // P2.1: XR_FB_foveation level (0 none .. 3 high) for the eye buffers; re-applied after swapchain recreation.
+    void SetFoveation(int32_t level, bool dynamic, float verticalOffsetDeg);
     // [current, supported...] (empty without XR_FB_display_refresh_rate or before the session exists).
     std::vector<float> RefreshRates() const;
     // Frame timing samples since the last drain.
     std::vector<FrameSample> DrainFrameSamples() { return frameStats_.Drain(); }
     // Bit 0: refresh rate ext, 1: passthrough ext, 2: convert timespec, 3: controller input ready,
-    // 4: XR_FB_composition_layer_settings, 5: compositor-layer path ready.
+    // 4: XR_FB_composition_layer_settings, 5: compositor-layer path ready, 6: multiview supported (GL_OVR_multiview2
+    // + shaders), 7: XR_FB_foveation ready, 8: XR_META_foveation_eye_tracked offered (not used), 9: render thread
+    // registered (XR_KHR_android_thread_settings), 10: XR_EXT_user_presence supported.
     int32_t Features() const { return features_.load(); }
     // Takes effect on the next frame; switching to kProjection frees the layer swapchains.
     void SetRenderPath(RenderPath path) { renderPath_ = static_cast<int32_t>(path); }
     RenderPath GetRenderPath() const { return static_cast<RenderPath>(renderPath_.load()); }
     // Current compositor layers (empty on the projection path).
     std::vector<LayerStats> LayerStatsSnapshot() const { return layers_.Stats(); }
+    RenderInfo GetRenderInfo() const;
 
 private:
     struct EyeSwapchain {
         XrSwapchain handle = XR_NULL_HANDLE;
         int32_t width = 0;
         int32_t height = 0;
+        uint32_t arraySize = 1;  // 2 for the multiview swapchain (one layer per eye)
         std::vector<XrSwapchainImageOpenGLESKHR> images;
     };
 
@@ -114,18 +182,32 @@ private:
     bool CreateInstance();
     bool GetSystem();
     bool CreateSession();
-    bool CreateSwapchains();
+    bool SelectSwapchainFormat();
+    bool CreateEyeSwapchains();
+    bool CreateEyeSwapchain(EyeSwapchain& eye, uint32_t width, uint32_t height, uint32_t arraySize);
+    void DestroyEyeSwapchains();
+    bool MultiviewFramebufferComplete();
+    void ReconcileMultiview();
+    void ApplyFoveation();
+    void DestroySessionObjects();
+    bool RecreateSession();
     void PollEvents();
     void HandleStateChange(XrSessionState state);
+    void HandlePassthroughState(XrPassthroughStateChangedFlagsFB flags);
+    // False only on a fatal failure (the loop ends); XR_ERROR_SESSION_LOST schedules a recreation instead.
     bool RenderFrame();
+    bool FrameCallOk(XrResult result, const char* what);
     bool RenderEye(EyeSwapchain& eye, const XrView& view, const std::vector<QuadDesc>& quads, bool transparentClear);
-    // Renders both eyes with quads and fills layer_ (the projection layer). False on a swapchain failure.
+    bool RenderEyesMultiview(const std::vector<QuadDesc>& quads, uint32_t viewCount, bool transparentClear);
+    // Renders both eyes with quads and fills projectionLayer_. False on a swapchain failure.
     bool RenderProjection(const std::vector<QuadDesc>& quads, uint32_t viewCount, bool transparent);
+    uint32_t EyeViewCount() const;
     void Teardown();
     void Post(std::function<void()> command);
     void RunCommands();
     int64_t ToMonotonicNs(XrTime time);
     void ReportInteractionProfiles();
+    void PublishRenderInfo();
 
     JavaVM* vm_;
     jobject activity_;
@@ -134,9 +216,14 @@ private:
     std::thread thread_;
     std::atomic<bool> exitRequested_{false};
     std::atomic<bool> threadRunning_{false};
+    // ReleaseAsync hand-over (see there).
+    std::mutex releaseMutex_;
+    bool threadFinished_ = false;
+    std::function<void(JNIEnv*)> releaseCleanup_;
 
     EglContext egl_;
     XrInstance instance_ = XR_NULL_HANDLE;
+    bool instanceSlotHeld_ = false;
     XrSystemId systemId_ = XR_NULL_SYSTEM_ID;
     XrSession session_ = XR_NULL_HANDLE;
     XrSpace appSpace_ = XR_NULL_HANDLE;
@@ -144,11 +231,16 @@ private:
     bool sessionRunning_ = false;
     bool exitLoop_ = false;
     bool exitSessionRequested_ = false;
+    bool recreatePending_ = false;
+    int32_t recoveries_ = 0;
+    std::chrono::steady_clock::time_point lastStateChange_ = std::chrono::steady_clock::now();
     XrResult lastResult_ = XR_SUCCESS;
     const char* endReason_ = "exit requested";
     GLuint framebuffer_ = 0;
     std::vector<XrViewConfigurationView> configViews_;
-    std::vector<EyeSwapchain> eyes_;
+    std::vector<EyeSwapchain> eyes_;  // multiview: one 2-layer swapchain; otherwise one per view
+    bool multiviewActive_ = false;
+    uint32_t eyeGeneration_ = 0;      // bumped whenever the eye swapchains are recreated
     std::vector<XrView> views_;
     std::vector<XrCompositionLayerProjectionView> projectionViews_;
     XrCompositionLayerProjection projectionLayer_{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
@@ -160,10 +252,12 @@ private:
 
     // P0.6 additions.
     Scene scene_;
-    QuadRenderer quads_;
+    QuadRenderer quads_;    // per-eye projection drawing (mediump, P0.6)
+    QuadRenderer quadsMv_;  // P2.1: GL_OVR_multiview2 variant of quads_
     std::map<int32_t, ExternalTexture> textures_;  // render thread only
     ControllerInput input_;
     Passthrough passthrough_;
+    bool passthroughDesired_ = false;  // render thread; re-applied after a session recreation / reinit
     FrameStatsBuffer frameStats_;
     std::mutex commandMutex_;
     std::vector<std::function<void()>> commands_;
@@ -171,6 +265,12 @@ private:
     bool hasPassthroughExt_ = false;
     bool hasTimespecExt_ = false;
     bool hasLayerSettingsExt_ = false;
+    // P2.1 extensions.
+    bool hasFoveationExt_ = false;      // XR_FB_foveation + _configuration + XR_FB_swapchain_update_state
+    bool hasEyeTrackedFoveationExt_ = false;
+    bool hasThreadSettingsExt_ = false;
+    bool hasUserPresenceExt_ = false;
+    bool userPresenceSupported_ = false;
     // P2.0 compositor layers.
     QuadLayers layers_;
     std::atomic<int32_t> renderPath_{static_cast<int32_t>(RenderPath::kCompositorLayers)};
@@ -183,9 +283,25 @@ private:
     PFN_xrGetDisplayRefreshRateFB getRefreshRate_ = nullptr;
     PFN_xrRequestDisplayRefreshRateFB requestRefreshRate_ = nullptr;
     PFN_xrConvertTimeToTimespecTimeKHR convertTimeToTimespec_ = nullptr;
+    PFN_xrSetAndroidApplicationThreadKHR setAndroidThread_ = nullptr;
     mutable std::mutex ratesMutex_;
     std::vector<float> refreshRates_;  // [current, supported...]
+    float desiredRefreshHz_ = 0.0f;    // render thread; last explicit request, re-applied after begin / recreation
     XrTime lastDisplayTime_ = 0;
+    // P2.1 multiview + foveation.
+    PFNGLFRAMEBUFFERTEXTUREMULTIVIEWOVRPROC framebufferTextureMultiview_ = nullptr;
+    bool multiviewSupported_ = false;  // GL_OVR_multiview2 + multiview shaders built
+    std::atomic<bool> multiviewRequested_{true};
+    Foveation foveation_;
+    std::atomic<int32_t> foveationLevel_{0};
+    std::atomic<bool> foveationDynamic_{false};
+    std::atomic<float> foveationOffsetDeg_{0.0f};
+    int32_t appliedFoveationLevel_ = 0;
+    bool appliedFoveationDynamic_ = false;
+    uint32_t foveationGeneration_ = 0;  // eyeGeneration_ the current level was applied to
+    // Published for GetRenderInfo (any thread).
+    mutable std::mutex infoMutex_;
+    RenderInfo info_;
 };
 
 }  // namespace nuvioxr

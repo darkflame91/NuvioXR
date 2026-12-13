@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.concurrent.thread
@@ -36,6 +37,12 @@ interface ImmersiveProbe {
     fun onRefreshRateChanged(fromHz: Float, toHz: Float) {}
     fun onPassthroughChanged(requested: Boolean, enabled: Boolean, xrResultCode: Int) {}
     fun onInteractionProfileChanged(left: String, right: String) {}
+    /**
+     * P2.1: lifecycle news from the session and the activity (main thread): `phase` (XrSessionLifecycle.Phase),
+     * `environment`, `referenceSpace` (recenter), `userPresence`, `sessionRecreated`, `foveation`, `activity`
+     * (onPause/onResume). Recorded as report events by [BaseImmersiveProbe].
+     */
+    fun onLifecycleEvent(name: String, detail: String) {}
     /** The session ended (any reason). A probe that has not finished records an error and writes its report. */
     fun onSessionEnded(xrResultCode: Int, reason: String) {}
     /** The session never became visible within the activity's timeout. */
@@ -79,6 +86,15 @@ abstract class BaseImmersiveProbe(
     @Volatile protected var interactionProfiles: Pair<String, String> = "" to ""
     @Volatile protected var lastState: XrSessionState = XrSessionState.UNKNOWN
 
+    /**
+     * True (default): the session leaving VISIBLE during the probe invalidates its measurements (FAIL check "session
+     * stayed visible"). The soak probe sets false: sleep/wake and focus loss are part of what it tests.
+     */
+    protected open val interruptionsInvalidate: Boolean = true
+
+    /** Native object counts for the report's `resourcesAtEnd`, taken after they settled (see [settledResourceCounts]). */
+    @Volatile private var endResources: Map<String, Int>? = null
+
     /** The probe's script. Return the one-line summary for the report. */
     protected abstract suspend fun run(): String
 
@@ -92,6 +108,14 @@ abstract class BaseImmersiveProbe(
             "compositorLayersReady" to (features and XrImmersiveSession.FEATURE_COMPOSITOR_LAYERS != 0),
             "compositionLayerSettingsExt" to (features and XrImmersiveSession.FEATURE_LAYER_SETTINGS != 0),
             "layerFilter" to contentFilter.name,
+            // P2.1 render core.
+            "multiviewSupported" to (features and XrImmersiveSession.FEATURE_MULTIVIEW != 0),
+            "foveationSupported" to (features and XrImmersiveSession.FEATURE_FOVEATION != 0),
+            "renderThreadRegistered" to (features and XrImmersiveSession.FEATURE_RENDER_THREAD_REGISTERED != 0),
+            "userPresenceSupported" to (features and XrImmersiveSession.FEATURE_USER_PRESENCE != 0),
+            "foveationRequested" to session.foveation.level.name,
+            "environment" to session.environment.name,
+            "eyeBuffers" to session.renderInfo()?.toMap(),
         ))
         scope.launch {
             val summary = try {
@@ -105,9 +129,33 @@ abstract class BaseImmersiveProbe(
                 "crashed: ${error.javaClass.simpleName}: ${error.message}"
             }
             cleanup()
+            endResources = settledResourceCounts()
             finish(summary)
             host.exitImmersive()
         }
+    }
+
+    /**
+     * Native object counts once they stop changing. Scripts remove quads/textures right before returning, but the
+     * render thread only frees the matching swapchains on its next frame(s); reading the counts immediately would
+     * report them as leaked. Sampling after removal (rather than before) keeps the removal paths covered; the counts
+     * must be unchanged for [SETTLE_STABLE_POLLS] polls (a few frames at any refresh rate), at most [SETTLE_TIMEOUT_MS].
+     */
+    private suspend fun settledResourceCounts(): Map<String, Int> {
+        var last = XrImmersiveSession.resourceCounts()
+        var stable = 0
+        var waitedMs = 0L
+        while (stable < SETTLE_STABLE_POLLS && waitedMs < SETTLE_TIMEOUT_MS) {
+            delay(SETTLE_POLL_MS)
+            waitedMs += SETTLE_POLL_MS
+            val now = XrImmersiveSession.resourceCounts()
+            if (now == last) stable++ else {
+                stable = 0
+                last = now
+            }
+        }
+        if (stable < SETTLE_STABLE_POLLS) recorder.event("resourcesAtEnd", "counts still changing after ${waitedMs}ms")
+        return last
     }
 
     /** Releases players/panels; called once before the report is written (also on early session end). */
@@ -116,10 +164,16 @@ abstract class BaseImmersiveProbe(
     override fun onSessionState(state: XrSessionState) {
         if (started && lastState.isVisible && !state.isVisible) {
             interruptions++
-            recorder.error("session left VISIBLE ($state) during the probe: tracking lost / system dialog / sleep?")
+            if (interruptionsInvalidate) {
+                recorder.error("session left VISIBLE ($state) during the probe: tracking lost / system dialog / sleep?")
+            }
         }
         lastState = state
         recorder.event("session", state.name)
+    }
+
+    override fun onLifecycleEvent(name: String, detail: String) {
+        recorder.event(name, detail)
     }
 
     override fun onRefreshRateRequested(hz: Float, xrResultCode: Int) {
@@ -168,7 +222,11 @@ abstract class BaseImmersiveProbe(
         if (finished) return
         finished = true
         recorder.metric("sessionInterruptions", interruptions)
-        if (interruptions > 0) {
+        // P2.1: lifecycle record, eye-buffer setup and native object counts at the end of every probe.
+        recorder.metric("lifecycle", session.lifecycle().toMap())
+        recorder.metric("eyeBuffers", session.renderInfo()?.toMap())
+        recorder.metric("resourcesAtEnd", endResources ?: XrImmersiveSession.resourceCounts())
+        if (interruptions > 0 && interruptionsInvalidate) {
             recorder.check("session stayed visible", ProbeStatus.FAIL,
                 "$interruptions interruption(s); measurements after it are invalid (see events)")
         }
@@ -201,6 +259,9 @@ abstract class BaseImmersiveProbe(
 
     companion object {
         const val TAG = "probe"
+        private const val SETTLE_POLL_MS = 100L
+        private const val SETTLE_STABLE_POLLS = 3
+        private const val SETTLE_TIMEOUT_MS = 2_000L
 
         /** Writes [report] off the main thread and logs the result line scripts wait for. */
         fun writeReport(context: android.content.Context, report: ProbeReport) {

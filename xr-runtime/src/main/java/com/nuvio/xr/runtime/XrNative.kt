@@ -17,8 +17,12 @@ internal object XrNative {
 
     @JvmStatic external fun nativeRequestExit(handle: Long)
 
-    /** Blocks until the render thread finished, then frees the handle. Never call from a session callback. */
-    @JvmStatic external fun nativeDestroySession(handle: Long)
+    /**
+     * P2.1: never blocks. Requests exit and hands the session to its render thread, which tears down, calls
+     * [XrImmersiveSession.onNativeReleased] and frees the handle (here and now if the thread already finished). The
+     * handle is invalid afterwards. Never call from a session callback.
+     */
+    @JvmStatic external fun nativeReleaseSession(handle: Long)
 
     // P0.6: scene, textures, display, timing (see XrImmersiveSession).
     @JvmStatic external fun nativeSetQuad(
@@ -42,7 +46,7 @@ internal object XrNative {
 
     @JvmStatic external fun nativeGetFeatures(handle: Long): Int
 
-    /** 5 longs per sample: displayTimeNs, periodNs, cpuNs, waitNs, layers. */
+    /** [com.nuvio.xr.runtime.diag.FrameStatsAggregator.LONGS_PER_SAMPLE] longs per sample (layout: fromNative). */
     @JvmStatic external fun nativeDrainFrameSamples(handle: Long): LongArray?
 
     // P2.0: compositor-layer path.
@@ -50,4 +54,18 @@ internal object XrNative {
 
     /** [XrLayerStats.FLOATS_PER_LAYER] floats per layer (layout: XrLayerStats.fromNative). */
     @JvmStatic external fun nativeGetLayerStats(handle: Long): FloatArray?
+
+    // P2.1: render core.
+    @JvmStatic external fun nativeSetMultiview(handle: Long, enabled: Boolean)
+
+    @JvmStatic external fun nativeSetFoveation(handle: Long, level: Int, dynamic: Boolean, verticalOffsetDeg: Float)
+
+    /** Render thread only (inside onNativeFrame), after the texture's SurfaceTexture was released. */
+    @JvmStatic external fun nativeDeleteExternalTexture(handle: Long, id: Int)
+
+    /** Layout: [XrImmersiveSession.RenderInfo.fromNative]. */
+    @JvmStatic external fun nativeGetRenderInfo(handle: Long): IntArray?
+
+    /** Process-wide GL / OpenXR object counts in the order of [XrImmersiveSession.RESOURCE_NAMES]. */
+    @JvmStatic external fun nativeGetResourceCounts(): IntArray?
 }

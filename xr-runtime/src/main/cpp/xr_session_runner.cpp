@@ -1,13 +1,18 @@
 #include "xr_session_runner.h"
 
 #include <sys/prctl.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <condition_variable>
 #include <cstring>
 #include <mutex>
 
 #include <openxr/openxr_reflection.h>
+
+#include "resource_counters.h"
 
 namespace nuvioxr {
 
@@ -19,6 +24,16 @@ constexpr XrViewConfigurationType kViewConfig = XR_VIEW_CONFIGURATION_TYPE_PRIMA
 constexpr auto kExitTimeout = std::chrono::seconds(3);
 // The runtime can report XR_ERROR_FORM_FACTOR_UNAVAILABLE briefly (headset not ready); retry for a while.
 constexpr auto kGetSystemTimeout = std::chrono::seconds(5);
+// A new session waits this long for the previous session's XrInstance to be destroyed (one instance per process on
+// Quest), then tries anyway.
+constexpr auto kInstanceSlotTimeout = std::chrono::seconds(5);
+// LOSS_PENDING / XR_ERROR_SESSION_LOST: session recreations allowed per runner before the loop gives up.
+constexpr int32_t kMaxRecoveries = 2;
+// While the session is not running (IDLE: headset asleep, app in the background) events are polled every
+// kIdlePollFast for a short while after a state change, then every kIdlePollSlow.
+constexpr auto kIdlePollFast = std::chrono::milliseconds(5);
+constexpr auto kIdlePollSlow = std::chrono::milliseconds(50);
+constexpr auto kIdleFastWindow = std::chrono::seconds(2);
 // GL internal formats (GLES3 headers have both, named here for clarity).
 constexpr int64_t kFormatSrgba8 = GL_SRGB8_ALPHA8;
 constexpr int64_t kFormatRgba8 = GL_RGBA8;
@@ -32,6 +47,16 @@ bool HasExtension(const std::vector<XrExtensionProperties>& extensions, const ch
     return false;
 }
 
+bool HasGlExtension(const char* name) {
+    GLint count = 0;
+    glGetIntegerv(GL_NUM_EXTENSIONS, &count);
+    for (GLint i = 0; i < count; ++i) {
+        const char* ext = reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, static_cast<GLuint>(i)));
+        if (ext != nullptr && strcmp(ext, name) == 0) return true;
+    }
+    return false;
+}
+
 int64_t NowNs() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
             .count();
@@ -39,6 +64,11 @@ int64_t NowNs() {
 
 std::mutex gLoaderMutex;
 bool gLoaderInitialized = false;
+
+// One XrInstance per process (Quest): live session instances, counted across runners.
+std::mutex gInstanceMutex;
+std::condition_variable gInstanceCv;
+int gLiveInstances = 0;
 
 }  // namespace
 
@@ -66,6 +96,17 @@ const char* SessionStateName(XrSessionState state) {
         case XR_SESSION_STATE_LOSS_PENDING: return "LOSS_PENDING";
         case XR_SESSION_STATE_EXITING: return "EXITING";
         default: return "INVALID";
+    }
+}
+
+int32_t DefaultLifecycleActions(XrSessionState state, bool exitRequested, bool canRecreate) {
+    switch (state) {
+        case XR_SESSION_STATE_READY: return exitRequested ? kActionExitLoop : kActionBeginSession;
+        case XR_SESSION_STATE_STOPPING: return kActionEndSession;
+        case XR_SESSION_STATE_EXITING: return kActionExitLoop;
+        case XR_SESSION_STATE_LOSS_PENDING:
+            return canRecreate && !exitRequested ? kActionRecreateSession : kActionExitLoop;
+        default: return kActionNone;
     }
 }
 
@@ -97,39 +138,83 @@ XrSessionRunner::XrSessionRunner(JavaVM* vm, jobject activity, jobject appContex
     : vm_(vm), activity_(activity), appContext_(appContext), callbacks_(callbacks) {}
 
 XrSessionRunner::~XrSessionRunner() {
+    // Normally the thread is gone (ReleaseAsync joined it or detached it and this runs on it as its last action).
     RequestExit();
-    Join();
+    if (thread_.joinable() && thread_.get_id() != std::this_thread::get_id()) thread_.join();
 }
 
 bool XrSessionRunner::Start() {
     if (thread_.joinable()) return false;
     exitRequested_ = false;
     threadRunning_ = true;
+    {
+        std::lock_guard<std::mutex> lock(releaseMutex_);
+        threadFinished_ = false;
+    }
     thread_ = std::thread(&XrSessionRunner::ThreadMain, this);
     return true;
 }
 
 void XrSessionRunner::RequestExit() { exitRequested_ = true; }
 
-void XrSessionRunner::Join() {
+void XrSessionRunner::ReleaseAsync(std::function<void(JNIEnv*)> cleanup, JNIEnv* callerEnv) {
+    RequestExit();
+    {
+        std::lock_guard<std::mutex> lock(releaseMutex_);
+        if (thread_.joinable() && !threadFinished_) {
+            // The render thread tears down and runs cleanup itself; the caller (main thread) returns at once.
+            releaseCleanup_ = std::move(cleanup);
+            thread_.detach();
+            return;
+        }
+    }
+    // Finished (only DetachCurrentThread left, so this join returns at once) or never started.
     if (thread_.joinable()) thread_.join();
+    if (cleanup) cleanup(callerEnv);
 }
 
 void XrSessionRunner::ThreadMain() {
     prctl(PR_SET_NAME, "NuvioXR-render", 0, 0, 0);
+    JavaVM* const vm = vm_;  // `this` may be deleted by the release cleanup at the very end
     JNIEnv* env = nullptr;
     JavaVMAttachArgs attachArgs{JNI_VERSION_1_6, "NuvioXR-render", nullptr};
-    if (vm_->AttachCurrentThread(&env, &attachArgs) != JNI_OK) {
+    if (vm->AttachCurrentThread(&env, &attachArgs) != JNI_OK) {
+        // Practically unreachable. Nothing was created; ReleaseAsync (later) joins and cleans up on its caller. If it
+        // already handed the cleanup over, the JNI glue leaks: it cannot run without a JNIEnv.
         XR_LOGE("AttachCurrentThread failed");
         threadRunning_ = false;
+        std::lock_guard<std::mutex> lock(releaseMutex_);
+        threadFinished_ = true;
         return;
     }
 
     lastResult_ = InitializeLoader(vm_, appContext_);
-    bool ok = XR_SUCCEEDED(lastResult_) && CreateInstance() && GetSystem() && egl_.Create() && CreateSession() &&
-              CreateSwapchains();
-    if (ok && !quads_.Init(swapchainFormat_ == kFormatSrgba8)) {
-        XR_LOGW("quad renderer unavailable; frames stay black");
+    bool ok = XR_SUCCEEDED(lastResult_) && CreateInstance() && GetSystem() && egl_.Create();
+    if (ok) {
+        glGenFramebuffers(1, &framebuffer_);
+        Resources().glFramebuffers++;
+        // Multiview (GL_OVR_multiview2) for the projection layer's eye buffers: needs the GL extension, the entry
+        // point and the multiview shader variants; otherwise one swapchain per eye.
+        if (HasGlExtension("GL_OVR_multiview2")) {
+            framebufferTextureMultiview_ = reinterpret_cast<PFNGLFRAMEBUFFERTEXTUREMULTIVIEWOVRPROC>(
+                    eglGetProcAddress("glFramebufferTextureMultiviewOVR"));
+        }
+        XR_LOGI("GL_OVR_multiview2 %s", framebufferTextureMultiview_ != nullptr ? "available" : "unavailable");
+    }
+    ok = ok && CreateSession() && SelectSwapchainFormat();
+    if (ok) {
+        const bool linear = swapchainFormat_ == kFormatSrgba8;
+        if (!quads_.Init(linear)) XR_LOGW("quad renderer unavailable; frames stay black");
+        if (framebufferTextureMultiview_ != nullptr) {
+            multiviewSupported_ = quadsMv_.Init(linear, /*highPrecision=*/false, /*multiview=*/true);
+            if (!multiviewSupported_) {
+                quadsMv_.Destroy();
+                XR_LOGW("multiview shaders unavailable; per-eye swapchains");
+            } else {
+                features_ |= 64;
+            }
+        }
+        ok = CreateEyeSwapchains();
     }
     if (ok) {
         QuadLayers::Config layerConfig;
@@ -147,7 +232,8 @@ void XrSessionRunner::ThreadMain() {
         }
     }
     if (!ok) {
-        endReason_ = "setup failed";
+        // CreateInstance keeps its own reason when exit was requested before setup started.
+        if (strcmp(endReason_, "exit requested before setup") != 0) endReason_ = "setup failed";
         if (XR_SUCCEEDED(lastResult_)) lastResult_ = XR_ERROR_RUNTIME_FAILURE;  // EGL failure
     }
 
@@ -161,6 +247,7 @@ void XrSessionRunner::ThreadMain() {
                 XR_LOGI("xrRequestExitSession: %s", ResultName(r));
                 if (XR_FAILED(r)) break;
             } else {
+                // Not running (IDLE: asleep / in the background, or never begun): nothing to hand back to the runtime.
                 XR_LOGI("exit requested while session not running (state %s)", SessionStateName(state_));
                 break;
             }
@@ -172,11 +259,22 @@ void XrSessionRunner::ThreadMain() {
 
         PollEvents();
         if (exitLoop_) break;
+        if (recreatePending_) {
+            recreatePending_ = false;
+            if (!RecreateSession()) {
+                endReason_ = "session recreation failed";
+                break;
+            }
+            continue;
+        }
         RunCommands();
+        if (exitLoop_) break;
 
         if (!sessionRunning_) {
-            // IDLE/EXITING etc.: nothing to render. Poll at a low rate.
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            // IDLE/READY-before-begin/EXITING: nothing to render. Poll fast right after a state change, then slowly
+            // (hours of headset sleep should not wake the CPU 200 times a second).
+            const bool recent = std::chrono::steady_clock::now() - lastStateChange_ < kIdleFastWindow;
+            std::this_thread::sleep_for(recent ? kIdlePollFast : kIdlePollSlow);
             continue;
         }
         if (!RenderFrame()) {
@@ -189,8 +287,17 @@ void XrSessionRunner::ThreadMain() {
             static_cast<unsigned long long>(frameCount_));
     if (callbacks_ != nullptr) callbacks_->OnSessionEnded(lastResult_, endReason_);
     Teardown();
-    vm_->DetachCurrentThread();
     threadRunning_ = false;
+
+    std::function<void(JNIEnv*)> cleanup;
+    {
+        std::lock_guard<std::mutex> lock(releaseMutex_);
+        threadFinished_ = true;
+        cleanup = std::move(releaseCleanup_);
+    }
+    // ReleaseAsync already handed the runner over: free it (and the JNI glue) here. Nothing may touch `this` after.
+    if (cleanup) cleanup(env);
+    vm->DetachCurrentThread();
 }
 
 bool XrSessionRunner::CreateInstance() {
@@ -219,15 +326,32 @@ bool XrSessionRunner::CreateInstance() {
     hasTimespecExt_ = HasExtension(extensions, XR_KHR_CONVERT_TIMESPEC_TIME_EXTENSION_NAME);
     // P2.0: per-layer super-sampling / sharpening for the compositor quad layers (Quest).
     hasLayerSettingsExt_ = HasExtension(extensions, XR_FB_COMPOSITION_LAYER_SETTINGS_EXTENSION_NAME);
+    // P2.1: fixed foveation of the eye buffers, render-thread registration, user presence (diagnostics).
+    hasFoveationExt_ = HasExtension(extensions, XR_FB_FOVEATION_EXTENSION_NAME) &&
+                       HasExtension(extensions, XR_FB_FOVEATION_CONFIGURATION_EXTENSION_NAME) &&
+                       HasExtension(extensions, XR_FB_SWAPCHAIN_UPDATE_STATE_EXTENSION_NAME);
+    hasEyeTrackedFoveationExt_ = HasExtension(extensions, XR_META_FOVEATION_EYE_TRACKED_EXTENSION_NAME);
+    hasThreadSettingsExt_ = HasExtension(extensions, XR_KHR_ANDROID_THREAD_SETTINGS_EXTENSION_NAME);
+    hasUserPresenceExt_ = HasExtension(extensions, XR_EXT_USER_PRESENCE_EXTENSION_NAME);
     std::vector<const char*> enabledExtensions = {XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME,
                                                   XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME};
     if (hasRefreshRateExt_) enabledExtensions.push_back(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
     if (hasPassthroughExt_) enabledExtensions.push_back(XR_FB_PASSTHROUGH_EXTENSION_NAME);
     if (hasTimespecExt_) enabledExtensions.push_back(XR_KHR_CONVERT_TIMESPEC_TIME_EXTENSION_NAME);
     if (hasLayerSettingsExt_) enabledExtensions.push_back(XR_FB_COMPOSITION_LAYER_SETTINGS_EXTENSION_NAME);
+    if (hasFoveationExt_) {
+        enabledExtensions.push_back(XR_FB_FOVEATION_EXTENSION_NAME);
+        enabledExtensions.push_back(XR_FB_FOVEATION_CONFIGURATION_EXTENSION_NAME);
+        enabledExtensions.push_back(XR_FB_SWAPCHAIN_UPDATE_STATE_EXTENSION_NAME);
+    }
+    if (hasThreadSettingsExt_) enabledExtensions.push_back(XR_KHR_ANDROID_THREAD_SETTINGS_EXTENSION_NAME);
+    if (hasUserPresenceExt_) enabledExtensions.push_back(XR_EXT_USER_PRESENCE_EXTENSION_NAME);
+    if (hasEyeTrackedFoveationExt_) features_ |= 256;  // detected only (needs the eye-tracking permission)
     XR_LOGI("optional extensions: display_refresh_rate=%d passthrough=%d convert_timespec=%d "
-            "composition_layer_settings=%d",
-            hasRefreshRateExt_, hasPassthroughExt_, hasTimespecExt_, hasLayerSettingsExt_);
+            "composition_layer_settings=%d foveation=%d eye_tracked_foveation=%d (not enabled) thread_settings=%d "
+            "user_presence=%d",
+            hasRefreshRateExt_, hasPassthroughExt_, hasTimespecExt_, hasLayerSettingsExt_, hasFoveationExt_,
+            hasEyeTrackedFoveationExt_, hasThreadSettingsExt_, hasUserPresenceExt_);
     XrInstanceCreateInfoAndroidKHR androidInfo{XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
     androidInfo.applicationVM = vm_;
     androidInfo.applicationActivity = activity_;
@@ -241,6 +365,32 @@ bool XrSessionRunner::CreateInstance() {
     strncpy(createInfo.applicationInfo.engineName, "NuvioXR", XR_MAX_ENGINE_NAME_SIZE - 1);
     createInfo.applicationInfo.engineVersion = 1;
 
+    // One XrInstance per process (Quest): wait - here, on the render thread - until a previous session (released
+    // asynchronously, see ReleaseAsync) has destroyed its instance.
+    {
+        std::unique_lock<std::mutex> lock(gInstanceMutex);
+        const auto deadline = std::chrono::steady_clock::now() + kInstanceSlotTimeout;
+        bool waited = false;
+        while (gLiveInstances > 0 && !exitRequested_ && std::chrono::steady_clock::now() < deadline) {
+            waited = true;
+            gInstanceCv.wait_for(lock, std::chrono::milliseconds(100));
+        }
+        if (exitRequested_) {
+            // Released/closed while waiting for the slot: the activity may already be destroyed, so do not touch the
+            // runtime at all. No slot was taken (Teardown only decrements when instanceSlotHeld_), instance_ stays null.
+            endReason_ = "exit requested before setup";
+            XR_LOGI("exit requested while waiting for the instance slot; skipping setup");
+            return false;
+        }
+        if (gLiveInstances > 0) {
+            XR_LOGW("%d previous session instance(s) still alive; creating the instance anyway", gLiveInstances);
+        } else if (waited) {
+            XR_LOGI("previous session's instance released; continuing");
+        }
+        ++gLiveInstances;
+        instanceSlotHeld_ = true;
+    }
+
     // Prefer OpenXR 1.1; fall back to 1.0 for runtimes that do not support it yet.
     createInfo.applicationInfo.apiVersion = XR_API_VERSION_1_1;
     XrResult result = xrCreateInstance(&createInfo, &instance_);
@@ -250,6 +400,7 @@ bool XrSessionRunner::CreateInstance() {
         result = xrCreateInstance(&createInfo, &instance_);
     }
     XR_CHECK(result);
+    Resources().xrInstances++;
 
     XrInstanceProperties props{XR_TYPE_INSTANCE_PROPERTIES};
     XR_CHECK(xrGetInstanceProperties(instance_, &props));
@@ -272,6 +423,8 @@ bool XrSessionRunner::GetSystem() {
     XR_CHECK(result);
 
     XrSystemProperties props{XR_TYPE_SYSTEM_PROPERTIES};
+    XrSystemUserPresencePropertiesEXT presence{XR_TYPE_SYSTEM_USER_PRESENCE_PROPERTIES_EXT};
+    if (hasUserPresenceExt_) props.next = &presence;
     XR_CHECK(xrGetSystemProperties(instance_, systemId_, &props));
     XR_LOGI("HMD system \"%s\" (vendor 0x%x), max swapchain %ux%u, orientation/position tracking %d/%d",
             props.systemName, props.vendorId, props.graphicsProperties.maxSwapchainImageWidth,
@@ -280,7 +433,9 @@ bool XrSessionRunner::GetSystem() {
     maxLayerCount_ = props.graphicsProperties.maxLayerCount;
     maxSwapchainWidth_ = static_cast<int32_t>(props.graphicsProperties.maxSwapchainImageWidth);
     maxSwapchainHeight_ = static_cast<int32_t>(props.graphicsProperties.maxSwapchainImageHeight);
-    XR_LOGI("max composition layers %u", maxLayerCount_);
+    userPresenceSupported_ = hasUserPresenceExt_ && presence.supportsUserPresence == XR_TRUE;
+    if (userPresenceSupported_) features_ |= 1024;
+    XR_LOGI("max composition layers %u, user presence %d", maxLayerCount_, userPresenceSupported_);
 
     uint32_t viewCount = 0;
     XR_CHECK(xrEnumerateViewConfigurationViews(instance_, systemId_, kViewConfig, 0, &viewCount, nullptr));
@@ -316,14 +471,18 @@ bool XrSessionRunner::CreateSession() {
     createInfo.next = &binding;
     createInfo.systemId = systemId_;
     XR_CHECK(xrCreateSession(instance_, &createInfo, &session_));
+    Resources().xrSessions++;
     XR_LOGI("session created");
+    state_ = XR_SESSION_STATE_UNKNOWN;
+    lastStateChange_ = std::chrono::steady_clock::now();
 
-    // LOCAL space: origin at the head position when the session started (recentering moves it). P2.1 may switch to
-    // LOCAL_FLOOR/STAGE for the screen rig.
+    // LOCAL space: origin at the head position when the session started; a recenter (system gesture) moves it, and
+    // with it every quad (the screen comes back in front of the user). Reference-space change events are forwarded.
     XrReferenceSpaceCreateInfo spaceInfo{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
     spaceInfo.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;
     spaceInfo.poseInReferenceSpace.orientation.w = 1.0f;
     XR_CHECK(xrCreateReferenceSpace(session_, &spaceInfo, &appSpace_));
+    Resources().xrSpaces++;
 
     uint32_t blendCount = 0;
     XR_CHECK(xrEnumerateEnvironmentBlendModes(instance_, systemId_, kViewConfig, 0, &blendCount, nullptr));
@@ -369,8 +528,252 @@ bool XrSessionRunner::CreateSession() {
         convertTimeToTimespec_ = nullptr;
     }
     if (input_.Init(instance_, session_)) features |= 8;
+    if (hasFoveationExt_ && foveation_.Load(instance_)) features |= 128;
+    // Frame pacing: tell the runtime which thread renders (it schedules / boosts it accordingly on Quest).
+    if (hasThreadSettingsExt_ &&
+        XR_SUCCEEDED(xrGetInstanceProcAddr(instance_, "xrSetAndroidApplicationThreadKHR",
+                                           reinterpret_cast<PFN_xrVoidFunction*>(&setAndroidThread_))) &&
+        setAndroidThread_ != nullptr) {
+        const XrResult r =
+                setAndroidThread_(session_, XR_ANDROID_THREAD_TYPE_RENDERER_MAIN_KHR, static_cast<uint32_t>(gettid()));
+        XR_LOGI("xrSetAndroidApplicationThreadKHR(RENDERER_MAIN, tid %d): %s", static_cast<int>(gettid()),
+                ResultName(r));
+        if (XR_SUCCEEDED(r)) features |= 512;
+    }
     features_ |= features;
     return true;
+}
+
+bool XrSessionRunner::SelectSwapchainFormat() {
+    uint32_t formatCount = 0;
+    XR_CHECK(xrEnumerateSwapchainFormats(session_, 0, &formatCount, nullptr));
+    std::vector<int64_t> formats(formatCount);
+    XR_CHECK(xrEnumerateSwapchainFormats(session_, formatCount, &formatCount, formats.data()));
+    swapchainFormat_ = formats.empty() ? 0 : formats[0];
+    for (int64_t preferred : {kFormatSrgba8, kFormatRgba8}) {
+        bool found = false;
+        for (int64_t f : formats) found |= f == preferred;
+        if (found) {
+            swapchainFormat_ = preferred;
+            break;
+        }
+    }
+    if (swapchainFormat_ == 0) {
+        lastResult_ = XR_ERROR_SWAPCHAIN_FORMAT_UNSUPPORTED;
+        XR_LOGE("runtime offers no swapchain formats");
+        return false;
+    }
+    XR_LOGI("%u swapchain formats, using 0x%llx", formatCount, static_cast<unsigned long long>(swapchainFormat_));
+    return true;
+}
+
+bool XrSessionRunner::CreateEyeSwapchain(EyeSwapchain& eye, uint32_t width, uint32_t height, uint32_t arraySize) {
+    XrSwapchainCreateInfo info{XR_TYPE_SWAPCHAIN_CREATE_INFO};
+    info.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
+    info.format = swapchainFormat_;
+    info.sampleCount = 1;
+    info.width = width;
+    info.height = height;
+    info.faceCount = 1;
+    info.arraySize = arraySize;
+    info.mipCount = 1;
+    // Foveatable eye buffers (the level is applied later with xrUpdateSwapchainFB; none by default). GLES: no flags.
+    XrSwapchainCreateInfoFoveationFB foveationInfo{XR_TYPE_SWAPCHAIN_CREATE_INFO_FOVEATION_FB};
+    if (foveation_.available()) info.next = &foveationInfo;
+    XrResult r = xrCreateSwapchain(session_, &info, &eye.handle);
+    if (XR_FAILED(r)) {
+        XR_LOGE("eye swapchain %ux%u (array %u) failed: %s", width, height, arraySize, ResultName(r));
+        eye.handle = XR_NULL_HANDLE;
+        lastResult_ = r;
+        return false;
+    }
+    Resources().xrSwapchains++;
+    eye.width = static_cast<int32_t>(width);
+    eye.height = static_cast<int32_t>(height);
+    eye.arraySize = arraySize;
+    uint32_t imageCount = 0;
+    r = xrEnumerateSwapchainImages(eye.handle, 0, &imageCount, nullptr);
+    if (XR_SUCCEEDED(r)) {
+        eye.images.assign(imageCount, {XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR});
+        r = xrEnumerateSwapchainImages(eye.handle, imageCount, &imageCount,
+                                       reinterpret_cast<XrSwapchainImageBaseHeader*>(eye.images.data()));
+    }
+    if (XR_FAILED(r)) {
+        XR_LOGE("xrEnumerateSwapchainImages (eye) failed: %s", ResultName(r));
+        xrDestroySwapchain(eye.handle);
+        Resources().xrSwapchains--;
+        eye.handle = XR_NULL_HANDLE;
+        eye.images.clear();
+        lastResult_ = r;
+        return false;
+    }
+    XR_LOGI("eye swapchain %dx%d, array %u, %u images%s", eye.width, eye.height, arraySize, imageCount,
+            foveation_.available() ? ", foveatable" : "");
+    return true;
+}
+
+bool XrSessionRunner::CreateEyeSwapchains() {
+    DestroyEyeSwapchains();
+    const uint32_t viewCount = static_cast<uint32_t>(configViews_.size());
+    bool sameSize = viewCount == 2;
+    for (uint32_t i = 1; i < viewCount; ++i) {
+        sameSize &= configViews_[i].recommendedImageRectWidth == configViews_[0].recommendedImageRectWidth &&
+                    configViews_[i].recommendedImageRectHeight == configViews_[0].recommendedImageRectHeight;
+    }
+    if (multiviewRequested_ && multiviewSupported_ && sameSize) {
+        EyeSwapchain eye;
+        if (CreateEyeSwapchain(eye, configViews_[0].recommendedImageRectWidth,
+                               configViews_[0].recommendedImageRectHeight, viewCount)) {
+            eyes_.push_back(std::move(eye));
+            multiviewActive_ = true;
+            if (!MultiviewFramebufferComplete()) {
+                // Some drivers accept the 2-layer swapchain but cannot attach it as a multiview target: stay on
+                // per-eye swapchains for the rest of the session (ReconcileMultiview then keeps it that way).
+                XR_LOGE("multiview framebuffer incomplete; disabling multiview, one swapchain per eye");
+                multiviewSupported_ = false;
+                features_ &= ~64;
+                DestroyEyeSwapchains();
+            }
+        } else {
+            XR_LOGW("multiview swapchain unavailable; falling back to one swapchain per eye");
+        }
+    }
+    if (!multiviewActive_) {
+        for (uint32_t i = 0; i < viewCount; ++i) {
+            EyeSwapchain eye;
+            if (!CreateEyeSwapchain(eye, configViews_[i].recommendedImageRectWidth,
+                                    configViews_[i].recommendedImageRectHeight, 1)) {
+                DestroyEyeSwapchains();
+                return false;
+            }
+            eyes_.push_back(std::move(eye));
+        }
+    }
+    views_.assign(viewCount, {XR_TYPE_VIEW});
+    projectionViews_.assign(viewCount, {XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW});
+    ++eyeGeneration_;
+    XR_LOGI("eye buffers: %s (%zu swapchain(s))", multiviewActive_ ? "multiview" : "per eye", eyes_.size());
+    ApplyFoveation();
+    PublishRenderInfo();
+    return true;
+}
+
+// Attaches the (just created) 2-layer eye swapchain as a multiview colour target and reports glCheckFramebufferStatus.
+// Runs after every multiview swapchain creation (initial, recreation after session loss, ReconcileMultiview): acquires
+// and immediately releases one image without submitting it.
+bool XrSessionRunner::MultiviewFramebufferComplete() {
+    if (eyes_.empty() || framebufferTextureMultiview_ == nullptr || framebuffer_ == 0) return false;
+    EyeSwapchain& eye = eyes_[0];
+    uint32_t imageIndex = 0;
+    XrSwapchainImageAcquireInfo acquireInfo{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+    if (XR_FAILED(xrAcquireSwapchainImage(eye.handle, &acquireInfo, &imageIndex)) ||
+        imageIndex >= eye.images.size()) {
+        return false;
+    }
+    XrSwapchainImageWaitInfo waitInfo{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
+    waitInfo.timeout = XR_INFINITE_DURATION;
+    bool complete = false;
+    if (XR_SUCCEEDED(xrWaitSwapchainImage(eye.handle, &waitInfo))) {
+        while (glGetError() != GL_NO_ERROR) {}  // drop stale errors so only this attach is judged
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_);
+        framebufferTextureMultiview_(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, eye.images[imageIndex].image, 0, 0,
+                                     static_cast<GLsizei>(eye.arraySize));
+        const GLenum status = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
+        complete = status == GL_FRAMEBUFFER_COMPLETE && glGetError() == GL_NO_ERROR;
+        if (!complete) XR_LOGE("multiview framebuffer status 0x%x", status);
+        framebufferTextureMultiview_(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, 0, 0, 0,
+                                     static_cast<GLsizei>(eye.arraySize));
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    }
+    XrSwapchainImageReleaseInfo releaseInfo{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+    xrReleaseSwapchainImage(eye.handle, &releaseInfo);
+    return complete;
+}
+
+void XrSessionRunner::DestroyEyeSwapchains() {
+    for (auto& eye : eyes_) {
+        if (eye.handle != XR_NULL_HANDLE) {
+            xrDestroySwapchain(eye.handle);
+            Resources().xrSwapchains--;
+        }
+    }
+    eyes_.clear();
+    multiviewActive_ = false;
+}
+
+uint32_t XrSessionRunner::EyeViewCount() const {
+    if (eyes_.empty()) return 0;
+    return multiviewActive_ ? eyes_[0].arraySize : static_cast<uint32_t>(eyes_.size());
+}
+
+void XrSessionRunner::SetMultiview(bool enabled) {
+    multiviewRequested_ = enabled;
+    Post([this]() { ReconcileMultiview(); });
+}
+
+void XrSessionRunner::ReconcileMultiview() {
+    if (session_ == XR_NULL_HANDLE) return;
+    const bool want = multiviewRequested_ && multiviewSupported_;
+    if (want == multiviewActive_) return;
+    XR_LOGI("switching eye buffers to %s", want ? "multiview" : "per eye");
+    if (!CreateEyeSwapchains()) {
+        endReason_ = "eye swapchain recreation failed";
+        exitLoop_ = true;
+    }
+}
+
+void XrSessionRunner::SetFoveation(int32_t level, bool dynamic, float verticalOffsetDeg) {
+    foveationLevel_ = std::clamp(level, 0, 3);
+    foveationDynamic_ = dynamic;
+    foveationOffsetDeg_ = verticalOffsetDeg;
+    Post([this]() { ApplyFoveation(); });
+}
+
+void XrSessionRunner::ApplyFoveation() {
+    if (session_ == XR_NULL_HANDLE || eyes_.empty()) return;
+    const int32_t level = foveationLevel_.load();
+    const bool dynamic = foveationDynamic_.load();
+    const bool fresh = foveationGeneration_ != eyeGeneration_;
+    // New swapchains start without foveation, so level 0 needs no call; otherwise only apply changes.
+    if (!fresh && level == appliedFoveationLevel_ && dynamic == appliedFoveationDynamic_) return;
+    if (fresh && level == 0) {
+        foveationGeneration_ = eyeGeneration_;
+        appliedFoveationLevel_ = 0;
+        appliedFoveationDynamic_ = dynamic;
+        return;
+    }
+    XrResult r = XR_ERROR_EXTENSION_NOT_PRESENT;
+    if (foveation_.available()) {
+        std::vector<XrSwapchain> handles;
+        for (const auto& eye : eyes_) handles.push_back(eye.handle);
+        r = foveation_.Apply(session_, handles, level, foveationOffsetDeg_.load(), dynamic);
+    } else {
+        XR_LOGI("foveation level %d requested but XR_FB_foveation is unavailable", level);
+    }
+    foveationGeneration_ = eyeGeneration_;
+    appliedFoveationLevel_ = XR_SUCCEEDED(r) ? level : 0;
+    appliedFoveationDynamic_ = dynamic;
+    {
+        std::lock_guard<std::mutex> lock(infoMutex_);
+        info_.foveationLevel = appliedFoveationLevel_;
+        info_.foveationResult = static_cast<int32_t>(r);
+    }
+    if (callbacks_ != nullptr) callbacks_->OnFoveationApplied(level, r);
+}
+
+void XrSessionRunner::PublishRenderInfo() {
+    std::lock_guard<std::mutex> lock(infoMutex_);
+    info_.multiviewActive = multiviewActive_;
+    info_.eyeWidth = eyes_.empty() ? 0 : eyes_[0].width;
+    info_.eyeHeight = eyes_.empty() ? 0 : eyes_[0].height;
+    info_.eyeSwapchains = static_cast<int32_t>(eyes_.size());
+    info_.foveationLevel = appliedFoveationLevel_;
+    info_.recoveries = recoveries_;
+}
+
+RenderInfo XrSessionRunner::GetRenderInfo() const {
+    std::lock_guard<std::mutex> lock(infoMutex_);
+    return info_;
 }
 
 void XrSessionRunner::Post(std::function<void()> command) {
@@ -393,6 +796,7 @@ void XrSessionRunner::CreateExternalTexture(int32_t id) {
         if (texture.name == 0) {
             texture.id = id;
             glGenTextures(1, &texture.name);
+            Resources().glTextures++;
             glBindTexture(GL_TEXTURE_EXTERNAL_OES, texture.name);
             glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
             glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -414,8 +818,20 @@ void XrSessionRunner::SetExternalTextureFrame(int32_t id, const float transform[
     it->second.frameCounter++;
 }
 
+void XrSessionRunner::DeleteExternalTexture(int32_t id) {
+    auto it = textures_.find(id);
+    if (it == textures_.end()) return;
+    if (it->second.name != 0) {
+        glDeleteTextures(1, &it->second.name);
+        Resources().glTextures--;
+    }
+    textures_.erase(it);
+    XR_LOGI("external texture %d deleted", id);
+}
+
 void XrSessionRunner::RequestRefreshRate(float hz) {
     Post([this, hz]() {
+        desiredRefreshHz_ = hz;
         XrResult r = XR_ERROR_EXTENSION_NOT_PRESENT;
         if (requestRefreshRate_ != nullptr && session_ != XR_NULL_HANDLE) r = requestRefreshRate_(session_, hz);
         XR_LOGI("xrRequestDisplayRefreshRateFB(%.1f): %s", hz, ResultName(r));
@@ -437,6 +853,7 @@ std::vector<float> XrSessionRunner::RefreshRates() const {
 
 void XrSessionRunner::SetPassthrough(bool enable) {
     Post([this, enable]() {
+        passthroughDesired_ = enable;
         XrResult r = passthrough_.SetEnabled(session_, enable);
         if (callbacks_ != nullptr) callbacks_->OnPassthroughChanged(enable, passthrough_.enabled(), r);
     });
@@ -460,61 +877,12 @@ void XrSessionRunner::ReportInteractionProfiles() {
     if (callbacks_ != nullptr) callbacks_->OnInteractionProfileChanged(left, right);
 }
 
-bool XrSessionRunner::CreateSwapchains() {
-    uint32_t formatCount = 0;
-    XR_CHECK(xrEnumerateSwapchainFormats(session_, 0, &formatCount, nullptr));
-    std::vector<int64_t> formats(formatCount);
-    XR_CHECK(xrEnumerateSwapchainFormats(session_, formatCount, &formatCount, formats.data()));
-    swapchainFormat_ = formats.empty() ? 0 : formats[0];
-    for (int64_t preferred : {kFormatSrgba8, kFormatRgba8}) {
-        bool found = false;
-        for (int64_t f : formats) found |= f == preferred;
-        if (found) {
-            swapchainFormat_ = preferred;
-            break;
-        }
-    }
-    if (swapchainFormat_ == 0) {
-        lastResult_ = XR_ERROR_SWAPCHAIN_FORMAT_UNSUPPORTED;
-        XR_LOGE("runtime offers no swapchain formats");
-        return false;
-    }
-    XR_LOGI("%u swapchain formats, using 0x%llx", formatCount, static_cast<unsigned long long>(swapchainFormat_));
-
-    eyes_.resize(configViews_.size());
-    for (size_t i = 0; i < configViews_.size(); ++i) {
-        EyeSwapchain& eye = eyes_[i];
-        XrSwapchainCreateInfo info{XR_TYPE_SWAPCHAIN_CREATE_INFO};
-        info.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
-        info.format = swapchainFormat_;
-        info.sampleCount = 1;
-        info.width = configViews_[i].recommendedImageRectWidth;
-        info.height = configViews_[i].recommendedImageRectHeight;
-        info.faceCount = 1;
-        info.arraySize = 1;
-        info.mipCount = 1;
-        XR_CHECK(xrCreateSwapchain(session_, &info, &eye.handle));
-        eye.width = static_cast<int32_t>(info.width);
-        eye.height = static_cast<int32_t>(info.height);
-
-        uint32_t imageCount = 0;
-        XR_CHECK(xrEnumerateSwapchainImages(eye.handle, 0, &imageCount, nullptr));
-        eye.images.assign(imageCount, {XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR});
-        XR_CHECK(xrEnumerateSwapchainImages(eye.handle, imageCount, &imageCount,
-                                            reinterpret_cast<XrSwapchainImageBaseHeader*>(eye.images.data())));
-        XR_LOGI("eye %zu swapchain %dx%d, %u images", i, eye.width, eye.height, imageCount);
-    }
-    views_.assign(configViews_.size(), {XR_TYPE_VIEW});
-    projectionViews_.assign(configViews_.size(), {XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW});
-    glGenFramebuffers(1, &framebuffer_);
-    return true;
-}
-
 void XrSessionRunner::PollEvents() {
     XrEventDataBuffer event{XR_TYPE_EVENT_DATA_BUFFER};
     while (xrPollEvent(instance_, &event) == XR_SUCCESS) {
         switch (event.type) {
             case XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING:
+                // The runtime is going away (update / crash). Instance recreation is left to the next activity start.
                 XR_LOGW("instance loss pending");
                 endReason_ = "instance loss pending";
                 exitLoop_ = true;
@@ -522,14 +890,24 @@ void XrSessionRunner::PollEvents() {
             case XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED: {
                 const auto& changed = *reinterpret_cast<const XrEventDataSessionStateChanged*>(&event);
                 if (changed.session == session_) HandleStateChange(changed.state);
+                if (exitLoop_ || recreatePending_) return;  // stale events of a lost session are not handled
                 break;
             }
             case XR_TYPE_EVENT_DATA_EVENTS_LOST:
                 XR_LOGW("%u events lost", reinterpret_cast<const XrEventDataEventsLost*>(&event)->lostEventCount);
                 break;
-            case XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING:
-                XR_LOGI("reference space change pending (recenter)");
+            case XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING: {
+                const auto& changed = *reinterpret_cast<const XrEventDataReferenceSpaceChangePending*>(&event);
+                if (changed.session != session_) break;
+                XR_LOGI("reference space %d change pending (recenter), effective at %lld, pose valid %d",
+                        changed.referenceSpaceType, static_cast<long long>(changed.changeTime),
+                        changed.poseValid);
+                if (callbacks_ != nullptr) {
+                    callbacks_->OnReferenceSpaceChange(changed.referenceSpaceType, changed.changeTime,
+                                                       changed.poseValid == XR_TRUE);
+                }
                 break;
+            }
             case XR_TYPE_EVENT_DATA_DISPLAY_REFRESH_RATE_CHANGED_FB: {
                 const auto& changed = *reinterpret_cast<const XrEventDataDisplayRefreshRateChangedFB*>(&event);
                 XR_LOGI("display refresh rate changed %.1f -> %.1f Hz", changed.fromDisplayRefreshRate,
@@ -548,7 +926,14 @@ void XrSessionRunner::PollEvents() {
                 break;
             case XR_TYPE_EVENT_DATA_PASSTHROUGH_STATE_CHANGED_FB: {
                 const auto& changed = *reinterpret_cast<const XrEventDataPassthroughStateChangedFB*>(&event);
-                XR_LOGI("passthrough state flags 0x%llx", static_cast<unsigned long long>(changed.flags));
+                HandlePassthroughState(changed.flags);
+                break;
+            }
+            case XR_TYPE_EVENT_DATA_USER_PRESENCE_CHANGED_EXT: {
+                const auto& changed = *reinterpret_cast<const XrEventDataUserPresenceChangedEXT*>(&event);
+                if (changed.session != session_) break;
+                XR_LOGI("user presence: %s", changed.isUserPresent ? "present" : "absent");
+                if (callbacks_ != nullptr) callbacks_->OnUserPresenceChanged(changed.isUserPresent == XR_TRUE);
                 break;
             }
             default:
@@ -559,51 +944,127 @@ void XrSessionRunner::PollEvents() {
     }
 }
 
+void XrSessionRunner::HandlePassthroughState(XrPassthroughStateChangedFlagsFB flags) {
+    XR_LOGI("passthrough state flags 0x%llx", static_cast<unsigned long long>(flags));
+    if ((flags & XR_PASSTHROUGH_STATE_CHANGED_NON_RECOVERABLE_ERROR_BIT_FB) != 0) {
+        // Passthrough is gone for this session: fall back to black and tell Kotlin (environment becomes BLACK).
+        passthrough_.Destroy();
+        if (callbacks_ != nullptr) callbacks_->OnPassthroughChanged(passthroughDesired_, false, XR_ERROR_RUNTIME_FAILURE);
+        passthroughDesired_ = false;
+    } else if ((flags & XR_PASSTHROUGH_STATE_CHANGED_REINIT_REQUIRED_BIT_FB) != 0 && passthroughDesired_) {
+        passthrough_.Destroy();
+        const XrResult r = passthrough_.SetEnabled(session_, true);
+        XR_LOGI("passthrough re-initialized: %s", ResultName(r));
+        if (callbacks_ != nullptr) callbacks_->OnPassthroughChanged(true, passthrough_.enabled(), r);
+    }
+    // RECOVERABLE_ERROR / RESTORED_ERROR: the runtime handles it (the passthrough layer shows black meanwhile).
+}
+
 void XrSessionRunner::HandleStateChange(XrSessionState state) {
     XR_LOGI("session state %s -> %s", SessionStateName(state_), SessionStateName(state));
     state_ = state;
-    if (callbacks_ != nullptr) callbacks_->OnStateChanged(state);
-    switch (state) {
-        case XR_SESSION_STATE_READY: {
-            XrSessionBeginInfo beginInfo{XR_TYPE_SESSION_BEGIN_INFO};
-            beginInfo.primaryViewConfigurationType = kViewConfig;
-            XrResult r = xrBeginSession(session_, &beginInfo);
-            if (XR_FAILED(r)) {
-                XR_LOGE("xrBeginSession failed: %s", ResultName(r));
-                lastResult_ = r;
-                endReason_ = "xrBeginSession failed";
-                exitLoop_ = true;
-            } else {
-                sessionRunning_ = true;
-                XR_LOGI("session begun");
+    lastStateChange_ = std::chrono::steady_clock::now();
+    const bool canRecreate = recoveries_ < kMaxRecoveries;
+    int32_t actions = callbacks_ != nullptr ? callbacks_->OnStateChanged(state, exitRequested_, canRecreate) : -1;
+    if (actions < 0) actions = DefaultLifecycleActions(state, exitRequested_, canRecreate);
+
+    if ((actions & kActionBeginSession) != 0 && !sessionRunning_) {
+        XrSessionBeginInfo beginInfo{XR_TYPE_SESSION_BEGIN_INFO};
+        beginInfo.primaryViewConfigurationType = kViewConfig;
+        XrResult r = xrBeginSession(session_, &beginInfo);
+        if (XR_FAILED(r)) {
+            XR_LOGE("xrBeginSession failed: %s", ResultName(r));
+            lastResult_ = r;
+            endReason_ = "xrBeginSession failed";
+            exitLoop_ = true;
+            return;
+        }
+        sessionRunning_ = true;
+        XR_LOGI("session begun");
+        // An explicit refresh-rate request survives sleep/wake and recreation: re-apply it if the runtime reset it.
+        if (desiredRefreshHz_ > 0.0f && requestRefreshRate_ != nullptr && getRefreshRate_ != nullptr) {
+            float current = 0.0f;
+            if (XR_SUCCEEDED(getRefreshRate_(session_, &current)) && std::fabs(current - desiredRefreshHz_) > 0.5f) {
+                const XrResult rr = requestRefreshRate_(session_, desiredRefreshHz_);
+                XR_LOGI("re-requesting %.1f Hz after begin (was %.1f): %s", desiredRefreshHz_, current, ResultName(rr));
             }
-            break;
         }
-        case XR_SESSION_STATE_STOPPING: {
-            XrResult r = xrEndSession(session_);
-            sessionRunning_ = false;
-            XR_LOGI("xrEndSession: %s", ResultName(r));
-            break;
-        }
-        case XR_SESSION_STATE_EXITING:
-            endReason_ = "session exiting";
-            exitLoop_ = true;
-            break;
-        case XR_SESSION_STATE_LOSS_PENDING:
-            // The runtime is going away; a later version may retry instance creation. For now: exit.
-            endReason_ = "session loss pending";
-            exitLoop_ = true;
-            break;
-        default:  // IDLE, SYNCHRONIZED, VISIBLE, FOCUSED: frame loop continues as is.
-            break;
     }
+    if ((actions & kActionEndSession) != 0 && sessionRunning_) {
+        XrResult r = xrEndSession(session_);
+        sessionRunning_ = false;
+        XR_LOGI("xrEndSession: %s", ResultName(r));
+    }
+    if ((actions & kActionRecreateSession) != 0) {
+        sessionRunning_ = false;
+        recreatePending_ = true;
+    }
+    if ((actions & kActionExitLoop) != 0) {
+        switch (state) {
+            case XR_SESSION_STATE_EXITING: endReason_ = "session exiting"; break;
+            case XR_SESSION_STATE_LOSS_PENDING: endReason_ = "session loss pending"; break;
+            default: endReason_ = "exit requested"; break;
+        }
+        exitLoop_ = true;
+    }
+}
+
+void XrSessionRunner::DestroySessionObjects() {
+    // Session-scoped OpenXR objects only; GL objects (renderers, external textures, framebuffer) stay.
+    layers_.Rebind(XR_NULL_HANDLE, XR_NULL_HANDLE);
+    DestroyEyeSwapchains();
+    passthrough_.Destroy();
+    input_.DestroySessionObjects();  // the action set is kept for the next session of this instance
+    if (appSpace_ != XR_NULL_HANDLE) {
+        xrDestroySpace(appSpace_);
+        Resources().xrSpaces--;
+    }
+    appSpace_ = XR_NULL_HANDLE;
+    if (session_ != XR_NULL_HANDLE) {
+        xrDestroySession(session_);
+        Resources().xrSessions--;
+    }
+    session_ = XR_NULL_HANDLE;
+    sessionRunning_ = false;
+    state_ = XR_SESSION_STATE_UNKNOWN;
+}
+
+bool XrSessionRunner::RecreateSession() {
+    ++recoveries_;
+    XR_LOGW("recreating the session (attempt %d of %d)", recoveries_, kMaxRecoveries);
+    DestroySessionObjects();
+    // Same instance and EGL context; the system may be unavailable for a moment (GetSystem retries for a while).
+    bool ok = GetSystem() && CreateSession() && CreateEyeSwapchains();
+    if (ok) {
+        layers_.Rebind(session_, appSpace_);
+        if (passthroughDesired_) {
+            const XrResult r = passthrough_.SetEnabled(session_, true);
+            if (callbacks_ != nullptr) callbacks_->OnPassthroughChanged(true, passthrough_.enabled(), r);
+        }
+    }
+    XR_LOGI("session recreation %s (%s)", ok ? "succeeded" : "failed", ResultName(ok ? XR_SUCCESS : lastResult_));
+    PublishRenderInfo();
+    if (callbacks_ != nullptr) callbacks_->OnSessionRecreated(recoveries_, ok ? XR_SUCCESS : lastResult_);
+    return ok;
+}
+
+bool XrSessionRunner::FrameCallOk(XrResult result, const char* what) {
+    if (XR_SUCCEEDED(result)) return true;
+    XR_LOGE("%s failed: %s", what, ResultName(result));
+    lastResult_ = result;
+    if (result == XR_ERROR_SESSION_LOST && recoveries_ < kMaxRecoveries && !exitRequested_) {
+        // Same as LOSS_PENDING: recreate at the top of the next loop instead of ending the session.
+        sessionRunning_ = false;
+        recreatePending_ = true;
+    }
+    return false;
 }
 
 bool XrSessionRunner::RenderFrame() {
     const int64_t waitStart = NowNs();
     XrFrameWaitInfo waitInfo{XR_TYPE_FRAME_WAIT_INFO};
     XrFrameState frameState{XR_TYPE_FRAME_STATE};
-    XR_CHECK(xrWaitFrame(session_, &waitInfo, &frameState));
+    if (!FrameCallOk(xrWaitFrame(session_, &waitInfo, &frameState), "xrWaitFrame")) return recreatePending_;
     const int64_t waitEnd = NowNs();
 
     FrameInfo info;
@@ -617,7 +1078,10 @@ bool XrSessionRunner::RenderFrame() {
     if (callbacks_ != nullptr) callbacks_->OnFrame(info);
 
     XrFrameBeginInfo beginInfo{XR_TYPE_FRAME_BEGIN_INFO};
-    XR_CHECK(xrBeginFrame(session_, &beginInfo));
+    const XrResult beginResult = xrBeginFrame(session_, &beginInfo);
+    if (!FrameCallOk(beginResult, "xrBeginFrame")) return recreatePending_;
+    // XR_FRAME_DISCARDED: the previous frame was dropped (a wait/begin without end); counted in the frame flags.
+    const bool discarded = beginResult == XR_FRAME_DISCARDED;
 
     frameLayers_.clear();
     const bool passthroughOn = passthrough_.enabled();
@@ -638,9 +1102,12 @@ bool XrSessionRunner::RenderFrame() {
         locateInfo.space = appSpace_;
         XrViewState viewState{XR_TYPE_VIEW_STATE};
         uint32_t viewCount = 0;
-        XR_CHECK(xrLocateViews(session_, &locateInfo, &viewState, static_cast<uint32_t>(views_.size()), &viewCount,
-                               views_.data()));
-        if ((viewState.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT) != 0 && viewCount == eyes_.size()) {
+        if (!FrameCallOk(xrLocateViews(session_, &locateInfo, &viewState, static_cast<uint32_t>(views_.size()),
+                                       &viewCount, views_.data()),
+                         "xrLocateViews")) {
+            return recreatePending_;
+        }
+        if ((viewState.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT) != 0 && viewCount == EyeViewCount()) {
             if (layerPath) {
                 // passthrough -> quad layers (zOrder) -> top projection layer (cursor / laser) if needed.
                 const std::vector<QuadDesc> quads = scene_.Snapshot(/*includeHidden=*/true);
@@ -651,19 +1118,19 @@ bool XrSessionRunner::RenderFrame() {
                 const uint32_t maxQuadLayers = maxLayerCount_ > reserved ? maxLayerCount_ - reserved : 0;
                 XrResult r = layers_.Update(quads, textures_, views_[0], eyes_[0].width, maxQuadLayers, frameLayers_,
                                             projectionQuads_);
-                if (XR_FAILED(r)) {
-                    lastResult_ = r;
-                    return false;
-                }
+                if (!FrameCallOk(r, "layer update")) return recreatePending_;
                 const bool haveQuadLayers = frameLayers_.size() > before;
                 // Without any quad layer the projection layer is the (black) scene itself, as on the P0.6 path.
                 if (!projectionQuads_.empty() || !haveQuadLayers) {
-                    if (!RenderProjection(projectionQuads_, viewCount, passthroughOn || haveQuadLayers)) return false;
+                    if (!RenderProjection(projectionQuads_, viewCount, passthroughOn || haveQuadLayers)) {
+                        return recreatePending_;
+                    }
                     frameLayers_.push_back(reinterpret_cast<const XrCompositionLayerBaseHeader*>(&projectionLayer_));
                 }
             } else {
-                const std::vector<QuadDesc> quads = quads_.ready() ? scene_.Snapshot() : std::vector<QuadDesc>();
-                if (!RenderProjection(quads, viewCount, passthroughOn)) return false;
+                const bool ready = multiviewActive_ ? quadsMv_.ready() : quads_.ready();
+                const std::vector<QuadDesc> quads = ready ? scene_.Snapshot() : std::vector<QuadDesc>();
+                if (!RenderProjection(quads, viewCount, passthroughOn)) return recreatePending_;
                 frameLayers_.push_back(reinterpret_cast<const XrCompositionLayerBaseHeader*>(&projectionLayer_));
             }
         }
@@ -675,15 +1142,21 @@ bool XrSessionRunner::RenderFrame() {
     endInfo.environmentBlendMode = blendMode_;
     endInfo.layerCount = layerCount;
     endInfo.layers = layerCount > 0 ? frameLayers_.data() : nullptr;
-    XR_CHECK(xrEndFrame(session_, &endInfo));
+    if (!FrameCallOk(xrEndFrame(session_, &endInfo), "xrEndFrame")) return recreatePending_;
     const int64_t frameEnd = NowNs();
+    int64_t flags = 0;
+    if (frameState.shouldRender) flags |= FrameSample::kFlagShouldRender;
+    if (info.focused) flags |= FrameSample::kFlagFocused;
+    if (discarded) flags |= FrameSample::kFlagDiscarded;
+    if (multiviewActive_) flags |= FrameSample::kFlagMultiview;
     frameStats_.Push({frameState.predictedDisplayTime, frameState.predictedDisplayPeriod, frameEnd - waitEnd,
-                      waitEnd - waitStart, static_cast<int64_t>(layerCount)});
+                      waitEnd - waitStart, static_cast<int64_t>(layerCount), flags});
     lastDisplayTime_ = frameState.predictedDisplayTime;
 
     if (frameCount_ == 0 || (frameCount_ % 600) == 0) {
-        XR_LOGI("frame %llu (state %s, shouldRender %d, layers %u)", static_cast<unsigned long long>(frameCount_),
-                SessionStateName(state_), frameState.shouldRender, layerCount);
+        XR_LOGI("frame %llu (state %s, shouldRender %d, layers %u, %s)", static_cast<unsigned long long>(frameCount_),
+                SessionStateName(state_), frameState.shouldRender, layerCount,
+                multiviewActive_ ? "multiview" : "per-eye");
         if (layerPath) layers_.LogStats();
     }
     ++frameCount_;
@@ -691,16 +1164,23 @@ bool XrSessionRunner::RenderFrame() {
 }
 
 bool XrSessionRunner::RenderProjection(const std::vector<QuadDesc>& quads, uint32_t viewCount, bool transparent) {
+    if (multiviewActive_) {
+        if (!RenderEyesMultiview(quads, viewCount, transparent)) return false;
+    } else {
+        for (uint32_t i = 0; i < viewCount; ++i) {
+            if (!RenderEye(eyes_[i], views_[i], quads, transparent)) return false;
+        }
+    }
     for (uint32_t i = 0; i < viewCount; ++i) {
-        if (!RenderEye(eyes_[i], views_[i], quads, transparent)) return false;
+        const EyeSwapchain& eye = multiviewActive_ ? eyes_[0] : eyes_[i];
         XrCompositionLayerProjectionView& pv = projectionViews_[i];
         pv = {XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW};
         pv.pose = views_[i].pose;
         pv.fov = views_[i].fov;
-        pv.subImage.swapchain = eyes_[i].handle;
+        pv.subImage.swapchain = eye.handle;
         pv.subImage.imageRect.offset = {0, 0};
-        pv.subImage.imageRect.extent = {eyes_[i].width, eyes_[i].height};
-        pv.subImage.imageArrayIndex = 0;
+        pv.subImage.imageRect.extent = {eye.width, eye.height};
+        pv.subImage.imageArrayIndex = multiviewActive_ ? i : 0;
     }
     projectionLayer_ = {XR_TYPE_COMPOSITION_LAYER_PROJECTION};
     projectionLayer_.space = appSpace_;
@@ -714,14 +1194,56 @@ bool XrSessionRunner::RenderProjection(const std::vector<QuadDesc>& quads, uint3
     return true;
 }
 
+bool XrSessionRunner::RenderEyesMultiview(const std::vector<QuadDesc>& quads, uint32_t viewCount,
+                                          bool transparentClear) {
+    EyeSwapchain& eye = eyes_[0];
+    uint32_t imageIndex = 0;
+    XrSwapchainImageAcquireInfo acquireInfo{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+    if (!FrameCallOk(xrAcquireSwapchainImage(eye.handle, &acquireInfo, &imageIndex), "xrAcquireSwapchainImage")) {
+        return false;
+    }
+    XrSwapchainImageWaitInfo waitInfo{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
+    waitInfo.timeout = XR_INFINITE_DURATION;
+    if (!FrameCallOk(xrWaitSwapchainImage(eye.handle, &waitInfo), "xrWaitSwapchainImage")) return false;
+
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_);
+    // Both array layers (one per eye) at once; gl_ViewID_OVR selects the layer in the shaders.
+    framebufferTextureMultiview_(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, eye.images[imageIndex].image, 0, 0,
+                                 static_cast<GLsizei>(viewCount));
+    glViewport(0, 0, eye.width, eye.height);
+    glClearColor(0.0f, 0.0f, 0.0f, transparentClear ? 0.0f : 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    if (!quads.empty()) {
+        const Mat4 viewProjection[2] = {
+                ProjectionFromFov(views_[0].fov, kNearZ, kFarZ) * ViewMatrix(views_[0].pose),
+                ProjectionFromFov(views_[1].fov, kNearZ, kFarZ) * ViewMatrix(views_[1].pose),
+        };
+        for (const QuadDesc& quad : quads) {
+            const ExternalTexture* texture = nullptr;
+            if (quad.content == QuadContent::kExternalTexture) {
+                auto it = textures_.find(quad.textureId);
+                if (it != textures_.end()) texture = &it->second;
+            }
+            quadsMv_.DrawMultiview(viewProjection, quad, texture);
+        }
+    }
+    framebufferTextureMultiview_(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, 0, 0, 0, static_cast<GLsizei>(viewCount));
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+
+    XrSwapchainImageReleaseInfo releaseInfo{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+    return FrameCallOk(xrReleaseSwapchainImage(eye.handle, &releaseInfo), "xrReleaseSwapchainImage");
+}
+
 bool XrSessionRunner::RenderEye(EyeSwapchain& eye, const XrView& view, const std::vector<QuadDesc>& quads,
                                 bool transparentClear) {
     uint32_t imageIndex = 0;
     XrSwapchainImageAcquireInfo acquireInfo{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
-    XR_CHECK(xrAcquireSwapchainImage(eye.handle, &acquireInfo, &imageIndex));
+    if (!FrameCallOk(xrAcquireSwapchainImage(eye.handle, &acquireInfo, &imageIndex), "xrAcquireSwapchainImage")) {
+        return false;
+    }
     XrSwapchainImageWaitInfo waitInfo{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
     waitInfo.timeout = XR_INFINITE_DURATION;
-    XR_CHECK(xrWaitSwapchainImage(eye.handle, &waitInfo));
+    if (!FrameCallOk(xrWaitSwapchainImage(eye.handle, &waitInfo), "xrWaitSwapchainImage")) return false;
 
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, eye.images[imageIndex].image, 0);
@@ -747,35 +1269,39 @@ bool XrSessionRunner::RenderEye(EyeSwapchain& eye, const XrView& view, const std
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
     XrSwapchainImageReleaseInfo releaseInfo{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
-    XR_CHECK(xrReleaseSwapchainImage(eye.handle, &releaseInfo));
-    return true;
+    return FrameCallOk(xrReleaseSwapchainImage(eye.handle, &releaseInfo), "xrReleaseSwapchainImage");
 }
 
 void XrSessionRunner::Teardown() {
-    passthrough_.Destroy();
-    input_.Destroy();
     layers_.Destroy();
     quads_.Destroy();
+    quadsMv_.Destroy();
     for (auto& entry : textures_) {
-        if (entry.second.name != 0) glDeleteTextures(1, &entry.second.name);
+        if (entry.second.name != 0) {
+            glDeleteTextures(1, &entry.second.name);
+            Resources().glTextures--;
+        }
     }
     textures_.clear();
     if (framebuffer_ != 0) {
         glDeleteFramebuffers(1, &framebuffer_);
+        Resources().glFramebuffers--;
         framebuffer_ = 0;
     }
-    for (auto& eye : eyes_) {
-        if (eye.handle != XR_NULL_HANDLE) xrDestroySwapchain(eye.handle);
-    }
-    eyes_.clear();
-    if (appSpace_ != XR_NULL_HANDLE) xrDestroySpace(appSpace_);
-    appSpace_ = XR_NULL_HANDLE;
-    if (session_ != XR_NULL_HANDLE) xrDestroySession(session_);
-    session_ = XR_NULL_HANDLE;
-    sessionRunning_ = false;
+    DestroySessionObjects();
+    input_.Destroy();
     egl_.Destroy();
-    if (instance_ != XR_NULL_HANDLE) xrDestroyInstance(instance_);
+    if (instance_ != XR_NULL_HANDLE) {
+        xrDestroyInstance(instance_);
+        Resources().xrInstances--;
+    }
     instance_ = XR_NULL_HANDLE;
+    if (instanceSlotHeld_) {
+        std::lock_guard<std::mutex> lock(gInstanceMutex);
+        --gLiveInstances;
+        instanceSlotHeld_ = false;
+        gInstanceCv.notify_all();
+    }
     XR_LOGI("teardown complete");
 }
 

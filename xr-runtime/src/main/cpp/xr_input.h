@@ -20,23 +20,32 @@ class ControllerInput {
 public:
     static constexpr int kHands = 2;  // 0 = left, 1 = right
 
-    // Creates the action set, suggests bindings, attaches it to the session and creates the aim spaces.
+    // Creates the action set and suggests bindings (once per instance: suggestions are refused after any session of
+    // the instance attached action sets), then attaches it to `session` and creates the aim spaces.
     // Returns false (input disabled, rendering unaffected) on failure.
     bool Init(XrInstance instance, XrSession session);
     // xrSyncActions + trigger states + aim poses at displayTime (call only while the session is FOCUSED).
     void Sync(XrSession session, XrSpace baseSpace, XrTime displayTime, HandState out[kHands]);
     // Current interaction profile path of a hand ("" if none), e.g. /interaction_profiles/oculus/touch_controller.
     std::string CurrentProfile(XrInstance instance, XrSession session, int hand) const;
+    // P2.1 session recreation: destroys the session-scoped aim spaces only; the next Init(new session) re-attaches the
+    // same (instance-level) action set.
+    void DestroySessionObjects();
+    // Everything, including the action set (before the instance is destroyed).
     void Destroy();
 
-    bool ready() const { return actionSet_ != XR_NULL_HANDLE; }
+    bool ready() const { return attached_; }
 
 private:
+    // Action set, actions and suggested bindings (instance-level, first Init only).
+    bool CreateActions(XrInstance instance);
+
     XrActionSet actionSet_ = XR_NULL_HANDLE;
     XrAction aimAction_ = XR_NULL_HANDLE;
     XrAction triggerAction_ = XR_NULL_HANDLE;
     XrPath handPaths_[kHands] = {XR_NULL_PATH, XR_NULL_PATH};
     XrSpace aimSpaces_[kHands] = {XR_NULL_HANDLE, XR_NULL_HANDLE};
+    bool attached_ = false;  // actionSet_ attached to the current session
 };
 
 }  // namespace nuvioxr

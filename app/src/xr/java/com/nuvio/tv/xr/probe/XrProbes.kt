@@ -6,7 +6,9 @@ import android.content.Context
 import android.content.Intent
 import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.xr.XrPlayerActivity
+import com.nuvio.xr.runtime.FoveationConfig
 import com.nuvio.xr.runtime.XrDiag
+import com.nuvio.xr.runtime.XrEnvironment
 import com.nuvio.xr.runtime.XrImmersiveSession
 import com.nuvio.xr.runtime.XrLog
 import com.nuvio.xr.runtime.XrQuad
@@ -14,7 +16,7 @@ import com.nuvio.xr.runtime.XrQuad
 /**
  * Registry of the P0.6 feasibility probes (PROBE-ONLY scaffolding; the reusable parts live in :xr-runtime).
  *
- * Probes a–e run inside [XrPlayerActivity] (immersive), started with extra `probe=<a..e>`; f and g are separate
+ * Probes a–e and s (P2.1 soak) run inside [XrPlayerActivity] (immersive), started with extra `probe=<id>`; f and g are separate
  * activities owned by P0.6f-g, looked up by class name and skipped when absent. [com.nuvio.tv.xr.XrDiagnosticsActivity]
  * lists all of them and forwards `--es probe <id>` from adb. Results: `xr-diag/probe-<id>-<runId>.json`,
  * `probe-<id>-latest.json` and the index `probes-latest.json` (XrDiag.writeProbeReport), pulled by
@@ -35,6 +37,14 @@ object XrProbes {
     const val EXTRA_RENDER = "render"
     /** Compositor-layer filter for the probe's content quads: `none` / `ss` (default) / `sharpen` / `both`. */
     const val EXTRA_LAYER_FILTER = "layerFilter"
+    /**
+     * P2.1 render-core switches for any immersive launch (debug builds): eye-buffer foveation
+     * `off|low|medium|high[,dynamic][,video]` (default off), `--ez multiview false` (default true: GL_OVR_multiview2
+     * where supported), environment `black|passthrough` (default black).
+     */
+    const val EXTRA_FOVEATION = "foveation"
+    const val EXTRA_MULTIVIEW = "multiview"
+    const val EXTRA_ENVIRONMENT = "environment"
 
     /** Local test media server, reached through `adb reverse tcp:8765` (TESTING.md §2–3). */
     const val MEDIA_BASE = "http://127.0.0.1:8765"
@@ -55,6 +65,7 @@ object XrProbes {
         Info("e", "Hybrid switch MainActivity ↔ XrPlayerActivity with a live player", Kind.IMMERSIVE, immersiveClass),
         Info("f", "2D-window controller input events", Kind.ACTIVITY, "com.nuvio.tv.xr.probe.input.XrInputProbeActivity"),
         Info("g", "Decoder capabilities for 3D", Kind.ACTIVITY, "com.nuvio.tv.xr.probe.decode.XrDecodeProbeActivity"),
+        Info("s", "Render-core soak: static scene, leaks, sleep/wake, focus, recenter (P2.1)", Kind.IMMERSIVE, immersiveClass),
     )
 
     /** Upstream's debug build type is not debuggable here, so check the build type rather than FLAG_DEBUGGABLE. */
@@ -86,7 +97,7 @@ object XrProbes {
         }
     }
 
-    /** Probe requested from an XrPlayerActivity intent (a–e only), or null. */
+    /** Probe requested from an XrPlayerActivity intent (a–e, s), or null. */
     fun immersiveRequest(intent: Intent?): Request? {
         if (intent == null || !enabled) return null
         val info = info(intent.getStringExtra(EXTRA_PROBE)) ?: return null
@@ -104,6 +115,32 @@ object XrProbes {
     /** Render path requested by [EXTRA_RENDER] (debug builds only), or null (keep the session default). */
     fun renderPath(intent: Intent?): XrImmersiveSession.RenderPath? =
         if (intent == null || !enabled) null else XrImmersiveSession.RenderPath.parse(intent.getStringExtra(EXTRA_RENDER))
+
+    /**
+     * Applies [EXTRA_RENDER], [EXTRA_FOVEATION], [EXTRA_MULTIVIEW] and [EXTRA_ENVIRONMENT] from [intent] to [session]
+     * (debug builds only; before or after start). Returns what was applied, for the log.
+     */
+    fun applySessionOptions(intent: Intent?, session: XrImmersiveSession): Map<String, Any?> {
+        if (intent == null || !enabled) return emptyMap()
+        val applied = LinkedHashMap<String, Any?>()
+        renderPath(intent)?.let { session.renderPath = it; applied["render"] = it }
+        intent.getStringExtra(EXTRA_FOVEATION)?.let { spec ->
+            val config = FoveationConfig.parse(spec)
+            if (config == null) {
+                XrLog.w(COMPONENT, "unknown foveation spec ignored", "foveation" to spec)
+            } else {
+                session.setFoveation(config)
+                applied["foveation"] = config
+            }
+        }
+        if (intent.hasExtra(EXTRA_MULTIVIEW)) {
+            val on = intent.getBooleanExtra(EXTRA_MULTIVIEW, true)
+            session.setMultiview(on)
+            applied["multiview"] = on
+        }
+        XrEnvironment.parse(intent.getStringExtra(EXTRA_ENVIRONMENT))?.let { session.setEnvironment(it); applied["environment"] = it }
+        return applied
+    }
 
     data class Request(
         val id: String,

@@ -17,7 +17,8 @@ add_library(nuvio_xr SHARED
         quad_renderer.cpp
         quad_layers.cpp
         xr_input.cpp
-        xr_passthrough.cpp)
+        xr_passthrough.cpp
+        foveation.cpp)
 
 target_compile_definitions(nuvio_xr PRIVATE
         XR_USE_PLATFORM_ANDROID

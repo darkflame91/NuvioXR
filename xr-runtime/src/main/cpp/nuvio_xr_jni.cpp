@@ -3,6 +3,7 @@
 #include <mutex>
 #include <string>
 
+#include "resource_counters.h"
 #include "xr_capabilities.h"
 #include "xr_common.h"
 #include "xr_probe.h"
@@ -36,7 +37,8 @@ jobject ApplicationContext(JNIEnv* env, jobject context) {
     return gAppContext;
 }
 
-// Forwards runner callbacks to XrImmersiveSession.onNativeStateChanged / onNativeSessionEnded.
+// Forwards runner callbacks to XrImmersiveSession.onNative*. onNativeStateChanged (returns the lifecycle actions) and
+// onNativeSessionEnded are required; the others are optional (a missing one is skipped).
 class JniCallbacks : public nuvioxr::SessionCallbacks {
 public:
     JniCallbacks(JNIEnv* env, jobject target) {
@@ -44,7 +46,7 @@ public:
         jclass cls = env->GetObjectClass(target);
         // A failed GetMethodID returns null *and* leaves a NoSuchMethodError pending; no further JNI call (including
         // the next GetMethodID) may run with an exception pending, so check and clear after each lookup.
-        onStateChanged_ = env->GetMethodID(cls, "onNativeStateChanged", "(I)V");
+        onStateChanged_ = env->GetMethodID(cls, "onNativeStateChanged", "(IZZ)I");
         if (ClearPending(env, "onNativeStateChanged")) onStateChanged_ = nullptr;
         onSessionEnded_ = env->GetMethodID(cls, "onNativeSessionEnded", "(ILjava/lang/String;)V");
         if (ClearPending(env, "onNativeSessionEnded")) onSessionEnded_ = nullptr;
@@ -62,6 +64,17 @@ public:
         onProfiles_ = env->GetMethodID(cls, "onNativeInteractionProfileChanged",
                                        "(Ljava/lang/String;Ljava/lang/String;)V");
         if (ClearPending(env, "onNativeInteractionProfileChanged")) onProfiles_ = nullptr;
+        // P2.1 callbacks.
+        onSpaceChange_ = env->GetMethodID(cls, "onNativeReferenceSpaceChange", "(IJZ)V");
+        if (ClearPending(env, "onNativeReferenceSpaceChange")) onSpaceChange_ = nullptr;
+        onPresence_ = env->GetMethodID(cls, "onNativeUserPresenceChanged", "(Z)V");
+        if (ClearPending(env, "onNativeUserPresenceChanged")) onPresence_ = nullptr;
+        onRecreated_ = env->GetMethodID(cls, "onNativeSessionRecreated", "(II)V");
+        if (ClearPending(env, "onNativeSessionRecreated")) onRecreated_ = nullptr;
+        onFoveation_ = env->GetMethodID(cls, "onNativeFoveationApplied", "(II)V");
+        if (ClearPending(env, "onNativeFoveationApplied")) onFoveation_ = nullptr;
+        onReleased_ = env->GetMethodID(cls, "onNativeReleased", "()V");
+        if (ClearPending(env, "onNativeReleased")) onReleased_ = nullptr;
         env->DeleteLocalRef(cls);
         jfloatArray input = env->NewFloatArray(kInputFloats);
         if (input != nullptr) {
@@ -80,11 +93,14 @@ public:
 
     bool valid() const { return target_ != nullptr && onStateChanged_ != nullptr && onSessionEnded_ != nullptr; }
 
-    void OnStateChanged(XrSessionState state) override {
+    int32_t OnStateChanged(XrSessionState state, bool exitRequested, bool canRecreate) override {
         JNIEnv* env = Env();
-        if (env == nullptr || !valid()) return;
-        env->CallVoidMethod(target_, onStateChanged_, static_cast<jint>(state));
-        ClearException(env);
+        if (env == nullptr || !valid()) return -1;
+        const jint actions = env->CallIntMethod(target_, onStateChanged_, static_cast<jint>(state),
+                                                static_cast<jboolean>(exitRequested),
+                                                static_cast<jboolean>(canRecreate));
+        // On an exception the runner falls back to its built-in table.
+        return ClearException(env) ? -1 : static_cast<int32_t>(actions);
     }
 
     void OnSessionEnded(XrResult result, const char* reason) override {
@@ -153,6 +169,42 @@ public:
         ClearException(env);
     }
 
+    void OnReferenceSpaceChange(XrReferenceSpaceType type, XrTime changeTime, bool poseValid) override {
+        JNIEnv* env = Env();
+        if (env == nullptr || onSpaceChange_ == nullptr) return;
+        env->CallVoidMethod(target_, onSpaceChange_, static_cast<jint>(type), static_cast<jlong>(changeTime),
+                            static_cast<jboolean>(poseValid));
+        ClearException(env);
+    }
+
+    void OnUserPresenceChanged(bool present) override {
+        JNIEnv* env = Env();
+        if (env == nullptr || onPresence_ == nullptr) return;
+        env->CallVoidMethod(target_, onPresence_, static_cast<jboolean>(present));
+        ClearException(env);
+    }
+
+    void OnSessionRecreated(int32_t attempt, XrResult result) override {
+        JNIEnv* env = Env();
+        if (env == nullptr || onRecreated_ == nullptr) return;
+        env->CallVoidMethod(target_, onRecreated_, static_cast<jint>(attempt), static_cast<jint>(result));
+        ClearException(env);
+    }
+
+    void OnFoveationApplied(int32_t level, XrResult result) override {
+        JNIEnv* env = Env();
+        if (env == nullptr || onFoveation_ == nullptr) return;
+        env->CallVoidMethod(target_, onFoveation_, static_cast<jint>(level), static_cast<jint>(result));
+        ClearException(env);
+    }
+
+    // Last call into Kotlin, from the release cleanup (render thread after teardown, or the releasing thread).
+    void OnReleased(JNIEnv* env) {
+        if (env == nullptr || target_ == nullptr || onReleased_ == nullptr) return;
+        env->CallVoidMethod(target_, onReleased_);
+        ClearException(env);
+    }
+
     void OnInteractionProfileChanged(const std::string& left, const std::string& right) override {
         JNIEnv* env = Env();
         if (env == nullptr || onProfiles_ == nullptr) return;
@@ -176,12 +228,13 @@ private:
         env->ExceptionClear();
         return true;
     }
-    static void ClearException(JNIEnv* env) {
-        if (env->ExceptionCheck()) {
-            XR_LOGE("exception in Kotlin callback");
-            env->ExceptionDescribe();
-            env->ExceptionClear();
-        }
+    // Returns true if a Java exception was pending (logged and cleared).
+    static bool ClearException(JNIEnv* env) {
+        if (!env->ExceptionCheck()) return false;
+        XR_LOGE("exception in Kotlin callback");
+        env->ExceptionDescribe();
+        env->ExceptionClear();
+        return true;
     }
 
     static constexpr int kHandFloats = 10;
@@ -197,6 +250,11 @@ private:
     jmethodID onRateChanged_ = nullptr;
     jmethodID onPassthrough_ = nullptr;
     jmethodID onProfiles_ = nullptr;
+    jmethodID onSpaceChange_ = nullptr;
+    jmethodID onPresence_ = nullptr;
+    jmethodID onRecreated_ = nullptr;
+    jmethodID onFoveation_ = nullptr;
+    jmethodID onReleased_ = nullptr;
 };
 
 struct NativeSession {
@@ -279,17 +337,24 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeRequestExit(JNIE
     if (session != nullptr) session->runner->RequestExit();
 }
 
-// Blocks until the render thread has finished (bounded by the runner's exit timeout). Must not be called from a
-// session callback (that runs on the render thread).
-JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeDestroySession(JNIEnv* env, jclass, jlong handle) {
+// P2.1: never blocks (no render-thread join on the main thread). Requests exit and hands the session to its render
+// thread, which tears down and then frees it (calling XrImmersiveSession.onNativeReleased first). If the thread has
+// already finished or never started, that happens here and now. The handle is invalid afterwards. Must not be called
+// from a session callback (those run on the render thread).
+JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeReleaseSession(JNIEnv* env, jclass, jlong handle) {
     NativeSession* session = FromHandle(handle);
     if (session == nullptr) return;
-    session->runner->RequestExit();
-    session->runner->Join();
-    session->runner.reset();
-    session->callbacks->Release(env);
-    env->DeleteGlobalRef(session->activity);
-    delete session;
+    nuvioxr::XrSessionRunner* runner = session->runner.get();
+    runner->ReleaseAsync(
+            [session](JNIEnv* cleanupEnv) {
+                session->callbacks->OnReleased(cleanupEnv);
+                session->runner.reset();  // on the render thread this deletes the runner whose thread is exiting
+                session->callbacks->Release(cleanupEnv);
+                cleanupEnv->DeleteGlobalRef(session->activity);
+                delete session;
+                XR_LOGI("native session released");
+            },
+            env);
 }
 
 // --- P0.6: scene, external textures, refresh rate, passthrough, frame timing ---
@@ -376,20 +441,21 @@ JNIEXPORT jint JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeGetFeatures(JNIE
     return session != nullptr ? session->runner->Features() : 0;
 }
 
-// 5 longs per sample: displayTimeNs, periodNs, cpuNs, waitNs, layers.
+// 6 longs per sample: displayTimeNs, periodNs, cpuNs, waitNs, layers, flags (FrameSample::kFlag*).
 JNIEXPORT jlongArray JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeDrainFrameSamples(JNIEnv* env, jclass,
                                                                                         jlong handle) {
     NativeSession* session = FromHandle(handle);
     std::vector<nuvioxr::FrameSample> samples;
     if (session != nullptr) samples = session->runner->DrainFrameSamples();
     std::vector<jlong> flat;
-    flat.reserve(samples.size() * 5);
+    flat.reserve(samples.size() * 6);
     for (const auto& s : samples) {
         flat.push_back(s.displayTimeNs);
         flat.push_back(s.periodNs);
         flat.push_back(s.cpuNs);
         flat.push_back(s.waitNs);
         flat.push_back(s.layers);
+        flat.push_back(s.flags);
     }
     jlongArray out = env->NewLongArray(static_cast<jsize>(flat.size()));
     if (out != nullptr && !flat.empty()) env->SetLongArrayRegion(out, 0, static_cast<jsize>(flat.size()), flat.data());
@@ -431,6 +497,55 @@ JNIEXPORT jfloatArray JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeGetLayerS
     }
     jfloatArray out = env->NewFloatArray(static_cast<jsize>(flat.size()));
     if (out != nullptr && !flat.empty()) env->SetFloatArrayRegion(out, 0, static_cast<jsize>(flat.size()), flat.data());
+    return out;
+}
+
+// --- P2.1: render core ---
+
+JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetMultiview(JNIEnv*, jclass, jlong handle,
+                                                                             jboolean enabled) {
+    NativeSession* session = FromHandle(handle);
+    if (session != nullptr) session->runner->SetMultiview(enabled == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetFoveation(JNIEnv*, jclass, jlong handle,
+                                                                             jint level, jboolean dynamic,
+                                                                             jfloat verticalOffsetDeg) {
+    NativeSession* session = FromHandle(handle);
+    if (session != nullptr) session->runner->SetFoveation(level, dynamic == JNI_TRUE, verticalOffsetDeg);
+}
+
+// Render thread only (inside onNativeFrame, after the SurfaceTexture was released).
+JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeDeleteExternalTexture(JNIEnv*, jclass, jlong handle,
+                                                                                      jint id) {
+    NativeSession* session = FromHandle(handle);
+    if (session != nullptr) session->runner->DeleteExternalTexture(id);
+}
+
+// multiviewActive, eyeWidth, eyeHeight, eyeSwapchains, foveationLevel, foveationResult, recoveries
+// (layout: XrImmersiveSession.RenderInfo.fromNative).
+JNIEXPORT jintArray JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeGetRenderInfo(JNIEnv* env, jclass,
+                                                                                   jlong handle) {
+    NativeSession* session = FromHandle(handle);
+    if (session == nullptr) return nullptr;
+    const nuvioxr::RenderInfo info = session->runner->GetRenderInfo();
+    const jint values[] = {info.multiviewActive ? 1 : 0, info.eyeWidth, info.eyeHeight, info.eyeSwapchains,
+                           info.foveationLevel, info.foveationResult, info.recoveries};
+    const jsize count = static_cast<jsize>(sizeof(values) / sizeof(values[0]));
+    jintArray out = env->NewIntArray(count);
+    if (out != nullptr) env->SetIntArrayRegion(out, 0, count, values);
+    return out;
+}
+
+// Process-wide GL / OpenXR object counts (resource_counters.h), in the order of XrImmersiveSession.RESOURCE_NAMES.
+JNIEXPORT jintArray JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeGetResourceCounts(JNIEnv* env, jclass) {
+    const nuvioxr::ResourceCounters& r = nuvioxr::Resources();
+    const jint values[] = {r.glTextures.load(), r.glFramebuffers.load(), r.glPrograms.load(), r.glBuffers.load(),
+                           r.glVertexArrays.load(), r.xrSwapchains.load(), r.xrSpaces.load(), r.xrSessions.load(),
+                           r.xrInstances.load()};
+    const jsize count = static_cast<jsize>(sizeof(values) / sizeof(values[0]));
+    jintArray out = env->NewIntArray(count);
+    if (out != nullptr) env->SetIntArrayRegion(out, 0, count, values);
     return out;
 }
 

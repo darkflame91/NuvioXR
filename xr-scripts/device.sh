@@ -93,6 +93,7 @@ LOCK_HELD=false
 PROX_CLOSED=false
 LOGCAT_PID=""
 GUARDIAN_SEEN=0
+GUARDIAN_NOTED=0  # highest Guardian count already reported as "has focus; not sending BACK" (log once per new dialog)
 XR_PLAYER_ACTIVITY="com.nuvio.tv.xr.XrPlayerActivity"
 GUARDIAN_PATTERN="GuardianDialogActivity (has extras)"
 
@@ -131,6 +132,9 @@ acquire_lock() {
   echo "pid $$ since $(date '+%Y-%m-%d %H:%M:%S'): device.sh ${DEVICE_SH_ARGS:-}" >"$LOCK_PATH/owner"
 }
 
+# Refreshes the lock mtime so a probe running longer than LOCK_STALE_MIN (e.g. the 30 min soak) is not seen as stale.
+lock_touch() { [[ "$LOCK_HELD" == true ]] && touch "$LOCK_PATH" 2>/dev/null; return 0; }
+
 release_lock() {
   [[ "$LOCK_HELD" == true ]] || return 0
   rm -f "$LOCK_PATH/owner"
@@ -150,6 +154,7 @@ start_logcat() {
   "$ADB" -s "$SERIAL" logcat -v threadtime >"$1" 2>/dev/null &
   LOGCAT_PID=$!
   GUARDIAN_SEEN=0
+  GUARDIAN_NOTED=0
 }
 
 stop_logcat() {
@@ -174,6 +179,16 @@ app_focus_state() {
   fi
 }
 
+# $XR_FOCUS_WAIT validated: a positive integer, else 120 (warns on stderr).
+focus_wait_s() {
+  local max="${XR_FOCUS_WAIT:-120}"
+  if ! [[ "$max" =~ ^[1-9][0-9]*$ ]]; then
+    info "warning: XR_FOCUS_WAIT='$max' is not a positive integer; using 120" >&2
+    max=120
+  fi
+  echo "$max"
+}
+
 # After a launch: waits up to ~5 s for our activity to be top-resumed. If vrshell's Guardian overlay ("Finding position")
 # holds focus instead, says so and polls until our activity is resumed (max $XR_FOCUS_WAIT s, default 120).
 # $1 (optional): a device path whose existence (non-empty) means the app already produced its result: stop waiting.
@@ -181,11 +196,8 @@ app_focus_state() {
 # headset is asleep/off-head (callers that have their own timeout carry on); 2 when the Guardian overlay was still
 # up after $XR_FOCUS_WAIT s (callers clean up and die).
 wait_app_focus() {
-  local st="" i waited=0 result="${1:-}" max="${XR_FOCUS_WAIT:-120}"
-  if ! [[ "$max" =~ ^[1-9][0-9]*$ ]]; then
-    info "warning: XR_FOCUS_WAIT='$max' is not a positive integer; using 120"
-    max=120
-  fi
+  local st="" i waited=0 result="${1:-}" max
+  max="$(focus_wait_s)"
   for ((i = 0; i < 5; i++)); do
     st="$(app_focus_state)"
     [[ "$st" == app ]] && { info "focus check: $PKG is top-resumed"; return 0; }
@@ -223,12 +235,17 @@ wait_app_focus() {
 # The Guardian "tracking lost" dialog (headset on a desk) holds immersive apps; BACK dismisses it. $1: logcat file.
 # Not sent while our activity has window focus (mCurrentFocus); then the next poll re-checks.
 dismiss_guardian() {
-  local n
+  local n focus
   n="$(grep -c "$GUARDIAN_PATTERN" "$1" 2>/dev/null || true)"
   n="${n:-0}"
   if ((n > GUARDIAN_SEEN)); then
-    if a shell dumpsys window 2>/dev/null | tr -d '\r' | grep -E 'mCurrentFocus' | head -2 | grep -qF "$PKG/"; then
-      info "Guardian dialog logged but $PKG has window focus; not sending BACK"
+    # capture first: `head | grep -q` can SIGPIPE the upstream commands under pipefail
+    focus="$(a shell dumpsys window 2>/dev/null | tr -d '\r' | grep -E 'mCurrentFocus' | head -2 || true)"
+    if grep -qF "$PKG/" <<<"$focus"; then
+      if ((n > GUARDIAN_NOTED)); then
+        GUARDIAN_NOTED=$n
+        info "Guardian dialog logged but $PKG has window focus; not sending BACK"
+      fi
       return 0
     fi
     GUARDIAN_SEEN=$n
@@ -405,7 +422,7 @@ cmd_play() {
   info "play $id -> $url"
   a shell "$cmd"
   local rc=0; wait_app_focus || rc=$?
-  ((rc != 2)) || die "focus check: $PKG still not in front after ${XR_FOCUS_WAIT:-120}s (Guardian overlay not cleared, XR_FOCUS_WAIT=S changes the wait)"
+  ((rc != 2)) || die "focus check: $PKG still not in front after $(focus_wait_s)s (Guardian overlay not cleared, XR_FOCUS_WAIT=S changes the wait)"
 }
 
 cmd_library() {
@@ -414,7 +431,7 @@ cmd_library() {
   a shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
   a shell am start -n "$PKG/$LIBRARY_ACTIVITY"
   local rc=0; wait_app_focus || rc=$?
-  ((rc != 2)) || die "focus check: $PKG still not in front after ${XR_FOCUS_WAIT:-120}s (Guardian overlay not cleared, XR_FOCUS_WAIT=S changes the wait)"
+  ((rc != 2)) || die "focus check: $PKG still not in front after $(focus_wait_s)s (Guardian overlay not cleared, XR_FOCUS_WAIT=S changes the wait)"
 }
 
 # Pulls the app's xr-diag/ (logs + reports) and a logcat dump into $1 (no dump when $2 is "no-logcat": the caller
@@ -532,8 +549,8 @@ else:
 # screenshot); pull xr-diag/ into the reports dir; force-stop; print a summary (f/g: from the detail file).
 cmd_probe() {
   local id="${1:-}"
-  local usage="usage: device.sh probe <a-g> [--url URL] [--duration S] [--only IDS] [--timeout S] [--keep-cache] [--no-prox] [--screenshot-at S] [--reinstall] [-- AM_ARGS...]"
-  [[ "$id" =~ ^[a-g]$ ]] || die "$usage"
+  local usage="usage: device.sh probe <a-g|s> [--url URL] [--duration S] [--only IDS] [--timeout S] [--keep-cache] [--no-prox] [--screenshot-at S] [--reinstall] [-- AM_ARGS...]"
+  [[ "$id" =~ ^[a-gs]$ ]] || die "$usage"
   shift
   local url="" only="" timeout="" keep_cache=false duration="" prox=true shot_at="" reinstall=false
   local extra=()
@@ -559,6 +576,7 @@ cmd_probe() {
   case "$id" in
     f) activity="$INPUT_PROBE_ACTIVITY"; default_timeout=600; prox=false ;;  # a person wears the headset
     g) activity="$DECODE_PROBE_ACTIVITY"; default_timeout=900 ;;
+    s) activity="$XR_PLAYER_ACTIVITY"; default_timeout=2000 ;;  # soak: probe default 30 min + slack
     *) activity="$XR_PLAYER_ACTIVITY"; default_timeout=300 ;;
   esac
   # without --timeout: max(per-probe default, duration + 120 s of slack for startup and result writing)
@@ -610,7 +628,7 @@ cmd_probe() {
     stop_logcat
     pull_diag_into "$dir" no-logcat
     a shell am force-stop "$PKG" >/dev/null 2>&1 || true
-    die "probe $id: Guardian overlay still up after ${XR_FOCUS_WAIT:-120}s (clear \"Finding position\" in the headset; XR_FOCUS_WAIT=S changes the wait). Logs: $dir"
+    die "probe $id: Guardian overlay still up after $(focus_wait_s)s (clear \"Finding position\" in the headset; XR_FOCUS_WAIT=S changes the wait). Logs: $dir"
   fi
   [[ "$id" == f ]] && echo "probe f: in the headset, follow the on-screen steps (Next step), then press Save or Save & exit"
   local waited=0 shot_done=false
@@ -637,6 +655,7 @@ cmd_probe() {
     fi
     sleep 3
     waited=$((waited + 3))
+    lock_touch
     dismiss_guardian "$dir/logcat.txt"
     if [[ -n "$shot_at" && "$shot_done" == false ]] && ((waited >= shot_at)); then
       shot_done=true
@@ -698,15 +717,16 @@ NuvioXR device helper (package $PKG)
                                 run XrDiagnosticsActivity (debug builds), wait for its capability report, pull xr-diag/ +
                                 logcat to $REPORTS_ROOT/<timestamp>/ and print a summary; --no-session skips the OpenXR session probe.
                                 Takes the device lock, sends prox_close (unless --no-prox), captures logcat, dismisses Guardian
-  probe <a-g> [--url URL] [--duration S] [--only IDS] [--timeout S] [--keep-cache] [--no-prox] [--screenshot-at S]
+  probe <a-g|s> [--url URL] [--duration S] [--only IDS] [--timeout S] [--keep-cache] [--no-prox] [--screenshot-at S]
         [--reinstall] [-- AM_ARGS...]
-                                run a feasibility probe (P0.6) unattended: a-e = XrPlayerActivity --es probe <id>, f = 2D input
+                                run a feasibility probe (P0.6) unattended: a-e and s = XrPlayerActivity --es probe <id> (s = render-core soak, default 30 min:
+                                use --duration 1800 --timeout 2400; extras after --: --ei soakSampleS/soakWarmupS, --ez soakChurn true), f = 2D input
                                 probe (needs a person in the headset; waits until Save; never sends prox_close), g = decoder
                                 throughput (~6 min; needs serve + connect; --only filters item ids). --url: media for b/c/e or one
                                 file for g; --duration -> --ei durationS; AM_ARGS are appended to am start. Takes the device lock,
                                 force-stops + waits 8 s, prox_close (unless --no-prox: use it when wearing the headset), captures
                                 logcat, presses BACK on the Guardian dialog, optional screenshot at S s, --reinstall installs the
-                                local APK if it differs. Waits for xr-diag/probe-<id>-<runId>.json (timeout a-e 300, f 600, g 900 s),
+                                local APK if it differs. Waits for xr-diag/probe-<id>-<runId>.json (timeout a-e 300, s 2000, f 600, g 900 s; always at least --duration + 120),
                                 pulls xr-diag/ + logcat to $REPORTS_ROOT/<timestamp>/, force-stops, prints a summary
   pull-logs                     pull xr-diag/ (rolling log nuvioxr.log*, capability reports) + a logcat dump to $REPORTS_ROOT/<timestamp>/
   screenshot                    save a screenshot into the reports dir

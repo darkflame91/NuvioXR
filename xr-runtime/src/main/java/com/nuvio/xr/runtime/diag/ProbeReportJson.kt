@@ -79,6 +79,13 @@ object ProbeReportJson {
             put("missedFrames", v.missedFrames)
             put("missedPercent", value(v.missedPercent))
             put("maxGapPeriods", v.maxGapPeriods)
+            put("notRenderedFrames", v.notRenderedFrames)
+            put("discardedFrames", v.discardedFrames)
+            put("displayTimeRegressions", v.displayTimeRegressions)
+            put("cpuOverBudgetFrames", v.cpuOverBudgetFrames)
+            put("pauses", v.pauses)
+            put("pausedMs", value(v.pausedMs))
+            put("intervals", v.intervals)
         }
         else -> JsonPrimitive(v.toString())
     }

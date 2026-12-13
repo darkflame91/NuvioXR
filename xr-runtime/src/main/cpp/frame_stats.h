@@ -15,6 +15,12 @@ struct FrameSample {
     int64_t cpuNs = 0;          // xrWaitFrame return -> xrEndFrame return (app CPU work for the frame)
     int64_t waitNs = 0;         // time blocked in xrWaitFrame
     int64_t layers = 0;         // composition layers submitted
+    int64_t flags = 0;          // FrameSample::kFlag* bits (P2.1)
+
+    static constexpr int64_t kFlagShouldRender = 1;  // XrFrameState.shouldRender
+    static constexpr int64_t kFlagFocused = 2;       // session FOCUSED during the frame
+    static constexpr int64_t kFlagDiscarded = 4;     // xrBeginFrame returned XR_FRAME_DISCARDED
+    static constexpr int64_t kFlagMultiview = 8;     // eye buffers rendered with multiview
 };
 
 class FrameStatsBuffer {
