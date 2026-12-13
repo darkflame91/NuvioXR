@@ -191,8 +191,6 @@ void XrSessionRunner::ThreadMain() {
     lastResult_ = InitializeLoader(vm_, appContext_);
     bool ok = XR_SUCCEEDED(lastResult_) && CreateInstance() && GetSystem() && egl_.Create();
     if (ok) {
-        glGenFramebuffers(1, &framebuffer_);
-        Resources().glFramebuffers++;
         // Multiview (GL_OVR_multiview2) for the projection layer's eye buffers: needs the GL extension, the entry
         // point and the multiview shader variants; otherwise one swapchain per eye.
         if (HasGlExtension("GL_OVR_multiview2")) {
@@ -667,6 +665,26 @@ bool XrSessionRunner::CreateEyeSwapchain(EyeSwapchain& eye, uint32_t width, uint
         lastResult_ = r;
         return false;
     }
+    // P2.1a: one framebuffer per image, attached now (before any foveation profile and the first frame) and kept
+    // attached until the swapchain is destroyed, as in Meta's OpenXR GLES samples.
+    if (arraySize > 1 && framebufferTextureMultiview_ == nullptr) {
+        XR_LOGE("eye swapchain array %u without glFramebufferTextureMultiviewOVR", arraySize);
+        DestroyEyeSwapchain(eye);
+        return false;
+    }
+    eye.framebuffers.assign(imageCount, 0);
+    glGenFramebuffers(static_cast<GLsizei>(imageCount), eye.framebuffers.data());
+    Resources().glFramebuffers += static_cast<int32_t>(imageCount);
+    for (uint32_t i = 0; i < imageCount; ++i) {
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, eye.framebuffers[i]);
+        if (arraySize > 1) {
+            framebufferTextureMultiview_(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, eye.images[i].image, 0, 0,
+                                         static_cast<GLsizei>(arraySize));
+        } else {
+            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, eye.images[i].image, 0);
+        }
+    }
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
     XR_LOGI("eye swapchain %dx%d, array %u, %u images%s", eye.width, eye.height, arraySize, imageCount,
             foveation_.available() ? ", foveatable" : "");
     return true;
@@ -718,45 +736,42 @@ bool XrSessionRunner::CreateEyeSwapchains() {
     return true;
 }
 
-// Attaches the (just created) 2-layer eye swapchain as a multiview colour target and reports glCheckFramebufferStatus.
-// Runs after every multiview swapchain creation (initial, recreation after session loss, ReconcileMultiview): acquires
-// and immediately releases one image without submitting it.
+// Checks the (just created) 2-layer eye swapchain's per-image multiview framebuffers (attached in CreateEyeSwapchain)
+// with glCheckFramebufferStatus. Runs after every multiview swapchain creation (initial, recreation after session
+// loss, ReconcileMultiview); no image is acquired.
 bool XrSessionRunner::MultiviewFramebufferComplete() {
-    if (eyes_.empty() || framebufferTextureMultiview_ == nullptr || framebuffer_ == 0) return false;
-    EyeSwapchain& eye = eyes_[0];
-    uint32_t imageIndex = 0;
-    XrSwapchainImageAcquireInfo acquireInfo{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
-    if (XR_FAILED(xrAcquireSwapchainImage(eye.handle, &acquireInfo, &imageIndex)) ||
-        imageIndex >= eye.images.size()) {
-        return false;
-    }
-    XrSwapchainImageWaitInfo waitInfo{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
-    waitInfo.timeout = XR_INFINITE_DURATION;
-    bool complete = false;
-    if (XR_SUCCEEDED(xrWaitSwapchainImage(eye.handle, &waitInfo))) {
-        while (glGetError() != GL_NO_ERROR) {}  // drop stale errors so only this attach is judged
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_);
-        framebufferTextureMultiview_(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, eye.images[imageIndex].image, 0, 0,
-                                     static_cast<GLsizei>(eye.arraySize));
+    if (eyes_.empty() || eyes_[0].framebuffers.empty()) return false;
+    bool complete = true;
+    for (GLuint framebuffer : eyes_[0].framebuffers) {
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
         const GLenum status = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
-        complete = status == GL_FRAMEBUFFER_COMPLETE && glGetError() == GL_NO_ERROR;
-        if (!complete) XR_LOGE("multiview framebuffer status 0x%x", status);
-        framebufferTextureMultiview_(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, 0, 0, 0,
-                                     static_cast<GLsizei>(eye.arraySize));
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+        if (status != GL_FRAMEBUFFER_COMPLETE) {
+            XR_LOGE("multiview framebuffer status 0x%x", status);
+            complete = false;
+            break;
+        }
     }
-    XrSwapchainImageReleaseInfo releaseInfo{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
-    xrReleaseSwapchainImage(eye.handle, &releaseInfo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
     return complete;
 }
 
-void XrSessionRunner::DestroyEyeSwapchains() {
-    for (auto& eye : eyes_) {
-        if (eye.handle != XR_NULL_HANDLE) {
-            xrDestroySwapchain(eye.handle);
-            Resources().xrSwapchains--;
-        }
+void XrSessionRunner::DestroyEyeSwapchain(EyeSwapchain& eye) {
+    // Framebuffers first: they still reference the swapchain's textures.
+    if (!eye.framebuffers.empty()) {
+        glDeleteFramebuffers(static_cast<GLsizei>(eye.framebuffers.size()), eye.framebuffers.data());
+        Resources().glFramebuffers -= static_cast<int32_t>(eye.framebuffers.size());
+        eye.framebuffers.clear();
     }
+    if (eye.handle != XR_NULL_HANDLE) {
+        xrDestroySwapchain(eye.handle);
+        Resources().xrSwapchains--;
+        eye.handle = XR_NULL_HANDLE;
+    }
+    eye.images.clear();
+}
+
+void XrSessionRunner::DestroyEyeSwapchains() {
+    for (auto& eye : eyes_) DestroyEyeSwapchain(eye);
     eyes_.clear();
     multiviewActive_ = false;
 }
@@ -794,13 +809,26 @@ void XrSessionRunner::ApplyFoveation() {
     const int32_t level = foveationLevel_.load();
     const bool dynamic = foveationDynamic_.load();
     const bool fresh = foveationGeneration_ != eyeGeneration_;
-    // New swapchains start without foveation, so level 0 needs no call; otherwise only apply changes.
-    if (!fresh && level == appliedFoveationLevel_ && dynamic == appliedFoveationDynamic_) return;
-    if (fresh && level == 0) {
-        foveationGeneration_ = eyeGeneration_;
-        appliedFoveationLevel_ = 0;
-        appliedFoveationDynamic_ = dynamic;
-        return;
+    // P2.1a: profiles only go to swapchains that have not been rendered yet (see DecideFoveationUpdate).
+    switch (DecideFoveationUpdate(fresh, foveation_.available(), level, dynamic, appliedFoveationLevel_,
+                                  appliedFoveationDynamic_)) {
+        case FoveationUpdate::kNone:
+            return;
+        case FoveationUpdate::kRecordNone:
+            foveationGeneration_ = eyeGeneration_;
+            appliedFoveationLevel_ = 0;
+            appliedFoveationDynamic_ = dynamic;
+            return;
+        case FoveationUpdate::kRecreate:
+            // CreateEyeSwapchains bumps eyeGeneration_ and calls back here, where the fresh swapchains get kApply.
+            XR_LOGI("foveation level %d -> %d: recreating the eye swapchains", appliedFoveationLevel_, level);
+            if (!CreateEyeSwapchains()) {
+                endReason_ = "eye swapchain recreation failed";
+                exitLoop_ = true;
+            }
+            return;
+        case FoveationUpdate::kApply:
+            break;
     }
     XrResult r = XR_ERROR_EXTENSION_NOT_PRESENT;
     if (foveation_.available()) {
@@ -1070,7 +1098,8 @@ void XrSessionRunner::HandleStateChange(XrSessionState state) {
 }
 
 void XrSessionRunner::DestroySessionObjects() {
-    // Session-scoped OpenXR objects only; GL objects (renderers, external textures, framebuffer) stay.
+    // Session-scoped objects: eye swapchains and their per-image framebuffers (P2.1a) are destroyed here;
+    // other GL objects (renderers, external textures) stay.
     layers_.Rebind(XR_NULL_HANDLE, XR_NULL_HANDLE);
     DestroyEyeSwapchains();
     passthrough_.Destroy();
@@ -1266,10 +1295,8 @@ bool XrSessionRunner::RenderEyesMultiview(const std::vector<QuadDesc>& quads, ui
     waitInfo.timeout = XR_INFINITE_DURATION;
     if (!FrameCallOk(xrWaitSwapchainImage(eye.handle, &waitInfo), "xrWaitSwapchainImage")) return false;
 
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_);
-    // Both array layers (one per eye) at once; gl_ViewID_OVR selects the layer in the shaders.
-    framebufferTextureMultiview_(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, eye.images[imageIndex].image, 0, 0,
-                                 static_cast<GLsizei>(viewCount));
+    // Both array layers (one per eye) at once through the image's own framebuffer; gl_ViewID_OVR selects the layer.
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, eye.framebuffers[imageIndex]);
     glViewport(0, 0, eye.width, eye.height);
     glClearColor(0.0f, 0.0f, 0.0f, transparentClear ? 0.0f : 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
@@ -1287,7 +1314,6 @@ bool XrSessionRunner::RenderEyesMultiview(const std::vector<QuadDesc>& quads, ui
             quadsMv_.DrawMultiview(viewProjection, quad, texture);
         }
     }
-    framebufferTextureMultiview_(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, 0, 0, 0, static_cast<GLsizei>(viewCount));
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
 
     XrSwapchainImageReleaseInfo releaseInfo{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
@@ -1305,8 +1331,7 @@ bool XrSessionRunner::RenderEye(EyeSwapchain& eye, const XrView& view, const std
     waitInfo.timeout = XR_INFINITE_DURATION;
     if (!FrameCallOk(xrWaitSwapchainImage(eye.handle, &waitInfo), "xrWaitSwapchainImage")) return false;
 
-    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, eye.images[imageIndex].image, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, eye.framebuffers[imageIndex]);
     if (frameCount_ == 0) {
         GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
         if (status != GL_FRAMEBUFFER_COMPLETE) XR_LOGE("framebuffer incomplete: 0x%x", status);
@@ -1325,7 +1350,6 @@ bool XrSessionRunner::RenderEye(EyeSwapchain& eye, const XrView& view, const std
             quads_.Draw(viewProjection, quad, texture);
         }
     }
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
     XrSwapchainImageReleaseInfo releaseInfo{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
@@ -1343,11 +1367,6 @@ void XrSessionRunner::Teardown() {
         }
     }
     textures_.clear();
-    if (framebuffer_ != 0) {
-        glDeleteFramebuffers(1, &framebuffer_);
-        Resources().glFramebuffers--;
-        framebuffer_ = 0;
-    }
     DestroySessionObjects();
     input_.Destroy();
     egl_.Destroy();

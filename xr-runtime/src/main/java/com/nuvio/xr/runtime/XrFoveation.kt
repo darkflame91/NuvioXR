@@ -64,6 +64,31 @@ object FoveationPolicy {
     }
 }
 
+/** What the native runner does when the requested foveation is (re)evaluated (P2.1a). Values match foveation.h. */
+enum class FoveationUpdate(val nativeValue: Int) { NONE(0), RECORD_NONE(1), APPLY(2), RECREATE(3) }
+
+/**
+ * Pure mirror of the native `DecideFoveationUpdate` (xr-runtime/src/main/cpp/foveation.h; keep both in sync, P2.1a).
+ * A foveation profile only ever goes to eye swapchains that have not been rendered yet: fresh swapchains get the
+ * requested level right after creation; a change on swapchains already in use recreates them rather than calling
+ * xrUpdateSwapchainFB on them (the first such late update crashed xrEndFrame on Quest 2 GLES).
+ */
+object FoveationUpdateRule {
+    fun decide(
+        freshSwapchains: Boolean,
+        available: Boolean,
+        level: Int,
+        dynamic: Boolean,
+        appliedLevel: Int,
+        appliedDynamic: Boolean,
+    ): FoveationUpdate = when {
+        freshSwapchains -> if (level == 0) FoveationUpdate.RECORD_NONE else FoveationUpdate.APPLY
+        level == appliedLevel && dynamic == appliedDynamic -> FoveationUpdate.NONE
+        available -> FoveationUpdate.RECREATE
+        else -> FoveationUpdate.APPLY
+    }
+}
+
 /** What surrounds the screen (R8 "environment"): black, or the room through XR_FB_passthrough (Quest). */
 enum class XrEnvironment {
     BLACK, PASSTHROUGH;

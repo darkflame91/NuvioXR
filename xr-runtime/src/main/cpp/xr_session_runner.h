@@ -192,6 +192,9 @@ private:
         int32_t height = 0;
         uint32_t arraySize = 1;  // 2 for the multiview swapchain (one layer per eye)
         std::vector<XrSwapchainImageOpenGLESKHR> images;
+        // P2.1a: one framebuffer per image, attached once at creation and kept attached until the swapchain is
+        // destroyed (the Meta OpenXR GLES sample pattern), instead of one shared framebuffer re-attached per frame.
+        std::vector<GLuint> framebuffers;
     };
 
     void ThreadMain();
@@ -202,6 +205,7 @@ private:
     bool CreateEyeSwapchains();
     bool CreateEyeSwapchain(EyeSwapchain& eye, uint32_t width, uint32_t height, uint32_t arraySize);
     void DestroyEyeSwapchains();
+    static void DestroyEyeSwapchain(EyeSwapchain& eye);
     bool MultiviewFramebufferComplete();
     void ReconcileMultiview();
     void ApplyFoveation();
@@ -252,7 +256,6 @@ private:
     std::chrono::steady_clock::time_point lastStateChange_ = std::chrono::steady_clock::now();
     XrResult lastResult_ = XR_SUCCESS;
     const char* endReason_ = "exit requested";
-    GLuint framebuffer_ = 0;
     std::vector<XrViewConfigurationView> configViews_;
     std::vector<EyeSwapchain> eyes_;  // multiview: one 2-layer swapchain; otherwise one per view
     bool multiviewActive_ = false;

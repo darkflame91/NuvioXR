@@ -69,4 +69,27 @@ class XrFoveationTest {
         assertNull(XrImmersiveSession.RenderInfo.fromNative(intArrayOf(1, 2)))
         assertEquals(9, XrImmersiveSession.RESOURCE_NAMES.size)
     }
+
+    @Test
+    fun `fresh swapchains get the requested level before their first frame`() {
+        val r = FoveationUpdateRule
+        assertEquals(FoveationUpdate.APPLY, r.decide(true, true, 3, false, 0, false))
+        assertEquals(FoveationUpdate.APPLY, r.decide(true, true, 3, false, 3, false))  // re-applied after recreation
+        assertEquals(FoveationUpdate.RECORD_NONE, r.decide(true, true, 0, false, 3, false))
+        assertEquals(FoveationUpdate.RECORD_NONE, r.decide(true, false, 0, true, 0, false))
+        assertEquals(FoveationUpdate.APPLY, r.decide(true, false, 2, false, 0, false))  // unavailable: logged only
+    }
+
+    @Test
+    fun `a change on swapchains in use recreates them instead of updating them`() {
+        val r = FoveationUpdateRule
+        // P2.1a churn: OFF -> HIGH on the in-use multiview swapchain, then back.
+        assertEquals(FoveationUpdate.RECREATE, r.decide(false, true, 3, false, 0, false))
+        assertEquals(FoveationUpdate.RECREATE, r.decide(false, true, 0, false, 3, false))
+        assertEquals(FoveationUpdate.RECREATE, r.decide(false, true, 3, true, 3, false))
+        assertEquals(FoveationUpdate.NONE, r.decide(false, true, 3, false, 3, false))
+        assertEquals(FoveationUpdate.NONE, r.decide(false, false, 0, false, 0, false))
+        assertEquals(FoveationUpdate.APPLY, r.decide(false, false, 1, false, 0, false))
+        assertEquals(listOf(0, 1, 2, 3), FoveationUpdate.entries.map { it.nativeValue })
+    }
 }
