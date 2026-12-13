@@ -1,9 +1,11 @@
 package com.nuvio.xr.runtime
 
 import android.graphics.SurfaceTexture
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.view.Surface
+import com.nuvio.xr.runtime.color.XrVideoColor
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -11,10 +13,16 @@ import java.util.concurrent.atomic.AtomicInteger
  * into: MediaCodec/ExoPlayer video, mpv, or a VirtualDisplay hosting a UI panel. Created with
  * [XrImmersiveSession.createExternalTexture]; show it with an [XrQuad] of [XrQuad.Content.EXTERNAL_TEXTURE].
  *
- * Frame flow: the producer queues a buffer → [onFrameAvailable] fires on the shared "NuvioXR-tex" thread → the render
- * thread latches the newest buffer at the start of its next frame (`updateTexImage`) and reports it as a [Latch] in
- * [XrImmersiveSession.FrameListener]. A SurfaceTexture holds one current image, so buffers that arrive faster than
- * the render loop latches them are consumed and only the newest is shown ([Latch.framesConsumed] > 1).
+ * Frame flow: the producer queues a buffer → [onFrameAvailable] fires on the shared "NuvioXR-tex" thread → at the
+ * start of a render-thread frame the buffer is latched (`updateTexImage`) and, when [pacing] says it is due, released
+ * for display (one copy pass on the layer path) and reported as a [Latch] in [XrImmersiveSession.FrameListener].
+ * [pacing] (P2.2, [LatchPacer]): IMMEDIATE (default; panels) acquires every queued buffer and shows the newest
+ * ([Latch.framesConsumed] > 1 means buffers were never shown); VIDEO acquires one buffer per display frame and shows it
+ * on the display frame nearest its timestamp (the player's release time), so every decoded frame is shown once and
+ * at the right time. Duplicate latches (same timestamp again) are never shown twice.
+ *
+ * Colour (P2.2): [videoColor] (set by the player glue, e.g. from Media3 `Format.colorInfo`) or, if unset, the
+ * buffer's dataspace (API 33+) selects the shader's transfer / tone mapping / YUV handling ([effectiveColor]).
  *
  * Released on the render thread when the session ends: producers must detach (e.g. `player.clearVideoSurface`)
  * before the session closes.
@@ -32,6 +40,8 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
         /** Predicted display time of the XR frame that will show it. */
         val displayNs: Long,
         val framesConsumed: Int,
+        /** Latched on an earlier frame and held until its timestamp was due ([Pacing.VIDEO]). */
+        val held: Boolean = false,
     )
 
     val surfaceTexture: SurfaceTexture = SurfaceTexture(glName)
@@ -48,6 +58,60 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
     @Volatile var framesLatched: Long = 0
         private set
 
+    /** Frames released for display (one copy pass each on the layer path). */
+    @Volatile var framesShown: Long = 0
+        private set
+
+    private val pacer = LatchPacer()
+
+    /** Latch pacing (P2.2), any thread; see the class comment. */
+    var pacing: LatchPacer.Pacing
+        get() = pacer.pacing
+        set(value) {
+            pacer.pacing = value
+            colorDirty = true  // isVideoSource may change
+        }
+
+    /**
+     * Whether this texture carries decoded video (YUV buffers): [pacing] is VIDEO or the player glue set [videoColor].
+     * Panels (RGBA VirtualDisplay, IMMEDIATE pacing, no video colour) are never sampled through GL_EXT_YUV_target.
+     */
+    val isVideoSource: Boolean get() = pacer.pacing == LatchPacer.Pacing.VIDEO || videoColor != null
+
+    /**
+     * Colour description of the producer's frames (P2.2), any thread; null = use the buffer dataspace (API 33+), else
+     * SDR BT.709. Takes effect on the next render frame (a paused frame is re-copied).
+     */
+    @Volatile var videoColor: XrVideoColor? = null
+        set(value) {
+            field = value
+            colorDirty = true
+        }
+
+    /** Last buffer dataspace (android.hardware.DataSpace; 0 = unknown or API < 33). */
+    @Volatile var dataSpace: Int = 0
+        private set
+    @Volatile private var dataSpaceColor: XrVideoColor? = null
+
+    /** What the shader uses: [videoColor], else the dataspace's description, else SDR BT.709 limited. */
+    val effectiveColor: XrVideoColor get() = videoColor ?: dataSpaceColor ?: XrVideoColor.SDR_DEFAULT
+
+    /** Set when the colour inputs changed; the session pushes new uniforms on the render thread. */
+    @Volatile internal var colorDirty = true
+
+    /** Latch counters for probes: shown, latched, duplicates, skipped, holds, max hold. */
+    fun latchStats(): Map<String, Any?> = linkedMapOf(
+        "pacing" to pacer.pacing.name,
+        "buffersLatched" to framesLatched,
+        "framesShown" to framesShown,
+        "duplicateLatches" to pacer.duplicates,
+        "skippedBuffers" to pacer.skipped,
+        "heldFrames" to pacer.holds,
+        "maxHoldMs" to "%.1f".format(pacer.maxHoldNs / 1e6),
+        "dataSpace" to "0x%08x".format(dataSpace),
+        "color" to effectiveColor.describe(),
+    )
+
     private val transform = FloatArray(16)
 
     init {
@@ -61,10 +125,21 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
         surface = Surface(surfaceTexture)
     }
 
-    /** Render thread: consumes queued buffers (keeping the newest) and returns what was latched, or null. */
-    internal fun latch(displayNs: Long, apply: (transform: FloatArray, timestampNs: Long) -> Unit): Latch? {
+    /**
+     * Render thread, once per display frame: shows a held frame that became due, or latches queued buffers per
+     * [pacing]. [apply] hands a frame to native code for display; returns that frame as a [Latch], or null.
+     */
+    internal fun latch(
+        displayNs: Long,
+        periodNs: Long,
+        apply: (transform: FloatArray, timestampNs: Long) -> Unit,
+    ): Latch? {
         if (released) return null
-        val count = pending.getAndSet(0)
+        val now = System.nanoTime()
+        pacer.takeDueHeld(displayNs, periodNs, now)?.let { held ->
+            return show(held.timestampNs, held.latchNs, held.framesConsumed, displayNs, true, apply)
+        }
+        val count = pacer.buffersToAcquire(pending.get())
         if (count <= 0) return null
         try {
             repeat(count) { surfaceTexture.updateTexImage() }
@@ -72,11 +147,43 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
             XrLog.w("texture", "updateTexImage failed", "id" to id, throwable = error)
             return null
         }
+        pending.updateAndGet { (it - count).coerceAtLeast(0) }
+        framesLatched += count
         surfaceTexture.getTransformMatrix(transform)
         val timestamp = surfaceTexture.timestamp
-        apply(transform, timestamp)
-        framesLatched += count
-        return Latch(id, timestamp, lastArrivalNs, System.nanoTime(), displayNs, count)
+        readDataSpace()
+        return when (pacer.onAcquired(timestamp, count, displayNs, periodNs, now)) {
+            LatchPacer.Decision.SHOW -> show(timestamp, now, count, displayNs, false, apply)
+            LatchPacer.Decision.HOLD, LatchPacer.Decision.DUPLICATE -> null
+        }
+    }
+
+    private fun show(
+        timestampNs: Long,
+        latchNs: Long,
+        framesConsumed: Int,
+        displayNs: Long,
+        held: Boolean,
+        apply: (transform: FloatArray, timestampNs: Long) -> Unit,
+    ): Latch {
+        apply(transform, timestampNs)
+        framesShown++
+        return Latch(id, timestampNs, lastArrivalNs, latchNs, displayNs, framesConsumed, held)
+    }
+
+    private fun readDataSpace() {
+        if (Build.VERSION.SDK_INT < 33) return
+        val value = try {
+            surfaceTexture.dataSpace
+        } catch (error: RuntimeException) {
+            return
+        }
+        if (value == dataSpace) return
+        dataSpace = value
+        dataSpaceColor = XrVideoColor.fromDataSpace(value)
+        colorDirty = true
+        XrLog.i("texture", "dataspace changed", "id" to id, "dataSpace" to "0x%08x".format(value),
+            "color" to dataSpaceColor?.describe())
     }
 
     /** Render thread, at session end. */

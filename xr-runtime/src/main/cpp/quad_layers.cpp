@@ -23,7 +23,7 @@ float Distance(const XrVector3f& a, const XrVector3f& b) {
 
 bool QuadLayers::Init(const Config& config) {
     config_ = config;
-    ready_ = copy_.Init(config.linearOutput, /*highPrecision=*/true);
+    ready_ = copy_.Init(config.linearOutput, /*highPrecision=*/true, /*multiview=*/false, config.yuvTarget);
     if (!ready_) {
         copy_.Destroy();
         XR_LOGE("quad layers: copy shaders unavailable");
@@ -31,15 +31,21 @@ bool QuadLayers::Init(const Config& config) {
     }
     glGenFramebuffers(1, &framebuffer_);
     Resources().glFramebuffers++;
-    XR_LOGI("quad layers ready (format 0x%llx, max %dx%d, composition_layer_settings=%d)",
+    XR_LOGI("quad layers ready (format 0x%llx, max %dx%d, composition_layer_settings=%d, GL_EXT_YUV_target "
+            "offered=%d shader=%d)",
             static_cast<unsigned long long>(config.format), config.maxWidth, config.maxHeight,
-            config.layerSettingsExt);
+            config.layerSettingsExt, config.yuvTarget, copy_.yuvTargetReady());
     return true;
 }
 
 void QuadLayers::Destroy() {
     DestroyLayers();
     copy_.Destroy();
+    if (diagTexture_ != 0) {
+        glDeleteTextures(1, &diagTexture_);
+        Resources().glTextures--;
+    }
+    diagTexture_ = 0;
     if (framebuffer_ != 0) {
         glDeleteFramebuffers(1, &framebuffer_);
         Resources().glFramebuffers--;
@@ -265,15 +271,18 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
         }
         const bool hasFrame = texture != nullptr && texture->hasFrame;
         const uint64_t frame = texture != nullptr ? texture->frameCounter : 0;
+        const uint64_t colorGeneration = texture != nullptr ? texture->colorGeneration : 0;
         const bool changed = !layer.hasImage || layer.content != quad.content || layer.textureId != quad.textureId ||
                              layer.sourceHadFrame != hasFrame || layer.sourceFrame != frame ||
-                             !SameColor(layer.color, quad.color);
+                             layer.sourceColorGeneration != colorGeneration || !SameColor(layer.color, quad.color);
         if (changed) {
             XrResult r = Copy(layer, quad, texture);
             if (XR_FAILED(r)) return r;
+            if (hasFrame && texture->color[kColorVideoIndex] > 0.5f) MaybeSampleYuv(*texture);  // video only, never panels
             layer.content = quad.content;
             layer.textureId = quad.textureId;
             layer.sourceFrame = frame;
+            layer.sourceColorGeneration = colorGeneration;
             layer.sourceHadFrame = hasFrame;
             std::memcpy(layer.color, quad.color, sizeof(layer.color));
         }
@@ -325,6 +334,69 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
         if (entry.second.swapchain != XR_NULL_HANDLE) stats_.push_back(entry.second.stats);
     }
     return XR_SUCCESS;
+}
+
+void QuadLayers::MaybeSampleYuv(const ExternalTexture& texture) {
+    static constexpr uint64_t kSnapshotFrames[] = {30, 90, 240};
+    static constexpr int kMaxSnapshots = static_cast<int>(sizeof(kSnapshotFrames) / sizeof(kSnapshotFrames[0]));
+    YuvDiag* entry = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(statsMutex_);  // YuvSamples reads the map from other threads
+        entry = &yuvDiag_[texture.id];
+        if (!entry->armed || entry->colorGeneration != texture.colorGeneration) {
+            // First sample of this texture, or a new colour description (next item): start over and count the frames
+            // from here (frameCounter itself is cumulative over the texture's life).
+            entry->armed = true;
+            entry->colorGeneration = texture.colorGeneration;
+            entry->baseFrame = texture.frameCounter;
+            entry->snapshots = 0;
+            entry->samples.clear();
+        }
+    }
+    YuvDiag& diag = *entry;
+    const uint64_t framesSinceArmed = texture.frameCounter - diag.baseFrame;
+    if (diag.snapshots >= kMaxSnapshots || framesSinceArmed < kSnapshotFrames[diag.snapshots]) return;
+    diag.snapshots++;
+    constexpr int n = kYuvDiagGrid;
+    if (diagTexture_ == 0) {
+        glGenTextures(1, &diagTexture_);
+        Resources().glTextures++;
+        glBindTexture(GL_TEXTURE_2D, diagTexture_);
+        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, n, n);  // linear (not sRGB): raw values are read back as they are
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, diagTexture_, 0);
+    glViewport(0, 0, n, n);
+    uint8_t implicitPx[n * n * 4];
+    uint8_t yuvPx[n * n * 4];
+    copy_.DrawRaw(texture, /*yuvTarget=*/false);
+    glReadPixels(0, 0, n, n, GL_RGBA, GL_UNSIGNED_BYTE, implicitPx);
+    const bool yuv = copy_.yuvTargetReady();
+    if (yuv) {
+        copy_.DrawRaw(texture, /*yuvTarget=*/true);
+        glReadPixels(0, 0, n, n, GL_RGBA, GL_UNSIGNED_BYTE, yuvPx);
+    }
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    std::vector<float> snapshot;
+    snapshot.reserve(n * n * 6);
+    for (int i = 0; i < n * n; ++i) {
+        for (int c = 0; c < 3; ++c) snapshot.push_back(implicitPx[i * 4 + c] / 255.0f);
+        for (int c = 0; c < 3; ++c) snapshot.push_back(yuv ? yuvPx[i * 4 + c] / 255.0f : -1.0f);
+    }
+    // The glReadPixels syncs can cost a missed frame: the probe's missed-frame check excludes these frames (logged here).
+    XR_LOGI("texture %d: YUV diagnostic snapshot %d at frame %llu (%llu since armed; GL_EXT_YUV_target %d)", texture.id,
+            diag.snapshots, static_cast<unsigned long long>(texture.frameCounter),
+            static_cast<unsigned long long>(framesSinceArmed), yuv);
+    std::lock_guard<std::mutex> lock(statsMutex_);
+    diag.samples.insert(diag.samples.end(), snapshot.begin(), snapshot.end());
+}
+
+std::vector<float> QuadLayers::YuvSamples(int32_t textureId) const {
+    std::lock_guard<std::mutex> lock(statsMutex_);
+    auto it = yuvDiag_.find(textureId);
+    return it != yuvDiag_.end() ? it->second.samples : std::vector<float>{};
 }
 
 std::vector<LayerStats> QuadLayers::Stats() const {

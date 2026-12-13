@@ -109,6 +109,11 @@ abstract class BaseImmersiveProbe(
             "compositionLayerSettingsExt" to (features and XrImmersiveSession.FEATURE_LAYER_SETTINGS != 0),
             "layerFilter" to contentFilter.name,
             "edgeAa" to session.edgeAa,
+            // P2.2 colour pipeline.
+            "toneMapping" to session.toneMapping.describe(),
+            "yuvTargetShader" to (features and XrImmersiveSession.FEATURE_YUV_TARGET != 0),
+            "colorSpaceExt" to (features and XrImmersiveSession.FEATURE_COLOR_SPACE != 0),
+            "colorSpaceRequested" to session.colorSpace.name,
             // P2.1 render core.
             "multiviewSupported" to (features and XrImmersiveSession.FEATURE_MULTIVIEW != 0),
             "foveationSupported" to (features and XrImmersiveSession.FEATURE_FOVEATION != 0),

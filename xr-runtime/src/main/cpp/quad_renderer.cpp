@@ -45,8 +45,8 @@ void main() {
 }
 )";
 
-// sRGB EOTF (exact piecewise). Video from MediaCodec arrives BT.709-ish encoded; treating it as sRGB is close enough
-// for the probes. P2.2 replaces this with proper transfer handling and tone mapping.
+// sRGB EOTF (exact piecewise). SDR video from MediaCodec arrives BT.709/BT.1886-encoded; decoding it as sRGB and letting
+// the sRGB target re-encode shows the code values unchanged (what a phone or TV app does). HDR: color_glsl.inc (P2.2).
 #define NUVIO_TO_LINEAR \
     "vec3 toLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }\n"
 
@@ -79,22 +79,50 @@ void main() {
 }
 )";
 
+// External texture (video, UI panel). P2.2: colour handling per ExternalTexture::color (color_glsl.inc): SDR keeps
+// the plain sRGB decode used since P0.6 (code values shown as they are, so SDR is unchanged); PQ / HLG are linearized,
+// tone mapped, gamut mapped BT.2020 -> BT.709 and written as linear light for the sRGB target. On the compositor-layer
+// path this runs once per new video frame in the copy pass (before the mips), not per eye per display frame.
+// uRaw = 1 (YUV diagnostic only): writes the raw sample (implicit R'G'B', or Y'CbCr codes with GL_EXT_YUV_target).
+#define NUVIO_EXTERNAL_COMMON \
+    "in vec2 vUv;\nin vec2 vLocal;\n" \
+    "uniform int uLinearOut;\n" \
+    "uniform int uRaw;\n" \
+    "uniform vec4 uColor;\n" \
+    "out vec4 oColor;\n" NUVIO_TO_LINEAR
+
+#define NUVIO_EXTERNAL_MAIN(SAMPLE, TO_RGB) \
+    "void main() {\n" \
+    "    highp vec3 s = " SAMPLE ";\n" \
+    "    if (uRaw == 1) { oColor = vec4(s, 1.0); return; }\n" \
+    "    highp vec3 rgb = " TO_RGB ";\n" \
+    "    vec3 c;\n" \
+    "    if (uColorMode.x != 0 && uColorMode.y != 0) {\n" \
+    "        highp vec3 lin = hdrToSdr(rgb) * toLinear(uColor.rgb);\n" \
+    "        c = uLinearOut == 1 ? lin : linearToSrgb(lin);\n" \
+    "    } else {\n" \
+    "        c = rgb * uColor.rgb;\n" \
+    "        c = uLinearOut == 1 ? toLinear(c) : c;\n" \
+    "    }\n" \
+    "    oColor = vec4(c, uColor.a);\n" \
+    "}\n"
+
+// Implicit conversion: the driver turns the YUV buffer into R'G'B' when sampling (matrix / range chosen by the driver).
 constexpr const char* kExternalFragment = "#version 300 es\n"
                                           "#extension GL_OES_EGL_image_external_essl3 : require\n"
                                           "precision mediump float;\n"
-                                          "in vec2 vUv;\nin vec2 vLocal;\n"
-                                          "uniform samplerExternalOES uTex;\n"
-                                          "uniform int uLinearOut;\n"
-                                          "uniform vec4 uColor;\n"
-                                          "out vec4 oColor;\n" NUVIO_TO_LINEAR R"(
-void main() {
-    vec4 s = texture(uTex, vUv);
-    // P2.2: transfer handling / PQ-HLG tone mapping goes here (in the compositor-layer path this runs once per new
-    // video frame in the copy pass, not per eye per display frame).
-    vec3 c = s.rgb * uColor.rgb;
-    oColor = vec4(uLinearOut == 1 ? toLinear(c) : c, uColor.a);
-}
-)";
+                                          "uniform samplerExternalOES uTex;\n" NUVIO_EXTERNAL_COMMON
+#include "color_glsl.inc"
+                                          NUVIO_EXTERNAL_MAIN("texture(uTex, vUv).rgb", "s");
+
+// GL_EXT_YUV_target: the sampler returns the Y'CbCr codes and we convert with the stream's own matrix and range.
+constexpr const char* kExternalYuvFragment = "#version 300 es\n"
+                                             "#extension GL_OES_EGL_image_external_essl3 : require\n"
+                                             "#extension GL_EXT_YUV_target : require\n"
+                                             "precision mediump float;\n"
+                                             "uniform __samplerExternal2DY2YEXT uTex;\n" NUVIO_EXTERNAL_COMMON
+#include "color_glsl.inc"
+                                             NUVIO_EXTERNAL_MAIN("texture(uTex, vUv).xyz", "yuvToRgb(s)");
 
 constexpr const char* kSolidFragment = "#version 300 es\n"
                                        "precision mediump float;\n"
@@ -191,10 +219,16 @@ bool QuadRenderer::Build(Program& p, const char* fragmentSource) {
     p.linearOut = glGetUniformLocation(p.program, "uLinearOut");
     p.sampler = glGetUniformLocation(p.program, "uTex");
     p.srcRect = glGetUniformLocation(p.program, "uSrcRect");
+    p.raw = glGetUniformLocation(p.program, "uRaw");
+    p.colorMode = glGetUniformLocation(p.program, "uColorMode");
+    p.tone0 = glGetUniformLocation(p.program, "uTone0");
+    p.tone1 = glGetUniformLocation(p.program, "uTone1");
+    p.yuvOffset = glGetUniformLocation(p.program, "uYuvOffset");
+    p.yuvMatrix = glGetUniformLocation(p.program, "uYuvMatrix");
     return true;
 }
 
-bool QuadRenderer::Init(bool linearOutput, bool highPrecision, bool multiview) {
+bool QuadRenderer::Init(bool linearOutput, bool highPrecision, bool multiview, bool yuvTarget) {
     linearOutput_ = linearOutput;
     highPrecision_ = highPrecision;
     multiview_ = multiview;
@@ -221,11 +255,15 @@ bool QuadRenderer::Init(bool linearOutput, bool highPrecision, bool multiview) {
     const bool ok = Build(checker_, kCheckerFragment) && Build(external_, kExternalFragment) &&
                     Build(solid_, kSolidFragment);
     if (!ok) XR_LOGE("quad renderer init failed (multiview %d)", multiview);
+    if (ok && yuvTarget && !Build(externalYuv_, kExternalYuvFragment)) {
+        externalYuv_ = Program{};
+        XR_LOGW("GL_EXT_YUV_target shader failed to build; implicit YUV conversion only");
+    }
     return ok;
 }
 
 void QuadRenderer::Destroy() {
-    for (Program* p : {&checker_, &external_, &solid_}) {
+    for (Program* p : {&checker_, &external_, &externalYuv_, &solid_}) {
         if (p->program != 0) {
             glDeleteProgram(p->program);
             Resources().glPrograms--;
@@ -269,9 +307,31 @@ void QuadRenderer::DrawFullscreen(const QuadDesc& quad, const ExternalTexture* e
     Mat4 mvp = Mat4::Identity();
     mvp.m[0] = 2.0f;
     mvp.m[5] = 2.0f;
-    // No blending: the layer keeps straight (unpremultiplied) colour and alpha; the compositor blends.
+    // No blending: the copy writes colour and alpha as they are (opaque content: alpha 1, which is also premultiplied
+    // for the P2.0a border blend; translucent panels: straight alpha, flagged UNPREMULTIPLIED). The compositor blends.
     if (multiview_) return;  // copy passes use the per-eye (single view) programs
     DrawWith(mvp.m, 1, quad, externalTexture, srcUvRect != nullptr ? srcUvRect : kFullRect, false);
+}
+
+void QuadRenderer::DrawRaw(const ExternalTexture& externalTexture, bool yuvTarget) {
+    if (multiview_ || !externalTexture.hasFrame) return;
+    const Program* p = yuvTarget ? &externalYuv_ : &external_;
+    if (p->program == 0) return;
+    Mat4 mvp = Mat4::Identity();
+    mvp.m[0] = 2.0f;
+    mvp.m[5] = 2.0f;
+    glUseProgram(p->program);
+    glUniformMatrix4fv(p->mvp, 1, GL_FALSE, mvp.m);
+    if (p->texTransform >= 0) glUniformMatrix4fv(p->texTransform, 1, GL_FALSE, externalTexture.transform);
+    if (p->srcRect >= 0) glUniform4fv(p->srcRect, 1, kFullRect);
+    if (p->raw >= 0) glUniform1i(p->raw, 1);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_EXTERNAL_OES, externalTexture.name);
+    glUniform1i(p->sampler, 0);
+    glBindVertexArray(vao_);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glBindVertexArray(0);
+    glBindTexture(GL_TEXTURE_EXTERNAL_OES, 0);
 }
 
 void QuadRenderer::DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad,
@@ -285,7 +345,11 @@ void QuadRenderer::DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad
             break;
         case QuadContent::kExternalTexture:
             if (externalTexture != nullptr && externalTexture->hasFrame) {
-                p = &external_;
+                // P2.2: GL_EXT_YUV_target when the texture's colour asks for it, it is a video texture (a panel is RGBA:
+                // the Y2Y sampler would be invalid, even with the `yuv=ext` override) and this renderer has the shader.
+                const bool yuv = externalTexture->color[kColorYuvIndex] > 0.5f &&
+                                 externalTexture->color[kColorVideoIndex] > 0.5f && externalYuv_.program != 0;
+                p = yuv ? &externalYuv_ : &external_;
                 texTransform = externalTexture->transform;
             } else {
                 p = &solid_;  // no frame yet
@@ -308,7 +372,17 @@ void QuadRenderer::DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad
     if (p->srcRect >= 0) glUniform4fv(p->srcRect, 1, srcUvRect);
     if (p->color >= 0) glUniform4fv(p->color, 1, color);
     if (p->linearOut >= 0) glUniform1i(p->linearOut, linearOutput_ ? 1 : 0);
-    if (p == &external_) {
+    if (p == &external_ || p == &externalYuv_) {
+        const float* c = externalTexture->color;
+        if (p->raw >= 0) glUniform1i(p->raw, 0);
+        if (p->colorMode >= 0) {
+            glUniform4i(p->colorMode, static_cast<GLint>(c[0]), static_cast<GLint>(c[1]), static_cast<GLint>(c[2]),
+                        static_cast<GLint>(c[3]));
+        }
+        if (p->tone0 >= 0) glUniform4fv(p->tone0, 1, c + 4);
+        if (p->tone1 >= 0) glUniform4fv(p->tone1, 1, c + 8);
+        if (p->yuvOffset >= 0) glUniform3fv(p->yuvOffset, 1, c + 12);
+        if (p->yuvMatrix >= 0) glUniformMatrix3fv(p->yuvMatrix, 1, GL_FALSE, c + 15);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_EXTERNAL_OES, externalTexture->name);
         glUniform1i(p->sampler, 0);
@@ -316,7 +390,7 @@ void QuadRenderer::DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad
     glBindVertexArray(vao_);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     glBindVertexArray(0);
-    if (p == &external_) glBindTexture(GL_TEXTURE_EXTERNAL_OES, 0);
+    if (p == &external_ || p == &externalYuv_) glBindTexture(GL_TEXTURE_EXTERNAL_OES, 0);
     if (blend) glDisable(GL_BLEND);
 }
 

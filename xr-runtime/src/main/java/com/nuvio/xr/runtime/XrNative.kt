@@ -37,6 +37,15 @@ internal object XrNative {
     /** Render thread only. */
     @JvmStatic external fun nativeSetExternalTextureFrame(handle: Long, id: Int, transform: FloatArray, timestampNs: Long)
 
+    /** Render thread only (P2.2): ColorMath.uniforms for texture [id]. */
+    @JvmStatic external fun nativeSetExternalTextureColor(handle: Long, id: Int, params: FloatArray)
+
+    /** P2.2 YUV diagnostic samples (6 floats per point), empty if none yet. */
+    @JvmStatic external fun nativeGetYuvSamples(handle: Long, id: Int): FloatArray?
+
+    /** P2.2 XR_FB_color_space source colour space (XrColorSpaceFB value, -1 = runtime default). */
+    @JvmStatic external fun nativeSetColorSpace(handle: Long, colorSpace: Int)
+
     @JvmStatic external fun nativeRequestRefreshRate(handle: Long, hz: Float)
 
     /** [current, supported...]; empty without XR_FB_display_refresh_rate. */

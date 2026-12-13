@@ -10,6 +10,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import com.nuvio.tv.xr.video.Media3VideoColor
+import com.nuvio.xr.runtime.LatchPacer
 import com.nuvio.xr.runtime.XrExternalTexture
 import com.nuvio.xr.runtime.XrImmersiveSession
 import com.nuvio.xr.runtime.XrQuad
@@ -26,6 +28,9 @@ import kotlin.math.abs
  * Probe b (PROBE-ONLY): a plain Media3 ExoPlayer renders into an external texture (SurfaceTexture →
  * GL_TEXTURE_EXTERNAL_OES) drawn on a quad. Per item: time to first frame, decoder counters, frames shown per second,
  * buffers never shown, A/V offset estimate. Items: `url` extra, else 1080p H.264 and 4K HEVC from the test server.
+ * P2.2: the texture uses VIDEO latch pacing (`--es latch immediate` for A/B) and gets each frame's Media3 colour info
+ * (HDR10 / HLG are tone mapped per the session's `toneMap*` extras); the report adds the colour, latch counters and
+ * the YUV-conversion diagnostic per item.
  * The app's own player integration is P2.6.
  */
 class ExoTextureProbe(host: ProbeHost) : BaseImmersiveProbe(host, "b", "ExoPlayer → SurfaceTexture → quad") {
@@ -40,6 +45,7 @@ class ExoTextureProbe(host: ProbeHost) : BaseImmersiveProbe(host, "b", "ExoPlaye
             return "no external texture"
         }
         recorder.check("external texture", ProbeStatus.PASS, "id ${texture.id}")
+        texture.pacing = host.request.latch ?: LatchPacer.Pacing.VIDEO
         val summaries = urls.mapIndexed { index, url -> playItem(index, url, seconds, texture) }
         session.removeQuad(QUAD_ID)
         return summaries.joinToString("; ")
@@ -53,7 +59,12 @@ class ExoTextureProbe(host: ProbeHost) : BaseImmersiveProbe(host, "b", "ExoPlaye
         val stats = VideoLatchStats(startNs)
         val exo = ProbePlayers.create(host.activity, recorder, "item$index")
         player = exo
-        exo.setVideoFrameMetadataListener { _, releaseTimeNs, _, _ -> stats.onRelease(releaseTimeNs) }
+        texture.videoColor = null
+        exo.setVideoFrameMetadataListener { _, releaseTimeNs, format, _ ->
+            stats.onRelease(releaseTimeNs)
+            val color = Media3VideoColor.from(format)
+            if (color != null && color != texture.videoColor) texture.videoColor = color
+        }
         exo.addListener(object : Player.Listener {
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
@@ -76,11 +87,19 @@ class ExoTextureProbe(host: ProbeHost) : BaseImmersiveProbe(host, "b", "ExoPlaye
         drainFrames()
         val copiesBefore = layerCopies()
         val latchedBefore = texture.framesLatched
+        val latchBefore = texture.latchStats()
         delay(seconds * 1_000L)
         val frames = FrameStatsAggregator.summarize(drainFrames())
         val layers = layerMetrics()
         val copies = layerCopies() - copiesBefore
         val latched = texture.framesLatched - latchedBefore
+        val latchAfter = texture.latchStats()
+        fun delta(key: String) = ((latchAfter[key] as? Long) ?: 0L) - ((latchBefore[key] as? Long) ?: 0L)
+        val shown = delta("framesShown")
+        val duplicates = delta("duplicateLatches")
+        val skipped = delta("skippedBuffers")
+        val yuvCheck = session.yuvConversionCheck(texture)
+        val color = texture.effectiveColor
         val counters = ProbePlayers.counters(exo)
         val format = exo.videoFormat
         val error = exo.playerError
@@ -101,15 +120,28 @@ class ExoTextureProbe(host: ProbeHost) : BaseImmersiveProbe(host, "b", "ExoPlaye
             "layers" to layers,
             "layerCopies" to copies,
             "framesLatched" to latched,
+            // P2.2: colour handling and latch pacing (counters for this item's measuring window).
+            "color" to color.describe(),
+            "toneMapping" to if (color.isHdr) session.toneMapping.describe() else "n/a (SDR)",
+            "latch" to latchAfter + mapOf("framesShownInWindow" to shown, "duplicatesInWindow" to duplicates,
+                "skippedInWindow" to skipped),
+            "yuvConversion" to yuvCheck?.toMap(),
             "playerError" to error?.let { "${it.errorCodeName}: ${it.message}" },
         ))
         if (session.renderPath == XrImmersiveSession.RenderPath.COMPOSITOR_LAYERS) {
             // At most one copy pass per latch (a latch may consume several queued buffers); +2 for the placeholder
             // fill and the swapchain re-creation on a resolution change, which copy without a new frame.
+            // One copy pass per frame released for display; +3 for the placeholder fill, a swapchain re-creation on a
+            // resolution change and the re-copy when the colour info arrives, which copy without a new frame.
             recorder.check("$name: compositor layer, one copy per new frame",
-                layers.isNotEmpty() && copies in 1..(latched + 2),
-                "copies $copies, buffers latched $latched, layers ${layers.joinToString { "${it["swapchain"]} ${it["texelsPerEyePx"]} texels/px" }}")
+                layers.isNotEmpty() && copies in 1..(shown + 3),
+                "copies $copies, frames shown $shown, buffers latched $latched, layers ${layers.joinToString { "${it["swapchain"]} ${it["texelsPerEyePx"]} texels/px" }}")
         }
+        recorder.check("$name: no duplicate or skipped latches (${texture.pacing})", duplicates == 0L && skipped == 0L,
+            "duplicates $duplicates, skipped $skipped, held ${delta("heldFrames")}, max hold ${latchAfter["maxHoldMs"]} ms")
+        recorder.check("$name: colour info reached the renderer",
+            color.source == com.nuvio.xr.runtime.color.XrVideoColor.Source.PLAYER,
+            "${color.describe()}; yuv ${yuvCheck?.let { "implicit=${it.best} expected=${it.expected} ambiguous=${it.ambiguous}" } ?: "no diagnostic"}")
         val rendered = (counters["renderedOutputBufferCount"] as? Int) ?: 0
         val dropped = (counters["droppedBufferCount"] as? Int) ?: 0
         val ttff = s.firstFrameDisplayMs

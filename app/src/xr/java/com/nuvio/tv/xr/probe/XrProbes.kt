@@ -7,11 +7,14 @@ import android.content.Intent
 import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.xr.XrPlayerActivity
 import com.nuvio.xr.runtime.FoveationConfig
+import com.nuvio.xr.runtime.LatchPacer
 import com.nuvio.xr.runtime.XrDiag
 import com.nuvio.xr.runtime.XrEnvironment
 import com.nuvio.xr.runtime.XrImmersiveSession
 import com.nuvio.xr.runtime.XrLog
 import com.nuvio.xr.runtime.XrQuad
+import com.nuvio.xr.runtime.color.XrColorSpace
+import com.nuvio.xr.runtime.color.XrToneMapping
 
 /**
  * Registry of the P0.6 feasibility probes (PROBE-ONLY scaffolding; the reusable parts live in :xr-runtime).
@@ -50,6 +53,20 @@ object XrProbes {
      * layer's content (jagged quad edges as before P2.0a); default true (smooth edges).
      */
     const val EXTRA_EDGE_AA = "edgeAa"
+
+    /**
+     * P2.2 HDR -> SDR A/B switches (debug builds, any immersive launch): `--es toneMap off|clip|bt2390|hable` (default
+     * bt2390), `--ef toneMapPeakNits N` (HDR nits that land on display white, default 203), `--es gamutMap
+     * clamp|soft|hard` (default soft), `--es yuv auto|implicit|ext` (default auto: GL_EXT_YUV_target for HDR),
+     * `--es colorSpace default|rec709|rec2020|unmanaged|quest|p3` (XR_FB_color_space; default: no call), and for the
+     * video probes `--es latch video|immediate` (latch pacing, default video).
+     */
+    const val EXTRA_TONE_MAP = "toneMap"
+    const val EXTRA_TONE_MAP_PEAK = "toneMapPeakNits"
+    const val EXTRA_GAMUT_MAP = "gamutMap"
+    const val EXTRA_YUV = "yuv"
+    const val EXTRA_COLOR_SPACE = "colorSpace"
+    const val EXTRA_LATCH = "latch"
 
     /** Local test media server, reached through `adb reverse tcp:8765` (TESTING.md §2–3). */
     const val MEDIA_BASE = "http://127.0.0.1:8765"
@@ -114,6 +131,7 @@ object XrProbes {
             durationS = intent.getIntExtra(EXTRA_DURATION_S, 0).takeIf { it > 0 },
             renderPath = renderPath(intent),
             layerFilter = XrQuad.LayerFilter.parse(intent.getStringExtra(EXTRA_LAYER_FILTER)),
+            latch = LatchPacer.Pacing.parse(intent.getStringExtra(EXTRA_LATCH)),
         )
     }
 
@@ -122,7 +140,8 @@ object XrProbes {
         if (intent == null || !enabled) null else XrImmersiveSession.RenderPath.parse(intent.getStringExtra(EXTRA_RENDER))
 
     /**
-     * Applies [EXTRA_RENDER], [EXTRA_EDGE_AA], [EXTRA_FOVEATION], [EXTRA_MULTIVIEW] and [EXTRA_ENVIRONMENT] from [intent] to [session]
+     * Applies [EXTRA_RENDER], [EXTRA_EDGE_AA], [EXTRA_FOVEATION], [EXTRA_MULTIVIEW], [EXTRA_ENVIRONMENT] and the P2.2
+     * colour extras ([EXTRA_TONE_MAP], [EXTRA_TONE_MAP_PEAK], [EXTRA_GAMUT_MAP], [EXTRA_YUV], [EXTRA_COLOR_SPACE]) from [intent] to [session]
      * (debug builds only; before or after start). Returns what was applied, for the log.
      */
     fun applySessionOptions(intent: Intent?, session: XrImmersiveSession): Map<String, Any?> {
@@ -149,6 +168,8 @@ object XrProbes {
             applied["multiview"] = on
         }
         XrEnvironment.parse(intent.getStringExtra(EXTRA_ENVIRONMENT))?.let { session.setEnvironment(it); applied["environment"] = it }
+        toneMapping(intent, session.toneMapping)?.let { session.toneMapping = it; applied["toneMapping"] = it.describe() }
+        XrColorSpace.parse(intent.getStringExtra(EXTRA_COLOR_SPACE))?.let { session.colorSpace = it; applied["colorSpace"] = it }
         return applied
     }
 
@@ -160,8 +181,24 @@ object XrProbes {
         val renderPath: XrImmersiveSession.RenderPath? = null,
         /** Null: each probe's default ([XrQuad.LayerFilter.SUPER_SAMPLING]). */
         val layerFilter: XrQuad.LayerFilter? = null,
+        /** P2.2 latch pacing of the video probes' texture; null: [LatchPacer.Pacing.VIDEO]. */
+        val latch: LatchPacer.Pacing? = null,
     ) {
         val contentFilter: XrQuad.LayerFilter get() = layerFilter ?: XrQuad.LayerFilter.SUPER_SAMPLING
+    }
+
+    /** [base] with the P2.2 tone-mapping extras of [intent] applied, or null if none is present. */
+    fun toneMapping(intent: Intent, base: XrToneMapping): XrToneMapping? {
+        var result = base
+        XrToneMapping.parseOperator(intent.getStringExtra(EXTRA_TONE_MAP))?.let { result = result.copy(operator = it) }
+        if (intent.hasExtra(EXTRA_TONE_MAP_PEAK)) {
+            val peak = intent.getFloatExtra(EXTRA_TONE_MAP_PEAK, 0f).takeIf { it > 0f }
+                ?: intent.getIntExtra(EXTRA_TONE_MAP_PEAK, 0).toFloat().takeIf { it > 0f }
+            peak?.let { result = result.copy(targetPeakNits = it) }
+        }
+        XrToneMapping.parseGamut(intent.getStringExtra(EXTRA_GAMUT_MAP))?.let { result = result.copy(gamut = it) }
+        XrToneMapping.parseYuv(intent.getStringExtra(EXTRA_YUV))?.let { result = result.copy(yuv = it) }
+        return result.takeIf { it != base }
     }
 
     /**

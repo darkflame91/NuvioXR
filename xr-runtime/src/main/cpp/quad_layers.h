@@ -13,7 +13,13 @@
 // kSolid quads (cursor, laser) and quads whose swapchain could not be created are handed back to the caller, which
 // draws them into the top projection layer.
 //
-// Extension points: P2.2 tone mapping lives in the copy shader (quad_renderer.cpp, kExternalFragment); stereo content
+// P2.2: the copy shader also does the colour pipeline of the texture (color_glsl.inc: PQ / HLG tone mapping, gamut
+// mapping, optional GL_EXT_YUV_target sampling), once per new frame before the mips; a colour change re-copies.
+// YUV diagnostic: for each external VIDEO texture (colour block flag kColorVideoIndex; never RGBA panels), at its 30th,
+// 90th and 240th frame since the diagnostic was armed (first sample or last colour change), 8 x 8 points are sampled
+// raw through the implicit conversion and (when available) through GL_EXT_YUV_target, read back (one GPU sync each) and kept for
+// Kotlin (YuvSamples; classified by com.nuvio.xr.runtime.color.YuvConversionCheck).
+// Extension points: stereo content
 // (Phase 3) copies per-eye UV regions (DrawFullscreen srcUvRect) and submits one quad per eye (eyeVisibility LEFT /
 // RIGHT with the matching subImage.imageRect); P2.3 cylinder screens add XrCompositionLayerCylinderKHR next to the
 // quad struct (XR_KHR_composition_layer_cylinder) with the same swapchain handling.
@@ -56,12 +62,14 @@ public:
         int32_t maxWidth = 0;        // XrSystemGraphicsProperties.maxSwapchainImageWidth/Height (0 = no limit)
         int32_t maxHeight = 0;
         bool layerSettingsExt = false;  // XR_FB_composition_layer_settings enabled on the instance
+        bool yuvTarget = false;         // GL_EXT_YUV_target offered by the driver (P2.2)
     };
 
     // Needs the GL context current. False if the copy shaders could not be built (the caller then keeps the
     // projection path).
     bool Init(const Config& config);
     bool ready() const { return ready_; }
+    bool yuvTargetReady() const { return copy_.yuvTargetReady(); }
     // Destroys every layer swapchain and the GL objects.
     void Destroy();
     // Destroys the layer swapchains only (switch to the projection path).
@@ -88,6 +96,12 @@ public:
     std::vector<LayerStats> Stats() const;
     // Logs one line per layer (texel ratio, copies).
     void LogStats() const;
+    // P2.2 YUV diagnostic samples of an external texture (thread-safe copy): per snapshot kYuvDiagPoints entries of
+    // (implicit R, G, B, then Y, Cb, Cr through GL_EXT_YUV_target), each in [0, 1]; empty if none yet. The Y'CbCr half
+    // is -1 when GL_EXT_YUV_target is unavailable.
+    std::vector<float> YuvSamples(int32_t textureId) const;
+    static constexpr int kYuvDiagGrid = 8;
+    static constexpr int kYuvDiagPoints = kYuvDiagGrid * kYuvDiagGrid;
 
 private:
     struct Layer {
@@ -103,6 +117,7 @@ private:
         QuadContent content = QuadContent::kChecker;
         int32_t textureId = 0;
         uint64_t sourceFrame = 0;
+        uint64_t sourceColorGeneration = 0;
         bool sourceHadFrame = false;
         float color[4] = {1, 1, 1, 1};
         // Swapchain creation failed for this size: do not retry every frame (shown in the projection layer instead).
@@ -114,6 +129,17 @@ private:
     void DestroySwapchain(Layer& layer);
     XrResult Copy(Layer& layer, const QuadDesc& quad, const ExternalTexture* texture);
     uint32_t SettingsFlags(LayerFilter filter) const;
+    // P2.2 YUV diagnostic (see the file comment); render thread, after a copy of an external texture.
+    void MaybeSampleYuv(const ExternalTexture& texture);
+    struct YuvDiag {
+        bool armed = false;
+        uint64_t colorGeneration = 0;
+        uint64_t baseFrame = 0;  // frameCounter when armed / at the last colour change; snapshots count from here
+        int snapshots = 0;
+        std::vector<float> samples;  // guarded by statsMutex_
+    };
+    std::map<int32_t, YuvDiag> yuvDiag_;
+    GLuint diagTexture_ = 0;
 
     Config config_;
     bool ready_ = false;

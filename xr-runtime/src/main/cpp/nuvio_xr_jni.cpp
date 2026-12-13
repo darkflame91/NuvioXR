@@ -414,6 +414,36 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetExternalTextu
     session->runner->SetExternalTextureFrame(id, m, timestampNs);
 }
 
+// P2.2, render thread only (inside onNativeFrame): colour parameters (ColorMath.uniforms, kColorParamCount floats).
+JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetExternalTextureColor(JNIEnv* env, jclass,
+                                                                                        jlong handle, jint id,
+                                                                                        jfloatArray params) {
+    NativeSession* session = FromHandle(handle);
+    if (session == nullptr || params == nullptr || env->GetArrayLength(params) < nuvioxr::kColorParamCount) return;
+    float values[nuvioxr::kColorParamCount];
+    env->GetFloatArrayRegion(params, 0, nuvioxr::kColorParamCount, values);
+    session->runner->SetExternalTextureColor(id, values);
+}
+
+// P2.2 YUV diagnostic samples of a texture (QuadLayers::YuvSamples layout); empty array if none yet.
+JNIEXPORT jfloatArray JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeGetYuvSamples(JNIEnv* env, jclass,
+                                                                                     jlong handle, jint id) {
+    NativeSession* session = FromHandle(handle);
+    std::vector<float> samples;
+    if (session != nullptr) samples = session->runner->YuvSamples(id);
+    jfloatArray out = env->NewFloatArray(static_cast<jsize>(samples.size()));
+    if (out != nullptr && !samples.empty()) {
+        env->SetFloatArrayRegion(out, 0, static_cast<jsize>(samples.size()), samples.data());
+    }
+    return out;
+}
+
+JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetColorSpace(JNIEnv*, jclass, jlong handle,
+                                                                              jint colorSpace) {
+    NativeSession* session = FromHandle(handle);
+    if (session != nullptr) session->runner->SetColorSpace(colorSpace);
+}
+
 JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeRequestRefreshRate(JNIEnv*, jclass, jlong handle,
                                                                                    jfloat hz) {
     NativeSession* session = FromHandle(handle);
@@ -538,7 +568,8 @@ JNIEXPORT jintArray JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeGetRenderIn
     if (session == nullptr) return nullptr;
     const nuvioxr::RenderInfo info = session->runner->GetRenderInfo();
     const jint values[] = {info.multiviewActive ? 1 : 0, info.eyeWidth, info.eyeHeight, info.eyeSwapchains,
-                           info.foveationLevel, info.foveationResult, info.recoveries};
+                           info.foveationLevel, info.foveationResult, info.recoveries, info.colorSpaceNative,
+                           info.colorSpaceSet, info.colorSpaceResult};
     const jsize count = static_cast<jsize>(sizeof(values) / sizeof(values[0]));
     jintArray out = env->NewIntArray(count);
     if (out != nullptr) env->SetIntArrayRegion(out, 0, count, values);

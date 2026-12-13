@@ -52,6 +52,14 @@ struct QuadDesc {
     LayerFilter layerFilter = LayerFilter::kSuperSampling;
 };
 
+// P2.2 colour parameters per external texture: the uniform block of color_glsl.inc, computed in Kotlin
+// (com.nuvio.xr.runtime.color.ColorMath.uniforms): [0..3] mode (transfer, tone map, gamut, YUV sampling), [4..7] uTone0,
+// [8..11] uTone1, [10] BT.2020 source, [11] video source (1 = YUV video texture; gates GL_EXT_YUV_target and the
+// YUV diagnostic, never set for panels), [12..14] uYuvOffset, [15..23] uYuvMatrix (column-major). All zero = SDR, unchanged P2.0 behaviour.
+constexpr int kColorParamCount = 24;
+constexpr int kColorYuvIndex = 3;
+constexpr int kColorVideoIndex = 11;
+
 // A GL_TEXTURE_EXTERNAL_OES texture backing a Kotlin SurfaceTexture. Only touched on the render thread.
 struct ExternalTexture {
     int32_t id = 0;
@@ -59,7 +67,9 @@ struct ExternalTexture {
     float transform[16];  // SurfaceTexture.getTransformMatrix (column-major)
     int64_t timestampNs = 0;
     bool hasFrame = false;
-    uint64_t frameCounter = 0;  // incremented per latched frame; the layer path copies once per new value
+    uint64_t frameCounter = 0;  // incremented per frame released for display; the layer path copies once per new value
+    float color[kColorParamCount] = {};  // P2.2, see kColorParamCount
+    uint64_t colorGeneration = 0;        // incremented when color changes (forces a re-copy of a paused frame)
 };
 
 // Thread-safe quad registry: Kotlin (any thread) updates it, the render thread snapshots it once per frame.
@@ -83,7 +93,9 @@ public:
     // A/B comparison); the P2.0 copy pass uses highp so UVs near 1.0 do not snap to fp16 steps at 4K.
     // multiview: build the GL_OVR_multiview2 variant (P2.1, projection layer into a 2-layer array image; draw with
     // DrawMultiview only). Needs the extension (the caller checks it).
-    bool Init(bool linearOutput, bool highPrecision = false, bool multiview = false);
+    // yuvTarget: also build the GL_EXT_YUV_target variant (the caller checks the extension); used for textures whose
+    // colour asks for it (P2.2), else the implicit-conversion shader.
+    bool Init(bool linearOutput, bool highPrecision = false, bool multiview = false, bool yuvTarget = false);
     void Destroy();
     bool ready() const { return vao_ != 0 && checker_.program != 0; }
     // Draws one quad. externalTexture may be null for non-texture content (an external quad without a frame yet is
@@ -92,10 +104,14 @@ public:
     // Multiview variant: draws the quad into both views of the bound multiview framebuffer in one call.
     void DrawMultiview(const Mat4 viewProjection[2], const QuadDesc& quad, const ExternalTexture* externalTexture);
     bool multiview() const { return multiview_; }
+    bool yuvTargetReady() const { return externalYuv_.program != 0; }
     // Copy pass: fills the whole current viewport with the quad's content (pose and size ignored). srcUvRect
     // (u0, v0, uScale, vScale, in content UV space before the SurfaceTexture transform) selects the source region:
     // {0, 0, 1, 1} = whole frame; stereo layouts (Phase 3) copy one region per eye.
     void DrawFullscreen(const QuadDesc& quad, const ExternalTexture* externalTexture, const float srcUvRect[4]);
+    // P2.2 YUV diagnostic: fills the viewport with the raw sample (implicit R'G'B', or the Y'CbCr codes through
+    // GL_EXT_YUV_target), no colour processing. Single-view renderers only.
+    void DrawRaw(const ExternalTexture& externalTexture, bool yuvTarget);
 
 private:
     struct Program {
@@ -106,6 +122,12 @@ private:
         GLint linearOut = -1;
         GLint sampler = -1;
         GLint srcRect = -1;
+        GLint raw = -1;
+        GLint colorMode = -1;
+        GLint tone0 = -1;
+        GLint tone1 = -1;
+        GLint yuvOffset = -1;
+        GLint yuvMatrix = -1;
     };
     bool Build(Program& p, const char* fragmentSource);
     // mvp: mvpCount column-major 4x4 matrices (1, or 2 for multiview).
@@ -119,6 +141,7 @@ private:
     GLuint vbo_ = 0;
     Program checker_;
     Program external_;
+    Program externalYuv_;  // GL_EXT_YUV_target variant (P2.2), 0 when unavailable
     Program solid_;
 };
 

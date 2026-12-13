@@ -69,3 +69,11 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation(kotlin("test"))
 }
+
+// ColorGlslParityTest reads the shader include and quad_renderer.h from disk; declare them as inputs so a change to
+// either re-runs the unit tests instead of leaving them UP-TO-DATE.
+tasks.withType<Test>().configureEach {
+    inputs.files("src/main/cpp/color_glsl.inc", "src/main/cpp/quad_renderer.h")
+        .withPropertyName("glslSources")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+}

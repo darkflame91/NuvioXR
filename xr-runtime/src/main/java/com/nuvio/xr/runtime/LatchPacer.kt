@@ -1,0 +1,108 @@
+package com.nuvio.xr.runtime
+
+import kotlin.math.abs
+
+/**
+ * Latch decisions of one [XrExternalTexture] (P2.2), pure so the rules are JVM-tested.
+ *
+ * A SurfaceTexture shows a buffer as soon as `updateTexImage` acquires it, whatever its timestamp. For video the
+ * timestamp is the player's release time T (ExoPlayer: the time the frame should be on screen, in sync with audio), so:
+ *
+ * - [Pacing.IMMEDIATE] (panels, any producer without meaningful timestamps; the P0.6 behaviour): every display frame
+ *   acquires all queued buffers and shows the newest.
+ * - [Pacing.VIDEO] (default for video): at most one buffer per display frame, in queue order, shown on the display
+ *   frame whose predicted display time D is nearest T: a buffer acquired with T > D + period/2 is **held** (the layer
+ *   keeps showing the previous frame; no new buffer is acquired meanwhile, they stay queued) and released for display
+ *   on the first frame with T <= D + period/2, or after [MAX_HOLD_NS]. Timestamps 0 or more than 1 s from D are not
+ *   on the display clock: shown at once. If more than [MAX_BACKLOG] buffers are queued the oldest are skipped to catch
+ *   up (counted).
+ *
+ * In both modes a buffer whose timestamp equals the previous one is a duplicate latch (the producer signalled a frame
+ * that `updateTexImage` did not deliver, or the same buffer twice): not shown again, so no extra copy pass.
+ */
+class LatchPacer(@Volatile var pacing: Pacing = Pacing.IMMEDIATE) {
+
+    enum class Pacing {
+        IMMEDIATE, VIDEO;
+
+        companion object {
+            /** Debug extra `latch`: `immediate` / `video` (also `paced`). */
+            fun parse(value: String?): Pacing? = when (value?.trim()?.lowercase()) {
+                "immediate", "now", "off" -> IMMEDIATE
+                "video", "paced", "on" -> VIDEO
+                else -> null
+            }
+        }
+    }
+
+    /** A latched buffer waiting for its display time. */
+    data class Held(val timestampNs: Long, val latchNs: Long, val framesConsumed: Int)
+
+    enum class Decision { SHOW, HOLD, DUPLICATE }
+
+    var held: Held? = null
+        private set
+    private var lastTimestampNs = Long.MIN_VALUE
+
+    // Counters (render thread writes, any thread reads).
+    @Volatile var duplicates = 0L
+        private set
+    @Volatile var skipped = 0L
+        private set
+    @Volatile var holds = 0L
+        private set
+    @Volatile var maxHoldNs = 0L
+        private set
+
+    /** Buffers to acquire now given [pending] queued ones (0 while a frame is held). */
+    fun buffersToAcquire(pending: Int): Int {
+        if (pending <= 0 || held != null) return 0
+        if (pacing == Pacing.IMMEDIATE) return pending
+        val n = if (pending > MAX_BACKLOG) pending - MAX_BACKLOG + 1 else 1
+        skipped += n - 1
+        return n
+    }
+
+    /** After acquiring [framesConsumed] buffers, the newest with [timestampNs]. */
+    fun onAcquired(timestampNs: Long, framesConsumed: Int, displayNs: Long, periodNs: Long, nowNs: Long): Decision {
+        if (timestampNs != 0L && timestampNs == lastTimestampNs) {
+            duplicates++
+            return Decision.DUPLICATE
+        }
+        lastTimestampNs = timestampNs
+        if (pacing == Pacing.IMMEDIATE) {
+            if (framesConsumed > 1) skipped += framesConsumed - 1
+            return Decision.SHOW
+        }
+        if (isDue(timestampNs, displayNs, periodNs)) return Decision.SHOW
+        held = Held(timestampNs, nowNs, framesConsumed)
+        holds++
+        return Decision.HOLD
+    }
+
+    /** At the start of a display frame: the held frame if it is due now (it is then no longer held), else null. */
+    fun takeDueHeld(displayNs: Long, periodNs: Long, nowNs: Long): Held? {
+        val h = held ?: return null
+        if (!isDue(h.timestampNs, displayNs, periodNs) && nowNs - h.latchNs < MAX_HOLD_NS) return null
+        held = null
+        if (nowNs - h.latchNs > maxHoldNs) maxHoldNs = nowNs - h.latchNs
+        return h
+    }
+
+    /** Session paused / texture reset: forget the held frame (the next acquire shows at once if due). */
+    fun reset() {
+        held = null
+    }
+
+    private fun isDue(timestampNs: Long, displayNs: Long, periodNs: Long): Boolean =
+        timestampNs == 0L || abs(timestampNs - displayNs) > OFF_CLOCK_NS || timestampNs <= displayNs + periodNs / 2
+
+    companion object {
+        /** A held frame is shown after this long even if its timestamp is still ahead (producer clock drift). */
+        const val MAX_HOLD_NS = 100_000_000L
+        /** Queued buffers beyond this are skipped (video mode) so the display catches up. */
+        const val MAX_BACKLOG = 3
+        /** Timestamps further than this from the display time are not on the display clock. */
+        const val OFF_CLOCK_NS = 1_000_000_000L
+    }
+}

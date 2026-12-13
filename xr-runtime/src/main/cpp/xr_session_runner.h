@@ -117,6 +117,11 @@ struct RenderInfo {
     int32_t foveationLevel = 0;  // applied level (XrFoveationLevelFB)
     int32_t foveationResult = 0; // XrResult of the last apply (0 = success or never applied)
     int32_t recoveries = 0;      // session recreations so far
+    // P2.2 XR_FB_color_space (XrColorSpaceFB values; -1 = unknown / not set): the HMD's native colour space, the
+    // source colour space set with xrSetColorSpaceFB (-1 = runtime default) and that call's XrResult.
+    int32_t colorSpaceNative = -1;
+    int32_t colorSpaceSet = -1;
+    int32_t colorSpaceResult = 0;
 };
 
 class XrSessionRunner {
@@ -144,6 +149,14 @@ public:
     void CreateExternalTexture(int32_t id);
     // Render thread only (from OnFrame / OnExternalTextureCreated): new frame latched into texture id.
     void SetExternalTextureFrame(int32_t id, const float transform[16], int64_t timestampNs);
+    // P2.2, render thread only (from OnFrame): colour parameters of texture id (ExternalTexture::color); a change
+    // bumps its colorGeneration so a paused frame is re-copied with the new settings.
+    void SetExternalTextureColor(int32_t id, const float color[kColorParamCount]);
+    // P2.2 YUV diagnostic samples (QuadLayers::YuvSamples). Any thread.
+    std::vector<float> YuvSamples(int32_t textureId) const { return layers_.YuvSamples(textureId); }
+    // P2.2: source colour space for xrSetColorSpaceFB (XrColorSpaceFB value; -1 = runtime default, the default).
+    // Any thread; applied now if the session exists and after every session creation.
+    void SetColorSpace(int32_t colorSpace);
     // Render thread only (from OnFrame, after the Kotlin side released its SurfaceTexture): frees the GL texture.
     void DeleteExternalTexture(int32_t id);
     void RequestRefreshRate(float hz);
@@ -160,7 +173,8 @@ public:
     // Bit 0: refresh rate ext, 1: passthrough ext, 2: convert timespec, 3: controller input ready,
     // 4: XR_FB_composition_layer_settings, 5: compositor-layer path ready, 6: multiview supported (GL_OVR_multiview2
     // + shaders), 7: XR_FB_foveation ready, 8: XR_META_foveation_eye_tracked offered (not used), 9: render thread
-    // registered (XR_KHR_android_thread_settings), 10: XR_EXT_user_presence supported.
+    // registered (XR_KHR_android_thread_settings), 10: XR_EXT_user_presence supported, 11 (P2.2): GL_EXT_YUV_target
+    // copy shader ready, 12: XR_FB_color_space (xrSetColorSpaceFB) ready.
     int32_t Features() const { return features_.load(); }
     // Takes effect on the next frame; switching to kProjection frees the layer swapchains.
     void SetRenderPath(RenderPath path) { renderPath_ = static_cast<int32_t>(path); }
@@ -273,6 +287,11 @@ private:
     bool hasThreadSettingsExt_ = false;
     bool hasUserPresenceExt_ = false;
     bool userPresenceSupported_ = false;
+    // P2.2 colour space.
+    bool hasColorSpaceExt_ = false;
+    PFN_xrSetColorSpaceFB setColorSpace_ = nullptr;
+    std::atomic<int32_t> colorSpaceRequested_{-1};
+    void ApplyColorSpace();
     // P2.0 compositor layers.
     QuadLayers layers_;
     std::atomic<int32_t> renderPath_{static_cast<int32_t>(RenderPath::kCompositorLayers)};

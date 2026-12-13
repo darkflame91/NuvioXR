@@ -3,6 +3,10 @@ package com.nuvio.xr.runtime
 import android.app.Activity
 import android.os.Handler
 import android.os.Looper
+import com.nuvio.xr.runtime.color.ColorMath
+import com.nuvio.xr.runtime.color.XrColorSpace
+import com.nuvio.xr.runtime.color.XrToneMapping
+import com.nuvio.xr.runtime.color.YuvConversionCheck
 import com.nuvio.xr.runtime.diag.FrameSampleData
 import com.nuvio.xr.runtime.diag.FrameStatsAggregator
 import com.nuvio.xr.runtime.input.ControllerFrame
@@ -101,6 +105,12 @@ class XrImmersiveSession(private val listener: Listener) {
         val foveationResult: Int,
         /** Session recreations after LOSS_PENDING / XR_ERROR_SESSION_LOST. */
         val recoveries: Int,
+        /** P2.2 XR_FB_color_space: the HMD's native colour space (null = unknown / no extension). */
+        val colorSpaceNative: XrColorSpace? = null,
+        /** Source colour space set with xrSetColorSpaceFB (null = runtime default, nothing set). */
+        val colorSpaceSet: XrColorSpace? = null,
+        /** XrResult of that call (0 = success or never called). */
+        val colorSpaceResult: Int = 0,
     ) {
         fun toMap(): Map<String, Any?> = linkedMapOf(
             "multiview" to multiview,
@@ -109,6 +119,9 @@ class XrImmersiveSession(private val listener: Listener) {
             "foveationLevel" to foveationLevel.name,
             "foveationResult" to foveationResult,
             "recoveries" to recoveries,
+            "colorSpaceNative" to colorSpaceNative?.name,
+            "colorSpaceSet" to (colorSpaceSet?.name ?: "runtime default"),
+            "colorSpaceResult" to colorSpaceResult,
         )
 
         companion object {
@@ -123,6 +136,9 @@ class XrImmersiveSession(private val listener: Listener) {
                     foveationLevel = FoveationLevel.fromNative(values[4]),
                     foveationResult = values[5],
                     recoveries = values[6],
+                    colorSpaceNative = values.getOrNull(7)?.takeIf { it >= 0 }?.let(XrColorSpace::fromNative),
+                    colorSpaceSet = values.getOrNull(8)?.takeIf { it >= 0 }?.let(XrColorSpace::fromNative),
+                    colorSpaceResult = values.getOrNull(9) ?: 0,
                 )
             }
         }
@@ -169,6 +185,27 @@ class XrImmersiveSession(private val listener: Listener) {
         set(value) {
             field = value
             withHandle { XrNative.nativeSetEdgeAa(it, value) }
+        }
+
+    /**
+     * P2.2 HDR -> SDR settings for every external texture whose colour is PQ / HLG (SDR textures are unaffected).
+     * Any thread; next render frame (paused frames are re-copied).
+     */
+    @Volatile var toneMapping: XrToneMapping = XrToneMapping.DEFAULT
+        set(value) {
+            field = value
+            textures.values.forEach { it.colorDirty = true }
+        }
+
+    /**
+     * P2.2 source colour space declared with XR_FB_color_space ([XrColorSpace.DEFAULT]: no call, the runtime's
+     * default). Any thread; re-applied after session recreation. Going back to DEFAULT keeps the last explicit value
+     * until the session ends. [renderInfo] reports the HMD's native space and the result.
+     */
+    @Volatile var colorSpace: XrColorSpace = XrColorSpace.DEFAULT
+        set(value) {
+            field = value
+            withHandle { XrNative.nativeSetColorSpace(it, value.nativeValue) }
         }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -232,6 +269,7 @@ class XrImmersiveSession(private val listener: Listener) {
         synchronized(lock) { handle = newHandle }
         XrNative.nativeSetRenderPath(newHandle, renderPath.nativeValue)
         XrNative.nativeSetEdgeAa(newHandle, edgeAa)
+        if (colorSpace != XrColorSpace.DEFAULT) XrNative.nativeSetColorSpace(newHandle, colorSpace.nativeValue)
         XrNative.nativeSetMultiview(newHandle, multiviewEnabled)
         sendFoveation(newHandle)
         if (environment == XrEnvironment.PASSTHROUGH) XrNative.nativeSetPassthrough(newHandle, true)
@@ -360,6 +398,16 @@ class XrImmersiveSession(private val listener: Listener) {
         XrNative.nativeSetFoveation(handle, level.nativeValue, config.dynamic, config.verticalOffsetDeg)
     }
 
+    /**
+     * P2.2 diagnostic: which Y'CbCr conversion the driver's implicit OES sampling applies to [texture]'s frames
+     * (sampled at its 30th / 90th / 240th frame on the layer path), or null before the first sample.
+     */
+    fun yuvConversionCheck(texture: XrExternalTexture): YuvConversionCheck.Result? {
+        val raw = synchronized(lock) { if (handle != 0L) XrNative.nativeGetYuvSamples(handle, texture.id) else null }
+        if (raw == null || raw.isEmpty()) return null
+        return YuvConversionCheck.classify(raw, texture.effectiveColor)
+    }
+
     /** Eye-buffer configuration (multiview, size, foveation, recoveries); null before setup or after [close]. */
     fun renderInfo(): RenderInfo? {
         val raw = synchronized(lock) { if (handle != 0L) XrNative.nativeGetRenderInfo(handle) else null }
@@ -373,7 +421,7 @@ class XrImmersiveSession(private val listener: Listener) {
      * Native feature bits: 1 refresh rate ext, 2 passthrough ext, 4 timespec conversion, 8 controller input,
      * [FEATURE_LAYER_SETTINGS] XR_FB_composition_layer_settings, [FEATURE_COMPOSITOR_LAYERS] layer path ready, and
      * P2.1 [FEATURE_MULTIVIEW], [FEATURE_FOVEATION], [FEATURE_EYE_TRACKED_FOVEATION_OFFERED],
-     * [FEATURE_RENDER_THREAD_REGISTERED], [FEATURE_USER_PRESENCE].
+     * [FEATURE_RENDER_THREAD_REGISTERED], [FEATURE_USER_PRESENCE], P2.2 [FEATURE_YUV_TARGET], [FEATURE_COLOR_SPACE].
      */
     val features: Int get() = synchronized(lock) { if (handle != 0L) XrNative.nativeGetFeatures(handle) else 0 }
 
@@ -450,9 +498,18 @@ class XrImmersiveSession(private val listener: Listener) {
     private fun onNativeFrame(index: Long, displayNs: Long, periodNs: Long, flags: Int, input: FloatArray) {
         if (texturesToDelete.isNotEmpty()) deleteReleasedTextures()
         val latches = if (textures.isEmpty()) emptyList() else textures.values.mapNotNull { texture ->
-            texture.latch(displayNs) { transform, timestamp ->
+            texture.latch(displayNs, periodNs) { transform, timestamp ->
                 withHandle { XrNative.nativeSetExternalTextureFrame(it, texture.id, transform, timestamp) }
             }
+        }
+        // P2.2: colour uniforms of textures whose description or the tone-mapping settings changed (before drawing).
+        for (texture in textures.values) {
+            if (!texture.colorDirty) continue
+            texture.colorDirty = false
+            val color = texture.effectiveColor
+            withHandle { XrNative.nativeSetExternalTextureColor(it, texture.id, ColorMath.uniforms(color, toneMapping, texture.isVideoSource)) }
+            XrLog.i(COMPONENT, "texture colour", "id" to texture.id, "color" to color.describe(),
+                "toneMapping" to toneMapping.describe())
         }
         val frameListener = frameListener ?: return
         val frame = XrFrame(
@@ -581,6 +638,12 @@ class XrImmersiveSession(private val listener: Listener) {
 
         /** [features] bit: XR_EXT_user_presence reports headset on/off. */
         const val FEATURE_USER_PRESENCE = 1024
+
+        /** P2.2: GL_EXT_YUV_target copy shader built (HDR frames converted with their own matrix and range). */
+        const val FEATURE_YUV_TARGET = 2048
+
+        /** P2.2: XR_FB_color_space ready ([colorSpace] can be set). */
+        const val FEATURE_COLOR_SPACE = 4096
 
         /** Names of [resourceCounts], in native order (resource_counters.h). */
         val RESOURCE_NAMES = listOf(

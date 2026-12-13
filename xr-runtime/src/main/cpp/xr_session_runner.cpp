@@ -225,8 +225,10 @@ void XrSessionRunner::ThreadMain() {
         layerConfig.maxWidth = maxSwapchainWidth_;
         layerConfig.maxHeight = maxSwapchainHeight_;
         layerConfig.layerSettingsExt = hasLayerSettingsExt_;
+        layerConfig.yuvTarget = HasGlExtension("GL_EXT_YUV_target");
         if (layers_.Init(layerConfig)) {
             features_ |= 32;
+            if (layers_.yuvTargetReady()) features_ |= 2048;
         } else {
             XR_LOGW("compositor-layer path unavailable; quads are drawn into the projection layer");
         }
@@ -333,6 +335,8 @@ bool XrSessionRunner::CreateInstance() {
     hasEyeTrackedFoveationExt_ = HasExtension(extensions, XR_META_FOVEATION_EYE_TRACKED_EXTENSION_NAME);
     hasThreadSettingsExt_ = HasExtension(extensions, XR_KHR_ANDROID_THREAD_SETTINGS_EXTENSION_NAME);
     hasUserPresenceExt_ = HasExtension(extensions, XR_EXT_USER_PRESENCE_EXTENSION_NAME);
+    // P2.2: the HMD's native colour space (diagnostics) and an optional explicit source colour space (A/B switch).
+    hasColorSpaceExt_ = HasExtension(extensions, XR_FB_COLOR_SPACE_EXTENSION_NAME);
     std::vector<const char*> enabledExtensions = {XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME,
                                                   XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME};
     if (hasRefreshRateExt_) enabledExtensions.push_back(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
@@ -346,12 +350,13 @@ bool XrSessionRunner::CreateInstance() {
     }
     if (hasThreadSettingsExt_) enabledExtensions.push_back(XR_KHR_ANDROID_THREAD_SETTINGS_EXTENSION_NAME);
     if (hasUserPresenceExt_) enabledExtensions.push_back(XR_EXT_USER_PRESENCE_EXTENSION_NAME);
+    if (hasColorSpaceExt_) enabledExtensions.push_back(XR_FB_COLOR_SPACE_EXTENSION_NAME);
     if (hasEyeTrackedFoveationExt_) features_ |= 256;  // detected only (needs the eye-tracking permission)
     XR_LOGI("optional extensions: display_refresh_rate=%d passthrough=%d convert_timespec=%d "
             "composition_layer_settings=%d foveation=%d eye_tracked_foveation=%d (not enabled) thread_settings=%d "
-            "user_presence=%d",
+            "user_presence=%d color_space=%d",
             hasRefreshRateExt_, hasPassthroughExt_, hasTimespecExt_, hasLayerSettingsExt_, hasFoveationExt_,
-            hasEyeTrackedFoveationExt_, hasThreadSettingsExt_, hasUserPresenceExt_);
+            hasEyeTrackedFoveationExt_, hasThreadSettingsExt_, hasUserPresenceExt_, hasColorSpaceExt_);
     XrInstanceCreateInfoAndroidKHR androidInfo{XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
     androidInfo.applicationVM = vm_;
     androidInfo.applicationActivity = activity_;
@@ -424,8 +429,22 @@ bool XrSessionRunner::GetSystem() {
 
     XrSystemProperties props{XR_TYPE_SYSTEM_PROPERTIES};
     XrSystemUserPresencePropertiesEXT presence{XR_TYPE_SYSTEM_USER_PRESENCE_PROPERTIES_EXT};
-    if (hasUserPresenceExt_) props.next = &presence;
+    XrSystemColorSpacePropertiesFB colorSpace{XR_TYPE_SYSTEM_COLOR_SPACE_PROPERTIES_FB};
+    colorSpace.colorSpace = XR_COLOR_SPACE_MAX_ENUM_FB;
+    if (hasColorSpaceExt_) {
+        colorSpace.next = props.next;
+        props.next = &colorSpace;
+    }
+    if (hasUserPresenceExt_) {
+        presence.next = props.next;
+        props.next = &presence;
+    }
     XR_CHECK(xrGetSystemProperties(instance_, systemId_, &props));
+    if (hasColorSpaceExt_ && colorSpace.colorSpace != XR_COLOR_SPACE_MAX_ENUM_FB) {
+        std::lock_guard<std::mutex> lock(infoMutex_);
+        info_.colorSpaceNative = static_cast<int32_t>(colorSpace.colorSpace);
+        XR_LOGI("HMD native colour space %d (XrColorSpaceFB)", info_.colorSpaceNative);
+    }
     XR_LOGI("HMD system \"%s\" (vendor 0x%x), max swapchain %ux%u, orientation/position tracking %d/%d",
             props.systemName, props.vendorId, props.graphicsProperties.maxSwapchainImageWidth,
             props.graphicsProperties.maxSwapchainImageHeight, props.trackingProperties.orientationTracking,
@@ -540,8 +559,42 @@ bool XrSessionRunner::CreateSession() {
                 ResultName(r));
         if (XR_SUCCEEDED(r)) features |= 512;
     }
+    if (hasColorSpaceExt_ &&
+        XR_SUCCEEDED(xrGetInstanceProcAddr(instance_, "xrSetColorSpaceFB",
+                                           reinterpret_cast<PFN_xrVoidFunction*>(&setColorSpace_))) &&
+        setColorSpace_ != nullptr) {
+        features |= 4096;
+        ApplyColorSpace();
+    } else {
+        setColorSpace_ = nullptr;
+    }
     features_ |= features;
     return true;
+}
+
+void XrSessionRunner::SetColorSpace(int32_t colorSpace) {
+    colorSpaceRequested_ = colorSpace;
+    Post([this]() { ApplyColorSpace(); });
+}
+
+void XrSessionRunner::ApplyColorSpace() {
+    const int32_t requested = colorSpaceRequested_.load();
+    // -1 = keep the runtime's default (nothing is called; a value set earlier in this session stays until the next
+    // session). Applied after every session creation.
+    if (requested < 0 || setColorSpace_ == nullptr || session_ == XR_NULL_HANDLE) return;
+    const XrResult r = setColorSpace_(session_, static_cast<XrColorSpaceFB>(requested));
+    XR_LOGI("xrSetColorSpaceFB(%d): %s", requested, ResultName(r));
+    std::lock_guard<std::mutex> lock(infoMutex_);
+    info_.colorSpaceSet = XR_SUCCEEDED(r) ? requested : -1;
+    info_.colorSpaceResult = static_cast<int32_t>(r);
+}
+
+void XrSessionRunner::SetExternalTextureColor(int32_t id, const float color[kColorParamCount]) {
+    auto it = textures_.find(id);
+    if (it == textures_.end()) return;
+    if (std::memcmp(it->second.color, color, sizeof(it->second.color)) == 0) return;
+    std::memcpy(it->second.color, color, sizeof(it->second.color));
+    it->second.colorGeneration++;
 }
 
 bool XrSessionRunner::SelectSwapchainFormat() {
