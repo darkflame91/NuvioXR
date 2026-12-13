@@ -355,3 +355,84 @@ class XrHoverFocusKeyAnchorTest {
         assertTrue(p.isKeyAnchored())
     }
 }
+
+/** P1.4d: stick / wheel scrolling and hover focus. */
+class XrHoverScrollTest {
+
+    private fun policy() = XrHoverFocusPolicy(slopPx = 10f, intentPx = 50f, dwellMs = 150L)
+
+    private fun XrHoverFocusPolicy.hover(x: Float, y: Float, t: Long, target: String?) =
+        onHover(x, y, t, anchorContentMoved = false, resolve = { target })
+
+    @Test
+    fun `a still, jittering pointer never hover-focuses while or after the list scrolls under it`() {
+        val p = policy()
+        assertNull(p.hover(100f, 100f, 0L, "a")) // dwell running on a
+        p.onScroll(100f, 100f)
+        assertNull(p.dwellDeadlineMs) // the scroll cancels the running dwell
+        var t = 0L
+        // Scroll events every ~11 ms with hover jitter in between; the item under the pointer keeps changing.
+        for (i in 1..60) {
+            t += 11L
+            p.onScroll(100f + (i % 3) * 4f, 100f)
+            assertNull(p.hover(100f + (i % 5) * 9f, 100f, t, "item$i"), "jitter $i focused while scrolling")
+        }
+        // After the scroll: resting and jittering (under the intent distance) still does nothing.
+        for (i in 1..20) {
+            assertNull(p.hover(100f + (i % 5) * 9f, 100f, t + i * 100L, "z"), "jitter $i focused after scrolling")
+        }
+    }
+
+    @Test
+    fun `moving the intent distance from the last scroll position re-arms hover`() {
+        val p = policy()
+        p.hover(100f, 100f, 0L, null)
+        p.onScroll(100f, 100f)
+        p.onScroll(108f, 100f) // pointer drifted during the scroll: the last scroll event is the anchor
+        assertNull(p.hover(157f, 100f, 1_000L, "b")) // 49 px from the last scroll position
+        assertNull(p.hover(158f, 100f, 1_100L, "b")) // 50 px: released, dwell starts
+        assertEquals("b", p.hover(158f, 100f, 1_250L, "b"))
+    }
+
+    @Test
+    fun `a scroll anchors at its own position even if the pointer position was unknown`() {
+        val p = policy()
+        p.onExit()
+        p.onScroll(300f, 300f)
+        assertTrue(p.pointerKnown)
+        assertNull(p.hover(310f, 300f, 0L, "a"))
+        assertNull(p.hover(310f, 300f, 300L, "a"))
+        assertNull(p.hover(360f, 300f, 400L, "b"))
+        assertEquals("b", p.hover(360f, 300f, 550L, "b"))
+    }
+
+    @Test
+    fun `a scroll replaces a pointer-focus anchor with the stricter one`() {
+        val p = policy()
+        p.onPointerFocus(100f, 100f) // hover focused something: the slop would be enough next time
+        p.onScroll(100f, 100f)
+        assertNull(p.hover(115f, 100f, 0L, "b")) // past the slop, under the intent distance
+        assertNull(p.hover(115f, 100f, 300L, "b"))
+    }
+
+    @Test
+    fun `a scroll disarms focus-select and never arms it`() {
+        val p = policy()
+        p.hover(100f, 100f, 0L, null)
+        p.onKey(selectsFocus = true) // real D-pad navigation (P1.4c)
+        assertTrue(p.tapSelectsFocus(100f, 100f))
+        p.onScroll(100f, 100f)
+        assertTrue(p.isKeyAnchored()) // hover still suppressed
+        assertFalse(p.tapSelectsFocus(100f, 100f)) // the next tap aims with the pointer
+        p.onKey(selectsFocus = null) // a select key after the scroll does not re-arm it
+        assertFalse(p.tapSelectsFocus(100f, 100f))
+    }
+
+    @Test
+    fun `a D-pad key after a scroll arms focus-select again`() {
+        val p = policy()
+        p.onScroll(100f, 100f)
+        p.onKey(selectsFocus = true)
+        assertTrue(p.tapSelectsFocus(100f, 100f))
+    }
+}

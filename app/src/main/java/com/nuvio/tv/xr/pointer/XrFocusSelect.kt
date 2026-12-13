@@ -10,9 +10,15 @@ import android.view.KeyEvent
  * Problem (device report 2026-12-13 session 2, issue H3): after moving focus with the stick, the trigger
  * (and X, which arrives as a pointer click too) clicked whatever the laser pointed at, so stick navigation
  * could never be followed by a select. Rule: while a key anchor armed by focus navigation is active
- * ([XrHoverFocusPolicy.tapSelectsFocus]: the pointer has not moved 48 dp since the last D-pad / stick press),
+ * ([XrHoverFocusPolicy.tapSelectsFocus]: the pointer has not moved 48 dp since the last D-pad press),
  * a tap or a long press acts on the focused node as a DPAD_CENTER press would, instead of on the node
  * under the pointer.
+ *
+ * Since P1.4d (user decision 2026-12-13) the Quest sticks scroll in the 2D window and no longer produce
+ * D-pad keys, so with Quest controllers alone this never arms there (selection is by pointer only). It still
+ * arms for real D-pad / arrow keys (Bluetooth gamepad or keyboard, other headsets' runtimes, the emulator),
+ * where the highlighted focus is what the user steers, and for the immersive stick → D-pad mapping (P2.5).
+ * A stick/wheel scroll disarms it ([XrHoverFocusPolicy.onScroll]).
  */
 object XrFocusSelect {
 

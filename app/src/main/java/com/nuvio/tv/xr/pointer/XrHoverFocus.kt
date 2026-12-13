@@ -20,9 +20,10 @@ import kotlin.math.abs
  *    stayed put (`anchorContentMoved` false). Once the content moved (the newly focused item scrolled, a
  *    screen changed), it needs [intentPx] instead, so a still-but-jittering pointer can't chase the scroll.
  *    The "content moved" flag is sticky until the next anchor.
- * 2. **Keys win.** After any key input (D-pad, stick-derived D-pad, back, …) hover focus is suppressed until
- *    the pointer is [intentPx] away from where it was at the key; if the pointer position was unknown, the
- *    first hover after the key becomes the anchor.
+ * 2. **Keys and scrolls win.** After any key input (D-pad, back, …) hover focus is suppressed until the
+ *    pointer is [intentPx] away from where it was at the key; if the pointer position was unknown, the first
+ *    hover after the key becomes the anchor. A stick/wheel scroll ([onScroll], P1.4d) anchors the same way at
+ *    the scroll event's position.
  * 3. **Dwell.** The pointer has to stay over the same target for [dwellMs] (hover events or the adapter's
  *    timer, see [dwellDeadlineMs]) before focus moves, so brushing past items or jitter on a border does
  *    nothing.
@@ -121,7 +122,7 @@ class XrHoverFocusPolicy(
     fun onGestureStart() = clearCandidate()
 
     /**
-     * Any key input (real or stick-derived): hover must not take focus back until the pointer clearly moves.
+     * Any key input: hover must not take focus back until the pointer clearly moves.
      * [selectsFocus] (P1.4c, see [XrFocusSelect.keyArmsFocusSelect]): whether this key arms "a tap near the
      * anchor selects the focused node" ([tapSelectsFocus]); true for focus navigation, false for other keys,
      * null keeps what the active key anchor had (a select key leaves focus where it is).
@@ -136,6 +137,22 @@ class XrHoverFocusPolicy(
             anchorPending = true
         }
         keySelectsFocus = armed
+    }
+
+    /**
+     * P1.4d: a stick or wheel scroll event with the pointer at ([x], [y]) (scroll events carry the pointer
+     * position). The content under the pointer is moving, so hover must not focus there (a focus would
+     * bring-into-view and pull the list back): anchor like a key at ([x], [y]), so hover stays off until the
+     * pointer moves [intentPx] from where the last scroll event saw it. A scroll never arms tap-selects-focus
+     * and disarms it (the focused node may have scrolled away; the next tap aims with the pointer).
+     */
+    fun onScroll(x: Float, y: Float) {
+        pointerX = x
+        pointerY = y
+        pointerKnown = true
+        anchorPending = false
+        setAnchor(x, y, AnchorKind.KEY)
+        keySelectsFocus = false
     }
 
     /** The window lost window focus (a dialog opened): taps no longer select the focus; the anchor stays. */

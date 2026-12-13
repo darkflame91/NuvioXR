@@ -17,6 +17,16 @@ class XrControllerMappingTest {
     }
 
     @Test
+    fun `stick and mouse wheel are pointer scrolls, rotary and joystick are not`() {
+        assertTrue(XrControllerMapping.isPointerScroll(0x2)) // Quest stick, probe f
+        assertTrue(XrControllerMapping.isPointerScroll(InputDevice.SOURCE_MOUSE))
+        assertTrue(XrControllerMapping.isPointerScroll(InputDevice.SOURCE_TOUCHPAD or InputDevice.SOURCE_MOUSE))
+        assertFalse(XrControllerMapping.isPointerScroll(InputDevice.SOURCE_ROTARY_ENCODER))
+        assertFalse(XrControllerMapping.isPointerScroll(InputDevice.SOURCE_JOYSTICK))
+        assertFalse(XrControllerMapping.isPointerScroll(InputDevice.SOURCE_UNKNOWN))
+    }
+
+    @Test
     fun `touch moves notify the player only once a real drag started`() {
         val move = XrPointerAction.MOVE
         assertFalse(XrControllerMapping.shouldNotifyPlayerOnTouch(move, XrTapClassifier.Decision.HOLD))
@@ -34,6 +44,33 @@ class XrControllerMappingTest {
         assertEquals(KeyEvent.KEYCODE_BACK, XrControllerMapping.mapKey(KeyEvent.KEYCODE_BUTTON_Y))
         assertNull(XrControllerMapping.mapKey(KeyEvent.KEYCODE_BACK))
         assertNull(XrControllerMapping.mapKey(KeyEvent.KEYCODE_DPAD_UP))
+    }
+}
+
+class XrScrollActivityGateTest {
+
+    @Test
+    fun `first event passes, then at most one per interval`() {
+        val g = XrScrollActivityGate(intervalMs = 250L)
+        assertTrue(g.onScroll(1_000L))
+        for (t in 1_011L until 1_250L step 11L) assertFalse(g.onScroll(t), "t=$t")
+        assertTrue(g.onScroll(1_250L))
+        assertFalse(g.onScroll(1_261L))
+    }
+
+    @Test
+    fun `a new stick push after a pause passes at once`() {
+        val g = XrScrollActivityGate(intervalMs = 250L)
+        assertTrue(g.onScroll(0L))
+        assertTrue(g.onScroll(5_000L))
+    }
+
+    @Test
+    fun `a clock going backwards does not block it`() {
+        val g = XrScrollActivityGate(intervalMs = 250L)
+        assertTrue(g.onScroll(5_000L))
+        assertTrue(g.onScroll(100L))
+        assertFalse(g.onScroll(200L))
     }
 }
 

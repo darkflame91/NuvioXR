@@ -26,11 +26,20 @@ object XrControllerMapping {
 
     /**
      * Quest controllers in the 2D window deliver thumbsticks as `ACTION_SCROLL` from a "Virtual" device with
-     * source 0x2 (`SOURCE_CLASS_POINTER` only, tool UNKNOWN), AXIS_VSCROLL/AXIS_HSCROLL in about -0.25..0.25.
-     * A real mouse wheel has `SOURCE_MOUSE` (0x2002) and keeps scrolling natively.
+     * source 0x2 (`SOURCE_CLASS_POINTER` only, tool UNKNOWN), AXIS_VSCROLL/AXIS_HSCROLL in about -0.25..0.25,
+     * about every 11 ms while held, at the pointer position. A real mouse wheel has `SOURCE_MOUSE` (0x2002).
+     * Since P1.4d both scroll natively; this only labels logs.
      */
     fun isStickScroll(source: Int): Boolean =
         source and InputDevice.SOURCE_MOUSE != InputDevice.SOURCE_MOUSE
+
+    /**
+     * P1.4d: whether an `ACTION_SCROLL` with [source] is a pointer scroll (stick in the 2D window or a mouse
+     * wheel): it goes to Compose unchanged, so the scrollable under the pointer scrolls, and it anchors hover
+     * focus. Rotary encoders and joysticks (no pointer class) are left alone.
+     */
+    fun isPointerScroll(source: Int): Boolean =
+        source and InputDevice.SOURCE_CLASS_POINTER == InputDevice.SOURCE_CLASS_POINTER
 
     /**
      * Key remap. Y already arrives as KEYCODE_BACK. A, X and B were NOT delivered as key events in probe f
@@ -45,6 +54,26 @@ object XrControllerMapping {
 }
 
 /**
+ * P1.4d: rate limit for "the user is using the stick / wheel" notifications to the player controls (show them
+ * if hidden, else restart their hide timer). Scroll events arrive about every 11 ms while a stick is held; the
+ * first one after a pause always passes, then at most one per [intervalMs].
+ */
+class XrScrollActivityGate(private val intervalMs: Long = 250L) {
+    private var lastAt = Long.MIN_VALUE
+
+    /** True if this scroll event at [timeMs] should notify. */
+    fun onScroll(timeMs: Long): Boolean {
+        val last = lastAt
+        if (last != Long.MIN_VALUE && timeMs >= last && timeMs - last < intervalMs) return false
+        lastAt = timeMs
+        return true
+    }
+}
+
+/**
+ * Not used in the 2D window since P1.4d (sticks scroll natively there, user decision 2026-12-13); kept, with
+ * its tests, for the immersive stick → D-pad mapping (P2.5), where analog stick values need the same rules.
+ *
  * Turns the stream of stick SCROLL events into discrete D-pad presses: a press when the stick leaves the
  * dead zone, then, if still held, one more after [initialDelayMs] and every [repeatMs] after that. Driven
  * only by incoming events (no timers); [idleGapMs] without an event counts as release.

@@ -43,7 +43,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * NuvioXR tap layer (P1.2, P1.4a, P1.4c) end to end: real input injected through the window manager reaches the
+ * NuvioXR tap layer (P1.2, P1.4a, P1.4c, P1.4d) end to end: real input injected through the window manager reaches the
  * window callback [XrPointerInput.install] wraps, exactly like the Quest controller laser in the 2D
  * window. Runs in every flavor ([XrPointerInput.install] and [XrSeekBarPointer.modifier] are forced on).
  */
@@ -252,6 +252,36 @@ class XrTapLayerInstrumentedTest {
         assertEquals(listOf("cardA"), clicks)
     }
 
+    @Test
+    fun stickScroll_scrollsTheListUnderThePointer_withoutMovingFocus() {
+        val p = centerOf("row1")
+        hover(p)
+        waitForDwell()
+        composeRule.onNodeWithTag("row1").assertIsFocused()
+        // P1.4d: Quest stick = ACTION_SCROLL from source 0x2 at the pointer, AXIS_HSCROLL +0.25 = right (probe f).
+        repeat(40) {
+            stickScroll(p, horizontal = 0.25f)
+            Thread.sleep(11)
+        }
+        Thread.sleep(300) // let the smoothed wheel scroll finish
+        composeRule.waitForIdle()
+        val index = rowState.firstVisibleItemIndex
+        val offset = rowState.firstVisibleItemScrollOffset
+        assertTrue("row did not scroll: index=$index offset=$offset", index > 0 || offset > 0)
+        assertTrue("stick must not click: $clicks", clicks.isEmpty())
+        // Jitter around the resting pointer (under the 48 dp intent distance) must not hover-focus the item now
+        // under it, which would bring it into view and move the list.
+        val density = composeRule.activity.resources.displayMetrics.density
+        for (i in 1..6) {
+            hover(Offset(p.x + (if (i % 2 == 0) 12f else -12f) * density, p.y))
+            Thread.sleep(60)
+        }
+        waitForDwell()
+        assertEquals(index, rowState.firstVisibleItemIndex)
+        assertEquals(offset, rowState.firstVisibleItemScrollOffset)
+        composeRule.onNodeWithTag("row1").assertIsFocused()
+    }
+
     private fun moveFocusRightToCardB() {
         // The first D-pad key may only take the window out of touch mode (instrumentation starts in it).
         repeat(2) {
@@ -344,6 +374,24 @@ class XrTapLayerInstrumentedTest {
     private fun waitForDwell() {
         Thread.sleep(XrHoverFocusPolicy.DWELL_MS + 200L)
         composeRule.waitForIdle()
+    }
+
+    /** One Quest thumbstick event as probe f saw it: ACTION_SCROLL, source 0x2 (pointer class only), at [p]. */
+    private fun stickScroll(p: Offset, horizontal: Float = 0f, vertical: Float = 0f) {
+        val props = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_UNKNOWN }
+        val coords = MotionEvent.PointerCoords().apply {
+            x = p.x
+            y = p.y
+            setAxisValue(MotionEvent.AXIS_HSCROLL, horizontal)
+            setAxisValue(MotionEvent.AXIS_VSCROLL, vertical)
+        }
+        val t = SystemClock.uptimeMillis()
+        val event = MotionEvent.obtain(
+            t, t, MotionEvent.ACTION_SCROLL, 1, arrayOf(props), arrayOf(coords),
+            0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_CLASS_POINTER, 0,
+        )
+        instrumentation.sendPointerSync(event)
+        event.recycle()
     }
 
     private fun hover(p: Offset) {

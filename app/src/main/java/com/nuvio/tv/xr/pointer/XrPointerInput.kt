@@ -51,8 +51,11 @@ object XrPointerSemantics {
  * - lets drags through to the view tree, so lists scroll natively;
  * - moves focus to the clickable under a hovering pointer, under the rules of [XrHoverFocusPolicy]
  *   (intentional movement, key priority, dwell) and only to fully visible targets;
- * - right after stick/D-pad navigation (pointer not moved 48 dp since), turns a tap or long press into a
- *   DPAD_CENTER press or hold on the focused control instead ([XrFocusSelect], P1.4c).
+ * - passes stick / mouse-wheel SCROLL through to Compose, so the scrollable under the pointer scrolls, and
+ *   keeps hover focus off until the pointer moves 48 dp after it (P1.4d);
+ * - right after D-pad key navigation (pointer not moved 48 dp since), turns a tap or long press into a
+ *   DPAD_CENTER press or hold on the focused control instead ([XrFocusSelect], P1.4c). Quest controllers
+ *   send no D-pad keys in the 2D window, so there selection is by pointer only.
  *
  * No-op outside the xr flavor ([XrFeaturePolicy.isXr]); the pure rules live in XrPointerLogic.kt.
  */
@@ -185,7 +188,8 @@ private class XrTapLayer(
     private val isActivityWindow: Boolean,
     private val sendKey: (KeyEvent) -> Boolean,
 ) {
-    private val stickRepeater = XrStickRepeater()
+    /** P1.4d: rate limit for the player bridge's pointer activity from scroll events. */
+    private val scrollActivity = XrScrollActivityGate()
     private val longPressTimeoutMs = ViewConfiguration.getLongPressTimeout().toLong()
     private val touchSlopPx = ViewConfiguration.get(decorView.context).scaledTouchSlop.toFloat()
     private val classifier = XrTapClassifier(touchSlopPx, longPressTimeoutMs)
@@ -210,7 +214,7 @@ private class XrTapLayer(
     private var heldDown: MotionEvent? = null
     private val longPressCheck = Runnable { onLongPressTimeout() }
 
-    /** P1.4c: at this gesture's DOWN a focus-navigation key anchor was active nearby ([XrHoverFocusPolicy.tapSelectsFocus]). */
+    /** P1.4c: at this gesture's DOWN a D-pad navigation key anchor was active nearby ([XrHoverFocusPolicy.tapSelectsFocus]). */
     private var selectArmedAtDown = false
     /**
      * P1.4c: the focused node at an armed DOWN. Quest trigger presses are touchscreen events, which put the window
@@ -282,19 +286,19 @@ private class XrTapLayer(
         event: MotionEvent,
         deliver: (MotionEvent) -> Boolean,
     ): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_SCROLL && XrControllerMapping.isStickScroll(event.source)) {
-            // Controller thumbstick (probe f): becomes D-pad presses; a mouse wheel is left alone.
-            val dir = stickRepeater.onScroll(
-                event.getAxisValue(MotionEvent.AXIS_HSCROLL),
-                event.getAxisValue(MotionEvent.AXIS_VSCROLL),
-                event.eventTime,
-            )
-            if (dir != null) {
-                onKeyInput(selectsFocus = true)
-                leaveTouchMode()
-                sendKeyPress(dir.keyCode)
+        if (event.actionMasked == MotionEvent.ACTION_SCROLL && XrControllerMapping.isPointerScroll(event.source)) {
+            // P1.4d: controller thumbstick (probe f) or mouse wheel. Compose scrollables handle SCROLL at the
+            // pointer position natively (smoothed wheel scrolling), so deliver it unchanged; focus never moves.
+            // The content under the pointer is now moving: hover must not focus (and bring-into-view) there.
+            onScrollInput(event.x, event.y)
+            val handled = deliver(event)
+            if (isActivityWindow && scrollActivity.onScroll(event.eventTime)) {
+                // Player: stick = pointer activity (shows the controls, or keeps them up); a no-op elsewhere.
+                XrPlayerPointerBridge.onPointerActivity()
+                val kind = if (XrControllerMapping.isStickScroll(event.source)) "stick" else "wheel"
+                Log.d(XrPointerInput.TAG, "[pointer] $kind scroll handled=$handled")
             }
-            return true
+            return handled
         }
         when (event.actionMasked) {
             MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
@@ -314,7 +318,7 @@ private class XrTapLayer(
         if (selectArmedAtDown) {
             val focused = focusedSelectTarget()
             if (focused != null) {
-                // P1.4c: stick/D-pad navigation then trigger (or X) = select the focused node, like DPAD_CENTER.
+                // P1.4c: D-pad navigation then trigger (or X) = select the focused node, like DPAD_CENTER.
                 beginFocusedSelect(focused, "tap")
                 onKeyInput(selectsFocus = true)
                 sendKeyPress(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -363,7 +367,7 @@ private class XrTapLayer(
         if (selectArmedAtDown) {
             val focused = focusedSelectTarget()
             if (focused != null) {
-                // P1.4c: a held trigger after stick navigation = a held select key on the focused node, so
+                // P1.4c: a held trigger after D-pad navigation = a held select key on the focused node, so
                 // TV Material (repeat 1 = long click) and upstream key long-press handlers decide what it does.
                 // The key goes up when the gesture ends (dispatchTouchEvent → finishHeldSelect).
                 classifier.consume()
@@ -395,7 +399,18 @@ private class XrTapLayer(
     fun onWindowFocusLost() = hoverFocus.disarmFocusSelect()
 
     /**
-     * Key input in this window (real key or stick-derived D-pad): keys take priority over hover focus.
+     * P1.4d: a stick/wheel scroll event with the pointer at ([x], [y]): hover stays off until the pointer moves
+     * 48 dp ([XrHoverFocusPolicy.onScroll]); disarms focus-select.
+     */
+    private fun onScrollInput(x: Float, y: Float) {
+        hoverFocus.onScroll(x, y)
+        anchorNode = null
+        anchorBounds = null
+        cancelDwellCheck()
+    }
+
+    /**
+     * Key input in this window (real or synthetic key): keys take priority over hover focus.
      * [selectsFocus]: see [XrHoverFocusPolicy.onKey] / [XrFocusSelect.keyArmsFocusSelect].
      */
     fun onKeyInput(selectsFocus: Boolean?) {

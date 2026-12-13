@@ -11,9 +11,10 @@ import com.nuvio.tv.xr.XrFeaturePolicy
 /**
  * Connects the tap layer to the player controls (task P1.3, hook H20). While the player screen is composed
  * in xr it registers [Handler]; the tap layer of the activity window calls [onPointerActivity] for every
- * touch/hover, [onBackgroundTap] for a tap that hit nothing clickable and [onFocusedSelect] for a tap or long
- * press that selected the focused control after stick/D-pad navigation (P1.4c). Reuses the player's own
- * `OnToggleControls` event and `scheduleHideControls()`, so timing and animation are upstream's.
+ * touch/hover and for stick/wheel scrolling (P1.4d, at most every 250 ms), [onBackgroundTap] for a tap that
+ * hit nothing clickable and [onFocusedSelect] for a tap or long press that selected the focused control after
+ * D-pad navigation (P1.4c). Reuses the player's own `OnToggleControls` event and `scheduleHideControls()`,
+ * so timing and animation are upstream's.
  */
 object XrPlayerPointerBridge {
     interface Handler {
