@@ -3,6 +3,7 @@ package com.nuvio.xr.runtime.math
 import kotlin.math.atan
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class LayerMathTest {
 
@@ -46,6 +47,63 @@ class LayerMathTest {
     fun `size is never below one pixel`() {
         assertEquals(LayerMath.Size(1, 1), LayerMath.fitLayerSize(1, 1, 1f, 4096, 4096))
         assertEquals(LayerMath.Size(4096, 1), LayerMath.fitLayerSize(100_000, 1, 1f, 4096, 4096))
+    }
+
+    @Test
+    fun `border keeps the content size and enlarges the layer`() {
+        val b = LayerMath.fitBorderedLayer(1920, 1080, 16f / 9f, 4096, 4096, LayerMath.EDGE_BORDER_PX)
+        assertEquals(LayerMath.Size(1920, 1080), b.inner)
+        assertEquals(LayerMath.Size(1928, 1088), b.total)
+        assertEquals(4, b.border)
+        assertEquals(1928f / 1920f, b.scaleX)
+        assertEquals(1088f / 1080f, b.scaleY)
+        // The inner region spans exactly the scene quad: layer size * inner / total = scene size.
+        assertEquals(2.4f, 2.4f * b.scaleX * b.inner.width / b.total.width, 1e-5f)
+        assertEquals(1.35f, 1.35f * b.scaleY * b.inner.height / b.total.height, 1e-5f)
+        val uhd = LayerMath.fitBorderedLayer(3840, 2160, 16f / 9f, 4096, 4096, 4)
+        assertEquals(LayerMath.Size(3840, 2160), uhd.inner)
+        assertEquals(LayerMath.Size(3848, 2168), uhd.total)
+    }
+
+    @Test
+    fun `border fits inside the swapchain limits by shrinking the content`() {
+        // 8K 2:1 into a 4096 limit: content scaled to 4088 so that content + border fits.
+        val b = LayerMath.fitBorderedLayer(7680, 3840, 2f, 4096, 4096, 4)
+        assertEquals(LayerMath.Size(4088, 2044), b.inner)
+        assertEquals(LayerMath.Size(4096, 2052), b.total)
+        assertTrue(b.total.width <= 4096 && b.total.height <= 4096)
+    }
+
+    @Test
+    fun `no border when disabled or when the limits leave no room`() {
+        val off = LayerMath.fitBorderedLayer(1920, 1080, 1f, 4096, 4096, 0)
+        assertEquals(LayerMath.fitLayerSize(1920, 1080, 1f, 4096, 4096), off.total)
+        assertEquals(0, off.border)
+        assertEquals(1f, off.scaleX)
+        assertEquals(1f, off.scaleY)
+        assertEquals(0, LayerMath.fitBorderedLayer(1920, 1080, 1f, 8, 8, 4).border)
+        assertEquals(0, LayerMath.fitBorderedLayer(1920, 1080, 1f, 4096, 8, 4).border)
+        assertEquals(1, LayerMath.fitBorderedLayer(1920, 1080, 1f, 9, 9, 4).inner.width)
+        // Unknown content size: border added to the default width.
+        val unknown = LayerMath.fitBorderedLayer(0, 0, 16f / 9f, 4096, 4096, 4)
+        assertEquals(LayerMath.Size(1920, 1080), unknown.inner)
+        assertEquals(LayerMath.Size(1928, 1088), unknown.total)
+        // Negative border is treated as none.
+        assertEquals(0, LayerMath.fitBorderedLayer(100, 100, 1f, 0, 0, -3).border)
+    }
+
+    @Test
+    fun `border stays transparent through the coarsest mip that has a full texel in it`() {
+        assertEquals(0, LayerMath.transparentMipLevels(0))
+        assertEquals(1, LayerMath.transparentMipLevels(1))
+        assertEquals(2, LayerMath.transparentMipLevels(2))
+        assertEquals(3, LayerMath.transparentMipLevels(4))  // mips 0, 1, 2 (4:1 minification)
+        assertEquals(3, LayerMath.transparentMipLevels(7))
+        assertEquals(4, LayerMath.transparentMipLevels(8))
+        // The default covers the 3-6x video minification measured on Quest 2 up to ~4:1.
+        assertTrue(LayerMath.transparentMipLevels(LayerMath.EDGE_BORDER_PX) >= 3)
+        // The mip chain still spans the whole bordered swapchain.
+        assertEquals(12, LayerMath.mipLevels(3848, 2168))
     }
 
     @Test

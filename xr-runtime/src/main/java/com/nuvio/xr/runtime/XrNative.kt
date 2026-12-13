@@ -52,6 +52,9 @@ internal object XrNative {
     // P2.0: compositor-layer path.
     @JvmStatic external fun nativeSetRenderPath(handle: Long, path: Int)
 
+    /** P2.0a: transparent border around each layer's content (smooth quad edges). */
+    @JvmStatic external fun nativeSetEdgeAa(handle: Long, enabled: Boolean)
+
     /** [XrLayerStats.FLOATS_PER_LAYER] floats per layer (layout: XrLayerStats.fromNative). */
     @JvmStatic external fun nativeGetLayerStats(handle: Long): FloatArray?
 

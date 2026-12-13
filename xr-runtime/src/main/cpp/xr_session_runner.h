@@ -165,6 +165,8 @@ public:
     // Takes effect on the next frame; switching to kProjection frees the layer swapchains.
     void SetRenderPath(RenderPath path) { renderPath_ = static_cast<int32_t>(path); }
     RenderPath GetRenderPath() const { return static_cast<RenderPath>(renderPath_.load()); }
+    // P2.0a: transparent border around the layer content for smooth quad edges (default on; off = A/B). Any thread.
+    void SetEdgeAa(bool enabled) { layers_.SetEdgeAa(enabled); }
     // Current compositor layers (empty on the projection path).
     std::vector<LayerStats> LayerStatsSnapshot() const { return layers_.Stats(); }
     RenderInfo GetRenderInfo() const;

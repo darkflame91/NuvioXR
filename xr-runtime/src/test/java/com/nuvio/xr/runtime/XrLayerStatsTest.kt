@@ -9,17 +9,18 @@ class XrLayerStatsTest {
     @Test
     fun `parses the native layout`() {
         val values = floatArrayOf(
-            10f, 1920f, 1080f, 11f, 542f, 3.05f, 630f, 2.5f, 2f, 1f,
-            20f, 1280f, 720f, 11f, 3f, 1.83f, 700f, 1.5f, 0f, 0f,
+            10f, 1928f, 1088f, 11f, 542f, 3.05f, 630f, 2.5f, 2f, 1f, 4f,
+            20f, 1280f, 720f, 11f, 3f, 1.83f, 700f, 1.5f, 0f, 0f, 0f,
             99f, // trailing partial record is ignored
         )
         val stats = XrLayerStats.fromNative(values)
         assertEquals(2, stats.size)
-        assertEquals(XrLayerStats(10, 1920, 1080, 11, 542, 3.05f, 630f, 2.5f, 2, true), stats[0])
+        assertEquals(XrLayerStats(10, 1928, 1088, 11, 542, 3.05f, 630f, 2.5f, 2, true, 4), stats[0])
         assertEquals(20, stats[1].id)
         assertEquals(false, stats[1].visible)
         val map = stats[0].toMap()
-        assertEquals("1920x1080", map["swapchain"])
+        assertEquals("1928x1088", map["swapchain"])
+        assertEquals(4, map["edgeBorderPx"])
         assertEquals(3.05, map["texelsPerEyePx"])
         assertEquals("0x2", map["settingsFlags"])
     }

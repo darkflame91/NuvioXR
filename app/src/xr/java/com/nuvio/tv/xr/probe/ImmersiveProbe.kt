@@ -108,6 +108,7 @@ abstract class BaseImmersiveProbe(
             "compositorLayersReady" to (features and XrImmersiveSession.FEATURE_COMPOSITOR_LAYERS != 0),
             "compositionLayerSettingsExt" to (features and XrImmersiveSession.FEATURE_LAYER_SETTINGS != 0),
             "layerFilter" to contentFilter.name,
+            "edgeAa" to session.edgeAa,
             // P2.1 render core.
             "multiviewSupported" to (features and XrImmersiveSession.FEATURE_MULTIVIEW != 0),
             "foveationSupported" to (features and XrImmersiveSession.FEATURE_FOVEATION != 0),

@@ -49,6 +49,51 @@ object LayerMath {
         return Size(outW, outH)
     }
 
+    /**
+     * P2.0a edge anti-aliasing: transparent (RGBA 0, premultiplied) border in texels on each side of a layer swapchain.
+     * The content goes into the inner rectangle and the quad layer grows by the same amount, so the compositor filters
+     * the quad edge. 4 texels keep the outermost texel of mip level k fully transparent through mip 2 (4:1
+     * minification, above the 3-6x video minification measured on Quest 2); beyond that the edge texel is partly
+     * transparent, which still fades the edge by coverage. Costs 8 texels of 1920 (0.4 %).
+     */
+    const val EDGE_BORDER_PX = 4
+
+    /** Mip levels (from level 0) whose outermost texel lies fully inside a border of [borderPx] texels. */
+    fun transparentMipLevels(borderPx: Int): Int {
+        var levels = 0
+        while (borderPx > 0 && (borderPx shr levels) >= 1) levels++
+        return levels
+    }
+
+    /**
+     * Layer swapchain with a transparent border: [inner] = content region, [total] = swapchain size, [border] = texels
+     * per side actually used (0 when the limits leave no room), [scaleX]/[scaleY] = factors that enlarge the quad layer
+     * over the scene quad so [inner] spans exactly the scene quad.
+     */
+    data class BorderedLayer(val inner: Size, val total: Size, val border: Int, val scaleX: Float, val scaleY: Float)
+
+    /**
+     * [fitLayerSize] with [borderPx] texels reserved on every side inside [maxWidth] x [maxHeight]. A border of 0 or
+     * limits too small for the border plus one content texel give no border (same size as [fitLayerSize]).
+     */
+    fun fitBorderedLayer(
+        contentWidth: Int, contentHeight: Int, quadAspect: Float, maxWidth: Int, maxHeight: Int, borderPx: Int,
+    ): BorderedLayer {
+        val wanted = max(0, borderPx)
+        val fits = (maxWidth <= 0 || maxWidth > 2 * wanted) && (maxHeight <= 0 || maxHeight > 2 * wanted)
+        val border = if (fits) wanted else 0
+        val inner = fitLayerSize(
+            contentWidth, contentHeight, quadAspect,
+            if (maxWidth > 0) maxWidth - 2 * border else 0,
+            if (maxHeight > 0) maxHeight - 2 * border else 0,
+        )
+        val total = Size(inner.width + 2 * border, inner.height + 2 * border)
+        return BorderedLayer(
+            inner, total, border,
+            total.width.toFloat() / inner.width, total.height.toFloat() / inner.height,
+        )
+    }
+
     /** Eye-image pixels per unit of view-space tangent at the view centre (image width / tangent span of the FOV). */
     fun pixelsPerTangent(imageWidthPx: Int, angleLeftRad: Float, angleRightRad: Float): Float {
         val span = tan(angleRightRad) - tan(angleLeftRad)

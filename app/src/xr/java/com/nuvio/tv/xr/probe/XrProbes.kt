@@ -45,6 +45,11 @@ object XrProbes {
     const val EXTRA_FOVEATION = "foveation"
     const val EXTRA_MULTIVIEW = "multiview"
     const val EXTRA_ENVIRONMENT = "environment"
+    /**
+     * P2.0a A/B switch for the compositor-layer path: `--ez edgeAa false` removes the transparent border around each
+     * layer's content (jagged quad edges as before P2.0a); default true (smooth edges).
+     */
+    const val EXTRA_EDGE_AA = "edgeAa"
 
     /** Local test media server, reached through `adb reverse tcp:8765` (TESTING.md §2–3). */
     const val MEDIA_BASE = "http://127.0.0.1:8765"
@@ -117,13 +122,18 @@ object XrProbes {
         if (intent == null || !enabled) null else XrImmersiveSession.RenderPath.parse(intent.getStringExtra(EXTRA_RENDER))
 
     /**
-     * Applies [EXTRA_RENDER], [EXTRA_FOVEATION], [EXTRA_MULTIVIEW] and [EXTRA_ENVIRONMENT] from [intent] to [session]
+     * Applies [EXTRA_RENDER], [EXTRA_EDGE_AA], [EXTRA_FOVEATION], [EXTRA_MULTIVIEW] and [EXTRA_ENVIRONMENT] from [intent] to [session]
      * (debug builds only; before or after start). Returns what was applied, for the log.
      */
     fun applySessionOptions(intent: Intent?, session: XrImmersiveSession): Map<String, Any?> {
         if (intent == null || !enabled) return emptyMap()
         val applied = LinkedHashMap<String, Any?>()
         renderPath(intent)?.let { session.renderPath = it; applied["render"] = it }
+        if (intent.hasExtra(EXTRA_EDGE_AA)) {
+            val on = intent.getBooleanExtra(EXTRA_EDGE_AA, true)
+            session.edgeAa = on
+            applied["edgeAa"] = on
+        }
         intent.getStringExtra(EXTRA_FOVEATION)?.let { spec ->
             val config = FoveationConfig.parse(spec)
             if (config == null) {

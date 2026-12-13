@@ -5,6 +5,10 @@
 // see FitLayerSize), filled by a copy pass through our shader (QuadRenderer::DrawFullscreen, highp UVs) only when the
 // content changed (a new SurfaceTexture frame was latched, or the quad's content/colour changed), then glGenerateMipmap.
 // Frames without a new source frame re-submit the swapchain's last released image (no acquire, no GPU work).
+// P2.0a edge anti-aliasing: each swapchain has a transparent border (kEdgeBorderPx texels per side, layer_math.h), the
+// content is copied into the inner rectangle and the quad layer is enlarged by the border so the content keeps its
+// exact size; the layer blends by texture alpha so the compositor filters the quad edge. SetEdgeAa(false) is the A/B
+// switch (no border, flags as before P2.0a).
 // XR_FB_composition_layer_settings super-sampling / sharpening is chained per layer when the runtime has it.
 // kSolid quads (cursor, laser) and quads whose swapchain could not be created are handed back to the caller, which
 // draws them into the top projection layer.
@@ -16,6 +20,7 @@
 // Render thread only, except Stats().
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <map>
 #include <mutex>
@@ -32,6 +37,7 @@ struct LayerStats {
     int32_t width = 0;
     int32_t height = 0;
     int32_t mipLevels = 0;
+    int32_t borderPx = 0;         // transparent border per side inside width x height (0 = edge AA off)
     uint64_t copies = 0;          // copy passes so far (one per new source frame)
     float texelsPerPixel = 0.0f;  // top-mip texels per eye-buffer pixel across the quad, from the left eye
     float footprintPx = 0.0f;     // quad width in eye-buffer pixels
@@ -64,6 +70,9 @@ public:
     // targets the new session and space. GL objects are kept.
     void Rebind(XrSession session, XrSpace space);
     size_t layerCount() const { return layers_.size(); }
+    // Transparent edge border on/off (any thread, effective next frame; resizes the swapchains).
+    void SetEdgeAa(bool enabled) { edgeAa_ = enabled; }
+    bool edgeAa() const { return edgeAa_.load(); }
 
     // Per frame, after xrBeginFrame. quads: the whole scene in zOrder (hidden ones included, so their swapchains
     // survive a visibility toggle). Creates / resizes / destroys swapchains, copies changed content and appends one
@@ -87,6 +96,7 @@ private:
         int32_t width = 0;
         int32_t height = 0;
         int32_t mipLevels = 1;
+        int32_t border = 0;  // transparent texels per side; the content region is (border, border, width - 2 * border, ...)
         std::vector<XrSwapchainImageOpenGLESKHR> images;
         bool hasImage = false;  // an image was released at least once (only then may a layer reference it)
         // What the released image shows, to detect changes.
@@ -100,7 +110,7 @@ private:
         LayerStats stats;
     };
 
-    bool CreateSwapchain(Layer& layer, int32_t width, int32_t height);
+    bool CreateSwapchain(Layer& layer, int32_t width, int32_t height, int32_t border);
     void DestroySwapchain(Layer& layer);
     XrResult Copy(Layer& layer, const QuadDesc& quad, const ExternalTexture* texture);
     uint32_t SettingsFlags(LayerFilter filter) const;
@@ -109,6 +119,7 @@ private:
     bool ready_ = false;
     QuadRenderer copy_;  // highp variant of the projection-path shaders
     GLuint framebuffer_ = 0;
+    std::atomic<bool> edgeAa_{true};
     std::map<int32_t, Layer> layers_;
     std::vector<XrCompositionLayerQuad> quadStructs_;
     std::vector<XrCompositionLayerSettingsFB> settingsStructs_;

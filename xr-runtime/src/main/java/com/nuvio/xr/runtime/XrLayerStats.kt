@@ -12,7 +12,7 @@ data class XrLayerStats(
     val mipLevels: Int,
     /** Copy passes so far: one per new source frame (video frame or panel redraw), not per display frame. */
     val copies: Long,
-    /** Top-mip texels per eye-buffer pixel across the quad (> 1: minified). */
+    /** Top-mip content texels (border excluded) per eye-buffer pixel across the quad (> 1: minified). */
     val texelsPerPixel: Float,
     /** Quad width in eye-buffer pixels. */
     val footprintPx: Float,
@@ -20,11 +20,14 @@ data class XrLayerStats(
     /** XrCompositionLayerSettingsFlagsFB applied (0 without XR_FB_composition_layer_settings). */
     val settingsFlags: Int,
     val visible: Boolean,
+    /** Transparent texels per side inside [width] x [height] (P2.0a edge anti-aliasing; 0 = off). */
+    val borderPx: Int = 0,
 ) {
     /** For probe reports. */
     fun toMap(): Map<String, Any?> = linkedMapOf(
         "id" to id,
         "swapchain" to "${width}x$height",
+        "edgeBorderPx" to borderPx,
         "mipLevels" to mipLevels,
         "copies" to copies,
         "texelsPerEyePx" to Math.round(texelsPerPixel * 100) / 100.0,
@@ -36,9 +39,9 @@ data class XrLayerStats(
 
     companion object {
         /** Floats per layer in the native array (nuvio_xr_jni.cpp nativeGetLayerStats). */
-        const val FLOATS_PER_LAYER = 10
+        const val FLOATS_PER_LAYER = 11
 
-        /** Parses the native layout: id, width, height, mips, copies, texels/px, footprint px, distance, flags, visible. */
+        /** Parses the native layout: id, width, height, mips, copies, texels/px, footprint px, distance, flags, visible, border px. */
         fun fromNative(values: FloatArray): List<XrLayerStats> =
             (0 until values.size / FLOATS_PER_LAYER).map { i ->
                 val v = i * FLOATS_PER_LAYER
@@ -53,6 +56,7 @@ data class XrLayerStats(
                     distanceM = values[v + 7],
                     settingsFlags = values[v + 8].toInt(),
                     visible = values[v + 9] != 0f,
+                    borderPx = values[v + 10].toInt(),
                 )
             }
     }

@@ -66,7 +66,8 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
 
         val newSession = XrImmersiveSession(this)
         // Debug builds: P2.0 A/B switch `--es render projection` (P0.6 projection-layer path) and the P2.1 options
-        // (`--es foveation high`, `--ez multiview false`, `--es environment passthrough`).
+        // (`--es foveation high`, `--ez multiview false`, `--es environment passthrough`) and the P2.0a quad-edge switch
+        // `--ez edgeAa false`.
         val options = XrProbes.applySessionOptions(intent, newSession)
         XrLog.i(COMPONENT, "render path", "path" to newSession.renderPath, "options" to options)
         if (!newSession.start(this)) {

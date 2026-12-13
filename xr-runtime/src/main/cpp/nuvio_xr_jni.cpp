@@ -473,11 +473,18 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetRenderPath(JN
                                            : nuvioxr::RenderPath::kCompositorLayers);
 }
 
+// P2.0a: transparent border around each layer's content (edge anti-aliasing); on by default.
+JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetEdgeAa(JNIEnv*, jclass, jlong handle,
+                                                                          jboolean enabled) {
+    NativeSession* session = FromHandle(handle);
+    if (session != nullptr) session->runner->SetEdgeAa(enabled == JNI_TRUE);
+}
+
 // kLayerStatFloats floats per layer: id, width, height, mipLevels, copies, texelsPerPixel, footprintPx, distanceM,
-// settingsFlags, visible (1/0). Mirrored by com.nuvio.xr.runtime.XrLayerStats.fromNative.
+// settingsFlags, visible (1/0), borderPx. Mirrored by com.nuvio.xr.runtime.XrLayerStats.fromNative.
 JNIEXPORT jfloatArray JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeGetLayerStats(JNIEnv* env, jclass,
                                                                                      jlong handle) {
-    constexpr int kLayerStatFloats = 10;
+    constexpr int kLayerStatFloats = 11;
     NativeSession* session = FromHandle(handle);
     std::vector<nuvioxr::LayerStats> stats;
     if (session != nullptr) stats = session->runner->LayerStatsSnapshot();
@@ -494,6 +501,7 @@ JNIEXPORT jfloatArray JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeGetLayerS
         flat.push_back(s.distanceM);
         flat.push_back(static_cast<float>(s.settingsFlags));
         flat.push_back(s.visible ? 1.0f : 0.0f);
+        flat.push_back(static_cast<float>(s.borderPx));
     }
     jfloatArray out = env->NewFloatArray(static_cast<jsize>(flat.size()));
     if (out != nullptr && !flat.empty()) env->SetFloatArrayRegion(out, 0, static_cast<jsize>(flat.size()), flat.data());

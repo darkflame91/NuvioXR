@@ -61,7 +61,7 @@ void QuadLayers::DestroyLayers() {
     stats_.clear();
 }
 
-bool QuadLayers::CreateSwapchain(Layer& layer, int32_t width, int32_t height) {
+bool QuadLayers::CreateSwapchain(Layer& layer, int32_t width, int32_t height, int32_t border) {
     DestroySwapchain(layer);
     const int32_t mips = MipLevels(width, height);
     XrSwapchainCreateInfo info{XR_TYPE_SWAPCHAIN_CREATE_INFO};
@@ -104,9 +104,12 @@ bool QuadLayers::CreateSwapchain(Layer& layer, int32_t width, int32_t height) {
     layer.width = width;
     layer.height = height;
     layer.mipLevels = mips;
+    layer.border = border;
     layer.hasImage = false;
-    XR_LOGI("layer %d: swapchain %dx%d, %d mips, %u images, format 0x%llx", layer.id, width, height, mips, count,
-            static_cast<unsigned long long>(config_.format));
+    XR_LOGI("layer %d: swapchain %dx%d, %d mips, %u images, format 0x%llx, edge border %d px (transparent through "
+            "mip %d)",
+            layer.id, width, height, mips, count, static_cast<unsigned long long>(config_.format), border,
+            TransparentMipLevels(border) - 1);
     return true;
 }
 
@@ -159,13 +162,15 @@ XrResult QuadLayers::Copy(Layer& layer, const QuadDesc& quad, const ExternalText
         const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
         if (status != GL_FRAMEBUFFER_COMPLETE) XR_LOGE("layer %d: framebuffer incomplete: 0x%x", layer.id, status);
     }
-    glViewport(0, 0, layer.width, layer.height);
     glDisable(GL_BLEND);
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_DEPTH_TEST);
-    // Clear first: lets a tiler skip loading the previous image (the draw covers every pixel anyway).
+    // Clear first (whole image, viewport and scissor do not apply): lets a tiler skip loading the previous image and
+    // leaves the edge border at RGBA 0 (transparent, so premultiplied and straight alpha agree there).
     glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     glClear(GL_COLOR_BUFFER_BIT);
+    // The content fills the inner rectangle at integer texel offsets (1:1 with the source, no resampling shift).
+    glViewport(layer.border, layer.border, layer.width - 2 * layer.border, layer.height - 2 * layer.border);
     copy_.DrawFullscreen(quad, texture, kFullRect);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -209,6 +214,7 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
     // Stable storage for this frame's structs (the out pointers point into it).
     quadStructs_.assign(quads.size(), XrCompositionLayerQuad{XR_TYPE_COMPOSITION_LAYER_QUAD});
     settingsStructs_.assign(quads.size(), XrCompositionLayerSettingsFB{XR_TYPE_COMPOSITION_LAYER_SETTINGS_FB});
+    const bool edgeAa = edgeAa_.load();
     const float pixelsPerTangent = PixelsPerTangent(eyeWidthPx, eye.fov.angleLeft, eye.fov.angleRight);
     uint32_t submitted = 0;
     size_t slot = 0;
@@ -230,19 +236,22 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
         if (!quad.visible) continue;  // keep the swapchain, submit nothing
 
         const float aspect = quad.height > 0.0f ? quad.width / quad.height : 0.0f;
-        const LayerSize size =
-                FitLayerSize(quad.contentWidth, quad.contentHeight, aspect, config_.maxWidth, config_.maxHeight);
-        const bool sizeChanged = size.width != layer.width || size.height != layer.height;
+        const BorderedLayer fit = FitBorderedLayer(quad.contentWidth, quad.contentHeight, aspect, config_.maxWidth,
+                                                   config_.maxHeight, edgeAa ? kEdgeBorderPx : 0);
+        const LayerSize& size = fit.total;
+        const bool sizeChanged =
+                size.width != layer.width || size.height != layer.height || fit.border != layer.border;
         if (sizeChanged) layer.failed = false;
         if (submitted >= maxQuadLayers || layer.failed) {
             projectionQuads.push_back(quad);
             continue;
         }
         if (layer.swapchain == XR_NULL_HANDLE || sizeChanged) {
-            if (!CreateSwapchain(layer, size.width, size.height)) {
+            if (!CreateSwapchain(layer, size.width, size.height, fit.border)) {
                 layer.failed = true;
                 layer.width = size.width;
                 layer.height = size.height;
+                layer.border = fit.border;
                 XR_LOGW("layer %d: drawn into the projection layer instead", quad.id);
                 projectionQuads.push_back(quad);
                 continue;
@@ -273,9 +282,13 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
         XrCompositionLayerSettingsFB& settings = settingsStructs_[slot];
         ++slot;
         // Content alpha below 1 (translucent panels): blend with what is below, straight alpha from the copy pass.
+        // With an edge border (P2.0a) every layer blends by texture alpha so the transparent border fades the edge;
+        // opaque content stays premultiplied (alpha 1 inside, 0 in the border), which also keeps the mip levels right
+        // (box-filtering premultiplied texels does not darken the edge as straight alpha would).
         q.layerFlags = quad.color[3] < 1.0f ? XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT |
                                                       XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT
-                                              : 0;
+                                              : (layer.border > 0 ? XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT
+                                                                  : 0);
         q.space = config_.space;
         // Mono: one layer for both eyes. Stereo (Phase 3): two layers, LEFT / RIGHT, each with its eye's imageRect.
         q.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
@@ -284,7 +297,8 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
         q.subImage.imageRect.extent = {layer.width, layer.height};
         q.subImage.imageArrayIndex = 0;
         q.pose = quad.pose;
-        q.size = {quad.width, quad.height};
+        // The scene quad spans the inner (content) rectangle; the layer also covers the border around it.
+        q.size = {quad.width * fit.scaleX, quad.height * fit.scaleY};
         const uint32_t flags = SettingsFlags(quad.layerFilter);
         if (flags != 0) {
             settings.layerFlags = flags;
@@ -297,9 +311,11 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
         layer.stats.width = layer.width;
         layer.stats.height = layer.height;
         layer.stats.mipLevels = layer.mipLevels;
+        layer.stats.borderPx = layer.border;
         layer.stats.distanceM = distance;
+        // Content texels per eye pixel: the inner region spans the scene quad.
         layer.stats.footprintPx = FootprintPx(quad.width, distance, pixelsPerTangent);
-        layer.stats.texelsPerPixel = TexelsPerPixel(layer.width, layer.stats.footprintPx);
+        layer.stats.texelsPerPixel = TexelsPerPixel(fit.inner.width, layer.stats.footprintPx);
         layer.stats.settingsFlags = flags;
     }
 
@@ -318,9 +334,9 @@ std::vector<LayerStats> QuadLayers::Stats() const {
 
 void QuadLayers::LogStats() const {
     for (const LayerStats& s : Stats()) {
-        XR_LOGI("layer %d: %dx%d, %d mips, %.2f texels/eye px (quad %.0f px wide at %.2f m), %llu copies, "
+        XR_LOGI("layer %d: %dx%d (border %d), %d mips, %.2f texels/eye px (quad %.0f px wide at %.2f m), %llu copies, "
                 "settings 0x%x%s",
-                s.id, s.width, s.height, s.mipLevels, s.texelsPerPixel, s.footprintPx, s.distanceM,
+                s.id, s.width, s.height, s.borderPx, s.mipLevels, s.texelsPerPixel, s.footprintPx, s.distanceM,
                 static_cast<unsigned long long>(s.copies), s.settingsFlags, s.visible ? "" : ", hidden");
     }
 }

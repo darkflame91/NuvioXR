@@ -53,6 +53,50 @@ inline LayerSize FitLayerSize(int32_t contentWidth, int32_t contentHeight, float
     return out;
 }
 
+// P2.0a edge anti-aliasing: every layer swapchain gets a transparent (RGBA 0, premultiplied) border of this many texels
+// on each side; the content is copied into the inner rectangle and the quad layer is enlarged by the same amount so the
+// visible content keeps its exact size. The compositor then filters the quad edge (blend by texture alpha) instead of
+// rasterising it hard. 4 texels: the outermost texel of mip level k covers 2^k texels, so the border stays fully
+// transparent through mip 2 (4:1 minification, above the ~3-6x video minification measured on Quest 2 at 2-3 m; the
+// compositor reads about log2(minification) levels), and from mip 3 on that texel is partly transparent, which still
+// fades the edge by coverage. Costs 8 texels of 1920 (0.4 %). Kotlin twin: LayerMath.EDGE_BORDER_PX.
+constexpr int32_t kEdgeBorderPx = 4;
+
+// Number of mip levels (from level 0) whose outermost texel is fully inside a border of borderPx texels.
+inline int32_t TransparentMipLevels(int32_t borderPx) {
+    int32_t levels = 0;
+    while (borderPx > 0 && (borderPx >> levels) >= 1) ++levels;
+    return levels;
+}
+
+// Layout of a layer swapchain with a transparent border (see kEdgeBorderPx). inner = content region in texels, total =
+// swapchain size, border = texels per side actually used (0 if the swapchain limits leave no room). scaleX/scaleY
+// enlarge the quad layer's size over the scene quad's so the inner region spans exactly the scene quad.
+struct BorderedLayer {
+    LayerSize inner;
+    LayerSize total;
+    int32_t border = 0;
+    float scaleX = 1.0f;
+    float scaleY = 1.0f;
+};
+
+// Like FitLayerSize but reserving borderPx texels on every side inside maxWidth x maxHeight. With borderPx <= 0, or
+// limits too small to hold the border plus at least one content texel, the border is dropped (same result as
+// FitLayerSize).
+inline BorderedLayer FitBorderedLayer(int32_t contentWidth, int32_t contentHeight, float quadAspect, int32_t maxWidth,
+                                      int32_t maxHeight, int32_t borderPx) {
+    BorderedLayer out;
+    const int32_t border = std::max<int32_t>(0, borderPx);
+    const bool fits = (maxWidth <= 0 || maxWidth > 2 * border) && (maxHeight <= 0 || maxHeight > 2 * border);
+    out.border = fits ? border : 0;
+    out.inner = FitLayerSize(contentWidth, contentHeight, quadAspect, maxWidth > 0 ? maxWidth - 2 * out.border : 0,
+                             maxHeight > 0 ? maxHeight - 2 * out.border : 0);
+    out.total = {out.inner.width + 2 * out.border, out.inner.height + 2 * out.border};
+    out.scaleX = static_cast<float>(out.total.width) / static_cast<float>(out.inner.width);
+    out.scaleY = static_cast<float>(out.total.height) / static_cast<float>(out.inner.height);
+    return out;
+}
+
 // Eye-image pixels per unit of view-space tangent at the centre of a view: image width over the tangent span of its
 // field of view (tan(angleRight) - tan(angleLeft)). Quest 2 (1440 px wide eye buffer): ~650.
 inline float PixelsPerTangent(int32_t imageWidthPx, float angleLeftRad, float angleRightRad) {

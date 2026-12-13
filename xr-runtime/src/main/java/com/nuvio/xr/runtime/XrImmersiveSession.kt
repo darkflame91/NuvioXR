@@ -159,6 +159,18 @@ class XrImmersiveSession(private val listener: Listener) {
             }
         }
 
+    /**
+     * P2.0a edge anti-aliasing of the compositor-layer path: each layer swapchain gets a few transparent texels around
+     * its content (the quad layer grows by the same amount, so the content keeps its exact size) and blends by texture
+     * alpha, so the compositor filters the quad edge. On by default; off is the A/B switch (`--ez edgeAa false`). Any
+     * thread, takes effect on the next frame (the swapchains are recreated). No effect on the projection path.
+     */
+    @Volatile var edgeAa: Boolean = true
+        set(value) {
+            field = value
+            withHandle { XrNative.nativeSetEdgeAa(it, value) }
+        }
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val lock = Any()
     private var handle = 0L
@@ -219,6 +231,7 @@ class XrImmersiveSession(private val listener: Listener) {
         // start are applied by the render thread once the session objects exist.
         synchronized(lock) { handle = newHandle }
         XrNative.nativeSetRenderPath(newHandle, renderPath.nativeValue)
+        XrNative.nativeSetEdgeAa(newHandle, edgeAa)
         XrNative.nativeSetMultiview(newHandle, multiviewEnabled)
         sendFoveation(newHandle)
         if (environment == XrEnvironment.PASSTHROUGH) XrNative.nativeSetPassthrough(newHandle, true)
