@@ -22,6 +22,8 @@ data class XrLayerStats(
     val visible: Boolean,
     /** Transparent texels per side inside [width] x [height] (P2.0a edge anti-aliasing; 0 = off). */
     val borderPx: Int = 0,
+    /** P2.3: submitted as a cylinder layer (curved screen), else a quad layer. */
+    val cylinder: Boolean = false,
 ) {
     /** For probe reports. */
     fun toMap(): Map<String, Any?> = linkedMapOf(
@@ -35,13 +37,14 @@ data class XrLayerStats(
         "distanceM" to Math.round(distanceM * 100) / 100.0,
         "settingsFlags" to "0x" + Integer.toHexString(settingsFlags),
         "visible" to visible,
+        "shape" to if (cylinder) "cylinder" else "quad",
     )
 
     companion object {
         /** Floats per layer in the native array (nuvio_xr_jni.cpp nativeGetLayerStats). */
-        const val FLOATS_PER_LAYER = 11
+        const val FLOATS_PER_LAYER = 12
 
-        /** Parses the native layout: id, width, height, mips, copies, texels/px, footprint px, distance, flags, visible, border px. */
+        /** Parses the native layout: id, width, height, mips, copies, texels/px, footprint px, distance, flags, visible, border px, cylinder. */
         fun fromNative(values: FloatArray): List<XrLayerStats> =
             (0 until values.size / FLOATS_PER_LAYER).map { i ->
                 val v = i * FLOATS_PER_LAYER
@@ -57,6 +60,7 @@ data class XrLayerStats(
                     settingsFlags = values[v + 8].toInt(),
                     visible = values[v + 9] != 0f,
                     borderPx = values[v + 10].toInt(),
+                    cylinder = values[v + 11] != 0f,
                 )
             }
     }

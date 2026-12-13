@@ -289,6 +289,7 @@ private:
     bool userPresenceSupported_ = false;
     // P2.2 colour space.
     bool hasColorSpaceExt_ = false;
+    bool hasCylinderExt_ = false;  // XR_KHR_composition_layer_cylinder (P2.3)
     PFN_xrSetColorSpaceFB setColorSpace_ = nullptr;
     std::atomic<int32_t> colorSpaceRequested_{-1};
     void ApplyColorSpace();

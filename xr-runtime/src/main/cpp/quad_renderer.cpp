@@ -15,10 +15,18 @@ uniform mat4 uTexTransform;
 // Source region in content UV space (u0, v0, uScale, vScale): {0, 0, 1, 1} = whole frame. Per-eye regions for stereo
 // content (Phase 3) are passed here by the copy pass.
 uniform vec4 uSrcRect;
+uniform float uCurve;
 out vec2 vUv;
 out vec2 vLocal;
 void main() {
-    gl_Position = uMvp * vec4(aPos, 0.0, 1.0);
+    // P2.3 curved screens: uCurve = central angle (rad); the unit quad (model scale w, h, w) bends into a cylinder
+    // section whose front centre stays at the origin and whose edges come towards +Z (arc length preserved).
+    vec3 p = vec3(aPos, 0.0);
+    if (uCurve > 0.0) {
+        float a = aPos.x * uCurve;
+        p = vec3(sin(a) / uCurve, aPos.y, (1.0 - cos(a)) / uCurve);
+    }
+    gl_Position = uMvp * vec4(p, 1.0);
     vec2 uv = uSrcRect.xy + aUv * uSrcRect.zw;
     vUv = (uTexTransform * vec4(uv, 0.0, 1.0)).xy;
     vLocal = aUv;
@@ -35,10 +43,18 @@ layout(location = 1) in vec2 aUv;
 uniform mat4 uMvp[2];
 uniform mat4 uTexTransform;
 uniform vec4 uSrcRect;
+uniform float uCurve;
 out vec2 vUv;
 out vec2 vLocal;
 void main() {
-    gl_Position = uMvp[gl_ViewID_OVR] * vec4(aPos, 0.0, 1.0);
+    // P2.3 curved screens: uCurve = central angle (rad); the unit quad (model scale w, h, w) bends into a cylinder
+    // section whose front centre stays at the origin and whose edges come towards +Z (arc length preserved).
+    vec3 p = vec3(aPos, 0.0);
+    if (uCurve > 0.0) {
+        float a = aPos.x * uCurve;
+        p = vec3(sin(a) / uCurve, aPos.y, (1.0 - cos(a)) / uCurve);
+    }
+    gl_Position = uMvp[gl_ViewID_OVR] * vec4(p, 1.0);
     vec2 uv = uSrcRect.xy + aUv * uSrcRect.zw;
     vUv = (uTexTransform * vec4(uv, 0.0, 1.0)).xy;
     vLocal = aUv;
@@ -153,6 +169,12 @@ GLuint Compile(GLenum type, const char* source) {
 
 const float kIdentity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
 const float kFullRect[4] = {0, 0, 1, 1};
+
+// P2.3: central angle of a curved quad (0 = flat); capped below 2 pi.
+float CurveAngle(const QuadDesc& quad) {
+    if (!(quad.curveRadius > 0.0f) || !(quad.width > 0.0f)) return 0.0f;
+    return std::min(quad.width / quad.curveRadius, 6.2f);
+}
 constexpr const char* kMediump = "precision mediump float;";
 constexpr const char* kHighp = "precision highp float;";
 
@@ -225,6 +247,7 @@ bool QuadRenderer::Build(Program& p, const char* fragmentSource) {
     p.tone1 = glGetUniformLocation(p.program, "uTone1");
     p.yuvOffset = glGetUniformLocation(p.program, "uYuvOffset");
     p.yuvMatrix = glGetUniformLocation(p.program, "uYuvMatrix");
+    p.curve = glGetUniformLocation(p.program, "uCurve");
     return true;
 }
 
@@ -246,6 +269,26 @@ bool QuadRenderer::Init(bool linearOutput, bool highPrecision, bool multiview, b
     glBindVertexArray(vao_);
     glBindBuffer(GL_ARRAY_BUFFER, vbo_);
     glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), reinterpret_cast<void*>(0));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), reinterpret_cast<void*>(2 * sizeof(float)));
+    glBindVertexArray(0);
+    // P2.3 curve mesh: a strip of kCurveSegments columns over the same unit quad, bent in the vertex shader.
+    std::vector<float> curve;
+    curve.reserve((kCurveSegments + 1) * 8);
+    for (int i = 0; i <= kCurveSegments; ++i) {
+        const float u = static_cast<float>(i) / kCurveSegments;
+        const float x = u - 0.5f;
+        curve.insert(curve.end(), {x, -0.5f, u, 0.0f, x, 0.5f, u, 1.0f});
+    }
+    glGenVertexArrays(1, &curveVao_);
+    glGenBuffers(1, &curveVbo_);
+    Resources().glVertexArrays++;
+    Resources().glBuffers++;
+    glBindVertexArray(curveVao_);
+    glBindBuffer(GL_ARRAY_BUFFER, curveVbo_);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(curve.size() * sizeof(float)), curve.data(), GL_STATIC_DRAW);
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), reinterpret_cast<void*>(0));
     glEnableVertexAttribArray(1);
@@ -280,24 +323,35 @@ void QuadRenderer::Destroy() {
     }
     vbo_ = 0;
     vao_ = 0;
+    if (curveVbo_ != 0) {
+        glDeleteBuffers(1, &curveVbo_);
+        Resources().glBuffers--;
+    }
+    if (curveVao_ != 0) {
+        glDeleteVertexArrays(1, &curveVao_);
+        Resources().glVertexArrays--;
+    }
+    curveVbo_ = 0;
+    curveVao_ = 0;
 }
 
 void QuadRenderer::Draw(const Mat4& viewProjection, const QuadDesc& quad, const ExternalTexture* externalTexture) {
     if (multiview_) return;  // a multiview program needs a multiview framebuffer (DrawMultiview)
-    const Mat4 mvp = viewProjection * ModelMatrix(quad.pose, quad.width, quad.height, 1.0f);
-    DrawWith(mvp.m, 1, quad, externalTexture, kFullRect, true);
+    // Z scaled by the width: the curve mesh bends in units of the width (flat quads have z = 0).
+    const Mat4 mvp = viewProjection * ModelMatrix(quad.pose, quad.width, quad.height, quad.width);
+    DrawWith(mvp.m, 1, quad, externalTexture, kFullRect, true, CurveAngle(quad));
 }
 
 void QuadRenderer::DrawMultiview(const Mat4 viewProjection[2], const QuadDesc& quad,
                                  const ExternalTexture* externalTexture) {
     if (!multiview_) return;
-    const Mat4 model = ModelMatrix(quad.pose, quad.width, quad.height, 1.0f);
+    const Mat4 model = ModelMatrix(quad.pose, quad.width, quad.height, quad.width);
     const Mat4 left = viewProjection[0] * model;
     const Mat4 right = viewProjection[1] * model;
     float mvps[32];
     std::copy(left.m, left.m + 16, mvps);
     std::copy(right.m, right.m + 16, mvps + 16);
-    DrawWith(mvps, 2, quad, externalTexture, kFullRect, true);
+    DrawWith(mvps, 2, quad, externalTexture, kFullRect, true, CurveAngle(quad));
 }
 
 void QuadRenderer::DrawFullscreen(const QuadDesc& quad, const ExternalTexture* externalTexture,
@@ -325,6 +379,7 @@ void QuadRenderer::DrawRaw(const ExternalTexture& externalTexture, bool yuvTarge
     if (p->texTransform >= 0) glUniformMatrix4fv(p->texTransform, 1, GL_FALSE, externalTexture.transform);
     if (p->srcRect >= 0) glUniform4fv(p->srcRect, 1, kFullRect);
     if (p->raw >= 0) glUniform1i(p->raw, 1);
+    if (p->curve >= 0) glUniform1f(p->curve, 0.0f);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_EXTERNAL_OES, externalTexture.name);
     glUniform1i(p->sampler, 0);
@@ -335,7 +390,8 @@ void QuadRenderer::DrawRaw(const ExternalTexture& externalTexture, bool yuvTarge
 }
 
 void QuadRenderer::DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad,
-                            const ExternalTexture* externalTexture, const float srcUvRect[4], bool blendAllowed) {
+                            const ExternalTexture* externalTexture, const float srcUvRect[4], bool blendAllowed,
+                            float curveAngle) {
     const Program* p = &solid_;
     float color[4] = {quad.color[0], quad.color[1], quad.color[2], quad.color[3]};
     const float* texTransform = kIdentity;
@@ -370,6 +426,8 @@ void QuadRenderer::DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad
     glUniformMatrix4fv(p->mvp, mvpCount, GL_FALSE, mvp);
     if (p->texTransform >= 0) glUniformMatrix4fv(p->texTransform, 1, GL_FALSE, texTransform);
     if (p->srcRect >= 0) glUniform4fv(p->srcRect, 1, srcUvRect);
+    const bool curved = curveAngle > 0.0f && curveVao_ != 0;
+    if (p->curve >= 0) glUniform1f(p->curve, curved ? curveAngle : 0.0f);
     if (p->color >= 0) glUniform4fv(p->color, 1, color);
     if (p->linearOut >= 0) glUniform1i(p->linearOut, linearOutput_ ? 1 : 0);
     if (p == &external_ || p == &externalYuv_) {
@@ -387,8 +445,13 @@ void QuadRenderer::DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad
         glBindTexture(GL_TEXTURE_EXTERNAL_OES, externalTexture->name);
         glUniform1i(p->sampler, 0);
     }
-    glBindVertexArray(vao_);
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    if (curved) {
+        glBindVertexArray(curveVao_);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, (kCurveSegments + 1) * 2);
+    } else {
+        glBindVertexArray(vao_);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
     glBindVertexArray(0);
     if (p == &external_ || p == &externalYuv_) glBindTexture(GL_TEXTURE_EXTERNAL_OES, 0);
     if (blend) glDisable(GL_BLEND);

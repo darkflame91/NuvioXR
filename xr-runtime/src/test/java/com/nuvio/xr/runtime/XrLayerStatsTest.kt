@@ -9,8 +9,8 @@ class XrLayerStatsTest {
     @Test
     fun `parses the native layout`() {
         val values = floatArrayOf(
-            10f, 1928f, 1088f, 11f, 542f, 3.05f, 630f, 2.5f, 2f, 1f, 4f,
-            20f, 1280f, 720f, 11f, 3f, 1.83f, 700f, 1.5f, 0f, 0f, 0f,
+            10f, 1928f, 1088f, 11f, 542f, 3.05f, 630f, 2.5f, 2f, 1f, 4f, 0f,
+            20f, 1280f, 720f, 11f, 3f, 1.83f, 700f, 1.5f, 0f, 0f, 0f, 1f,
             99f, // trailing partial record is ignored
         )
         val stats = XrLayerStats.fromNative(values)
@@ -18,11 +18,14 @@ class XrLayerStatsTest {
         assertEquals(XrLayerStats(10, 1928, 1088, 11, 542, 3.05f, 630f, 2.5f, 2, true, 4), stats[0])
         assertEquals(20, stats[1].id)
         assertEquals(false, stats[1].visible)
+        assertEquals(true, stats[1].cylinder)
+        assertEquals("cylinder", stats[1].toMap()["shape"])
         val map = stats[0].toMap()
         assertEquals("1928x1088", map["swapchain"])
         assertEquals(4, map["edgeBorderPx"])
         assertEquals(3.05, map["texelsPerEyePx"])
         assertEquals("0x2", map["settingsFlags"])
+        assertEquals("quad", map["shape"])
     }
 
     @Test
@@ -46,7 +49,9 @@ class XrLayerStatsTest {
     @Test
     fun `quad native params keep their layout`() {
         val quad = XrQuad(1, com.nuvio.xr.runtime.math.Pose(), 2f, 1f, contentWidthPx = 1920, contentHeightPx = 1080)
-        assertEquals(13, quad.nativeParams().size)
+        assertEquals(14, quad.nativeParams().size)
+        assertEquals(0f, quad.nativeParams()[13])
+        assertEquals(1.5f, quad.copy(curveRadius = 1.5f).nativeParams()[13])
         assertEquals(XrQuad.LayerFilter.SUPER_SAMPLING, quad.layerFilter)
     }
 }

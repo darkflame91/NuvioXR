@@ -21,8 +21,10 @@
 // Kotlin (YuvSamples; classified by com.nuvio.xr.runtime.color.YuvConversionCheck).
 // Extension points: stereo content
 // (Phase 3) copies per-eye UV regions (DrawFullscreen srcUvRect) and submits one quad per eye (eyeVisibility LEFT /
-// RIGHT with the matching subImage.imageRect); P2.3 cylinder screens add XrCompositionLayerCylinderKHR next to the
-// quad struct (XR_KHR_composition_layer_cylinder) with the same swapchain handling.
+// RIGHT with the matching subImage.imageRect).
+// P2.3: a quad with curveRadius > 0 is submitted as XrCompositionLayerCylinderKHR (XR_KHR_composition_layer_cylinder)
+// with the same swapchain, border and settings handling (CylinderLayerFor in layer_math.h); without the extension it
+// stays a flat quad layer (logged once).
 // Render thread only, except Stats().
 #pragma once
 
@@ -50,6 +52,7 @@ struct LayerStats {
     float distanceM = 0.0f;       // left eye to quad centre
     uint32_t settingsFlags = 0;   // XrCompositionLayerSettingsFlagsFB applied (0 without the extension)
     bool visible = false;
+    bool cylinder = false;        // P2.3: submitted as XrCompositionLayerCylinderKHR
 };
 
 class QuadLayers {
@@ -63,6 +66,7 @@ public:
         int32_t maxHeight = 0;
         bool layerSettingsExt = false;  // XR_FB_composition_layer_settings enabled on the instance
         bool yuvTarget = false;         // GL_EXT_YUV_target offered by the driver (P2.2)
+        bool cylinderExt = false;       // XR_KHR_composition_layer_cylinder enabled (P2.3)
     };
 
     // Needs the GL context current. False if the copy shaders could not be built (the caller then keeps the
@@ -148,6 +152,8 @@ private:
     std::atomic<bool> edgeAa_{true};
     std::map<int32_t, Layer> layers_;
     std::vector<XrCompositionLayerQuad> quadStructs_;
+    std::vector<XrCompositionLayerCylinderKHR> cylinderStructs_;  // P2.3, same slots as quadStructs_
+    bool cylinderFallbackLogged_ = false;
     std::vector<XrCompositionLayerSettingsFB> settingsStructs_;
     mutable std::mutex statsMutex_;
     std::vector<LayerStats> stats_;

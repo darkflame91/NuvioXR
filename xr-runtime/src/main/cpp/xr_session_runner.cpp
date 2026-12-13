@@ -225,6 +225,7 @@ void XrSessionRunner::ThreadMain() {
         layerConfig.maxWidth = maxSwapchainWidth_;
         layerConfig.maxHeight = maxSwapchainHeight_;
         layerConfig.layerSettingsExt = hasLayerSettingsExt_;
+        layerConfig.cylinderExt = hasCylinderExt_;
         layerConfig.yuvTarget = HasGlExtension("GL_EXT_YUV_target");
         if (layers_.Init(layerConfig)) {
             features_ |= 32;
@@ -337,6 +338,8 @@ bool XrSessionRunner::CreateInstance() {
     hasUserPresenceExt_ = HasExtension(extensions, XR_EXT_USER_PRESENCE_EXTENSION_NAME);
     // P2.2: the HMD's native colour space (diagnostics) and an optional explicit source colour space (A/B switch).
     hasColorSpaceExt_ = HasExtension(extensions, XR_FB_COLOR_SPACE_EXTENSION_NAME);
+    // P2.3: curved screens as cylinder layers (else flat quad layers, logged by QuadLayers).
+    hasCylinderExt_ = HasExtension(extensions, XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME);
     std::vector<const char*> enabledExtensions = {XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME,
                                                   XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME};
     if (hasRefreshRateExt_) enabledExtensions.push_back(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
@@ -351,12 +354,16 @@ bool XrSessionRunner::CreateInstance() {
     if (hasThreadSettingsExt_) enabledExtensions.push_back(XR_KHR_ANDROID_THREAD_SETTINGS_EXTENSION_NAME);
     if (hasUserPresenceExt_) enabledExtensions.push_back(XR_EXT_USER_PRESENCE_EXTENSION_NAME);
     if (hasColorSpaceExt_) enabledExtensions.push_back(XR_FB_COLOR_SPACE_EXTENSION_NAME);
+    if (hasCylinderExt_) {
+        enabledExtensions.push_back(XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME);
+        features_ |= 8192;
+    }
     if (hasEyeTrackedFoveationExt_) features_ |= 256;  // detected only (needs the eye-tracking permission)
     XR_LOGI("optional extensions: display_refresh_rate=%d passthrough=%d convert_timespec=%d "
             "composition_layer_settings=%d foveation=%d eye_tracked_foveation=%d (not enabled) thread_settings=%d "
-            "user_presence=%d color_space=%d",
+            "user_presence=%d color_space=%d composition_layer_cylinder=%d",
             hasRefreshRateExt_, hasPassthroughExt_, hasTimespecExt_, hasLayerSettingsExt_, hasFoveationExt_,
-            hasEyeTrackedFoveationExt_, hasThreadSettingsExt_, hasUserPresenceExt_, hasColorSpaceExt_);
+            hasEyeTrackedFoveationExt_, hasThreadSettingsExt_, hasUserPresenceExt_, hasColorSpaceExt_, hasCylinderExt_);
     XrInstanceCreateInfoAndroidKHR androidInfo{XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
     androidInfo.applicationVM = vm_;
     androidInfo.applicationActivity = activity_;

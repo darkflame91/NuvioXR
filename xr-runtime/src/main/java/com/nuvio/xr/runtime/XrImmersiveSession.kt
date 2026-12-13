@@ -421,7 +421,8 @@ class XrImmersiveSession(private val listener: Listener) {
      * Native feature bits: 1 refresh rate ext, 2 passthrough ext, 4 timespec conversion, 8 controller input,
      * [FEATURE_LAYER_SETTINGS] XR_FB_composition_layer_settings, [FEATURE_COMPOSITOR_LAYERS] layer path ready, and
      * P2.1 [FEATURE_MULTIVIEW], [FEATURE_FOVEATION], [FEATURE_EYE_TRACKED_FOVEATION_OFFERED],
-     * [FEATURE_RENDER_THREAD_REGISTERED], [FEATURE_USER_PRESENCE], P2.2 [FEATURE_YUV_TARGET], [FEATURE_COLOR_SPACE].
+     * [FEATURE_RENDER_THREAD_REGISTERED], [FEATURE_USER_PRESENCE], P2.2 [FEATURE_YUV_TARGET], [FEATURE_COLOR_SPACE],
+     * P2.3 [FEATURE_CYLINDER_LAYERS].
      */
     val features: Int get() = synchronized(lock) { if (handle != 0L) XrNative.nativeGetFeatures(handle) else 0 }
 
@@ -644,6 +645,9 @@ class XrImmersiveSession(private val listener: Listener) {
 
         /** P2.2: XR_FB_color_space ready ([colorSpace] can be set). */
         const val FEATURE_COLOR_SPACE = 4096
+
+        /** [features] bit: XR_KHR_composition_layer_cylinder enabled (P2.3 curved screens as cylinder layers). */
+        const val FEATURE_CYLINDER_LAYERS = 8192
 
         /** Names of [resourceCounts], in native order (resource_counters.h). */
         val RESOURCE_NAMES = listOf(

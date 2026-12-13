@@ -86,6 +86,7 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
             "b" -> ExoTextureProbe(host)
             "c" -> MpvTextureProbe(host)
             "d" -> PanelProbe(host)
+            "r" -> PanelProbe(host, rigMode = true)
             "e" -> HybridSwitchProbe.vrLeg(host)
             "s" -> SoakProbe(host)
             else -> null

@@ -3,7 +3,7 @@
 //  - world-space quads drawn into the eye swapchains of a projection layer (P0.6 path; since P2.0 only the cursor /
 //    laser and, with RenderPath::kProjection, everything, for A/B comparison);
 //  - the P2.0 copy pass (DrawFullscreen) that fills a compositor-layer swapchain from the content (quad_layers.h).
-// Flat quads only; curved meshes / cylinder layers come with the P2.3 screen rig.
+// P2.3: quads with curveRadius > 0 are drawn as a tessellated cylinder section (kCurveSegments strips).
 #pragma once
 
 #include <cstdint>
@@ -50,6 +50,11 @@ struct QuadDesc {
     int32_t contentWidth = 0;
     int32_t contentHeight = 0;
     LayerFilter layerFilter = LayerFilter::kSuperSampling;
+    // P2.3 screen rig: > 0 = the quad is a cylinder section of this radius (m). pose is then the section's front centre
+    // (facing +Z), width its arc length, height along the axis (the pose's Y); the axis passes through
+    // pose * (0, 0, curveRadius). Layer path: XrCompositionLayerCylinderKHR (flat quad when the extension is missing);
+    // projection path: a tessellated curved mesh.
+    float curveRadius = 0.0f;
 };
 
 // P2.2 colour parameters per external texture: the uniform block of color_glsl.inc, computed in Kotlin
@@ -128,17 +133,22 @@ private:
         GLint tone1 = -1;
         GLint yuvOffset = -1;
         GLint yuvMatrix = -1;
+        GLint curve = -1;
     };
     bool Build(Program& p, const char* fragmentSource);
     // mvp: mvpCount column-major 4x4 matrices (1, or 2 for multiview).
+    // curveAngle: central angle (rad) of a curved quad drawn with the curve mesh, 0 = flat 4-vertex quad.
     void DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad, const ExternalTexture* externalTexture,
-                  const float srcUvRect[4], bool blendAllowed);
+                  const float srcUvRect[4], bool blendAllowed, float curveAngle = 0.0f);
 
+    static constexpr int kCurveSegments = 64;
     bool linearOutput_ = true;
     bool highPrecision_ = false;
     bool multiview_ = false;
     GLuint vao_ = 0;
     GLuint vbo_ = 0;
+    GLuint curveVao_ = 0;  // P2.3: (kCurveSegments + 1) * 2 vertex strip over x in [-0.5, 0.5]
+    GLuint curveVbo_ = 0;
     Program checker_;
     Program external_;
     Program externalYuv_;  // GL_EXT_YUV_target variant (P2.2), 0 when unavailable

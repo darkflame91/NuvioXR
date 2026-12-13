@@ -97,6 +97,35 @@ inline BorderedLayer FitBorderedLayer(int32_t contentWidth, int32_t contentHeigh
     return out;
 }
 
+// P2.3 cylinder layer of a curved screen surface: width = arc length, height along the axis, radius > 0, and the
+// P2.0a border scale (BorderedLayer scaleX/scaleY). The layer covers the content arc plus the border:
+// centralAngle = width / radius * scaleX, aspectRatio = width * scaleX / (height * scaleY), so the runtime's height
+// radius * centralAngle / aspectRatio = height * scaleY. Kotlin twin: RigSurface.cylinderLayerFor (ScreenRigTest).
+struct CylinderLayerParams {
+    float radius = 0.0f;
+    float centralAngle = 0.0f;
+    float aspectRatio = 0.0f;
+};
+
+inline CylinderLayerParams CylinderLayerFor(float width, float height, float radius, float scaleX, float scaleY) {
+    CylinderLayerParams out;
+    if (radius <= 0.0f || height <= 0.0f) return out;
+    out.radius = radius;
+    out.centralAngle = width / radius * scaleX;
+    out.aspectRatio = width * scaleX / (height * scaleY);
+    return out;
+}
+
+// Pose of a cylinder layer for a section whose front centre is `pose` (facing +Z): same orientation, moved by radius
+// along the pose's +Z to the axis (the runtime centres the visible arc on the pose's -Z).
+inline void CylinderCenter(const float position[3], const float orientation[4], float radius, float out[3]) {
+    // Rotate (0, 0, radius) by the unit quaternion (x, y, z, w).
+    const float x = orientation[0], y = orientation[1], z = orientation[2], w = orientation[3];
+    out[0] = position[0] + radius * 2.0f * (x * z + w * y);
+    out[1] = position[1] + radius * 2.0f * (y * z - w * x);
+    out[2] = position[2] + radius * (1.0f - 2.0f * (x * x + y * y));
+}
+
 // Eye-image pixels per unit of view-space tangent at the centre of a view: image width over the tangent span of its
 // field of view (tan(angleRight) - tan(angleLeft)). Quest 2 (1440 px wide eye buffer): ~650.
 inline float PixelsPerTangent(int32_t imageWidthPx, float angleLeftRad, float angleRightRad) {

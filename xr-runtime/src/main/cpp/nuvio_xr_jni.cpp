@@ -1,4 +1,5 @@
 // JNI bridge for com.nuvio.xr.runtime.XrNative.
+#include <cmath>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -380,6 +381,12 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetQuad(JNIEnv* 
     quad.color[1] = p[10];
     quad.color[2] = p[11];
     quad.color[3] = p[12];
+    // P2.3: optional 14th float = cylinder radius of a curved screen surface (0 = flat).
+    if (env->GetArrayLength(params) >= 14) {
+        float radius = 0.0f;
+        env->GetFloatArrayRegion(params, 13, 1, &radius);
+        quad.curveRadius = std::isfinite(radius) && radius > 0.0f ? radius : 0.0f;
+    }
     quad.content = static_cast<nuvioxr::QuadContent>(content);
     quad.textureId = textureId;
     quad.zOrder = zOrder;
@@ -511,10 +518,10 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetEdgeAa(JNIEnv
 }
 
 // kLayerStatFloats floats per layer: id, width, height, mipLevels, copies, texelsPerPixel, footprintPx, distanceM,
-// settingsFlags, visible (1/0), borderPx. Mirrored by com.nuvio.xr.runtime.XrLayerStats.fromNative.
+// settingsFlags, visible (1/0), borderPx, cylinder (1/0, P2.3). Mirrored by com.nuvio.xr.runtime.XrLayerStats.fromNative.
 JNIEXPORT jfloatArray JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeGetLayerStats(JNIEnv* env, jclass,
                                                                                      jlong handle) {
-    constexpr int kLayerStatFloats = 11;
+    constexpr int kLayerStatFloats = 12;
     NativeSession* session = FromHandle(handle);
     std::vector<nuvioxr::LayerStats> stats;
     if (session != nullptr) stats = session->runner->LayerStatsSnapshot();
@@ -532,6 +539,7 @@ JNIEXPORT jfloatArray JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeGetLayerS
         flat.push_back(static_cast<float>(s.settingsFlags));
         flat.push_back(s.visible ? 1.0f : 0.0f);
         flat.push_back(static_cast<float>(s.borderPx));
+        flat.push_back(s.cylinder ? 1.0f : 0.0f);
     }
     jfloatArray out = env->NewFloatArray(static_cast<jsize>(flat.size()));
     if (out != nullptr && !flat.empty()) env->SetFloatArrayRegion(out, 0, static_cast<jsize>(flat.size()), flat.data());

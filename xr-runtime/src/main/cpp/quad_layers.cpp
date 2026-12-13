@@ -219,6 +219,7 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
 
     // Stable storage for this frame's structs (the out pointers point into it).
     quadStructs_.assign(quads.size(), XrCompositionLayerQuad{XR_TYPE_COMPOSITION_LAYER_QUAD});
+    cylinderStructs_.assign(quads.size(), XrCompositionLayerCylinderKHR{XR_TYPE_COMPOSITION_LAYER_CYLINDER_KHR});
     settingsStructs_.assign(quads.size(), XrCompositionLayerSettingsFB{XR_TYPE_COMPOSITION_LAYER_SETTINGS_FB});
     const bool edgeAa = edgeAa_.load();
     const float pixelsPerTangent = PixelsPerTangent(eyeWidthPx, eye.fov.angleLeft, eye.fov.angleRight);
@@ -313,8 +314,43 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
             settings.layerFlags = flags;
             q.next = &settings;
         }
-        out.push_back(reinterpret_cast<const XrCompositionLayerBaseHeader*>(&q));
+        // P2.3 curved screen surface: same swapchain, flags and settings as a cylinder layer. The section's front centre is
+        // the quad pose; the cylinder pose is on the axis (CylinderCenter), the arc and aspect include the border.
+        bool cylinder = false;
+        if (quad.curveRadius > 0.0f) {
+            const CylinderLayerParams params =
+                    CylinderLayerFor(quad.width, quad.height, quad.curveRadius, fit.scaleX, fit.scaleY);
+            if (!config_.cylinderExt) {
+                if (!cylinderFallbackLogged_) {
+                    XR_LOGW("layer %d: curved screen requested but XR_KHR_composition_layer_cylinder is unavailable; "
+                            "submitting a flat quad",
+                            quad.id);
+                    cylinderFallbackLogged_ = true;
+                }
+            } else if (params.centralAngle > 0.0f && params.centralAngle < 6.2f && params.aspectRatio > 0.0f) {
+                XrCompositionLayerCylinderKHR& c = cylinderStructs_[slot - 1];
+                c.next = q.next;
+                c.layerFlags = q.layerFlags;
+                c.space = q.space;
+                c.eyeVisibility = q.eyeVisibility;
+                c.subImage = q.subImage;
+                c.pose.orientation = quad.pose.orientation;
+                float position[3] = {quad.pose.position.x, quad.pose.position.y, quad.pose.position.z};
+                float orientation[4] = {quad.pose.orientation.x, quad.pose.orientation.y, quad.pose.orientation.z,
+                                        quad.pose.orientation.w};
+                float center[3];
+                CylinderCenter(position, orientation, params.radius, center);
+                c.pose.position = {center[0], center[1], center[2]};
+                c.radius = params.radius;
+                c.centralAngle = params.centralAngle;
+                c.aspectRatio = params.aspectRatio;
+                cylinder = true;
+            }
+        }
+        out.push_back(cylinder ? reinterpret_cast<const XrCompositionLayerBaseHeader*>(&cylinderStructs_[slot - 1])
+                               : reinterpret_cast<const XrCompositionLayerBaseHeader*>(&q));
         ++submitted;
+        layer.stats.cylinder = cylinder;
 
         const float distance = Distance(eye.pose.position, quad.pose.position);
         layer.stats.width = layer.width;

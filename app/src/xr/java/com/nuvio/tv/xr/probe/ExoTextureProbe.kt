@@ -20,6 +20,7 @@ import com.nuvio.xr.runtime.diag.ProbeRecorder
 import com.nuvio.xr.runtime.diag.ProbeStatus
 import com.nuvio.xr.runtime.diag.VideoLatchStats
 import com.nuvio.xr.runtime.math.Pose
+import com.nuvio.xr.runtime.math.ScreenRig
 import com.nuvio.xr.runtime.math.Vec3
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -163,10 +164,13 @@ class ExoTextureProbe(host: ProbeHost) : BaseImmersiveProbe(host, "b", "ExoPlaye
 
     private fun videoQuad(texture: XrExternalTexture, aspect: Float, widthPx: Int = 0, heightPx: Int = 0): XrQuad {
         val width = 2.4f
-        return XrQuad(
+        val quad = XrQuad(
             QUAD_ID, Pose(Vec3(0f, 0f, -2.5f)), width, width / aspect, XrQuad.Content.EXTERNAL_TEXTURE, texture.id,
             contentWidthPx = widthPx, contentHeightPx = heightPx, layerFilter = contentFilter,
         )
+        // P2.3 screen-rig extras: the video fills a screen of its own aspect placed by the rig.
+        val rig = host.request.screenRig ?: return quad
+        return quad.onSurface(ScreenRig(rig.copy(aspect = aspect)).screen)
     }
 
     private fun layerCopies(): Long = session.layerStats().firstOrNull { it.id == QUAD_ID }?.copies ?: 0L

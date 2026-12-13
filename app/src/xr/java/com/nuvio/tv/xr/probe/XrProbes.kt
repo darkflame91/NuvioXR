@@ -15,6 +15,7 @@ import com.nuvio.xr.runtime.XrLog
 import com.nuvio.xr.runtime.XrQuad
 import com.nuvio.xr.runtime.color.XrColorSpace
 import com.nuvio.xr.runtime.color.XrToneMapping
+import com.nuvio.xr.runtime.math.ScreenRigSettings
 
 /**
  * Registry of the P0.6 feasibility probes (PROBE-ONLY scaffolding; the reusable parts live in :xr-runtime).
@@ -68,6 +69,21 @@ object XrProbes {
     const val EXTRA_COLOR_SPACE = "colorSpace"
     const val EXTRA_LATCH = "latch"
 
+    /**
+     * P2.3 screen rig (debug builds; probes b, d, r): `--ef screenDistance M`, `--ef screenWidth M` or
+     * `--ef screenDiagonal M` (along the surface), `--ef screenHeight M` (pivot above eye level), `--ef screenTilt DEG`
+     * (orbit up), `--ef screenYaw DEG` (orbit left), `--ef screenCurve 0..1` (distance / radius; 1 = centred cylinder).
+     * Probe r: `--ez screenAnim false` stops the stepping of curvature and tilt during its controller phase.
+     */
+    const val EXTRA_SCREEN_DISTANCE = "screenDistance"
+    const val EXTRA_SCREEN_WIDTH = "screenWidth"
+    const val EXTRA_SCREEN_DIAGONAL = "screenDiagonal"
+    const val EXTRA_SCREEN_HEIGHT = "screenHeight"
+    const val EXTRA_SCREEN_TILT = "screenTilt"
+    const val EXTRA_SCREEN_YAW = "screenYaw"
+    const val EXTRA_SCREEN_CURVE = "screenCurve"
+    const val EXTRA_SCREEN_ANIM = "screenAnim"
+
     /** Local test media server, reached through `adb reverse tcp:8765` (TESTING.md §2–3). */
     const val MEDIA_BASE = "http://127.0.0.1:8765"
     const val DEFAULT_1080P_H264 = "$MEDIA_BASE/2d/ref_1080p_h264_sdr_30fps.mp4"
@@ -87,6 +103,7 @@ object XrProbes {
         Info("e", "Hybrid switch MainActivity ↔ XrPlayerActivity with a live player", Kind.IMMERSIVE, immersiveClass),
         Info("f", "2D-window controller input events", Kind.ACTIVITY, "com.nuvio.tv.xr.probe.input.XrInputProbeActivity"),
         Info("g", "Decoder capabilities for 3D", Kind.ACTIVITY, "com.nuvio.tv.xr.probe.decode.XrDecodeProbeActivity"),
+        Info("r", "Screen rig: video, subtitle and panel layers on a flat/curved screen, stepped tilt/curve (P2.3)", Kind.IMMERSIVE, immersiveClass),
         Info("s", "Render-core soak: static scene, leaks, sleep/wake, focus, recenter (P2.1)", Kind.IMMERSIVE, immersiveClass),
     )
 
@@ -132,7 +149,29 @@ object XrProbes {
             renderPath = renderPath(intent),
             layerFilter = XrQuad.LayerFilter.parse(intent.getStringExtra(EXTRA_LAYER_FILTER)),
             latch = LatchPacer.Pacing.parse(intent.getStringExtra(EXTRA_LATCH)),
+            screenRig = screenRig(intent),
+            screenAnim = intent.getBooleanExtra(EXTRA_SCREEN_ANIM, true),
         )
+    }
+
+    /** Rig settings from the P2.3 screen extras over [base] (clamped), or null when none is present. */
+    fun screenRig(intent: Intent, base: ScreenRigSettings = ScreenRigSettings.DEFAULT): ScreenRigSettings? {
+        fun float(key: String): Float? = if (!intent.hasExtra(key)) null else
+            intent.getFloatExtra(key, Float.NaN).takeIf { it.isFinite() }
+                ?: intent.getIntExtra(key, Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE }?.toFloat()
+                ?: intent.getStringExtra(key)?.toFloatOrNull()
+        val keys = listOf(EXTRA_SCREEN_DISTANCE, EXTRA_SCREEN_WIDTH, EXTRA_SCREEN_DIAGONAL, EXTRA_SCREEN_HEIGHT,
+            EXTRA_SCREEN_TILT, EXTRA_SCREEN_YAW, EXTRA_SCREEN_CURVE)
+        if (keys.none(intent::hasExtra)) return null
+        var s = base
+        float(EXTRA_SCREEN_DISTANCE)?.let { s = s.copy(distanceM = it) }
+        float(EXTRA_SCREEN_WIDTH)?.let { s = s.copy(widthM = it) }
+        float(EXTRA_SCREEN_DIAGONAL)?.let { s = s.withDiagonal(it) }
+        float(EXTRA_SCREEN_HEIGHT)?.let { s = s.copy(heightM = it) }
+        float(EXTRA_SCREEN_TILT)?.let { s = s.copy(tiltDeg = it) }
+        float(EXTRA_SCREEN_YAW)?.let { s = s.copy(yawDeg = it) }
+        float(EXTRA_SCREEN_CURVE)?.let { s = s.copy(curvature = it) }
+        return s.clamped()
     }
 
     /** Render path requested by [EXTRA_RENDER] (debug builds only), or null (keep the session default). */
@@ -183,6 +222,10 @@ object XrProbes {
         val layerFilter: XrQuad.LayerFilter? = null,
         /** P2.2 latch pacing of the video probes' texture; null: [LatchPacer.Pacing.VIDEO]. */
         val latch: LatchPacer.Pacing? = null,
+        /** P2.3 screen-rig extras; null: each probe's own placement. */
+        val screenRig: ScreenRigSettings? = null,
+        /** Probe r: step curvature and tilt during the controller phase. */
+        val screenAnim: Boolean = true,
     ) {
         val contentFilter: XrQuad.LayerFilter get() = layerFilter ?: XrQuad.LayerFilter.SUPER_SAMPLING
     }
