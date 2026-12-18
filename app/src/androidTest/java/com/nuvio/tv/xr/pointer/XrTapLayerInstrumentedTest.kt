@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -35,6 +36,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import com.nuvio.tv.ui.util.LongPressKeyTracker
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -43,7 +45,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * NuvioXR tap layer (P1.2, P1.4a, P1.4c, P1.4d) end to end: real input injected through the window manager reaches the
+ * NuvioXR tap layer (P1.2, P1.4a, P1.4c, P1.4d, P1.4f) end to end: real input injected through the window manager reaches the
  * window callback [XrPointerInput.install] wraps, exactly like the Quest controller laser in the 2D
  * window. Runs in every flavor ([XrPointerInput.install] and [XrSeekBarPointer.modifier] are forced on).
  */
@@ -57,6 +59,9 @@ class XrTapLayerInstrumentedTest {
 
     private val clicks = mutableListOf<String>()
     private val longClicks = mutableListOf<String>()
+    /** P1.4f: long presses seen by an upstream-style key handler (LongPressKeyTracker on a held select key). */
+    private val keyLongPresses = mutableListOf<String>()
+    private val keyTracker = LongPressKeyTracker()
     private var showDialog by mutableStateOf(false)
     private val rowState = LazyListState()
 
@@ -93,6 +98,20 @@ class XrTapLayerInstrumentedTest {
                     modifier = Modifier.size(200.dp, 100.dp).testTag("openDialog"),
                 ) { Text("Dialog") }
             }
+            Spacer(Modifier.height(24.dp))
+            // P1.4f: like upstream's cards and buttons, the long press comes from the key path only.
+            Surface(
+                onClick = { clicks += "keyCard" },
+                modifier = Modifier
+                    .size(200.dp, 100.dp)
+                    .testTag("keyCard")
+                    .onPreviewKeyEvent { event ->
+                        keyTracker.handle(
+                            event.nativeKeyEvent,
+                            { it == KeyEvent.KEYCODE_DPAD_CENTER || it == KeyEvent.KEYCODE_ENTER },
+                        ) { keyLongPresses += "keyCard" }
+                    },
+            ) { Text("Key") }
             Spacer(Modifier.height(24.dp))
             LazyRow(state = rowState, modifier = Modifier.fillMaxWidth().height(100.dp).testTag("row")) {
                 items(40) { i ->
@@ -153,6 +172,31 @@ class XrTapLayerInstrumentedTest {
         composeRule.waitForIdle()
         assertEquals(listOf("cardA"), longClicks)
         assertTrue("no click after a long press: $clicks", clicks.isEmpty())
+    }
+
+    @Test
+    fun longPress_withKeyOnlyLongPress_holdsSelectOnce_withoutClicking() {
+        val p = centerOf("keyCard")
+        val down = SystemClock.uptimeMillis()
+        send(MotionEvent.ACTION_DOWN, p, down)
+        Thread.sleep(900)
+        send(MotionEvent.ACTION_UP, p, down)
+        composeRule.waitForIdle()
+        assertEquals(listOf("keyCard"), keyLongPresses)
+        assertTrue("no click after a long press: $clicks", clicks.isEmpty())
+        composeRule.onNodeWithTag("keyCard").assertIsFocused()
+    }
+
+    @Test
+    fun longPress_withoutAnyLongPress_clicksOnceOnRelease() {
+        val p = centerOf("cardB")
+        val down = SystemClock.uptimeMillis()
+        send(MotionEvent.ACTION_DOWN, p, down)
+        Thread.sleep(900)
+        assertTrue("no click while held: $clicks", clicks.isEmpty())
+        send(MotionEvent.ACTION_UP, p, down)
+        composeRule.waitForIdle()
+        assertEquals(listOf("cardB"), clicks)
     }
 
     @Test

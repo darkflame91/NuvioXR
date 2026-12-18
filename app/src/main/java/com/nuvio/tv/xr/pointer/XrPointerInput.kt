@@ -47,7 +47,8 @@ object XrPointerSemantics {
  * windows never route through the activity) with a layer that:
  * - turns a tap into "request focus + invoke the OnClick semantics action" of the clickable under
  *   the pointer, or replays the tap unchanged if nothing there is clickable;
- * - turns a long press into the OnLongClick action;
+ * - turns a long press into the OnLongClick action or, when that does not handle it, into a held DPAD_CENTER
+ *   on the clickable under the pointer, so key long-press menus open as on a TV ([XrKeyLongPress], P1.4f);
  * - lets drags through to the view tree, so lists scroll natively;
  * - moves focus to the clickable under a hovering pointer, under the rules of [XrHoverFocusPolicy]
  *   (intentional movement, key priority) and only to fully visible targets; such a focus never scrolls a
@@ -223,8 +224,13 @@ private class XrTapLayer(
      * lose focus before the UP, so the select falls back to this node (TV Material surfaces keep focus anyway).
      */
     private var focusedAtDown: SemanticsNode? = null
-    /** P1.4c: downTime of the DPAD_CENTER held by a long press on the focused node, until the gesture ends. */
+    /**
+     * downTime of the DPAD_CENTER held by a long press, until the gesture ends: on the focused node after D-pad
+     * navigation (P1.4c), or on the clickable under the pointer when its OnLongClick did not handle it (P1.4f).
+     */
     private var heldSelectDownTime = NO_HELD_SELECT
+    /** Whether releasing the held DPAD_CENTER re-arms the P1.4c key anchor (true only for a P1.4c hold). */
+    private var heldSelectRearms = false
 
     fun dispatchTouchEvent(event: MotionEvent, deliver: (MotionEvent) -> Boolean): Boolean {
         val action = event.toPointerAction()
@@ -375,27 +381,63 @@ private class XrTapLayer(
                 // The key goes up when the gesture ends (dispatchTouchEvent → finishHeldSelect).
                 classifier.consume()
                 beginFocusedSelect(focused, "long press")
-                val now = SystemClock.uptimeMillis()
-                heldSelectDownTime = now
-                sendKey(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 0))
-                sendKey(
-                    KeyEvent(
-                        now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 1, 0,
-                        KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_LONG_PRESS,
-                    )
-                )
+                startHeldSelect(rearmOnRelease = true)
                 return
             }
         }
-        val node = hitTest(classifier.downX, classifier.downY) { path ->
-            XrPointerHitTest.resolveLongClick(path, ::traitsOf)
+        val target = hitTest(classifier.downX, classifier.downY) { path ->
+            XrKeyLongPress.resolve(path, ::traitsOf)
         } ?: return
-        classifier.consume()
-        releaseHeldDown()
         onUserInteraction?.invoke()
-        if (traitsOf(node).canRequestFocus) requestFocus(node)
-        val handled = node.config.getOrNull(SemanticsActions.OnLongClick)?.action?.invoke()
-        Log.d(XrPointerInput.TAG, "[pointer] long click ${describe(node)} handled=$handled")
+        val handled = target.longClick?.let { node ->
+            if (traitsOf(node).canRequestFocus) requestFocus(node)
+            node.config.getOrNull(SemanticsActions.OnLongClick)?.action?.invoke().also {
+                Log.d(XrPointerInput.TAG, "[pointer] long click ${describe(node)} handled=$it")
+            }
+        }
+        // P1.4f: upstream long-press menus mostly listen for a held select key only (LongPressKeyTracker); their
+        // OnLongClick returns false. Then hold DPAD_CENTER on the clickable under the pointer, as a long OK press.
+        when (XrKeyLongPress.afterLongClick(handled, target.keyHold != null, decorView.hasWindowFocus())) {
+            XrKeyLongPress.Action.DONE -> {
+                classifier.consume()
+                releaseHeldDown()
+            }
+            XrKeyLongPress.Action.KEY_HOLD -> {
+                val node = target.keyHold ?: return
+                if (isActivityWindow) XrPlayerPointerBridge.onPointerActivity()
+                leaveTouchMode()
+                if (findFocusedNode()?.id != node.id) requestFocus(node)
+                // Focus did not land on the target: never send the held key to another item; the release stays a tap.
+                if (findFocusedNode()?.id != node.id) {
+                    Log.d(XrPointerInput.TAG, "[pointer] long press: focus not on ${describe(node)}, no key hold")
+                    return
+                }
+                classifier.consume()
+                releaseHeldDown()
+                Log.d(XrPointerInput.TAG, "[pointer] long press holds select on ${describe(node)}")
+                startHeldSelect(rearmOnRelease = false)
+            }
+            // Nothing took the long press: the gesture stays pending, so the release is still a tap.
+            XrKeyLongPress.Action.KEEP_PENDING -> Unit
+        }
+    }
+
+    /**
+     * Presses and holds DPAD_CENTER on the focused node, as a long OK press: DOWN, then DOWN repeat 1 with
+     * FLAG_LONG_PRESS (what TV Material and LongPressKeyTracker act on). The UP follows when the gesture ends
+     * ([finishHeldSelect]); [rearmOnRelease]: the P1.4c key anchor is re-armed then (key-anchor selects only).
+     */
+    private fun startHeldSelect(rearmOnRelease: Boolean) {
+        val now = SystemClock.uptimeMillis()
+        heldSelectDownTime = now
+        heldSelectRearms = rearmOnRelease
+        sendKey(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 0))
+        sendKey(
+            KeyEvent(
+                now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 1, 0,
+                KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_LONG_PRESS,
+            )
+        )
     }
 
     /** The window lost window focus (e.g. a dialog opened): disarm focus-select, keep the hover anchor. */
@@ -489,7 +531,10 @@ private class XrTapLayer(
         Log.d(XrPointerInput.TAG, "[pointer] $kind selects focused ${describe(node)} (key anchor)")
     }
 
-    /** Releases the DPAD_CENTER a focus-select long press is holding, if any; the key anchor stays armed. */
+    /**
+     * Releases the DPAD_CENTER a long press is holding, if any. After a focus-select (P1.4c) the key anchor stays
+     * armed; after a pointer hold (P1.4f) hover just follows the gesture end, as after a tap.
+     */
     private fun finishHeldSelect(canceled: Boolean) {
         val downTime = heldSelectDownTime
         if (downTime == NO_HELD_SELECT) return
@@ -500,7 +545,7 @@ private class XrTapLayer(
                 KeyCharacterMap.VIRTUAL_KEYBOARD, 0, if (canceled) KeyEvent.FLAG_CANCELED else 0,
             )
         )
-        onKeyInput(selectsFocus = true)
+        if (heldSelectRearms) onKeyInput(selectsFocus = true)
     }
 
     /** The deepest focused semantics node of the Compose root that holds view focus in this window, if any. */
