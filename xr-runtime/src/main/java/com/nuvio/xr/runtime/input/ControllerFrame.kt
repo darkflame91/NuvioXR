@@ -5,31 +5,51 @@ import com.nuvio.xr.runtime.math.Quat
 import com.nuvio.xr.runtime.math.Ray
 import com.nuvio.xr.runtime.math.Vec3
 
-/** One hand's controller state for a frame: aim pose (in the session's app space) and trigger value. */
+/**
+ * One hand's controller state for a frame: aim pose (in the session's app space), trigger value and (P2.5b, Oculus
+ * Touch bindings only; false / 0 elsewhere) A or X = [primary], B or Y = [secondary], thumbstick −1..1 (+y up).
+ */
 data class HandInput(
     val active: Boolean,
     val poseValid: Boolean,
     val aim: Pose,
     val trigger: Float,
+    val primary: Boolean = false,
+    val secondary: Boolean = false,
+    val stickX: Float = 0f,
+    val stickY: Float = 0f,
 ) {
     /** Pointer ray, or null when the pose is not tracked. */
     fun ray(): Ray? = if (poseValid) aim.forwardRay() else null
+
+    /** Active with a located aim pose (the pointer can be drawn and hit-tested). */
+    val tracked: Boolean get() = active && poseValid
 
     companion object {
         val NONE = HandInput(active = false, poseValid = false, aim = Pose.IDENTITY, trigger = 0f)
     }
 }
 
-data class ControllerFrame(val left: HandInput, val right: HandInput) {
+/**
+ * Both hands' state for a frame, plus (P2.5b) the [head] pose in the app space (as located for the previous rendered
+ * frame; null until known), used to turn the laser towards the eyes.
+ */
+data class ControllerFrame(val left: HandInput, val right: HandInput, val head: Pose? = null) {
     val hands: List<HandInput> get() = listOf(left, right)
     val anyActive: Boolean get() = left.active || right.active
 
     companion object {
         /** Floats per hand in the native frame array (nuvio_xr_jni.cpp OnFrame). */
-        const val HAND_FLOATS = 10
+        const val HAND_FLOATS = 14
+
+        /** Floats of the head block after both hands. */
+        const val HEAD_FLOATS = 8
         val NONE = ControllerFrame(HandInput.NONE, HandInput.NONE)
 
-        /** Layout per hand: active, poseValid, px, py, pz, qx, qy, qz, qw, trigger (left first). */
+        /**
+         * Layout per hand: active, poseValid, px, py, pz, qx, qy, qz, qw, trigger, primary, secondary, stickX, stickY
+         * (left first); then the head: valid, px, py, pz, qx, qy, qz, qw (optional: a shorter array gives no head).
+         */
         fun fromArray(values: FloatArray): ControllerFrame {
             if (values.size < 2 * HAND_FLOATS) return NONE
             fun hand(offset: Int) = HandInput(
@@ -40,8 +60,21 @@ data class ControllerFrame(val left: HandInput, val right: HandInput) {
                     Quat(values[offset + 5], values[offset + 6], values[offset + 7], values[offset + 8]),
                 ),
                 trigger = values[offset + 9],
+                primary = values[offset + 10] > 0.5f,
+                secondary = values[offset + 11] > 0.5f,
+                stickX = values[offset + 12],
+                stickY = values[offset + 13],
             )
-            return ControllerFrame(hand(0), hand(HAND_FLOATS))
+            val h = 2 * HAND_FLOATS
+            val head = if (values.size >= h + HEAD_FLOATS && values[h] > 0.5f) {
+                Pose(
+                    Vec3(values[h + 1], values[h + 2], values[h + 3]),
+                    Quat(values[h + 4], values[h + 5], values[h + 6], values[h + 7]),
+                )
+            } else {
+                null
+            }
+            return ControllerFrame(hand(0), hand(HAND_FLOATS), head)
         }
     }
 }

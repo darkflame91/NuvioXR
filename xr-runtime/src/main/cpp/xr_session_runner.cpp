@@ -1164,6 +1164,8 @@ bool XrSessionRunner::RenderFrame() {
     info.shouldRender = frameState.shouldRender == XR_TRUE;
     info.focused = state_ == XR_SESSION_STATE_FOCUSED;
     if (info.focused) input_.Sync(session_, appSpace_, frameState.predictedDisplayTime, info.hands);
+    info.headValid = headValid_;
+    info.head = head_;
     if (callbacks_ != nullptr) callbacks_->OnFrame(info);
 
     XrFrameBeginInfo beginInfo{XR_TYPE_FRAME_BEGIN_INFO};
@@ -1195,6 +1197,19 @@ bool XrSessionRunner::RenderFrame() {
                                        &viewCount, views_.data()),
                          "xrLocateViews")) {
             return recreatePending_;
+        }
+        const XrViewStateFlags headBits = XR_VIEW_STATE_ORIENTATION_VALID_BIT | XR_VIEW_STATE_POSITION_VALID_BIT;
+        headValid_ = (viewState.viewStateFlags & headBits) == headBits && viewCount > 0;
+        if (headValid_) {
+            XrVector3f sum{0, 0, 0};
+            for (uint32_t i = 0; i < viewCount; ++i) {
+                sum.x += views_[i].pose.position.x;
+                sum.y += views_[i].pose.position.y;
+                sum.z += views_[i].pose.position.z;
+            }
+            const float n = static_cast<float>(viewCount);
+            head_.position = {sum.x / n, sum.y / n, sum.z / n};
+            head_.orientation = views_[0].pose.orientation;
         }
         if ((viewState.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT) != 0 && viewCount == EyeViewCount()) {
             if (layerPath) {

@@ -59,6 +59,10 @@ struct FrameInfo {
     bool shouldRender = false;
     bool focused = false;
     HandState hands[ControllerInput::kHands];
+    // P2.5b: head pose in the app space (mean of the eye views, orientation of the first), as located for the previous
+    // rendered frame (views are located after this callback); headValid false until a frame located both.
+    bool headValid = false;
+    XrPosef head{{0, 0, 0, 1}, {0, 0, 0}};
 };
 
 // What the loop does after a session state change. Bit values match com.nuvio.xr.runtime.XrSessionLifecycle.Action.
@@ -261,6 +265,9 @@ private:
     bool multiviewActive_ = false;
     uint32_t eyeGeneration_ = 0;      // bumped whenever the eye swapchains are recreated
     std::vector<XrView> views_;
+    // P2.5b: head pose of the last located views (FrameInfo::head).
+    bool headValid_ = false;
+    XrPosef head_{{0, 0, 0, 1}, {0, 0, 0}};
     std::vector<XrCompositionLayerProjectionView> projectionViews_;
     XrCompositionLayerProjection projectionLayer_{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
     std::vector<const XrCompositionLayerBaseHeader*> frameLayers_;

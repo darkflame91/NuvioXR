@@ -432,6 +432,7 @@ fun PlayerScreen(
         }
     }
 
+    com.nuvio.tv.xr.player.XrPlayerControlsLink.PublishBack(handleBackPress) // NuvioXR H22
     BackHandler {
         handleBackPress()
     }

@@ -1,0 +1,160 @@
+package com.nuvio.tv.xr.input
+
+import com.nuvio.xr.runtime.input.ActiveHand
+import com.nuvio.xr.runtime.input.ActiveHand.Hand
+import com.nuvio.xr.runtime.input.ControllerFrame
+import com.nuvio.xr.runtime.input.HandInput
+import com.nuvio.xr.runtime.input.PanelHitMapper
+import com.nuvio.xr.runtime.input.PanelHitMapper.Target
+import com.nuvio.xr.runtime.input.PanelPointer
+import com.nuvio.xr.runtime.input.RayPointerGesture
+import com.nuvio.xr.runtime.math.Pose
+import com.nuvio.xr.runtime.math.QuadHit
+import com.nuvio.xr.runtime.math.RigSurface
+import com.nuvio.xr.runtime.math.Vec3
+
+/**
+ * P2.5b per-frame input of the immersive theater (ARCHITECTURE-input.md §5.9.1, D32, D66), pure (JVM-tested); one
+ * instance per theater, render thread. Order per frame: [ActiveHand] → [XrImmersiveButtons] → [RayPointerGesture]
+ * (gesture and hand times in ns, buttons in ms).
+ * - Both hands' rays are hit-tested against the panel ([Scene.surface]) so A/X knows whether its hand points at it.
+ * - A hand switch cancels the gesture in the same frame (the switching press only activates the hand).
+ * - Not focused or no [Scene] (panel missing or its composition disposed): everything still held is canceled once
+ *   ([cancel]: `XrImmersiveButtons.cancelAll` and `RayPointerGesture.cancel` together, so the gesture never sees a
+ *   release and clicks), then nothing until both are back.
+ * - [Output.laser] / [Output.cursor]: what the renderer shows for the active hand (null = hidden).
+ */
+class XrTheaterInputModel(
+    pressSlopPx: Float,
+    longPressTimeoutMs: Long = XrImmersiveButtons.DEFAULT_LONG_PRESS_MS,
+) {
+    /** Where the panel is and how big its VirtualDisplay is; [panelSubmitted]: its layer is shown (controls up). */
+    data class Scene(val surface: RigSurface, val widthPx: Int, val heightPx: Int, val panelSubmitted: Boolean)
+
+    /** Beam from [origin] to [end]; [dim]: the ray misses the panel (a short stub). */
+    data class Laser(val origin: Vec3, val end: Vec3, val dim: Boolean)
+
+    data class Cursor(val pose: Pose, val pressed: Boolean)
+
+    data class Output(
+        val keys: List<XrKeyOut> = emptyList(),
+        val events: List<PanelPointer.Event> = emptyList(),
+        val hand: Hand? = null,
+        val laser: Laser? = null,
+        val cursor: Cursor? = null,
+    ) {
+        companion object {
+            val NONE = Output()
+        }
+    }
+
+    private val activeHand = ActiveHand()
+    private val buttons = XrImmersiveButtons(longPressTimeoutMs)
+    private val gesture = RayPointerGesture(pressSlopPx)
+    private var running = false
+    private var leftTriggerHeld = false
+    private var rightTriggerHeld = false
+
+    /** The pointer hand of the last frame (null before any hand was tracked). */
+    val hand: Hand? get() = activeHand.current
+
+    fun step(frame: ControllerFrame, focused: Boolean, scene: Scene?, timeNs: Long): Output {
+        if (!focused || scene == null) {
+            if (!running) return Output.NONE
+            return cancel(timeNs)
+        }
+        running = true
+        val timeMs = timeNs / NS_PER_MS
+        val leftHit = hit(frame.left, scene)
+        val rightHit = hit(frame.right, scene)
+        val leftTarget = PanelHitMapper.map(leftHit, scene.widthPx, scene.heightPx)
+        val rightTarget = PanelHitMapper.map(rightHit, scene.widthPx, scene.heightPx)
+        val leftButtons = buttonsOf(frame.left, leftTarget)
+        val rightButtons = buttonsOf(frame.right, rightTarget)
+
+        val leftTriggerStarts = triggerStarts(frame.left.trigger, leftTriggerHeld)
+        val rightTriggerStarts = triggerStarts(frame.right.trigger, rightTriggerHeld)
+        leftTriggerHeld = triggerHeld(frame.left.trigger, leftTriggerHeld)
+        rightTriggerHeld = triggerHeld(frame.right.trigger, rightTriggerHeld)
+
+        val previous = activeHand.current
+        val hand = activeHand.update(
+            left = ActiveHand.Sample(frame.left.tracked, leftTriggerStarts || buttons.primaryPressStarts(Hand.LEFT, leftButtons)),
+            right = ActiveHand.Sample(frame.right.tracked, rightTriggerStarts || buttons.primaryPressStarts(Hand.RIGHT, rightButtons)),
+            locked = gesture.pressed,
+            timeNs = timeNs,
+        )
+        val events = ArrayList<PanelPointer.Event>(2)
+        if (previous != null && hand != previous) events += gesture.cancel(timeNs)
+        val keys = buttons.update(leftButtons, rightButtons, timeMs)
+        val input = when (hand) {
+            Hand.LEFT -> frame.left
+            Hand.RIGHT -> frame.right
+            null -> null
+        }
+        val target = when (hand) {
+            Hand.LEFT -> leftTarget
+            Hand.RIGHT -> rightTarget
+            null -> Target.Miss
+        }
+        events += gesture.update(target, input?.trigger ?: 0f, buttons.pointerButton(hand), timeNs)
+
+        val handHit = if (hand == Hand.LEFT) leftHit else rightHit
+        return Output(keys, events, hand, laser(input, handHit, target, scene), cursor(handHit, target, scene, input))
+    }
+
+    /**
+     * Ends everything held (keys with FLAG_CANCELED, the gesture with CANCEL / HOVER_EXIT); nothing presses again until
+     * released. Also the reset after the main thread canceled on its own (the caller may drop these outputs then).
+     */
+    fun cancel(timeNs: Long): Output {
+        running = false
+        val keys = buttons.cancelAll(timeNs / NS_PER_MS)
+        val events = gesture.cancel(timeNs)
+        return Output(keys = keys, events = events, hand = activeHand.current)
+    }
+
+    private fun hit(input: HandInput, scene: Scene): QuadHit? {
+        if (!input.tracked) return null
+        val ray = input.ray() ?: return null
+        return scene.surface.intersect(ray)
+    }
+
+    private fun buttonsOf(input: HandInput, target: Target) = XrHandButtons(
+        primary = input.primary,
+        secondary = input.secondary,
+        stickX = input.stickX,
+        stickY = input.stickY,
+        rayOnPanel = target is Target.Inside,
+    )
+
+    private fun laser(input: HandInput?, hit: QuadHit?, target: Target, scene: Scene): Laser? {
+        if (input == null || !input.tracked) return null
+        val ray = input.ray() ?: return null
+        val onPanel = target is Target.Inside || (gesture.pressed && target is Target.Outside)
+        if (hit != null && onPanel) return Laser(ray.origin, hit.point, dim = false)
+        // Misses the screen: a short dim stub, only while the controls are up (else nothing at all).
+        return if (scene.panelSubmitted) Laser(ray.origin, ray.at(STUB_M), dim = true) else null
+    }
+
+    private fun cursor(hit: QuadHit?, target: Target, scene: Scene, input: HandInput?): Cursor? {
+        if (hit == null || input == null) return null
+        val onPanel = target is Target.Inside || (gesture.pressed && target is Target.Outside)
+        if (!onPanel) return null
+        val u = hit.u.coerceIn(0f, 1f)
+        val v = hit.v.coerceIn(0f, 1f)
+        return Cursor(scene.surface.poseAt(u, v, CURSOR_OFFSET_M), gesture.pressed || input.trigger >= PRESS)
+    }
+
+    private fun triggerStarts(trigger: Float, held: Boolean) = !held && trigger >= PRESS
+    private fun triggerHeld(trigger: Float, held: Boolean) = if (held) trigger > RELEASE else trigger >= PRESS
+
+    companion object {
+        const val NS_PER_MS = 1_000_000L
+        /** RayPointerGesture's press / release thresholds (for the hand switch and the cursor colour). */
+        private const val PRESS = 0.6f
+        private const val RELEASE = 0.35f
+        const val STUB_M = 0.3f
+        const val CURSOR_OFFSET_M = 0.004f
+    }
+}

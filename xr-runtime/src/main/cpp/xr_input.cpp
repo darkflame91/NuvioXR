@@ -55,7 +55,7 @@ bool ControllerInput::Init(XrInstance instance, XrSession session) {
             Resources().xrSpaces++;
         }
     }
-    XR_LOGI("controller input ready (aim pose + trigger, touch/simple bindings)");
+    XR_LOGI("controller input ready (aim pose, trigger, A/B/X/Y, thumbstick; touch/simple bindings)");
     return true;
 }
 
@@ -78,23 +78,44 @@ bool ControllerInput::CreateActions(XrInstance instance) {
     strncpy(aimInfo.localizedActionName, "Aim", XR_MAX_LOCALIZED_ACTION_NAME_SIZE - 1);
     aimInfo.countSubactionPaths = kHands;
     aimInfo.subactionPaths = handPaths_;
-    XrActionCreateInfo triggerInfo = aimInfo;
-    triggerInfo.actionType = XR_ACTION_TYPE_FLOAT_INPUT;
-    strncpy(triggerInfo.actionName, "trigger", XR_MAX_ACTION_NAME_SIZE - 1);
-    strncpy(triggerInfo.localizedActionName, "Trigger", XR_MAX_LOCALIZED_ACTION_NAME_SIZE - 1);
+    auto actionInfo = [&aimInfo](XrActionType type, const char* name, const char* localized) {
+        XrActionCreateInfo info = aimInfo;
+        info.actionType = type;
+        memset(info.actionName, 0, sizeof(info.actionName));
+        memset(info.localizedActionName, 0, sizeof(info.localizedActionName));
+        strncpy(info.actionName, name, XR_MAX_ACTION_NAME_SIZE - 1);
+        strncpy(info.localizedActionName, localized, XR_MAX_LOCALIZED_ACTION_NAME_SIZE - 1);
+        return info;
+    };
+    const XrActionCreateInfo triggerInfo = actionInfo(XR_ACTION_TYPE_FLOAT_INPUT, "trigger", "Trigger");
+    // P2.5b (D32/D66): A/X = select at the pointer (or OK), B/Y = back, thumbstick = D-pad directions.
+    const XrActionCreateInfo primaryInfo = actionInfo(XR_ACTION_TYPE_BOOLEAN_INPUT, "primary", "Select (A / X)");
+    const XrActionCreateInfo secondaryInfo = actionInfo(XR_ACTION_TYPE_BOOLEAN_INPUT, "secondary", "Back (B / Y)");
+    const XrActionCreateInfo stickInfo = actionInfo(XR_ACTION_TYPE_VECTOR2F_INPUT, "thumbstick", "Thumbstick");
     if (XR_FAILED(r = xrCreateAction(actionSet_, &aimInfo, &aimAction_)) ||
-        XR_FAILED(r = xrCreateAction(actionSet_, &triggerInfo, &triggerAction_))) {
+        XR_FAILED(r = xrCreateAction(actionSet_, &triggerInfo, &triggerAction_)) ||
+        XR_FAILED(r = xrCreateAction(actionSet_, &primaryInfo, &primaryAction_)) ||
+        XR_FAILED(r = xrCreateAction(actionSet_, &secondaryInfo, &secondaryAction_)) ||
+        XR_FAILED(r = xrCreateAction(actionSet_, &stickInfo, &stickAction_))) {
         XR_LOGE("xrCreateAction failed: %s", ResultName(r));
         Destroy();
         return false;
     }
 
-    // Oculus Touch (Quest 2/3/Pro controllers; other Touch variants are remapped by the runtime).
+    // Oculus Touch (Quest 2/3/Pro controllers; other Touch variants are remapped by the runtime). The buttons and the
+    // thumbstick are bound here only: every path in one profile's list must exist in that profile, or the whole
+    // suggestion is rejected (XR_ERROR_PATH_UNSUPPORTED), so the simple controller keeps aim + select.
     bool any = Suggest(instance, "/interaction_profiles/oculus/touch_controller",
                        {{aimAction_, ToPath(instance, "/user/hand/left/input/aim/pose")},
                         {aimAction_, ToPath(instance, "/user/hand/right/input/aim/pose")},
                         {triggerAction_, ToPath(instance, "/user/hand/left/input/trigger/value")},
-                        {triggerAction_, ToPath(instance, "/user/hand/right/input/trigger/value")}});
+                        {triggerAction_, ToPath(instance, "/user/hand/right/input/trigger/value")},
+                        {primaryAction_, ToPath(instance, "/user/hand/left/input/x/click")},
+                        {primaryAction_, ToPath(instance, "/user/hand/right/input/a/click")},
+                        {secondaryAction_, ToPath(instance, "/user/hand/left/input/y/click")},
+                        {secondaryAction_, ToPath(instance, "/user/hand/right/input/b/click")},
+                        {stickAction_, ToPath(instance, "/user/hand/left/input/thumbstick")},
+                        {stickAction_, ToPath(instance, "/user/hand/right/input/thumbstick")}});
     // Generic fallback (and what many runtimes map hands/other controllers to). Boolean select -> float 0/1.
     any |= Suggest(instance, "/interaction_profiles/khr/simple_controller",
                    {{aimAction_, ToPath(instance, "/user/hand/left/input/aim/pose")},
@@ -125,6 +146,22 @@ void ControllerInput::Sync(XrSession session, XrSpace baseSpace, XrTime displayT
         if (XR_SUCCEEDED(xrGetActionStateFloat(session, &getInfo, &trigger)) && trigger.isActive) {
             out[hand].active = true;
             out[hand].trigger = trigger.currentState;
+        }
+        XrActionStateBoolean button{XR_TYPE_ACTION_STATE_BOOLEAN};
+        getInfo.action = primaryAction_;
+        if (XR_SUCCEEDED(xrGetActionStateBoolean(session, &getInfo, &button)) && button.isActive) {
+            out[hand].primary = button.currentState == XR_TRUE;
+        }
+        button = {XR_TYPE_ACTION_STATE_BOOLEAN};
+        getInfo.action = secondaryAction_;
+        if (XR_SUCCEEDED(xrGetActionStateBoolean(session, &getInfo, &button)) && button.isActive) {
+            out[hand].secondary = button.currentState == XR_TRUE;
+        }
+        XrActionStateVector2f stick{XR_TYPE_ACTION_STATE_VECTOR2F};
+        getInfo.action = stickAction_;
+        if (XR_SUCCEEDED(xrGetActionStateVector2f(session, &getInfo, &stick)) && stick.isActive) {
+            out[hand].stickX = stick.currentState.x;
+            out[hand].stickY = stick.currentState.y;
         }
         if (aimSpaces_[hand] == XR_NULL_HANDLE) continue;
         XrSpaceLocation location{XR_TYPE_SPACE_LOCATION};
@@ -170,6 +207,9 @@ void ControllerInput::Destroy() {
     actionSet_ = XR_NULL_HANDLE;
     aimAction_ = XR_NULL_HANDLE;
     triggerAction_ = XR_NULL_HANDLE;
+    primaryAction_ = XR_NULL_HANDLE;
+    secondaryAction_ = XR_NULL_HANDLE;
+    stickAction_ = XR_NULL_HANDLE;
 }
 
 }  // namespace nuvioxr

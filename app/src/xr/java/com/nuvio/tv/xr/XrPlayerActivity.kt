@@ -64,6 +64,12 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                // P2.5b: in the theater a system BACK is the player's BACK (de-duplicated against the B/Y action).
+                theater?.let {
+                    XrLog.i(COMPONENT, "back pressed; theater handles it")
+                    it.onSystemBack()
+                    return
+                }
                 XrLog.i(COMPONENT, "back pressed; requesting session exit")
                 session?.requestExit() ?: finish()
             }

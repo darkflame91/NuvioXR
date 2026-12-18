@@ -1,0 +1,149 @@
+package com.nuvio.tv.xr.input
+
+import android.view.KeyEvent
+import com.nuvio.xr.runtime.input.ActiveHand.Hand
+import com.nuvio.xr.runtime.input.ControllerFrame
+import com.nuvio.xr.runtime.input.HandInput
+import com.nuvio.xr.runtime.input.PanelPointer.Action
+import com.nuvio.xr.runtime.math.Pose
+import com.nuvio.xr.runtime.math.Quat
+import com.nuvio.xr.runtime.math.RigSurface
+import com.nuvio.xr.runtime.math.Vec3
+import kotlin.math.PI
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class XrTheaterInputModelTest {
+    private val surface = RigSurface(Pose(Vec3(0f, 0f, -2f)), 2f, 1.125f, 0f)
+    private val scene = XrTheaterInputModel.Scene(surface, 960, 540, panelSubmitted = true)
+    private val hiddenScene = scene.copy(panelSubmitted = false)
+    private val ms = 1_000_000L
+
+    /** Aims at the panel centre from the origin. */
+    private val atPanel = Pose(Vec3(0f, 0f, 0f))
+    /** Aims sideways (parallel to the panel): a miss. */
+    private val away = Pose(Vec3(0f, 0f, 0f), Quat.fromAxisAngle(Vec3(0f, 1f, 0f), (PI / 2).toFloat()))
+
+    private fun hand(
+        aim: Pose = atPanel,
+        trigger: Float = 0f,
+        primary: Boolean = false,
+        secondary: Boolean = false,
+        stickX: Float = 0f,
+        tracked: Boolean = true,
+    ) = HandInput(active = true, poseValid = tracked, aim = aim, trigger = trigger, primary = primary,
+        secondary = secondary, stickX = stickX)
+
+    private val idle = HandInput.NONE
+
+    private fun frame(left: HandInput = idle, right: HandInput = idle) = ControllerFrame(left, right)
+
+    private fun XrTheaterInputModel.Output.actions() = events.map { it.action }
+
+    @Test
+    fun `trigger tap on the panel is DOWN and UP at the latched point`() {
+        val m = XrTheaterInputModel(pressSlopPx = 30f)
+        assertEquals(listOf(Action.HOVER_MOVE), m.step(frame(right = hand()), true, scene, 0).actions())
+        assertEquals(Hand.RIGHT, m.hand)
+        m.step(frame(right = hand(trigger = 0.3f)), true, scene, 11 * ms)
+        val down = m.step(frame(right = hand(trigger = 1f)), true, scene, 22 * ms)
+        assertEquals(listOf(Action.DOWN), down.actions())
+        assertEquals(480f, down.events.single().x, 1f)
+        assertEquals(270f, down.events.single().y, 1f)
+        assertTrue(assertNotNull(down.cursor).pressed)
+        assertEquals(listOf(Action.UP), m.step(frame(right = hand(trigger = 0f)), true, scene, 33 * ms).actions())
+    }
+
+    @Test
+    fun `a press on the other hand switches the pointer without clicking`() {
+        val m = XrTheaterInputModel(pressSlopPx = 30f)
+        m.step(frame(left = hand(), right = hand()), true, scene, 0)
+        assertEquals(Hand.RIGHT, m.hand)
+        val switch = m.step(frame(left = hand(trigger = 1f), right = hand()), true, scene, 11 * ms)
+        assertEquals(Hand.LEFT, m.hand)
+        assertEquals(Action.HOVER_EXIT, switch.actions().first(), "the old hand's hover ends")
+        assertTrue(Action.DOWN !in switch.actions(), "the switching press does not click")
+        val held = m.step(frame(left = hand(trigger = 1f), right = hand()), true, scene, 22 * ms)
+        assertTrue(Action.DOWN !in held.actions(), "the switching press waits for its release")
+        m.step(frame(left = hand(trigger = 0f), right = hand()), true, scene, 33 * ms)
+        m.step(frame(left = hand(trigger = 0.3f), right = hand()), true, scene, 44 * ms)
+        assertEquals(listOf(Action.DOWN), m.step(frame(left = hand(trigger = 1f), right = hand()), true, scene, 55 * ms).actions())
+    }
+
+    @Test
+    fun `losing focus cancels the press and held keys, and a still-held trigger does not press again`() {
+        val m = XrTheaterInputModel(pressSlopPx = 30f)
+        m.step(frame(right = hand()), true, scene, 0)
+        m.step(frame(right = hand(trigger = 1f)), true, scene, 11 * ms)
+        m.step(frame(left = hand(stickX = 1f), right = hand(trigger = 1f)), true, scene, 22 * ms)
+        val lost = m.step(frame(left = hand(stickX = 1f), right = hand(trigger = 1f)), false, scene, 33 * ms)
+        assertEquals(listOf(Action.CANCEL), lost.actions())
+        val up = lost.keys.single()
+        assertEquals(KeyEvent.KEYCODE_DPAD_RIGHT, up.keyCode)
+        assertEquals(KeyEvent.FLAG_CANCELED, up.flags)
+        assertNull(lost.laser)
+        assertEquals(XrTheaterInputModel.Output.NONE, m.step(frame(right = hand(trigger = 1f)), false, scene, 44 * ms))
+        val back = m.step(frame(right = hand(trigger = 1f)), true, scene, 55 * ms)
+        assertTrue(Action.DOWN !in back.actions())
+    }
+
+    @Test
+    fun `no scene cancels like losing focus`() {
+        val m = XrTheaterInputModel(pressSlopPx = 30f)
+        m.step(frame(right = hand()), true, scene, 0)
+        assertEquals(listOf(Action.HOVER_EXIT), m.step(frame(right = hand()), true, null, 11 * ms).actions())
+    }
+
+    @Test
+    fun `A on the panel presses the pointer, off the panel it is DPAD_CENTER`() {
+        val m = XrTheaterInputModel(pressSlopPx = 30f)
+        m.step(frame(right = hand()), true, scene, 0)
+        val press = m.step(frame(right = hand(primary = true)), true, scene, 11 * ms)
+        assertEquals(listOf(Action.DOWN), press.actions())
+        assertTrue(press.keys.isEmpty())
+        assertEquals(listOf(Action.UP), m.step(frame(right = hand()), true, scene, 22 * ms).actions())
+
+        val off = m.step(frame(right = hand(aim = away, primary = true)), true, scene, 33 * ms)
+        assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, off.keys.single().keyCode)
+        assertTrue(Action.DOWN !in off.actions())
+    }
+
+    @Test
+    fun `B or Y is BACK and the stick a held D-pad key`() {
+        val m = XrTheaterInputModel(pressSlopPx = 30f)
+        val back = m.step(frame(left = hand(secondary = true)), true, scene, 0).keys.single()
+        assertEquals(KeyEvent.ACTION_DOWN to KeyEvent.KEYCODE_BACK, back.action to back.keyCode)
+        val stick = m.step(frame(left = hand(stickX = 1f)), true, scene, 11 * ms).keys
+        assertEquals(
+            listOf(KeyEvent.ACTION_UP to KeyEvent.KEYCODE_BACK, KeyEvent.ACTION_DOWN to KeyEvent.KEYCODE_DPAD_RIGHT),
+            stick.map { it.action to it.keyCode },
+        )
+        assertEquals(Hand.LEFT, m.hand, "B/Y and the stick never switch hands (only the left is tracked here)")
+    }
+
+    @Test
+    fun `laser goes to the hit, a dim stub on a miss only while the controls show`() {
+        val m = XrTheaterInputModel(pressSlopPx = 30f)
+        val hit = assertNotNull(m.step(frame(right = hand()), true, scene, 0).laser)
+        assertEquals(-2f, hit.end.z, 1e-3f)
+        assertEquals(false, hit.dim)
+        val stub = assertNotNull(m.step(frame(right = hand(aim = away)), true, scene, 11 * ms).laser)
+        assertTrue(stub.dim)
+        assertEquals(XrTheaterInputModel.STUB_M, (stub.end - stub.origin).length(), 1e-3f)
+        assertNull(m.step(frame(right = hand(aim = away)), true, hiddenScene, 22 * ms).laser)
+        assertNull(m.step(frame(right = hand(aim = away)), true, hiddenScene, 22 * ms).cursor)
+        assertNull(m.step(frame(right = hand(tracked = false)), true, scene, 33 * ms).laser)
+    }
+
+    @Test
+    fun `cancel ends the gesture so a held trigger never clicks`() {
+        val m = XrTheaterInputModel(pressSlopPx = 30f)
+        m.step(frame(right = hand()), true, scene, 0)
+        m.step(frame(right = hand(trigger = 1f)), true, scene, 11 * ms)
+        assertEquals(listOf(Action.CANCEL), m.cancel(22 * ms).actions())
+        assertTrue(m.step(frame(right = hand(trigger = 0f)), true, scene, 33 * ms).actions().none { it == Action.UP })
+    }
+}

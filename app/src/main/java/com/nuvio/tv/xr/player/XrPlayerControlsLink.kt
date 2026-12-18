@@ -6,10 +6,12 @@ import android.content.Intent
 import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalContext
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.currentCompositionLocalContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import com.nuvio.tv.ui.screens.player.PlayerUiState
@@ -93,6 +95,42 @@ object XrPlayerControlsLink {
         val heightDp = LocalConfiguration.current.screenHeightDp
         SideEffect { publishControls(viewModel, content, locals, heightDp) }
     }
+
+    /** Latest `handleBackPress` of the composed 2D `PlayerScreen` (hook H22); main thread. */
+    private var backHandler: (() -> Unit)? = null
+
+    /**
+     * Hook H22 (one line before upstream's `BackHandler {` in `PlayerScreen`): publishes the player's own back logic
+     * (close panel / overlay / dialog, hide controls, ... exit) for the immersive theater's B/Y (P2.5b). Needed
+     * because `MainActivity` is stopped while the immersive activity is in front, so its lifecycle-aware
+     * `BackHandler` is disabled. No-op outside xr.
+     */
+    @Composable
+    fun PublishBack(handleBackPress: () -> Unit) {
+        if (!XrFeaturePolicy.isXr) return
+        val latest by rememberUpdatedState(handleBackPress)
+        DisposableEffect(Unit) {
+            val handler: () -> Unit = { latest() }
+            backHandler = handler
+            onDispose { if (backHandler === handler) backHandler = null }
+        }
+    }
+
+    /**
+     * Theater BACK (B/Y): runs the 2D player's back logic. Returns false when no player is composed (nothing to go
+     * back in; the caller leaves immersive mode instead). Main thread.
+     */
+    fun onBack(): Boolean {
+        val handler = backHandler ?: return false
+        handler()
+        return true
+    }
+
+    /** Theater keys: whether the controls are showing now (the panel composes nothing while they are hidden). */
+    fun controlsShowing(): Boolean = current?.viewModel?.uiState?.value?.let(::controlsVisible) == true
+
+    /** Theater keys: show the controls (or restart their hide timer) as pointer activity does (P1.3 bridge). */
+    fun showControls() = com.nuvio.tv.xr.pointer.XrPlayerPointerBridge.onPointerActivity()
 
     /**
      * Mirrors upstream's `playerControlsVisible` in `PlayerScreen` (minus the post-play recommendation card, which is

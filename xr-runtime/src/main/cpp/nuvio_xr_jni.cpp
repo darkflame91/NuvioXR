@@ -113,7 +113,8 @@ public:
         ClearException(env);
     }
 
-    // Input layout per hand (kHandFloats): active, poseValid, px, py, pz, qx, qy, qz, qw, trigger.
+    // Input layout per hand (kHandFloats): active, poseValid, px, py, pz, qx, qy, qz, qw, trigger, primary (A/X),
+    // secondary (B/Y), stickX, stickY; then the head (kHeadFloats): valid, px, py, pz, qx, qy, qz, qw.
     // Mirrored by com.nuvio.xr.runtime.input.ControllerFrame.
     void OnFrame(const nuvioxr::FrameInfo& frame) override {
         JNIEnv* env = Env();
@@ -132,7 +133,20 @@ public:
             v[7] = h.aim.orientation.z;
             v[8] = h.aim.orientation.w;
             v[9] = h.trigger;
+            v[10] = h.primary ? 1.0f : 0.0f;
+            v[11] = h.secondary ? 1.0f : 0.0f;
+            v[12] = h.stickX;
+            v[13] = h.stickY;
         }
+        float* head = values + kHandFloats * nuvioxr::ControllerInput::kHands;
+        head[0] = frame.headValid ? 1.0f : 0.0f;
+        head[1] = frame.head.position.x;
+        head[2] = frame.head.position.y;
+        head[3] = frame.head.position.z;
+        head[4] = frame.head.orientation.x;
+        head[5] = frame.head.orientation.y;
+        head[6] = frame.head.orientation.z;
+        head[7] = frame.head.orientation.w;
         env->SetFloatArrayRegion(input_, 0, kInputFloats, values);
         const jint flags = (frame.shouldRender ? 1 : 0) | (frame.focused ? 2 : 0);
         env->CallVoidMethod(target_, onFrame_, static_cast<jlong>(frame.frameIndex),
@@ -238,8 +252,9 @@ private:
         return true;
     }
 
-    static constexpr int kHandFloats = 10;
-    static constexpr int kInputFloats = kHandFloats * nuvioxr::ControllerInput::kHands;
+    static constexpr int kHandFloats = 14;
+    static constexpr int kHeadFloats = 8;
+    static constexpr int kInputFloats = kHandFloats * nuvioxr::ControllerInput::kHands + kHeadFloats;
 
     jobject target_ = nullptr;
     jfloatArray input_ = nullptr;

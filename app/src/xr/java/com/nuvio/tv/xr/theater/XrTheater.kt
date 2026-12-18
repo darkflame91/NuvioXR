@@ -10,6 +10,8 @@ import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.nuvio.tv.xr.player.XrPlayerControlsLink
 import com.nuvio.tv.xr.player.XrPlayerControlsSlot
+import com.nuvio.tv.xr.input.XrTheaterInputModel
+import com.nuvio.tv.xr.pointer.XrPointerInput
 import com.nuvio.xr.runtime.XrExternalTexture
 import com.nuvio.xr.runtime.XrImmersiveSession
 import com.nuvio.xr.runtime.XrLog
@@ -36,8 +38,10 @@ import com.nuvio.xr.runtime.panel.XrPanel
  * - Dirty redraw ([PanelRedraw]): the layer is copied only when Compose queues a frame (D37); it is submitted only
  *   after its first frame and while the controls show (plus the fade-out); the VirtualDisplay is detached while the
  *   session runs no frames.
- * - Input (P2.5): rays hit [panelSurface] ([com.nuvio.xr.runtime.math.RigSurface.intersect] → panel pixels in
- *   [panelLayout] size) and go to [panel] ([XrPanel.dispatch]), as in probe d/r.
+ * - Input (P2.5b, [XrTheaterInput]): the controllers' rays hit [panelSurface] (flat when the runtime draws it flat),
+ *   map to [panelLayout] pixels and go through the panel window's tap layer ([XrPointerInput.installOnWindow]) as
+ *   in the 2D window; sticks and A/X off the panel are D-pad keys; B/Y runs the 2D player's back logic ([onBack]).
+ *   Input stays on while the controls are hidden (hover / a tap shows or toggles them as in 2D).
  *
  * Main thread only.
  */
@@ -59,6 +63,11 @@ class XrTheater(
     /** Whether the panel composition should exist: only while the session shows frames (VISIBLE / FOCUSED). */
     private var contentActive = false
 
+    /** P2.5b: the last phase allows input (FOCUSED, or not reported yet; frames also carry `focused`). */
+    private var phaseFocused = true
+    private var panelLayerVisible = false
+    private val input = XrTheaterInput(session, onBack = { onBack() })
+
     /** The panel (null until its texture is ready); P2.5 injects pointer events here. */
     var panel: XrPanel? = null
         private set
@@ -78,6 +87,7 @@ class XrTheater(
         main.post {
             if (XrPlayerControlsLink.exitHandler === exit) XrPlayerControlsLink.exitHandler = null
             setContentActive(false)
+            input.cancel("exit")
             session.requestExit()
         }
     }
@@ -88,6 +98,7 @@ class XrTheater(
         started = true
         contentActive = session.state.isVisible
         XrPlayerControlsLink.exitHandler = exit
+        input.start()
         session.setQuad(
             XrQuad(SCREEN_QUAD, Pose.IDENTITY, 1f, 1f, XrQuad.Content.EXTERNAL_TEXTURE, NO_TEXTURE, zOrder = SCREEN_Z,
                 contentWidthPx = 1920, contentHeightPx = 1080).onSurface(rig.screen),
@@ -105,7 +116,10 @@ class XrTheater(
             return
         }
         texture = tex
-        val created = runCatching { XrPanel(activity, tex, layout.widthPx, layout.heightPx, layout.densityDpi, transparent = true) }
+        val created = runCatching {
+            XrPanel(activity, tex, layout.widthPx, layout.heightPx, layout.densityDpi, transparent = true,
+                inputThroughWindowCallback = true)
+        }
         val p = created.getOrElse {
             XrLog.e(COMPONENT, "controls panel creation failed", throwable = it)
             session.releaseExternalTexture(tex)
@@ -113,6 +127,9 @@ class XrTheater(
             return
         }
         panel = p
+        // P2.5b: the 2D tap layer on the panel window (it never gets window focus; it hosts the player controls).
+        val tapLayer = p.presentation.window?.let { XrPointerInput.installOnWindow(it, activityWindow = true, assumeWindowFocus = true) }
+        XrLog.i(COMPONENT, "panel input", "tapLayer" to tapLayer)
         tex.onFrameAvailable = {
             tex.onFrameAvailable = null
             main.post {
@@ -143,8 +160,52 @@ class XrTheater(
         if (closed) return
         producerAttached = PanelRedraw.producerAttached(phase)
         panel?.setProducerAttached(producerAttached)
+        val wasFocused = phaseFocused
+        phaseFocused = phase == XrSessionLifecycle.Phase.FOCUSED
+        if (wasFocused && !phaseFocused) input.cancel("phase $phase")
         setContentActive(phase == XrSessionLifecycle.Phase.VISIBLE || phase == XrSessionLifecycle.Phase.FOCUSED)
+        updateInputTarget()
         updatePanelLayer()
+    }
+
+    /** Main thread: a system BACK reached the activity (de-duplicated against B/Y, [XrTheaterInput.onSystemBack]). */
+    fun onSystemBack() {
+        if (closed) return
+        input.onSystemBack()
+    }
+
+    /** B/Y (or system BACK): the 2D player's back logic (hook H22); without a player, leave immersive mode. */
+    private fun onBack() {
+        if (closed) return
+        if (!XrPlayerControlsLink.onBack()) {
+            XrLog.i(COMPONENT, "back without a player: leaving the theater")
+            exit()
+        }
+    }
+
+    /** P2.5b: hands [input] the panel and where it is, or null while it must not get input. */
+    private fun updateInputTarget() {
+        val p = panel
+        val layout = panelLayout
+        if (closed || p == null || layout == null || !contentActive || !phaseFocused) {
+            input.setScene(null)
+            return
+        }
+        input.setScene(XrTheaterInput.Target(p, XrTheaterInputModel.Scene(hitSurface(), layout.widthPx, layout.heightPx,
+            panelLayerVisible)))
+    }
+
+    /**
+     * The surface to hit-test: [panelSurface], or the same surface flat when the runtime draws the layer flat
+     * (compositor-layer path without XR_KHR_composition_layer_cylinder, §5.9.1).
+     * Re-evaluated only when the scene is pushed (phase / content / layer changes), not per frame.
+     */
+    private fun hitSurface() = panelSurface.let { s ->
+        val features = session.features
+        val layerPath = session.renderPath == XrImmersiveSession.RenderPath.COMPOSITOR_LAYERS &&
+            (features and XrImmersiveSession.FEATURE_COMPOSITOR_LAYERS) != 0
+        val drawnFlat = layerPath && (features and XrImmersiveSession.FEATURE_CYLINDER_LAYERS) == 0
+        if (drawnFlat && s.curved) s.copy(radius = 0f) else s
     }
 
     /** Creates or disposes the panel composition (idempotent; re-entering VISIBLE / FOCUSED recreates it). */
@@ -159,9 +220,11 @@ class XrTheater(
         if (contentActive && !closed) {
             view.setContent { XrPlayerControlsSlot.PanelContent { visible -> onControlsVisible(visible) } }
         } else {
+            input.setScene(null)
             view.disposeComposition()
             redraw.onContentVisible(false, SystemClock.uptimeMillis())
         }
+        updateInputTarget()
     }
 
     private fun updatePanelLayer() {
@@ -171,6 +234,10 @@ class XrTheater(
         val now = SystemClock.uptimeMillis()
         val visible = producerAttached && redraw.layerVisible(firstFrame, now)
         val layout = panelLayout ?: return
+        if (visible != panelLayerVisible) {
+            panelLayerVisible = visible
+            updateInputTarget()
+        }
         session.setQuad(
             XrQuad(PANEL_QUAD, Pose.IDENTITY, 1f, 1f, XrQuad.Content.EXTERNAL_TEXTURE, tex.id, zOrder = PANEL_Z,
                 visible = visible, contentWidthPx = layout.widthPx, contentHeightPx = layout.heightPx,
@@ -185,6 +252,7 @@ class XrTheater(
         closed = true
         main.removeCallbacks(recheck)
         if (XrPlayerControlsLink.exitHandler === exit) XrPlayerControlsLink.exitHandler = null
+        input.close()
         contentActive = false
         composeView?.disposeComposition()
         composeView = null

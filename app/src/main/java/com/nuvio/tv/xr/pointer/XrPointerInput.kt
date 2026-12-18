@@ -73,6 +73,36 @@ object XrPointerInput {
         val window = activity.window ?: return
         XrPointerSession(activity).attach(window, onUserInteraction = activity::onUserInteraction)
     }
+
+    /**
+     * P2.5b (ARCHITECTURE-input.md §5.9.1, D66): wraps [window] (the immersive controls panel's Presentation window)
+     * with the same tap layer, for events the app injects through `window.callback` itself. No dialog tracking.
+     * - [activityWindow]: the window hosts the player controls, so the player bridge gets pointer activity and
+     *   background taps as in the activity window (P1.3).
+     * - [assumeWindowFocus]: the window never gets window focus (a Presentation on a private VirtualDisplay), so treat
+     *   it as focused (otherwise hover focus, focus-select and the long OK press would stay off), and leave touch mode
+     *   before each injected key (the injected events bypass ViewRootImpl, which does that for real keys).
+     * Returns false if nothing was installed (not xr, no callback, already wrapped).
+     */
+    fun installOnWindow(
+        window: Window,
+        activityWindow: Boolean = true,
+        assumeWindowFocus: Boolean = true,
+        enabled: Boolean = XrFeaturePolicy.isXr,
+    ): Boolean {
+        if (!enabled) return false
+        val current = window.callback ?: return false
+        if (current is XrPointerWindowCallback) return false
+        val layer = XrTapLayer(
+            decorView = window.decorView,
+            onUserInteraction = null,
+            isActivityWindow = activityWindow,
+            sendKey = { key -> current.dispatchKeyEvent(key) },
+            assumeWindowFocus = assumeWindowFocus,
+        )
+        window.callback = XrPointerWindowCallback(current, layer)
+        return true
+    }
 }
 
 /** One per activity: wraps its window and the Compose dialog windows it opens. */
@@ -189,6 +219,8 @@ private class XrTapLayer(
     private val onUserInteraction: (() -> Unit)?,
     private val isActivityWindow: Boolean,
     private val sendKey: (KeyEvent) -> Boolean,
+    /** P2.5b panel window: never has window focus; treated as focused, keys leave touch mode ([XrPointerInput.installOnWindow]). */
+    private val assumeWindowFocus: Boolean = false,
 ) {
     /** P1.4d: rate limit for the player bridge's pointer activity from scroll events. */
     private val scrollActivity = XrScrollActivityGate()
@@ -397,7 +429,7 @@ private class XrTapLayer(
         }
         // P1.4f: upstream long-press menus mostly listen for a held select key only (LongPressKeyTracker); their
         // OnLongClick returns false. Then hold DPAD_CENTER on the clickable under the pointer, as a long OK press.
-        when (XrKeyLongPress.afterLongClick(handled, target.keyHold != null, decorView.hasWindowFocus())) {
+        when (XrKeyLongPress.afterLongClick(handled, target.keyHold != null, windowFocused())) {
             XrKeyLongPress.Action.DONE -> {
                 classifier.consume()
                 releaseHeldDown()
@@ -461,6 +493,8 @@ private class XrTapLayer(
     fun onKeyInput(selectsFocus: Boolean?) {
         // P1.4e: key focus moves scroll into view as upstream intends (before the key is delivered).
         XrHoverScrollGuard.onNonHoverInput()
+        // P2.5b panel: every key there is injected (no ViewRootImpl), so leave touch mode as a real key would.
+        if (assumeWindowFocus) leaveTouchMode()
         hoverFocus.onKey(selectsFocus)
         anchorNode = null
         anchorBounds = null
@@ -479,7 +513,7 @@ private class XrTapLayer(
             nowMs = nowMs,
             anchorContentMoved = anchorContentMoved(),
             resolve = {
-                if (!decorView.hasWindowFocus()) {
+                if (!windowFocused()) {
                     null
                 } else {
                     hitTest(x, y) { path -> XrPointerHitTest.resolveHoverFocus(path, ::traitsOf) }
@@ -514,7 +548,7 @@ private class XrTapLayer(
         val focused = findFocusedNode() ?: focusedAtDown?.takeIf { it.layoutInfo.isAttached }
         val route = XrFocusSelect.route(
             armed = true,
-            windowFocused = decorView.hasWindowFocus(),
+            windowFocused = windowFocused(),
             focused = focused?.let(::traitsOf),
         )
         return focused.takeIf { route == XrFocusSelect.Route.SELECT_FOCUSED }
@@ -569,6 +603,8 @@ private class XrTapLayer(
         }
         return null
     }
+
+    private fun windowFocused(): Boolean = assumeWindowFocus || decorView.hasWindowFocus()
 
     /** Synthetic keys bypass ViewRootImpl, so leave touch mode ourselves (public API, no-op if already out). */
     private fun leaveTouchMode() {
