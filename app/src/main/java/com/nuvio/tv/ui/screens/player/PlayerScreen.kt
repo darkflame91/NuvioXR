@@ -494,6 +494,7 @@ fun PlayerScreen(
     // Handle lifecycle events
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
+            com.nuvio.tv.xr.player.PlayerSessionBroker.lifecycleGate(viewModel, event) { // NuvioXR H4
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> {
                     viewModel.pauseForLifecycle()
@@ -522,6 +523,7 @@ fun PlayerScreen(
                 }
                 else -> {}
             }
+            } // NuvioXR H4
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {

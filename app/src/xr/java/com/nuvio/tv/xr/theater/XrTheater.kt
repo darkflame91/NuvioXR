@@ -31,7 +31,7 @@ import com.nuvio.xr.runtime.panel.XrPanel
  * panel: upstream's player controls ([XrPlayerControlsSlot.PanelContent], fed by [XrPlayerControlsLink]) in a
  * transparent VirtualDisplay + Presentation ([XrPanel]) shown as a compositor layer with texture alpha.
  *
- * - Screen: a placeholder (dark grey "no frame" layer) until P2.6 hands the video over; the rig uses the default
+ * - Screen: a placeholder (dark grey "no frame" layer) until P2.6b hands the video over; the rig uses the default
  *   settings until the HMD menu (P3.3) persists them.
  * - Panel size: the screen's aspect at the 2D window's height in dp ([PanelLayout]), so the controls sit where they
  *   sit in 2D.
@@ -108,6 +108,8 @@ class XrTheater(
         XrLog.i(COMPONENT, "theater start", "panel" to "${layout.widthPx}x${layout.heightPx}", "dpi" to layout.densityDpi,
             "source" to (XrPlayerControlsLink.current != null))
         session.createExternalTexture(layout.widthPx, layout.heightPx) { onTextureReady(it, layout) }
+        // P2.6a: the theater shows; the broker enters IMMERSIVE (P2.6b attaches the video here).
+        com.nuvio.tv.xr.player.PlayerSessionBroker.onImmersiveReady()
     }
 
     private fun onTextureReady(tex: XrExternalTexture, layout: PanelLayout) {
@@ -174,12 +176,15 @@ class XrTheater(
         input.onSystemBack()
     }
 
-    /** B/Y (or system BACK): the 2D player's back logic (hook H22); without a player, leave immersive mode. */
+    /**
+     * B/Y (or system BACK): the 2D player's back logic (hook H22); without a player, back to the window. When the back
+     * chain exits the player, the broker sees its session close and leaves the theater (D69).
+     */
     private fun onBack() {
         if (closed) return
         if (!XrPlayerControlsLink.onBack()) {
             XrLog.i(COMPONENT, "back without a player: leaving the theater")
-            exit()
+            XrPlayerControlsLink.requestWindow()
         }
     }
 

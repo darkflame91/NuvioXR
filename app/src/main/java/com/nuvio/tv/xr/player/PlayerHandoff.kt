@@ -1,0 +1,413 @@
+package com.nuvio.tv.xr.player
+
+import androidx.lifecycle.Lifecycle
+import com.nuvio.tv.ui.screens.player.PlayerUiState
+import com.nuvio.tv.ui.screens.player.PostPlayMode
+
+/**
+ * Pure state machine of the VR ↔ window player handoff (task P2.6a; ARCHITECTURE.md §2.1, D7, D68, D69). No Android
+ * calls: every input returns the [Effect]s that [PlayerSessionBroker] executes in order, so the logic is JVM-tested.
+ *
+ * - [State]: WINDOW (no handoff) → ENTERING (immersive activity starting) → IMMERSIVE (theater up) → LEAVING (window
+ *   coming back) → WINDOW.
+ * - Lifecycle gate (hook H4): while a handoff is active the 2D player's lifecycle observer bodies are kept and run only
+ *   when the merged foreground lifecycle max(window, immersive) crosses their level, so a VR ↔ window round trip runs
+ *   no pause/stop at all and the app leaving the foreground from the theater pauses as upstream does.
+ * - Player keys are opaque (the attached `PlayerViewModel` in the app, any object in tests).
+ *
+ * Main thread only (not synchronised).
+ */
+class PlayerHandoff(
+    private val enterTimeoutMs: Long = ENTER_TIMEOUT_MS,
+    private val leaveTimeoutMs: Long = LEAVE_TIMEOUT_MS,
+) {
+    enum class State { WINDOW, ENTERING, IMMERSIVE, LEAVING }
+
+    enum class Reason {
+        /** VR/window toggle in the 2D window. */
+        REQUESTED,
+        /** A theater started without a request (adb `ACTION_ENTER_THEATER`); adopted as a handoff. */
+        EXTERNAL,
+        /** Panel toggle / B-Y without a player while immersive, or a cancel while entering. */
+        WINDOW_REQUESTED,
+        /** The immersive activity could not start, died before it was ready, or never came up. */
+        ENTER_FAILED,
+        /** The player was exited (back chain or error exit; upstream's session tracker closed). */
+        PLAYER_EXITED,
+        /** Upstream needs the 2D composition (playback end, exit reason, still-watching prompt; D69). */
+        PLAYER_NEEDS_WINDOW,
+        /** The player's ViewModel was detached (2D side destroyed) during the handoff. */
+        PLAYER_LOST,
+        /** The immersive activity was destroyed without a request (Meta menu quit, session lost, crash). */
+        IMMERSIVE_CLOSED,
+        /** The window resumed (normal end of LEAVING). */
+        WINDOW_RESUMED,
+        /** The window did not come back within the leave timeout. */
+        LEAVE_TIMEOUT,
+    }
+
+    enum class Timer { ENTER, LEAVE, CLOSE }
+
+    sealed interface Effect {
+        data class Transition(val from: State, val to: State, val reason: Reason) : Effect
+        /** Start `XrPlayerActivity` with `ACTION_ENTER_THEATER`. */
+        data object StartImmersive : Effect
+        /** Close the theater (its exit handler, else `ACTION_EXIT_IMMERSIVE`). */
+        data object CloseImmersive : Effect
+        /** Bring `MainActivity` (the 2D window) to front. */
+        data object ShowWindow : Effect
+        /** P2.6b: move [player]'s video output onto the theater screen (the key is carried: the machine has moved on by execution). */
+        data class AttachVideo(val player: Any?) : Effect
+        /** P2.6b: take [player]'s video output off the theater and rebind the 2D view. */
+        data class DetachVideo(val player: Any?) : Effect
+        /** Run a 2D player lifecycle observer body now (upstream's own code). */
+        data class Run(val event: Lifecycle.Event, val body: () -> Unit) : Effect
+        data class Arm(val timer: Timer, val delayMs: Long) : Effect
+        data class Cancel(val timer: Timer) : Effect
+        /** Log the session player's position and play state (device-check evidence; ARCHITECTURE.md §2.1). */
+        data class Snapshot(val label: String, val player: Any?) : Effect
+    }
+
+    var state: State = State.WINDOW
+        private set
+
+    /** The attached player (hook H20), or null. */
+    var player: Any? = null
+        private set
+
+    /** The player the current handoff was started with (its lifecycle bodies are kept); null in WINDOW. */
+    var sessionPlayer: Any? = null
+        private set
+
+    /** Last reason that changed [state]. */
+    var lastReason: Reason? = null
+        private set
+
+    /** The attached player's back-stack entry, from its observer events. */
+    private var window: Lifecycle.State = Lifecycle.State.INITIALIZED
+
+    /** The immersive (theater) activity of this handoff; DESTROYED when none. */
+    private var immersive: Lifecycle.State = Lifecycle.State.DESTROYED
+    private var immersiveCreated = false
+
+    /** Identity of that activity: events of an older instance (still finishing) are ignored. */
+    private var immersiveInstance: Any? = null
+
+    /** The immersive activity reported ON_RESUME, ON_STOP or ON_DESTROY since the handoff started. */
+    private var immersiveSettled = false
+
+    /** Merged lifecycle last delivered to the player during the handoff. */
+    private var delivered: Lifecycle.State = Lifecycle.State.INITIALIZED
+
+    private var videoAttached = false
+
+    /** LEAVING began with the merged lifecycle at STARTED or above: the window then counts as RESUMED (no pause/stop). */
+    private var leavingForcesResumed = false
+
+    /** A theater that may still come (or is closing) was told to close after the handoff left: do not adopt it. */
+    private var closePending = false
+
+    /** Latest observer body per event (ON_START, ON_RESUME, ON_PAUSE, ON_STOP) of [player]. */
+    private val bodies = HashMap<Lifecycle.Event, () -> Unit>()
+
+    val handoffActive: Boolean get() = state != State.WINDOW
+
+    // --- requests ---
+
+    /** VR/window toggle in the window. No effects = refused or already entering / immersive. */
+    fun requestImmersive(): List<Effect> {
+        // A theater activity that has not reported ON_DESTROY would drop the ENTER intent (D57).
+        if (state != State.WINDOW || immersiveInstance != null) return emptyList()
+        val out = ArrayList<Effect>()
+        begin(Reason.REQUESTED, out)
+        out += Effect.Arm(Timer.ENTER, enterTimeoutMs)
+        deliver(out)
+        // Last: a start failure feeds onStartFailed() back in while these effects run.
+        out += Effect.StartImmersive
+        return out
+    }
+
+    /** Panel toggle (or B/Y without a player). No effects = nothing to leave. */
+    fun requestWindow(): List<Effect> = when (state) {
+        State.ENTERING, State.IMMERSIVE -> leave(Reason.WINDOW_REQUESTED)
+        else -> emptyList()
+    }
+
+    /** `startActivity` for the immersive activity threw. */
+    fun onStartFailed(): List<Effect> {
+        if (state != State.ENTERING || immersiveCreated) return emptyList()
+        immersiveSettled = true  // nothing is coming, so nothing to close
+        return leave(Reason.ENTER_FAILED)
+    }
+
+    // --- the 2D player (hooks H20, H4) ---
+
+    fun onPlayerAttached(key: Any): List<Effect> {
+        if (player === key) return emptyList()
+        player = key
+        window = Lifecycle.State.INITIALIZED
+        bodies.clear()
+        return emptyList()
+    }
+
+    fun onPlayerDetached(key: Any): List<Effect> {
+        if (player !== key) return emptyList()
+        player = null
+        window = Lifecycle.State.INITIALIZED
+        bodies.clear()
+        if (sessionPlayer !== key) return emptyList()
+        return when (state) {
+            State.ENTERING, State.IMMERSIVE -> leave(Reason.PLAYER_LOST)
+            else -> emptyList()
+        }
+    }
+
+    /**
+     * Hook H4: one lifecycle event of a 2D player's back-stack entry with its observer [body]. Returns a [Effect.Run] for
+     * [body] when it has to run now; during a handoff the session player's START/RESUME/PAUSE/STOP bodies are kept and
+     * run on crossings of the merged lifecycle instead.
+     */
+    fun onWindowEvent(key: Any, event: Lifecycle.Event, body: () -> Unit): List<Effect> {
+        if (event == Lifecycle.Event.ON_ANY || key !== player) return listOf(Effect.Run(event, body))
+        window = event.targetState
+        if (event in GATED) bodies[event] = body
+        if (state == State.LEAVING && event == Lifecycle.Event.ON_RESUME) {
+            val out = ArrayList<Effect>()
+            // A player attached during LEAVING (2D side recreated) runs its own resume; the session player's
+            // lifecycle never dropped (the window counted as resumed), so nothing to run for it.
+            if (key !== sessionPlayer) out += Effect.Run(event, body)
+            toWindow(Reason.WINDOW_RESUMED, out)
+            return out
+        }
+        if (state == State.WINDOW || key !== sessionPlayer || event !in GATED) return listOf(Effect.Run(event, body))
+        val out = ArrayList<Effect>()
+        deliver(out)
+        return out
+    }
+
+    // --- the immersive activity (XrPlayerActivity, theater sessions only) ---
+
+    /** The immersive activity [instance] was created for (or handed) a theater. */
+    fun onImmersiveCreated(instance: Any): List<Effect> {
+        val out = ArrayList<Effect>()
+        when (state) {
+            State.WINDOW -> if (closePending) {
+                // The handoff left while this theater was on its way: close it instead of adopting it.
+                markCreated(instance, out)
+                out += Effect.CloseImmersive
+            } else {
+                begin(Reason.EXTERNAL, out)
+                markCreated(instance, out)
+                deliver(out)
+            }
+            State.ENTERING, State.IMMERSIVE -> markCreated(instance, out)
+            State.LEAVING -> {
+                markCreated(instance, out)
+                out += Effect.CloseImmersive
+            }
+        }
+        return out
+    }
+
+    /** Lifecycle event of the immersive activity [instance] (theater sessions only). */
+    fun onImmersiveEvent(instance: Any, event: Lifecycle.Event): List<Effect> {
+        if (event == Lifecycle.Event.ON_ANY || instance !== immersiveInstance) return emptyList()
+        immersive = event.targetState
+        if (event == Lifecycle.Event.ON_RESUME || event == Lifecycle.Event.ON_STOP ||
+            event == Lifecycle.Event.ON_DESTROY
+        ) immersiveSettled = true
+        val destroyed = event == Lifecycle.Event.ON_DESTROY
+        if (destroyed) {
+            immersiveCreated = false
+            immersiveInstance = null
+        }
+        val out = ArrayList<Effect>()
+        when (state) {
+            State.WINDOW -> if (destroyed && closePending) {
+                closePending = false
+                out += Effect.Cancel(Timer.CLOSE)
+            }
+            State.ENTERING -> if (destroyed) return leave(Reason.ENTER_FAILED) else deliver(out)
+            State.IMMERSIVE -> if (destroyed) toWindow(Reason.IMMERSIVE_CLOSED, out) else deliver(out)
+            State.LEAVING -> deliver(out)
+        }
+        return out
+    }
+
+    /** The theater is showing (session visible); P2.6b attaches the video here. */
+    fun onImmersiveReady(): List<Effect> {
+        val out = ArrayList<Effect>()
+        when (state) {
+            State.ENTERING -> {
+                transition(State.IMMERSIVE, lastReason ?: Reason.REQUESTED, out)
+                out += Effect.Cancel(Timer.ENTER)
+                videoAttached = true
+                out += Effect.AttachVideo(sessionPlayer)
+                out += Effect.Snapshot("immersive", sessionPlayer)
+                deliver(out)
+            }
+            // A theater that came up after a cancel: it has an exit handler now.
+            State.LEAVING -> out += Effect.CloseImmersive
+            State.WINDOW -> if (closePending) out += Effect.CloseImmersive
+            else -> Unit
+        }
+        return out
+    }
+
+    // --- player signals while a handoff is active (D69) ---
+
+    /** Upstream's player session closed (back chain or error exit). */
+    fun onPlayerExited(): List<Effect> = when (state) {
+        State.ENTERING, State.IMMERSIVE -> leave(Reason.PLAYER_EXITED)
+        else -> emptyList()
+    }
+
+    /** [needsWindow] turned true for the session player. */
+    fun onPlayerNeedsWindow(): List<Effect> = when (state) {
+        State.ENTERING, State.IMMERSIVE -> leave(Reason.PLAYER_NEEDS_WINDOW)
+        else -> emptyList()
+    }
+
+    fun onTimeout(timer: Timer): List<Effect> = when {
+        timer == Timer.ENTER && state == State.ENTERING && !immersiveCreated -> leave(Reason.ENTER_FAILED)
+        timer == Timer.LEAVE && state == State.LEAVING -> ArrayList<Effect>().also { toWindow(Reason.LEAVE_TIMEOUT, it) }
+        timer == Timer.CLOSE -> emptyList<Effect>().also { closePending = false }
+        else -> emptyList()
+    }
+
+    // --- internals ---
+
+    private fun begin(reason: Reason, out: MutableList<Effect>) {
+        sessionPlayer = player
+        delivered = window
+        immersive = Lifecycle.State.DESTROYED
+        immersiveCreated = false
+        immersiveInstance = null
+        immersiveSettled = false
+        videoAttached = false
+        leavingForcesResumed = false
+        if (closePending) {
+            closePending = false
+            out += Effect.Cancel(Timer.CLOSE)
+        }
+        transition(State.ENTERING, reason, out)
+        out += Effect.Snapshot("enter", sessionPlayer)
+    }
+
+    private fun markCreated(instance: Any, out: MutableList<Effect>) {
+        if (instance !== immersiveInstance) {
+            immersiveInstance = instance
+            immersive = Lifecycle.State.CREATED
+        }
+        immersiveCreated = true
+        if (state == State.ENTERING) out += Effect.Cancel(Timer.ENTER)
+    }
+
+    /** ENTERING / IMMERSIVE → LEAVING; straight on to WINDOW if the window is already resumed. */
+    private fun leave(reason: Reason): List<Effect> {
+        val out = ArrayList<Effect>()
+        val wasEntering = state == State.ENTERING
+        leavingForcesResumed = level(delivered) >= LEVEL_STARTED
+        transition(State.LEAVING, reason, out)
+        if (wasEntering) out += Effect.Cancel(Timer.ENTER)
+        if (videoAttached) {
+            videoAttached = false
+            out += Effect.DetachVideo(sessionPlayer)
+        }
+        out += Effect.ShowWindow
+        // Close the theater if its activity runs or may still come (requested, not created yet).
+        val immersivePending = wasEntering && !immersiveCreated && !immersiveSettled
+        if (immersiveCreated || immersivePending) out += Effect.CloseImmersive
+        if (immersivePending) {
+            closePending = true
+            out += Effect.Arm(Timer.CLOSE, enterTimeoutMs)
+        }
+        if (window == Lifecycle.State.RESUMED && sessionPlayer != null && sessionPlayer === player) {
+            toWindow(Reason.WINDOW_RESUMED, out)
+        } else {
+            out += Effect.Arm(Timer.LEAVE, leaveTimeoutMs)
+            deliver(out)
+        }
+        return out
+    }
+
+    private fun toWindow(reason: Reason, out: MutableList<Effect>) {
+        val from = state
+        transition(State.WINDOW, reason, out)
+        out += Effect.Cancel(if (from == State.ENTERING) Timer.ENTER else Timer.LEAVE)
+        if (videoAttached) {
+            videoAttached = false
+            out += Effect.DetachVideo(sessionPlayer)
+        }
+        cross(delivered, window, out)
+        delivered = window
+        out += Effect.Snapshot("window", sessionPlayer)
+        sessionPlayer = null
+        leavingForcesResumed = false
+    }
+
+    private fun transition(to: State, reason: Reason, out: MutableList<Effect>) {
+        val from = state
+        state = to
+        lastReason = reason
+        out += Effect.Transition(from, to, reason)
+    }
+
+    /** Recomputes the merged lifecycle and runs the kept bodies for every level it crossed. */
+    private fun deliver(out: MutableList<Effect>) {
+        if (state == State.WINDOW) return
+        val merged = merged()
+        cross(delivered, merged, out)
+        delivered = merged
+    }
+
+    private fun merged(): Lifecycle.State {
+        val w = if (state == State.LEAVING && leavingForcesResumed) Lifecycle.State.RESUMED else window
+        val immersivePending = (state == State.ENTERING || state == State.IMMERSIVE) && !immersiveSettled
+        val i = if (immersivePending) Lifecycle.State.RESUMED else immersive
+        return if (w >= i) w else i
+    }
+
+    private fun cross(from: Lifecycle.State, to: Lifecycle.State, out: MutableList<Effect>) {
+        val a = level(from)
+        val b = level(to)
+        if (b < a) {
+            if (a >= LEVEL_RESUMED && b < LEVEL_RESUMED) run(Lifecycle.Event.ON_PAUSE, out)
+            if (a >= LEVEL_STARTED && b < LEVEL_STARTED) run(Lifecycle.Event.ON_STOP, out)
+        } else if (b > a) {
+            if (a < LEVEL_STARTED && b >= LEVEL_STARTED) run(Lifecycle.Event.ON_START, out)
+            if (a < LEVEL_RESUMED && b >= LEVEL_RESUMED) run(Lifecycle.Event.ON_RESUME, out)
+        }
+    }
+
+    private fun run(event: Lifecycle.Event, out: MutableList<Effect>) {
+        // Only the session player's own bodies; a different or missing player has nothing to run.
+        if (sessionPlayer == null || sessionPlayer !== player) return
+        bodies[event]?.let { out += Effect.Run(event, it) }
+    }
+
+    /** CREATED or lower counts as CREATED: the gate only cares about the STARTED and RESUMED crossings. */
+    private fun level(s: Lifecycle.State): Int = when (s) {
+        Lifecycle.State.RESUMED -> LEVEL_RESUMED
+        Lifecycle.State.STARTED -> LEVEL_STARTED
+        else -> 0
+    }
+
+    companion object {
+        const val ENTER_TIMEOUT_MS = 10_000L
+        const val LEAVE_TIMEOUT_MS = 5_000L
+        private const val LEVEL_STARTED = 1
+        private const val LEVEL_RESUMED = 2
+        private val GATED = setOf(
+            Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME, Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP,
+        )
+
+        /**
+         * D69: the player is in a state that upstream handles only in `PlayerScreen`'s composition (the exit
+         * LaunchedEffect ~L431, prompts outside the controls), which is paused while `MainActivity` is stopped. Check
+         * at every upstream merge (UPSTREAM_HOOKS "Upstream inputs reused in place").
+         */
+        fun needsWindow(s: PlayerUiState): Boolean =
+            s.playbackEnded || s.pendingExitReason != null || s.postPlayMode is PostPlayMode.StillWatching
+    }
+}

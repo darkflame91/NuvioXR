@@ -1,0 +1,223 @@
+package com.nuvio.tv.xr.player
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import androidx.lifecycle.Lifecycle
+import com.nuvio.tv.MainActivity
+import com.nuvio.tv.core.player.PlayerSessionTracker
+import com.nuvio.tv.ui.screens.player.PlayerViewModel
+import com.nuvio.tv.xr.XrFeaturePolicy
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/**
+ * The VR ↔ window player handoff of NuvioXR (task P2.6a; ARCHITECTURE.md §2.1, D7, D68, D69). Executes the effects of
+ * the pure [PlayerHandoff] machine: starts / closes the immersive theater, brings the 2D window back, runs the 2D
+ * player's held lifecycle bodies (hook H4) and, from P2.6b, moves the video output ([video]).
+ *
+ * Inputs: hook H4 ([lifecycleGate]), the controls seam ([XrPlayerControlsLink]: H20 attach/detach, the VR/window
+ * toggle), the immersive activity (theater sessions: [onImmersiveCreated], [onImmersiveLifecycle], [onImmersiveReady])
+ * and, while a handoff is active, upstream's player session tracker and the session player's `uiState` (D69).
+ *
+ * Outside xr every entry point is a no-op and [lifecycleGate] runs the body at once. Main thread only.
+ */
+object PlayerSessionBroker {
+    private const val TAG = "NuvioXR"
+
+    /** P2.6b: moves the session player's video output onto the theater screen and back (set by the theater). */
+    interface ImmersiveVideo {
+        fun attach(viewModel: PlayerViewModel)
+        fun detach(viewModel: PlayerViewModel)
+    }
+
+    private val machine = PlayerHandoff()
+    private val main by lazy { Handler(Looper.getMainLooper()) }
+    private val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main) }
+    private val timers = HashMap<PlayerHandoff.Timer, Runnable>()
+    private var appContext: Context? = null
+    private var monitor: Job? = null
+
+    /** Set by the theater (P2.6b) while it can show video; null in P2.6a (the screen stays the placeholder). */
+    var video: ImmersiveVideo? = null
+
+    /** Current handoff state (diagnostics, theater). */
+    val state: PlayerHandoff.State get() = machine.state
+
+    // --- hook H4 ---
+
+    /**
+     * Hook H4 (two lines wrapping the `when (event)` of `PlayerScreen`'s lifecycle observer). Outside xr, and in xr while
+     * no handoff is active, runs [body] at once. During a handoff the player's START/RESUME/PAUSE/STOP bodies run only
+     * when the merged foreground lifecycle (window or theater) crosses their level (D68).
+     */
+    fun lifecycleGate(viewModel: PlayerViewModel, event: Lifecycle.Event, body: () -> Unit) {
+        if (!XrFeaturePolicy.isXr) {
+            body()
+            return
+        }
+        execute(machine.onWindowEvent(viewModel, event, body))
+    }
+
+    // --- the controls seam (XrPlayerControlsLink) ---
+
+    internal fun onPlayerAttached(viewModel: PlayerViewModel) {
+        if (XrFeaturePolicy.isXr) execute(machine.onPlayerAttached(viewModel))
+    }
+
+    internal fun onPlayerDetached(viewModel: PlayerViewModel) {
+        if (XrFeaturePolicy.isXr) execute(machine.onPlayerDetached(viewModel))
+    }
+
+    /** VR/window toggle in the 2D window. Returns false when refused (already entering / immersive, or leaving). */
+    fun requestImmersive(context: Context): Boolean {
+        if (!XrFeaturePolicy.isXr) return false
+        appContext = context.applicationContext
+        val effects = machine.requestImmersive()
+        if (effects.isEmpty()) Log.i(TAG, "handoff: VR request ignored in ${machine.state} (handoff active or theater still closing)")
+        execute(effects)
+        return effects.isNotEmpty()
+    }
+
+    /** Panel toggle / B-Y without a player. Returns false when there is no handoff to leave. */
+    fun requestWindow(): Boolean {
+        if (!XrFeaturePolicy.isXr) return false
+        val effects = machine.requestWindow()
+        execute(effects)
+        return effects.isNotEmpty()
+    }
+
+    // --- the immersive activity (src/xr XrPlayerActivity, theater sessions only) ---
+
+    fun onImmersiveCreated(activity: Context) {
+        if (!XrFeaturePolicy.isXr) return
+        if (appContext == null) appContext = activity.applicationContext
+        execute(machine.onImmersiveCreated(activity))
+    }
+
+    fun onImmersiveLifecycle(activity: Context, event: Lifecycle.Event) {
+        if (XrFeaturePolicy.isXr) execute(machine.onImmersiveEvent(activity, event))
+    }
+
+    /** The theater shows (session visible). */
+    fun onImmersiveReady() {
+        if (XrFeaturePolicy.isXr) execute(machine.onImmersiveReady())
+    }
+
+    // --- effects ---
+
+    private fun execute(effects: List<PlayerHandoff.Effect>) {
+        for (effect in effects) {
+            when (effect) {
+                is PlayerHandoff.Effect.Transition -> {
+                    Log.i(TAG, "handoff: ${effect.from} -> ${effect.to} (${effect.reason})")
+                    updateMonitor()
+                }
+                PlayerHandoff.Effect.StartImmersive -> startImmersive()
+                PlayerHandoff.Effect.CloseImmersive -> closeImmersive()
+                PlayerHandoff.Effect.ShowWindow -> showWindow()
+                is PlayerHandoff.Effect.AttachVideo -> (effect.player as? PlayerViewModel)?.let { vm ->
+                    video?.attach(vm) ?: Log.i(TAG, "handoff: no immersive video output yet (P2.6b)")
+                }
+                is PlayerHandoff.Effect.DetachVideo -> (effect.player as? PlayerViewModel)?.let { vm -> video?.detach(vm) }
+                is PlayerHandoff.Effect.Run -> effect.body()
+                is PlayerHandoff.Effect.Arm -> arm(effect.timer, effect.delayMs)
+                is PlayerHandoff.Effect.Cancel -> timers.remove(effect.timer)?.let(main::removeCallbacks)
+                is PlayerHandoff.Effect.Snapshot -> snapshot(effect.label, effect.player as? PlayerViewModel)
+            }
+        }
+    }
+
+    private fun startImmersive() {
+        val context = appContext ?: return execute(machine.onStartFailed())
+        val intent = Intent(XrPlayerControlsLink.ACTION_ENTER_THEATER)
+            .setComponent(ComponentName(context.packageName, XrPlayerControlsLink.IMMERSIVE_ACTIVITY))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(intent) }.onFailure {
+            Log.w(TAG, "handoff: cannot start the immersive activity", it)
+            execute(machine.onStartFailed())
+        }
+    }
+
+    private fun closeImmersive() {
+        XrPlayerControlsLink.exitHandler?.let {
+            it()
+            return
+        }
+        // The theater is not up yet (or never will be): ask the activity to end its session (singleTask).
+        val context = appContext ?: return
+        val intent = Intent(XrPlayerControlsLink.ACTION_EXIT_IMMERSIVE)
+            .setComponent(ComponentName(context.packageName, XrPlayerControlsLink.IMMERSIVE_ACTIVITY))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(intent) }
+            .onFailure { Log.w(TAG, "handoff: cannot close the immersive activity", it) }
+    }
+
+    /** Brings the 2D window back to front, as probe e did (task of MainActivity, singleTop: no new instance). */
+    private fun showWindow() {
+        val context = appContext ?: return
+        runCatching {
+            context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.onFailure { Log.w(TAG, "handoff: cannot bring the window back", it) }
+    }
+
+    private fun arm(timer: PlayerHandoff.Timer, delayMs: Long) {
+        timers.remove(timer)?.let(main::removeCallbacks)
+        val r = Runnable {
+            timers.remove(timer)
+            execute(machine.onTimeout(timer))
+        }
+        timers[timer] = r
+        main.postDelayed(r, delayMs)
+    }
+
+    /** Device-check evidence: position and play state at each handoff edge (ARCHITECTURE.md §2.1 "Fallback"). */
+    private fun snapshot(label: String, vm: PlayerViewModel?) {
+        val exo = vm?.exoPlayer
+        val s = vm?.uiState?.value
+        Log.i(
+            TAG,
+            "handoff snapshot $label: state=${machine.state} player=${exo?.let { System.identityHashCode(it) }} " +
+                "positionMs=${exo?.currentPosition ?: vm?.playbackTimeline?.value?.currentPosition} " +
+                "playWhenReady=${exo?.playWhenReady} playbackState=${exo?.playbackState} isPlaying=${s?.isPlaying}",
+        )
+    }
+
+    /**
+     * D69: while ENTERING / IMMERSIVE, watch upstream's player session (open → closed = the player was exited) and the
+     * session player's state ([PlayerHandoff.needsWindow] turning true). Only changes count, not the first value.
+     */
+    private fun updateMonitor() {
+        val active = machine.state == PlayerHandoff.State.ENTERING || machine.state == PlayerHandoff.State.IMMERSIVE
+        val vm = machine.sessionPlayer as? PlayerViewModel
+        if (!active || vm == null) {
+            monitor?.cancel()
+            monitor = null
+            return
+        }
+        if (monitor?.isActive == true) return
+        monitor = scope.launch {
+            launch {
+                var wasOpen: Boolean? = null
+                PlayerSessionTracker.isSessionOpen.collect { open ->
+                    if (wasOpen == true && !open) execute(machine.onPlayerExited())
+                    wasOpen = open
+                }
+            }
+            launch {
+                var needed: Boolean? = null
+                vm.uiState.collect { s ->
+                    val now = PlayerHandoff.needsWindow(s)
+                    if (needed == false && now) execute(machine.onPlayerNeedsWindow())
+                    needed = now
+                }
+            }
+        }
+    }
+}

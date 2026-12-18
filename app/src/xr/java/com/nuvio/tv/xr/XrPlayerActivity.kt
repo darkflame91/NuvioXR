@@ -7,6 +7,7 @@ import android.os.Looper
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.lifecycle.Lifecycle
 import com.nuvio.tv.xr.probe.ExoTextureProbe
 import com.nuvio.tv.xr.probe.HybridSwitchProbe
 import com.nuvio.tv.xr.probe.ImmersiveProbe
@@ -16,6 +17,7 @@ import com.nuvio.tv.xr.probe.ProbeHost
 import com.nuvio.tv.xr.probe.SceneProbe
 import com.nuvio.tv.xr.probe.SoakProbe
 import com.nuvio.tv.xr.probe.XrProbes
+import com.nuvio.tv.xr.player.PlayerSessionBroker
 import com.nuvio.tv.xr.player.XrPlayerControlsLink
 import com.nuvio.tv.xr.theater.XrTheater
 import com.nuvio.xr.runtime.FoveationLevel
@@ -36,14 +38,18 @@ import com.nuvio.xr.runtime.XrSessionState
  * Headset sleep, background and focus loss pause and resume the same session (XrSessionLifecycle); onDestroy never
  * waits for the render thread (P2.1: XrImmersiveSession.close is asynchronous).
  * P2.4: `-a com.nuvio.xr.action.ENTER_THEATER` ([XrPlayerControlsLink.ACTION_ENTER_THEATER], sent by the VR/window
- * toggle of the 2D player) shows the theater ([XrTheater]: screen-rig screen + the player controls panel). The video
- * handoff onto the screen is P2.6 (ARCHITECTURE.md §2–§4).
+ * toggle of the 2D player) shows the theater ([XrTheater]: screen-rig screen + the player controls panel). P2.6a:
+ * theater sessions report their lifecycle to [PlayerSessionBroker] (handoff state, H4 lifecycle gate); the video
+ * handoff onto the screen is P2.6b (ARCHITECTURE.md §2.1, §2.2).
  */
 class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
 
     private var session: XrImmersiveSession? = null
     private var probe: ImmersiveProbe? = null
     private var theater: XrTheater? = null
+
+    /** P2.6a: this activity hosts (or was started for) a theater, so its lifecycle is reported to the broker. */
+    private var theaterSession = false
     private var probeStarted = false
     private val createdNs = System.nanoTime()
     private val handler = Handler(Looper.getMainLooper())
@@ -60,6 +66,11 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
         if (intent?.action == ACTION_EXIT_IMMERSIVE) {
             finish()  // exit request while not running: nothing to do
             return
+        }
+        if (intent?.action == XrPlayerControlsLink.ACTION_ENTER_THEATER && XrProbes.immersiveRequest(intent) == null) {
+            // Before the session starts: a failed start finishes and reports ON_DESTROY (ENTER_FAILED).
+            theaterSession = true
+            PlayerSessionBroker.onImmersiveCreated(this)
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -127,6 +138,8 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
         if (intent.action == XrPlayerControlsLink.ACTION_ENTER_THEATER) {
             val current = session
             if (current != null && probe == null && theater == null) {
+                theaterSession = true
+                PlayerSessionBroker.onImmersiveCreated(this)
                 theater = XrTheater(this, current).also { if (current.state.isVisible) it.start() }
             }
             return
@@ -155,21 +168,29 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (theaterSession) PlayerSessionBroker.onImmersiveLifecycle(this, Lifecycle.Event.ON_START)
+    }
+
     override fun onResume() {
         super.onResume()
         XrLog.i(COMPONENT, "onResume")
+        if (theaterSession) PlayerSessionBroker.onImmersiveLifecycle(this, Lifecycle.Event.ON_RESUME)
         probe?.onLifecycleEvent("activity", "onResume")
     }
 
     override fun onPause() {
         XrLog.i(COMPONENT, "onPause")
         probe?.onLifecycleEvent("activity", "onPause")
+        if (theaterSession) PlayerSessionBroker.onImmersiveLifecycle(this, Lifecycle.Event.ON_PAUSE)
         super.onPause()
     }
 
     override fun onStop() {
         XrLog.i(COMPONENT, "onStop")
         probe?.onLifecycleEvent("activity", "onStop")
+        if (theaterSession) PlayerSessionBroker.onImmersiveLifecycle(this, Lifecycle.Event.ON_STOP)
         super.onStop()
     }
 
@@ -250,12 +271,13 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
         theater = null
         session?.close()
         session = null
+        if (theaterSession) PlayerSessionBroker.onImmersiveLifecycle(this, Lifecycle.Event.ON_DESTROY)
         super.onDestroy()
     }
 
     companion object {
         /** Intent action that makes a running XrPlayerActivity end its session and finish. */
-        const val ACTION_EXIT_IMMERSIVE = "com.nuvio.xr.action.EXIT_IMMERSIVE"
+        const val ACTION_EXIT_IMMERSIVE = XrPlayerControlsLink.ACTION_EXIT_IMMERSIVE
         private const val COMPONENT = "XrPlayerActivity"
         private const val PROBE_START_TIMEOUT_MS = 20_000L
     }

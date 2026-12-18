@@ -1,8 +1,6 @@
 package com.nuvio.tv.xr.player
 
-import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalContext
@@ -33,9 +31,8 @@ import com.nuvio.tv.xr.XrFeaturePolicy
  *
  * Reader: the immersive panel ([current], [XrPlayerControlsSlot.PanelContent]); it never touches upstream code.
  *
- * P2.6 (`PlayerSessionBroker`, not built yet) routes through here: the broker becomes the owner of [current] (it keeps
- * the ViewModel alive during the handoff and attaches/detaches it) and implements [requestImmersive] /
- * [requestWindow] as the real player handoff; the panel side keeps reading [current] unchanged.
+ * P2.6a: [attach] / [detach] also report to [PlayerSessionBroker], which runs the handoff; [requestImmersive] /
+ * [requestWindow] delegate to it (ARCHITECTURE.md §2.1). The panel side keeps reading [current] unchanged.
  */
 object XrPlayerControlsLink {
     private const val TAG = "NuvioXR"
@@ -44,6 +41,8 @@ object XrPlayerControlsLink {
     const val IMMERSIVE_ACTIVITY = "com.nuvio.tv.xr.XrPlayerActivity"
     /** Opens the immersive theater (P2.4: controls panel over a placeholder screen; P2.6: the player handoff). */
     const val ACTION_ENTER_THEATER = "com.nuvio.xr.action.ENTER_THEATER"
+    /** Makes a running immersive activity end its session and finish (`XrPlayerActivity.ACTION_EXIT_IMMERSIVE`). */
+    const val ACTION_EXIT_IMMERSIVE = "com.nuvio.xr.action.EXIT_IMMERSIVE"
 
     /** What the panel shows. [controls] is null until the 2D controls were composed once. */
     class Source internal constructor(
@@ -58,16 +57,18 @@ object XrPlayerControlsLink {
     var current: Source? by mutableStateOf(null)
         private set
 
-    /** Set by the immersive activity while its theater runs: leaves immersive mode (P2.6: back to the window). */
+    /** Set by the immersive activity while its theater runs: closes the theater (the broker's CloseImmersive). */
     @Volatile
     var exitHandler: (() -> Unit)? = null
 
     internal fun attach(viewModel: PlayerViewModel) {
         if (current?.viewModel !== viewModel) current = Source(viewModel, null, null, 0)
+        PlayerSessionBroker.onPlayerAttached(viewModel)
     }
 
     internal fun detach(viewModel: PlayerViewModel) {
         if (current?.viewModel === viewModel) current = null
+        PlayerSessionBroker.onPlayerDetached(viewModel)
     }
 
     internal fun publishControls(
@@ -152,20 +153,19 @@ object XrPlayerControlsLink {
             s.postPlayMode !is PostPlayMode.StillWatching
 
     /**
-     * VR/window toggle in the 2D window. P2.4: opens the theater with the controls panel; the video stays on the 2D
-     * surface (no handoff yet, so the player pauses as the window loses focus). P2.6 replaces this with the broker's
-     * handoff.
+     * VR/window toggle in the 2D window: starts the handoff ([PlayerSessionBroker], ARCHITECTURE.md §2.1). Until P2.6b
+     * the theater screen stays the placeholder (the video keeps its 2D surface) but playback no longer pauses (H4).
      */
     fun requestImmersive(context: Context) {
-        val intent = Intent(ACTION_ENTER_THEATER)
-            .setComponent(ComponentName(context.packageName, IMMERSIVE_ACTIVITY))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { context.startActivity(intent) }
-            .onFailure { Log.w(TAG, "XrPlayerControlsLink: cannot start the immersive activity", it) }
+        PlayerSessionBroker.requestImmersive(context)
     }
 
-    /** VR/window toggle on the panel: leaves immersive mode (P2.6: hands the player back to the window). */
+    /**
+     * VR/window toggle on the panel, or B/Y without a player: back to the window through the broker. If the broker
+     * has no handoff to leave, the theater is closed directly so the toggle always works.
+     */
     fun requestWindow() {
+        if (PlayerSessionBroker.requestWindow()) return
         exitHandler?.invoke() ?: Log.w(TAG, "XrPlayerControlsLink: no immersive theater to leave")
     }
 }
