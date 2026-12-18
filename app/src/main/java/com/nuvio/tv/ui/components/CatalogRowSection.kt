@@ -357,7 +357,7 @@ fun CatalogRowSection(
             null
         }
 
-        CompositionLocalProvider(LocalBringIntoViewSpec provides horizontalBringIntoViewSpec) {
+        CompositionLocalProvider(LocalBringIntoViewSpec provides com.nuvio.tv.xr.pointer.XrHoverScrollGuard.guard(horizontalBringIntoViewSpec)) { // NuvioXR H21
         LazyRow(
             state = listState,
             modifier = Modifier

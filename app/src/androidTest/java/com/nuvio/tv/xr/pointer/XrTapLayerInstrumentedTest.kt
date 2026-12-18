@@ -370,7 +370,7 @@ class XrTapLayerInstrumentedTest {
     private fun isFocused(tag: String): Boolean =
         composeRule.onNodeWithTag(tag).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Focused) == true
 
-    /** Hover focus moves only after the pointer dwelt on a target ([XrHoverFocusPolicy.DWELL_MS], timer driven). */
+    /** Lets hover focus settle ([XrHoverFocusPolicy.DWELL_MS] is 0 since P1.4e; the margin covers event delivery). */
     private fun waitForDwell() {
         Thread.sleep(XrHoverFocusPolicy.DWELL_MS + 200L)
         composeRule.waitForIdle()

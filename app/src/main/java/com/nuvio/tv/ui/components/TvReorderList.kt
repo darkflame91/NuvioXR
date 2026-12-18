@@ -540,7 +540,7 @@ fun <T> TvReorderList(
         onCancelMove()
     }
 
-    CompositionLocalProvider(LocalBringIntoViewSpec provides bringIntoViewSpec) {
+    CompositionLocalProvider(LocalBringIntoViewSpec provides com.nuvio.tv.xr.pointer.XrHoverScrollGuard.guard(bringIntoViewSpec)) { // NuvioXR H21
         BoxWithConstraints(modifier = modifier) {
             val viewportPx = if (constraints.hasBoundedHeight) {
                 constraints.maxHeight.toFloat()

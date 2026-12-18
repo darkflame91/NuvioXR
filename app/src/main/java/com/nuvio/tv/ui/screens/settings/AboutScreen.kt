@@ -109,7 +109,7 @@ fun AboutSettingsContent(
             title = null
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                CompositionLocalProvider(LocalBringIntoViewSpec provides aboutBringIntoViewSpec) {
+                CompositionLocalProvider(LocalBringIntoViewSpec provides com.nuvio.tv.xr.pointer.XrHoverScrollGuard.guard(aboutBringIntoViewSpec)) { // NuvioXR H21
                     Column(
                         modifier = Modifier
                             .fillMaxSize()

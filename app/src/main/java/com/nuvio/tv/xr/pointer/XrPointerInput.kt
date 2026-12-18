@@ -50,7 +50,8 @@ object XrPointerSemantics {
  * - turns a long press into the OnLongClick action;
  * - lets drags through to the view tree, so lists scroll natively;
  * - moves focus to the clickable under a hovering pointer, under the rules of [XrHoverFocusPolicy]
- *   (intentional movement, key priority, dwell) and only to fully visible targets;
+ *   (intentional movement, key priority) and only to fully visible targets; such a focus never scrolls a
+ *   list ([XrHoverScrollGuard], P1.4e);
  * - passes stick / mouse-wheel SCROLL through to Compose, so the scrollable under the pointer scrolls, and
  *   keeps hover focus off until the pointer moves 48 dp after it (P1.4d);
  * - right after D-pad key navigation (pointer not moved 48 dp since), turns a tap or long press into a
@@ -236,6 +237,8 @@ private class XrTapLayer(
             focusedAtDown = if (selectArmedAtDown) findFocusedNode() else null
             hoverFocus.onGestureStart()
             cancelDwellCheck()
+            // P1.4e: a tap may focus (and click) here; that focus scrolls into view as upstream intends.
+            XrHoverScrollGuard.onNonHoverInput()
         } else if (action == XrPointerAction.UP || action == XrPointerAction.CANCEL) {
             // Whatever the gesture did (a tap below may refine this with the node it focused), hover needs
             // fresh pointer movement before it takes focus again.
@@ -414,6 +417,8 @@ private class XrTapLayer(
      * [selectsFocus]: see [XrHoverFocusPolicy.onKey] / [XrFocusSelect.keyArmsFocusSelect].
      */
     fun onKeyInput(selectsFocus: Boolean?) {
+        // P1.4e: key focus moves scroll into view as upstream intends (before the key is delivered).
+        XrHoverScrollGuard.onNonHoverInput()
         hoverFocus.onKey(selectsFocus)
         anchorNode = null
         anchorBounds = null
@@ -442,6 +447,8 @@ private class XrTapLayer(
             keyOf = { it.id },
         )
         if (node != null) {
+            // P1.4e: before the focus, so its bring-into-view request finds the guard set: highlight only, no scroll.
+            XrHoverScrollGuard.onHoverFocus()
             requestFocus(node)
             hoverFocus.onPointerFocus(x, y)
             setAnchorNode(node)

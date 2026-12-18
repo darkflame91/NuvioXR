@@ -10,6 +10,8 @@ import kotlin.math.abs
  * the focused item to a pivot position (NuvioScrollDefaults.smoothScrollSpec, the modern home's row spec),
  * so focusing the item under a still pointer scrolls another item under it; laser jitter then focused that
  * one too (lists crept), and the same jitter pulled focus back after every stick/D-pad move.
+ * Since P1.4e a hover focus no longer scrolls at all (XrHoverScrollGuard); these rules still cover content
+ * that moves for other reasons (stick scrolls, card expansion, data reloads, a tap's focus scroll).
  */
 
 /**
@@ -25,8 +27,8 @@ import kotlin.math.abs
  *    hover after the key becomes the anchor. A stick/wheel scroll ([onScroll], P1.4d) anchors the same way at
  *    the scroll event's position.
  * 3. **Dwell.** The pointer has to stay over the same target for [dwellMs] (hover events or the adapter's
- *    timer, see [dwellDeadlineMs]) before focus moves, so brushing past items or jitter on a border does
- *    nothing.
+ *    timer, see [dwellDeadlineMs]) before focus moves. Production uses [DWELL_MS] = 0 (P1.4e): focus follows
+ *    the pointer at once; rule 1's slop already stops jitter on a border between two targets from flickering.
  *
  * Moving [intentPx] away from an anchor releases it for good (until the next one). Partly visible targets
  * are filtered out by the adapter before they get here ([isFullyVisible]).
@@ -218,8 +220,12 @@ class XrHoverFocusPolicy(
          */
         const val INTENT_DP = 48f
 
-        /** Dwell (ms) over one target before hover focuses it: below the ~200 ms where it starts to feel laggy. */
-        const val DWELL_MS = 150L
+        /**
+         * Dwell (ms) over one target before hover focuses it. 0 since P1.4e (user: the 150 ms delay was noticeable).
+         * The dwell only hid flicker caused by focus scrolling content under the pointer; hover focus no longer
+         * scrolls (XrHoverScrollGuard), and border jitter is stopped by the slop of rule 1, so no delay is needed.
+         */
+        const val DWELL_MS = 0L
 
         /** Tolerance (dp) for [isFullyVisible] and [centerMoved]: rounding and sub-pixel scroll offsets. */
         const val TOLERANCE_DP = 2f

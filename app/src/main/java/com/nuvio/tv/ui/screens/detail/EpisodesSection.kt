@@ -228,7 +228,7 @@ fun SeasonTabs(
         }
     }
 
-    CompositionLocalProvider(LocalBringIntoViewSpec provides seasonBringIntoViewSpec) {
+    CompositionLocalProvider(LocalBringIntoViewSpec provides com.nuvio.tv.xr.pointer.XrHoverScrollGuard.guard(seasonBringIntoViewSpec)) { // NuvioXR H21
         LazyRow(
             modifier = Modifier
                 .fillMaxWidth()

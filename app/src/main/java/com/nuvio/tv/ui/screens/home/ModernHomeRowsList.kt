@@ -282,7 +282,7 @@ internal fun ModernHomeRowsList(
     val rowFadeDistancePx = with(LocalDensity.current) { 160.dp.toPx() }
 
     CompositionLocalProvider(
-        LocalBringIntoViewSpec provides verticalRowBringIntoViewSpec,
+        LocalBringIntoViewSpec provides com.nuvio.tv.xr.pointer.XrHoverScrollGuard.guard(verticalRowBringIntoViewSpec), // NuvioXR H21
         LocalFastScrollActive provides isFastScrolling,
         LocalVerticalRowsScrolling provides isVerticalRowsScrollingState
     ) {

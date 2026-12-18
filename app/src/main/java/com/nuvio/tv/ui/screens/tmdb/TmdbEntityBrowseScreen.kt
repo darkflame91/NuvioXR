@@ -267,7 +267,7 @@ private fun TmdbEntityBrowseContent(
                         .padding(bottom = NuvioTheme.spacing.md)
                 )
 
-                CompositionLocalProvider(LocalBringIntoViewSpec provides railsBringIntoViewSpec) {
+                CompositionLocalProvider(LocalBringIntoViewSpec provides com.nuvio.tv.xr.pointer.XrHoverScrollGuard.guard(railsBringIntoViewSpec)) { // NuvioXR H21
                     LazyColumn(
                         state = railsListState,
                         modifier = Modifier
@@ -566,7 +566,7 @@ private fun EntityRailRow(
                 }
             }
         }
-        CompositionLocalProvider(LocalBringIntoViewSpec provides rowBringIntoViewSpec) {
+        CompositionLocalProvider(LocalBringIntoViewSpec provides com.nuvio.tv.xr.pointer.XrHoverScrollGuard.guard(rowBringIntoViewSpec)) { // NuvioXR H21
             LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()

@@ -1801,7 +1801,7 @@ private fun MetaDetailsContent(
                 remaining != Int.MAX_VALUE && remaining > 0 -> remaining.toFloat()
             else -> 0f
         }
-        if (distance <= 1f) return
+        if (distance <= 1f || com.nuvio.tv.xr.pointer.XrHoverScrollGuard.active) return // NuvioXR H21
         coroutineScope.launch {
             listState.animateScrollBy(distance, NuvioMotion.slowTween())
         }
@@ -1815,7 +1815,7 @@ private fun MetaDetailsContent(
         val currentIndex = listState.firstVisibleItemIndex
         val currentOffset = listState.firstVisibleItemScrollOffset
         val offsetDelta = kotlin.math.abs(currentOffset - offset)
-        if (currentIndex != index || offsetDelta !in 1..200) return
+        if (currentIndex != index || offsetDelta !in 1..200 || com.nuvio.tv.xr.pointer.XrHoverScrollGuard.active) return // NuvioXR H21
         coroutineScope.launch {
             animateDetailScrollTo(index, offset)
         }
@@ -2851,7 +2851,7 @@ private fun MetaDetailsContent(
                         isTrailerPlaying = isTrailerPlaying,
                         playButtonFocusRequester = heroPlayButtonFocusRequester,
                         onHeroActionFocused = {
-                            if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+                            if ((listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) && !com.nuvio.tv.xr.pointer.XrHoverScrollGuard.active) { // NuvioXR H21
                                 coroutineScope.launch {
                                     listState.animateScrollToItem(0)
                                 }
@@ -3035,7 +3035,7 @@ private fun MetaDetailsContent(
                                 },
                                 onEpisodeFocused = { episodeId ->
                                     lastFocusedEpisodeIdBySeason[rowSeason] = episodeId
-                                    if (lastDetailDpadKey == KeyEvent.KEYCODE_DPAD_UP && !showSeasonTabs) {
+                                    if (lastDetailDpadKey == KeyEvent.KEYCODE_DPAD_UP && !showSeasonTabs && !com.nuvio.tv.xr.pointer.XrHoverScrollGuard.active) { // NuvioXR H21
                                         val episodeListItemIndex = 1 + if (showSeasonTabs) 1 else 0
                                         val episodeItem = listState.layoutInfo.visibleItemsInfo
                                             .firstOrNull { it.index == episodeListItemIndex }

@@ -492,7 +492,7 @@ fun ClassicHomeContent(
     }
     val backgroundColor = NuvioTheme.colors.Background
     CompositionLocalProvider(
-        LocalBringIntoViewSpec provides verticalBringIntoViewSpec,
+        LocalBringIntoViewSpec provides com.nuvio.tv.xr.pointer.XrHoverScrollGuard.guard(verticalBringIntoViewSpec), // NuvioXR H21
         LocalFastScrollActive provides isFastScrollingState,
         LocalVerticalRowsScrolling provides isVerticalScrollingState
     ) {
