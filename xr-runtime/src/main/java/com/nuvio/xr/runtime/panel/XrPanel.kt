@@ -81,7 +81,7 @@ class XrPanel(
     }
 
     /**
-     * Dispatches a pointer event as a MotionEvent (DOWN/MOVE/UP as touchscreen; HOVER_* as mouse hover).
+     * Dispatches a pointer event as a MotionEvent (DOWN/MOVE/UP/CANCEL as touchscreen; HOVER_* as mouse hover).
      * Returns whether the view tree consumed it.
      */
     fun dispatch(event: PanelPointer.Event): Boolean {
@@ -93,6 +93,7 @@ class XrPanel(
             }
             PanelPointer.Action.MOVE -> MotionEvent.ACTION_MOVE to true
             PanelPointer.Action.UP -> MotionEvent.ACTION_UP to true
+            PanelPointer.Action.CANCEL -> MotionEvent.ACTION_CANCEL to true
             PanelPointer.Action.HOVER_MOVE -> MotionEvent.ACTION_HOVER_MOVE to false
             PanelPointer.Action.HOVER_EXIT -> MotionEvent.ACTION_HOVER_EXIT to false
         }

@@ -71,8 +71,8 @@ class XrScrollActivityGate(private val intervalMs: Long = 250L) {
 }
 
 /**
- * Not used in the 2D window since P1.4d (sticks scroll natively there, user decision 2026-12-13); kept, with
- * its tests, for the immersive stick → D-pad mapping (P2.5), where analog stick values need the same rules.
+ * Not used in the 2D window since P1.4d (sticks scroll natively there, user decision 2026-12-13); used by the
+ * immersive stick → D-pad mapping (P2.5, `XrImmersiveButtons`, fed every frame with OpenXR stick values, fullScale 1).
  *
  * Turns the stream of stick SCROLL events into discrete D-pad presses: a press when the stick leaves the
  * dead zone, then, if still held, one more after [initialDelayMs] and every [repeatMs] after that. Driven
@@ -92,6 +92,9 @@ class XrStickRepeater(
     private val invertHorizontal: Boolean = false,
 ) {
     private var active: XrStickDirection? = null
+
+    /** P2.5: the direction currently held (pressed and not yet released), for a held-key (DOWN … UP) mapping. */
+    val held: XrStickDirection? get() = active
     private var nextFireAt = 0L
     private var lastEventAt = Long.MIN_VALUE
 

@@ -16,7 +16,8 @@ class PanelPointer(
     private val releaseThreshold: Float = 0.35f,
     private val moveSlopPx: Float = 0.5f,
 ) {
-    enum class Action { DOWN, MOVE, UP, HOVER_MOVE, HOVER_EXIT }
+    /** CANCEL is never produced here; P2.5's [RayPointerGesture] uses it to end a press without a click. */
+    enum class Action { DOWN, MOVE, UP, CANCEL, HOVER_MOVE, HOVER_EXIT }
 
     data class Event(val action: Action, val x: Float, val y: Float, val timeNs: Long)
 
