@@ -275,7 +275,8 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
         const uint64_t colorGeneration = texture != nullptr ? texture->colorGeneration : 0;
         const bool changed = !layer.hasImage || layer.content != quad.content || layer.textureId != quad.textureId ||
                              layer.sourceHadFrame != hasFrame || layer.sourceFrame != frame ||
-                             layer.sourceColorGeneration != colorGeneration || !SameColor(layer.color, quad.color);
+                             layer.sourceColorGeneration != colorGeneration || !SameColor(layer.color, quad.color) ||
+                             layer.textureAlpha != quad.textureAlpha;
         if (changed) {
             XrResult r = Copy(layer, quad, texture);
             if (XR_FAILED(r)) return r;
@@ -286,6 +287,7 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
             layer.sourceColorGeneration = colorGeneration;
             layer.sourceHadFrame = hasFrame;
             std::memcpy(layer.color, quad.color, sizeof(layer.color));
+            layer.textureAlpha = quad.textureAlpha;
         }
 
         XrCompositionLayerQuad& q = quadStructs_[slot];
@@ -295,10 +297,20 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
         // With an edge border (P2.0a) every layer blends by texture alpha so the transparent border fades the edge;
         // opaque content stays premultiplied (alpha 1 inside, 0 in the border), which also keeps the mip levels right
         // (box-filtering premultiplied texels does not darken the edge as straight alpha would).
-        q.layerFlags = quad.color[3] < 1.0f ? XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT |
-                                                      XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT
-                                              : (layer.border > 0 ? XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT
-                                                                  : 0);
+        // P2.4: a panel with texture alpha (QuadDesc::textureAlpha) is premultiplied and always blends by it.
+        // Rule: LayerBlendMode (layer_math.h; JVM twin LayerMath.layerBlend).
+        switch (LayerBlendMode(quad.textureAlpha, quad.color[3], layer.border)) {
+            case kLayerBlendStraight:
+                q.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT |
+                               XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
+                break;
+            case kLayerBlendPremultiplied:
+                q.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+                break;
+            default:
+                q.layerFlags = 0;
+                break;
+        }
         q.space = config_.space;
         // Mono: one layer for both eyes. Stereo (Phase 3): two layers, LEFT / RIGHT, each with its eye's imageRect.
         q.eyeVisibility = XR_EYE_VISIBILITY_BOTH;

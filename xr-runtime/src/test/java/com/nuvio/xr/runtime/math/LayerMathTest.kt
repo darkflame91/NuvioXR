@@ -138,4 +138,16 @@ class LayerMathTest {
         assertEquals(2f * far, near, 1e-3f)
         assertEquals(LayerMath.texelsPerPixel(1920, far) / 2f, LayerMath.texelsPerPixel(1920, near), 1e-3f)
     }
+
+    @Test
+    fun `layer blend mode matches layer_math_h`() {
+        // Transcribes LayerBlendMode in layer_math.h (P2.0a border, P2.4 texture alpha).
+        assertEquals(LayerMath.LayerBlend.OPAQUE, LayerMath.layerBlend(false, 1f, 0))
+        assertEquals(LayerMath.LayerBlend.PREMULTIPLIED, LayerMath.layerBlend(false, 1f, LayerMath.EDGE_BORDER_PX))
+        assertEquals(LayerMath.LayerBlend.STRAIGHT, LayerMath.layerBlend(false, 0.5f, 0))
+        assertEquals(LayerMath.LayerBlend.STRAIGHT, LayerMath.layerBlend(false, 0.5f, LayerMath.EDGE_BORDER_PX))
+        // A panel with its own (premultiplied) alpha always blends premultiplied, even with a translucent colour.
+        assertEquals(LayerMath.LayerBlend.PREMULTIPLIED, LayerMath.layerBlend(true, 1f, 0))
+        assertEquals(LayerMath.LayerBlend.PREMULTIPLIED, LayerMath.layerBlend(true, 0.5f, LayerMath.EDGE_BORDER_PX))
+    }
 }

@@ -124,6 +124,7 @@ private:
         uint64_t sourceColorGeneration = 0;
         bool sourceHadFrame = false;
         float color[4] = {1, 1, 1, 1};
+        bool textureAlpha = false;  // P2.4
         // Swapchain creation failed for this size: do not retry every frame (shown in the projection layer instead).
         bool failed = false;
         LayerStats stats;

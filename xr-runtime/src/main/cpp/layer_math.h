@@ -97,6 +97,21 @@ inline BorderedLayer FitBorderedLayer(int32_t contentWidth, int32_t contentHeigh
     return out;
 }
 
+// Layer blending (P2.0a, P2.4). Opaque content without a border: no blend flags. Content alpha below 1 (translucent
+// colour): straight alpha (SOURCE_ALPHA | UNPREMULTIPLIED). A P2.0a edge border or a texture with its own
+// premultiplied alpha (UI panel, QuadDesc::textureAlpha): SOURCE_ALPHA, premultiplied. Texture alpha wins over a
+// translucent colour (the shader multiplies the colour alpha into the premultiplied output).
+// Kotlin twin: LayerMath.layerBlend (LayerMathTest).
+constexpr int32_t kLayerBlendOpaque = 0;
+constexpr int32_t kLayerBlendPremultiplied = 1;
+constexpr int32_t kLayerBlendStraight = 2;
+
+inline int32_t LayerBlendMode(bool textureAlpha, float colorAlpha, int32_t borderPx) {
+    if (textureAlpha) return kLayerBlendPremultiplied;
+    if (colorAlpha < 1.0f) return kLayerBlendStraight;
+    return borderPx > 0 ? kLayerBlendPremultiplied : kLayerBlendOpaque;
+}
+
 // P2.3 cylinder layer of a curved screen surface: width = arc length, height along the axis, radius > 0, and the
 // P2.0a border scale (BorderedLayer scaleX/scaleY). The layer covers the content arc plus the border:
 // centralAngle = width / radius * scaleX, aspectRatio = width * scaleX / (height * scaleY), so the runtime's height

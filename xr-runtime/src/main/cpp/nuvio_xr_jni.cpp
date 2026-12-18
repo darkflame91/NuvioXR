@@ -387,6 +387,12 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetQuad(JNIEnv* 
         env->GetFloatArrayRegion(params, 13, 1, &radius);
         quad.curveRadius = std::isfinite(radius) && radius > 0.0f ? radius : 0.0f;
     }
+    // P2.4: optional 15th float = 1 when the external texture carries premultiplied alpha (UI panel).
+    if (env->GetArrayLength(params) >= 15) {
+        float textureAlpha = 0.0f;
+        env->GetFloatArrayRegion(params, 14, 1, &textureAlpha);
+        quad.textureAlpha = textureAlpha > 0.5f;
+    }
     quad.content = static_cast<nuvioxr::QuadContent>(content);
     quad.textureId = textureId;
     quad.zOrder = zOrder;

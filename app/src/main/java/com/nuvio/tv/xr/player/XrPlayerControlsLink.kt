@@ -1,0 +1,133 @@
+package com.nuvio.tv.xr.player
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalContext
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.currentCompositionLocalContext
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
+import com.nuvio.tv.ui.screens.player.PlayerUiState
+import com.nuvio.tv.ui.screens.player.PostPlayMode
+import com.nuvio.tv.ui.screens.player.PlayerViewModel
+import com.nuvio.tv.xr.XrFeaturePolicy
+
+/**
+ * The seam between the 2D player and the immersive controls panel (task P2.4; ARCHITECTURE.md §4, D17, D64).
+ *
+ * Writers (all in the 2D `PlayerScreen`, no-ops outside xr):
+ * - [attach] / [detach]: the live [PlayerViewModel] while `PlayerScreen` is composed (from hook H20,
+ *   [com.nuvio.tv.xr.pointer.XrPlayerPointerBridge.Bind]).
+ * - [Publish] (hook H7b): wraps upstream's `PlayerControlsOverlay(...)` call. It composes the controls in place as
+ *   before and hands the very same composable lambda, plus the composition locals of that spot (theme, fonts, the
+ *   back-stack ViewModel store), to the panel. The lambda reads `uiState` through its `State` delegate and the
+ *   timeline through the ViewModel, so the panel stays live even when the 2D composition is paused (MainActivity
+ *   stopped behind the immersive activity).
+ *
+ * Reader: the immersive panel ([current], [XrPlayerControlsSlot.PanelContent]); it never touches upstream code.
+ *
+ * P2.6 (`PlayerSessionBroker`, not built yet) routes through here: the broker becomes the owner of [current] (it keeps
+ * the ViewModel alive during the handoff and attaches/detaches it) and implements [requestImmersive] /
+ * [requestWindow] as the real player handoff; the panel side keeps reading [current] unchanged.
+ */
+object XrPlayerControlsLink {
+    private const val TAG = "NuvioXR"
+
+    /** The immersive activity (src/xr); named here because src/main cannot reference the xr source set. */
+    const val IMMERSIVE_ACTIVITY = "com.nuvio.tv.xr.XrPlayerActivity"
+    /** Opens the immersive theater (P2.4: controls panel over a placeholder screen; P2.6: the player handoff). */
+    const val ACTION_ENTER_THEATER = "com.nuvio.xr.action.ENTER_THEATER"
+
+    /** What the panel shows. [controls] is null until the 2D controls were composed once. */
+    class Source internal constructor(
+        val viewModel: PlayerViewModel,
+        val controls: (@Composable () -> Unit)?,
+        val locals: CompositionLocalContext?,
+        /** Height of the 2D window in dp, so the panel lays the controls out at the same size (PanelLayout). */
+        val windowHeightDp: Int,
+    )
+
+    /** Snapshot state, main thread. */
+    var current: Source? by mutableStateOf(null)
+        private set
+
+    /** Set by the immersive activity while its theater runs: leaves immersive mode (P2.6: back to the window). */
+    @Volatile
+    var exitHandler: (() -> Unit)? = null
+
+    internal fun attach(viewModel: PlayerViewModel) {
+        if (current?.viewModel !== viewModel) current = Source(viewModel, null, null, 0)
+    }
+
+    internal fun detach(viewModel: PlayerViewModel) {
+        if (current?.viewModel === viewModel) current = null
+    }
+
+    internal fun publishControls(
+        viewModel: PlayerViewModel,
+        controls: @Composable () -> Unit,
+        locals: CompositionLocalContext,
+        windowHeightDp: Int,
+    ) {
+        val s = current
+        if (s != null && s.viewModel === viewModel && s.controls === controls && s.locals == locals &&
+            s.windowHeightDp == windowHeightDp
+        ) return
+        current = Source(viewModel, controls, locals, windowHeightDp)
+    }
+
+    /**
+     * Hook H7b (two lines in `PlayerScreen`, around the `PlayerControlsOverlay(...)` call). Composes [content] in place
+     * exactly as before; in xr it also publishes it for the panel.
+     */
+    @Composable
+    fun Publish(viewModel: PlayerViewModel, content: @Composable () -> Unit) {
+        content()
+        if (!XrFeaturePolicy.isXr) return
+        val locals = currentCompositionLocalContext
+        val heightDp = LocalConfiguration.current.screenHeightDp
+        SideEffect { publishControls(viewModel, content, locals, heightDp) }
+    }
+
+    /**
+     * Mirrors upstream's `playerControlsVisible` in `PlayerScreen` (minus the post-play recommendation card, which is
+     * not part of the ViewModel state): the panel follows the same show/hide as the 2D controls. Check at every
+     * upstream merge (UPSTREAM_HOOKS "Upstream inputs reused in place").
+     */
+    fun controlsVisible(s: PlayerUiState): Boolean =
+        s.showControls && s.error == null &&
+            !s.showLoadingOverlay && !s.showPauseOverlay &&
+            !s.showStreamInfoOverlay &&
+            !s.showSubtitleStylePanel &&
+            !s.showSubtitleDelayOverlay &&
+            !s.showEpisodesPanel &&
+            !s.showSourcesPanel && !s.showChaptersPanel &&
+            !s.showPartyPanel &&
+            !s.showAudioOverlay &&
+            !s.showSubtitleOverlay &&
+            !(s.showSpeedDialog || s.showDiscTitlesDialog) &&
+            s.postPlayMode !is PostPlayMode.StillWatching
+
+    /**
+     * VR/window toggle in the 2D window. P2.4: opens the theater with the controls panel; the video stays on the 2D
+     * surface (no handoff yet, so the player pauses as the window loses focus). P2.6 replaces this with the broker's
+     * handoff.
+     */
+    fun requestImmersive(context: Context) {
+        val intent = Intent(ACTION_ENTER_THEATER)
+            .setComponent(ComponentName(context.packageName, IMMERSIVE_ACTIVITY))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(intent) }
+            .onFailure { Log.w(TAG, "XrPlayerControlsLink: cannot start the immersive activity", it) }
+    }
+
+    /** VR/window toggle on the panel: leaves immersive mode (P2.6: hands the player back to the window). */
+    fun requestWindow() {
+        exitHandler?.invoke() ?: Log.w(TAG, "XrPlayerControlsLink: no immersive theater to leave")
+    }
+}

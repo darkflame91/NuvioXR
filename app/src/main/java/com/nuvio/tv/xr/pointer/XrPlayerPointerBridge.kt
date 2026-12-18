@@ -15,6 +15,9 @@ import com.nuvio.tv.xr.XrFeaturePolicy
  * hit nothing clickable and [onFocusedSelect] for a tap or long press that selected the focused control after
  * D-pad navigation (P1.4c). Reuses the player's own `OnToggleControls` event and `scheduleHideControls()`,
  * so timing and animation are upstream's.
+ *
+ * P2.4: while bound it also attaches the ViewModel to [com.nuvio.tv.xr.player.XrPlayerControlsLink] (immersive
+ * controls panel).
  */
 object XrPlayerPointerBridge {
     interface Handler {
@@ -86,7 +89,12 @@ object XrPlayerPointerBridge {
                 }
             }
             register(h)
-            onDispose { unregister(h) }
+            // P2.4: the same lifetime publishes the live player to the immersive controls panel (seam for P2.6).
+            com.nuvio.tv.xr.player.XrPlayerControlsLink.attach(viewModel)
+            onDispose {
+                unregister(h)
+                com.nuvio.tv.xr.player.XrPlayerControlsLink.detach(viewModel)
+            }
         }
     }
 }

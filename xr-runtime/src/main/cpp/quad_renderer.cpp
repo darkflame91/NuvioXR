@@ -104,13 +104,18 @@ void main() {
     "in vec2 vUv;\nin vec2 vLocal;\n" \
     "uniform int uLinearOut;\n" \
     "uniform int uRaw;\n" \
+    "uniform int uTexAlpha;\n" \
     "uniform vec4 uColor;\n" \
     "out vec4 oColor;\n" NUVIO_TO_LINEAR
 
-#define NUVIO_EXTERNAL_MAIN(SAMPLE, TO_RGB) \
+// uTexAlpha = 1 (P2.4 UI panels, QuadDesc::textureAlpha): the sample is premultiplied RGBA; it is unpremultiplied for
+// the colour handling and the output is premultiplied again (alpha = texture alpha x uColor.a).
+#define NUVIO_EXTERNAL_MAIN(SAMPLE, TO_RGB, ALPHA) \
     "void main() {\n" \
     "    highp vec3 s = " SAMPLE ";\n" \
     "    if (uRaw == 1) { oColor = vec4(s, 1.0); return; }\n" \
+    "    highp float a = 1.0;\n" \
+    "    if (uTexAlpha == 1) { a = " ALPHA "; s = a > 0.0 ? s / a : vec3(0.0); }\n" \
     "    highp vec3 rgb = " TO_RGB ";\n" \
     "    vec3 c;\n" \
     "    if (uColorMode.x != 0 && uColorMode.y != 0) {\n" \
@@ -120,7 +125,7 @@ void main() {
     "        c = rgb * uColor.rgb;\n" \
     "        c = uLinearOut == 1 ? toLinear(c) : c;\n" \
     "    }\n" \
-    "    oColor = vec4(c, uColor.a);\n" \
+    "    oColor = uTexAlpha == 1 ? vec4(c * (a * uColor.a), a * uColor.a) : vec4(c, uColor.a);\n" \
     "}\n"
 
 // Implicit conversion: the driver turns the YUV buffer into R'G'B' when sampling (matrix / range chosen by the driver).
@@ -129,7 +134,7 @@ constexpr const char* kExternalFragment = "#version 300 es\n"
                                           "precision mediump float;\n"
                                           "uniform samplerExternalOES uTex;\n" NUVIO_EXTERNAL_COMMON
 #include "color_glsl.inc"
-                                          NUVIO_EXTERNAL_MAIN("texture(uTex, vUv).rgb", "s");
+                                          NUVIO_EXTERNAL_MAIN("texture(uTex, vUv).rgb", "s", "texture(uTex, vUv).a");
 
 // GL_EXT_YUV_target: the sampler returns the Y'CbCr codes and we convert with the stream's own matrix and range.
 constexpr const char* kExternalYuvFragment = "#version 300 es\n"
@@ -138,7 +143,7 @@ constexpr const char* kExternalYuvFragment = "#version 300 es\n"
                                              "precision mediump float;\n"
                                              "uniform __samplerExternal2DY2YEXT uTex;\n" NUVIO_EXTERNAL_COMMON
 #include "color_glsl.inc"
-                                             NUVIO_EXTERNAL_MAIN("texture(uTex, vUv).xyz", "yuvToRgb(s)");
+                                             NUVIO_EXTERNAL_MAIN("texture(uTex, vUv).xyz", "yuvToRgb(s)", "1.0");
 
 constexpr const char* kSolidFragment = "#version 300 es\n"
                                        "precision mediump float;\n"
@@ -248,6 +253,7 @@ bool QuadRenderer::Build(Program& p, const char* fragmentSource) {
     p.yuvOffset = glGetUniformLocation(p.program, "uYuvOffset");
     p.yuvMatrix = glGetUniformLocation(p.program, "uYuvMatrix");
     p.curve = glGetUniformLocation(p.program, "uCurve");
+    p.texAlpha = glGetUniformLocation(p.program, "uTexAlpha");
     return true;
 }
 
@@ -417,10 +423,16 @@ void QuadRenderer::DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad
             break;
     }
     if (p->program == 0) return;
-    const bool blend = blendAllowed && color[3] < 1.0f;
+    // P2.4: a panel with texture alpha writes premultiplied colour (only while it has a frame; else the solid grey).
+    const bool texAlpha = quad.textureAlpha && (p == &external_ || p == &externalYuv_);
+    const bool blend = blendAllowed && (texAlpha || color[3] < 1.0f);
     if (blend) {
         glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        if (texAlpha) {
+            glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        } else {
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        }
     }
     glUseProgram(p->program);
     glUniformMatrix4fv(p->mvp, mvpCount, GL_FALSE, mvp);
@@ -433,6 +445,7 @@ void QuadRenderer::DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad
     if (p == &external_ || p == &externalYuv_) {
         const float* c = externalTexture->color;
         if (p->raw >= 0) glUniform1i(p->raw, 0);
+        if (p->texAlpha >= 0) glUniform1i(p->texAlpha, texAlpha ? 1 : 0);
         if (p->colorMode >= 0) {
             glUniform4i(p->colorMode, static_cast<GLint>(c[0]), static_cast<GLint>(c[1]), static_cast<GLint>(c[2]),
                         static_cast<GLint>(c[3]));

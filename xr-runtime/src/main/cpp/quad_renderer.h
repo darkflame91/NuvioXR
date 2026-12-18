@@ -55,6 +55,9 @@ struct QuadDesc {
     // pose * (0, 0, curveRadius). Layer path: XrCompositionLayerCylinderKHR (flat quad when the extension is missing);
     // projection path: a tessellated curved mesh.
     float curveRadius = 0.0f;
+    // P2.4 UI panels: the external texture carries PREMULTIPLIED alpha (a VirtualDisplay with transparent areas). The
+    // shader keeps it (unpremultiply, colour handling, premultiply again) and the layer blends by it (LayerBlendMode).
+    bool textureAlpha = false;
 };
 
 // P2.2 colour parameters per external texture: the uniform block of color_glsl.inc, computed in Kotlin
@@ -134,6 +137,7 @@ private:
         GLint yuvOffset = -1;
         GLint yuvMatrix = -1;
         GLint curve = -1;
+        GLint texAlpha = -1;
     };
     bool Build(Program& p, const char* fragmentSource);
     // mvp: mvpCount column-major 4x4 matrices (1, or 2 for multiview).

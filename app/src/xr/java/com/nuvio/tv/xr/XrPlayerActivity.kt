@@ -16,6 +16,8 @@ import com.nuvio.tv.xr.probe.ProbeHost
 import com.nuvio.tv.xr.probe.SceneProbe
 import com.nuvio.tv.xr.probe.SoakProbe
 import com.nuvio.tv.xr.probe.XrProbes
+import com.nuvio.tv.xr.player.XrPlayerControlsLink
+import com.nuvio.tv.xr.theater.XrTheater
 import com.nuvio.xr.runtime.FoveationLevel
 import com.nuvio.xr.runtime.XrEnvironment
 import com.nuvio.xr.runtime.XrImmersiveSession
@@ -33,12 +35,15 @@ import com.nuvio.xr.runtime.XrSessionState
  * `render` / `foveation` / `multiview` / `environment` extras set the render-core options ([XrProbes.applySessionOptions]).
  * Headset sleep, background and focus loss pause and resume the same session (XrSessionLifecycle); onDestroy never
  * waits for the render thread (P2.1: XrImmersiveSession.close is asynchronous).
- * Later tasks add the screen rig, video texture, controls panel and the player handoff (ARCHITECTURE.md §2–§4).
+ * P2.4: `-a com.nuvio.xr.action.ENTER_THEATER` ([XrPlayerControlsLink.ACTION_ENTER_THEATER], sent by the VR/window
+ * toggle of the 2D player) shows the theater ([XrTheater]: screen-rig screen + the player controls panel). The video
+ * handoff onto the screen is P2.6 (ARCHITECTURE.md §2–§4).
  */
 class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
 
     private var session: XrImmersiveSession? = null
     private var probe: ImmersiveProbe? = null
+    private var theater: XrTheater? = null
     private var probeStarted = false
     private val createdNs = System.nanoTime()
     private val handler = Handler(Looper.getMainLooper())
@@ -76,7 +81,9 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
             return
         }
         session = newSession
-        XrProbes.immersiveRequest(intent)?.let { request -> startProbe(newSession, request) }
+        val request = XrProbes.immersiveRequest(intent)
+        if (request != null) startProbe(newSession, request)
+        else if (intent?.action == XrPlayerControlsLink.ACTION_ENTER_THEATER) theater = XrTheater(this, newSession)
     }
 
     private fun startProbe(session: XrImmersiveSession, request: XrProbes.Request, startNs: Long = createdNs) {
@@ -109,6 +116,13 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
         XrLog.i(COMPONENT, "onNewIntent", "action" to intent.action, "probe" to intent.getStringExtra(XrProbes.EXTRA_PROBE))
         if (intent.action == ACTION_EXIT_IMMERSIVE) {
             session?.requestExit() ?: finish()
+            return
+        }
+        if (intent.action == XrPlayerControlsLink.ACTION_ENTER_THEATER) {
+            val current = session
+            if (current != null && probe == null && theater == null) {
+                theater = XrTheater(this, current).also { if (current.state.isVisible) it.start() }
+            }
             return
         }
         val request = XrProbes.immersiveRequest(intent) ?: return
@@ -158,6 +172,7 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
     override fun onPhaseChanged(phase: XrSessionLifecycle.Phase) {
         XrLog.i(COMPONENT, "session phase", "phase" to phase)
         probe?.onLifecycleEvent("phase", phase.name)
+        theater?.onPhaseChanged(phase)
     }
 
     override fun onEnvironmentChanged(requested: XrEnvironment, effective: XrEnvironment, xrResultCode: Int) {
@@ -187,6 +202,7 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
 
     override fun onStateChanged(state: XrSessionState) {
         XrLog.d(COMPONENT, "session state", "state" to state)
+        if (state.isVisible) theater?.start()
         val current = probe ?: return
         current.onSessionState(state)
         if (!probeStarted && state.isVisible) {
@@ -224,6 +240,8 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
         handler.removeCallbacks(probeStartTimeout)
         probe?.onActivityDestroyed()
         probe = null
+        theater?.close()
+        theater = null
         session?.close()
         session = null
         super.onDestroy()

@@ -42,6 +42,12 @@ data class XrQuad(
      * Build from a [RigSurface] with [onSurface].
      */
     val curveRadius: Float = 0f,
+    /**
+     * P2.4 UI panels: the external texture carries premultiplied alpha (a VirtualDisplay whose window is transparent),
+     * so transparent parts show the layers below. The copy keeps it and the layer blends by it
+     * ([com.nuvio.xr.runtime.math.LayerMath.layerBlend]). False (video): the texture is treated as opaque.
+     */
+    val textureAlpha: Boolean = false,
 ) {
     enum class Content(val nativeValue: Int) { CHECKER(0), EXTERNAL_TEXTURE(1), SOLID(2) }
 
@@ -75,10 +81,10 @@ data class XrQuad(
     fun onSurface(surface: RigSurface): XrQuad =
         copy(pose = surface.pose, width = surface.width, height = surface.height, curveRadius = surface.radius)
 
-    /** px, py, pz, qx, qy, qz, qw, width, height, r, g, b, a, curveRadius (layout read by nativeSetQuad). */
+    /** px, py, pz, qx, qy, qz, qw, width, height, r, g, b, a, curveRadius, textureAlpha (layout read by nativeSetQuad). */
     internal fun nativeParams(): FloatArray = floatArrayOf(
         pose.position.x, pose.position.y, pose.position.z,
         pose.orientation.x, pose.orientation.y, pose.orientation.z, pose.orientation.w,
-        width, height, color.r, color.g, color.b, color.a, curveRadius,
+        width, height, color.r, color.g, color.b, color.a, curveRadius, if (textureAlpha) 1f else 0f,
     )
 }

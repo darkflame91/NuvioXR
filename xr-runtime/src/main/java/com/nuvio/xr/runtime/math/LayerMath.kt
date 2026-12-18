@@ -107,4 +107,19 @@ object LayerMath {
     /** Top-mip texels per eye pixel across the quad (> 1 minified, < 1 magnified); 0 when the footprint is unknown. */
     fun texelsPerPixel(textureWidthPx: Int, footprintPx: Float): Float =
         if (footprintPx > 0f) textureWidthPx / footprintPx else 0f
+
+    /** How a compositor layer blends (P2.0a, P2.4); twin of `LayerBlendMode` in `layer_math.h`. */
+    enum class LayerBlend { OPAQUE, PREMULTIPLIED, STRAIGHT }
+
+    /**
+     * Twin of `LayerBlendMode` (layer_math.h): a texture with its own premultiplied alpha (UI panel,
+     * [com.nuvio.xr.runtime.XrQuad.textureAlpha]) → PREMULTIPLIED; colour alpha < 1 → STRAIGHT; else an edge border →
+     * PREMULTIPLIED (P2.0a), none → OPAQUE.
+     */
+    fun layerBlend(textureAlpha: Boolean, colorAlpha: Float, borderPx: Int): LayerBlend = when {
+        textureAlpha -> LayerBlend.PREMULTIPLIED
+        colorAlpha < 1f -> LayerBlend.STRAIGHT
+        borderPx > 0 -> LayerBlend.PREMULTIPLIED
+        else -> LayerBlend.OPAQUE
+    }
 }

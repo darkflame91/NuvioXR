@@ -1571,6 +1571,7 @@ fun PlayerScreen(
             modifier = playerControlsDim
         ) {
             val context = LocalContext.current
+            com.nuvio.tv.xr.player.XrPlayerControlsLink.Publish(viewModel) { // NuvioXR H7b
             PlayerControlsOverlay(
                 uiState = uiState,
                 playerBadges = playerBadges,
@@ -1661,6 +1662,7 @@ fun PlayerScreen(
                 onBack = { exitPlayer() },
                 skipButtonVisible = skipButtonActuallyVisible
             )
+            } // NuvioXR H7b
         }
 
         // Aspect ratio indicator (floating pill)
@@ -3344,6 +3346,7 @@ private fun PlayerControlsOverlay(
                         onDownKey = onHideControls,
                         onFocused = onResetHideTimer
                     )
+                    com.nuvio.tv.xr.player.XrPlayerControlsSlot.ExtraButtons(onFocused = onResetHideTimer) // NuvioXR H7
                 }
 
                 // Right side - Time display only

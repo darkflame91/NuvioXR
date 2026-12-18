@@ -49,9 +49,12 @@ class XrLayerStatsTest {
     @Test
     fun `quad native params keep their layout`() {
         val quad = XrQuad(1, com.nuvio.xr.runtime.math.Pose(), 2f, 1f, contentWidthPx = 1920, contentHeightPx = 1080)
-        assertEquals(14, quad.nativeParams().size)
+        assertEquals(15, quad.nativeParams().size)
         assertEquals(0f, quad.nativeParams()[13])
         assertEquals(1.5f, quad.copy(curveRadius = 1.5f).nativeParams()[13])
+        // P2.4: 15th float = texture alpha (UI panels).
+        assertEquals(0f, quad.nativeParams()[14])
+        assertEquals(1f, quad.copy(textureAlpha = true).nativeParams()[14])
         assertEquals(XrQuad.LayerFilter.SUPER_SAMPLING, quad.layerFilter)
     }
 }

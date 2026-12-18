@@ -1,0 +1,56 @@
+package com.nuvio.tv.xr.player
+
+import com.nuvio.tv.ui.screens.player.NextEpisodeInfo
+import com.nuvio.tv.ui.screens.player.PlayerUiState
+import com.nuvio.tv.ui.screens.player.PostPlayMode
+import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** P2.4: the panel's show/hide rule mirrors upstream's `playerControlsVisible` in `PlayerScreen`. */
+class XrPlayerControlsLinkTest {
+
+    private val visible = PlayerUiState(showControls = true, showLoadingOverlay = false)
+    private val next = NextEpisodeInfo(
+        videoId = "v", season = 1, episode = 2, title = "t", thumbnail = null, overview = null, released = null,
+        hasAired = true, unairedMessage = null,
+    )
+
+    @Test
+    fun `controls show when the player shows them and nothing covers them`() {
+        assertTrue(XrPlayerControlsLink.controlsVisible(visible))
+        assertFalse(XrPlayerControlsLink.controlsVisible(visible.copy(showControls = false)))
+    }
+
+    @Test
+    fun `errors, loading and the pause overlay hide the controls`() {
+        assertFalse(XrPlayerControlsLink.controlsVisible(visible.copy(error = "x")))
+        assertFalse(XrPlayerControlsLink.controlsVisible(visible.copy(showLoadingOverlay = true)))
+        assertFalse(XrPlayerControlsLink.controlsVisible(visible.copy(showPauseOverlay = true)))
+    }
+
+    @Test
+    fun `panels and dialogs that replace the controls hide them`() {
+        val covering = listOf(
+            visible.copy(showStreamInfoOverlay = true),
+            visible.copy(showSubtitleStylePanel = true),
+            visible.copy(showSubtitleDelayOverlay = true),
+            visible.copy(showEpisodesPanel = true),
+            visible.copy(showSourcesPanel = true),
+            visible.copy(showChaptersPanel = true),
+            visible.copy(showPartyPanel = true),
+            visible.copy(showAudioOverlay = true),
+            visible.copy(showSubtitleOverlay = true),
+            visible.copy(showSpeedDialog = true),
+            visible.copy(showDiscTitlesDialog = true),
+        )
+        covering.forEachIndexed { i, s -> assertFalse(XrPlayerControlsLink.controlsVisible(s), "case $i") }
+    }
+
+    @Test
+    fun `the more-actions row keeps the controls, still-watching hides them`() {
+        assertTrue(XrPlayerControlsLink.controlsVisible(visible.copy(showMoreDialog = true)))
+        assertTrue(XrPlayerControlsLink.controlsVisible(visible.copy(postPlayMode = PostPlayMode.AutoPlay(next))))
+        assertFalse(XrPlayerControlsLink.controlsVisible(visible.copy(postPlayMode = PostPlayMode.StillWatching(next))))
+    }
+}

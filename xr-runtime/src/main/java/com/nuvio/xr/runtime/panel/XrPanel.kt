@@ -2,6 +2,9 @@ package com.nuvio.xr.runtime.panel
 
 import android.app.Presentation
 import android.content.Context
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.drawable.ColorDrawable
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.os.SystemClock
@@ -20,17 +23,27 @@ import com.nuvio.xr.runtime.input.PanelPointer
  * so no INJECT_EVENTS permission is needed.
  *
  * Main thread only. Proven in P0.6d; P2.4 hosts the player controls this way.
+ *
+ * P2.4: [transparent] makes the Presentation window translucent with a transparent background, so the texture carries
+ * premultiplied alpha (show it with [com.nuvio.xr.runtime.XrQuad.textureAlpha]); [setProducerAttached] detaches the
+ * display's surface while nobody latches the texture (session stopped; [PanelRedraw.producerAttached]).
  */
 class XrPanel(
     context: Context,
     val texture: XrExternalTexture,
     val widthPx: Int,
     val heightPx: Int,
-    densityDpi: Int,
+    val densityDpi: Int,
+    val transparent: Boolean = false,
 ) {
     val virtualDisplay: VirtualDisplay
     val presentation: Presentation
     private var downTime = 0L
+    private var content: View? = null
+
+    /** Whether the VirtualDisplay currently renders into [texture]. */
+    var producerAttached: Boolean = true
+        private set
 
     init {
         val displayManager = context.getSystemService(DisplayManager::class.java)
@@ -40,14 +53,31 @@ class XrPanel(
             DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY,
         )
         presentation = Presentation(context, virtualDisplay.display)
+        if (transparent) {
+            presentation.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            presentation.window?.setFormat(PixelFormat.TRANSLUCENT)
+        }
         XrLog.i(COMPONENT, "created", "display" to virtualDisplay.display.displayId, "size" to "${widthPx}x$heightPx",
             "dpi" to densityDpi)
     }
 
     /** Sets the panel content and shows the Presentation. */
     fun show(content: View) {
+        this.content = content
         presentation.setContentView(content)
         presentation.show()
+    }
+
+    /**
+     * Attaches / detaches the display's output surface (VirtualDisplay.setSurface). Detached, the display stops
+     * producing frames; on re-attach the content is invalidated so a fresh frame arrives.
+     */
+    fun setProducerAttached(attached: Boolean) {
+        if (attached == producerAttached) return
+        producerAttached = attached
+        virtualDisplay.surface = if (attached) texture.surface else null
+        if (attached) content?.invalidate()
+        XrLog.i(COMPONENT, "producer", "attached" to attached)
     }
 
     /**
@@ -81,6 +111,7 @@ class XrPanel(
     }
 
     fun release() {
+        content = null
         runCatching { presentation.dismiss() }
         virtualDisplay.release()
         XrLog.i(COMPONENT, "released")
