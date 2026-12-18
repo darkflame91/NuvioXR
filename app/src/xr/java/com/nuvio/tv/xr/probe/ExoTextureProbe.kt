@@ -58,11 +58,13 @@ class ExoTextureProbe(host: ProbeHost) : BaseImmersiveProbe(host, "b", "ExoPlaye
         recorder.event("item", url)
         val startNs = System.nanoTime()
         val stats = VideoLatchStats(startNs)
+        val refreshMatcher = com.nuvio.xr.runtime.RefreshRateMatcher(session) // P2.9
         val exo = ProbePlayers.create(host.activity, recorder, "item$index")
         player = exo
         texture.videoColor = null
         exo.setVideoFrameMetadataListener { _, releaseTimeNs, format, _ ->
             stats.onRelease(releaseTimeNs)
+            refreshMatcher.onContentFps(format.frameRate.takeIf { it > 0f })
             val color = Media3VideoColor.from(format)
             if (color != null && color != texture.videoColor) texture.videoColor = color
         }

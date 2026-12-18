@@ -1,0 +1,58 @@
+package com.nuvio.xr.runtime
+
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * Display refresh-rate selection for content frame-rate matching (P2.9, ARCHITECTURE-render §3.10). Pure logic.
+ *
+ * Rule: among the supported rates >= [MIN_HZ] (72), take the smallest one that is an integer multiple of the content
+ * fps within [TOLERANCE] (0.5 %, so 23.976 -> 72, 29.97 -> 90, 59.94 -> 120, 25 -> 75/100 if offered). If none is an
+ * exact multiple, take the highest supported rate (smallest judder); if nothing >= 72 is offered, the highest overall.
+ * Unknown fps (null, <= 0, NaN, infinite) or an empty list: null, meaning "do not request, keep the runtime default".
+ */
+object RefreshRateSelector {
+    const val MIN_HZ = 72f
+    const val TOLERANCE = 0.005
+
+    fun select(contentFps: Double?, supportedHz: List<Float>): Float? {
+        if (contentFps == null || !contentFps.isFinite() || contentFps <= 0.0) return null
+        val rates = supportedHz.filter { it.isFinite() && it > 0f }.distinct().sorted()
+        if (rates.isEmpty()) return null
+        val exact = rates.filter { it >= MIN_HZ && isMultiple(it.toDouble(), contentFps) }
+        return exact.firstOrNull() ?: rates.last()
+    }
+
+    private fun isMultiple(hz: Double, fps: Double): Boolean {
+        val k = (hz / fps).roundToInt()
+        if (k < 1) return false
+        val target = k * fps
+        return abs(hz - target) / target <= TOLERANCE
+    }
+}
+
+/**
+ * Applies [RefreshRateSelector] to a session. Call [onContentFps] whenever the playing video's frame rate is known
+ * (any thread; repeated calls with the same resulting rate send no request). Leaving immersive needs no restore: the
+ * rate belongs to the XR session and the runtime default applies again when it ends.
+ */
+class RefreshRateMatcher(private val session: XrImmersiveSession) {
+    private var lastRequestedHz: Float? = null
+    private var lastFps: Float? = null
+
+    @Synchronized
+    fun onContentFps(fps: Float?) {
+        // Called with every frame's metadata: skip the JNI query and the selection while the fps is unchanged.
+        if (fps == lastFps && lastRequestedHz != null) return
+        val rates = session.displayRefreshRates() ?: return
+        val hz = RefreshRateSelector.select(fps?.toDouble(), rates.supportedHz) ?: return
+        if (hz == lastRequestedHz) {
+            lastFps = fps
+            return
+        }
+        lastRequestedHz = hz
+        lastFps = fps
+        XrLog.i("RefreshRateMatcher", "matching content fps", "fps" to fps, "hz" to hz, "supported" to rates.supportedHz)
+        session.requestDisplayRefreshRate(hz)
+    }
+}
