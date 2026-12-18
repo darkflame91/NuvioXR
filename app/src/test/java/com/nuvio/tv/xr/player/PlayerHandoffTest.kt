@@ -128,6 +128,45 @@ class PlayerHandoffTest {
     }
 
     @Test
+    fun `a window that stays resumed behind the theater is brought back without a pause`() {
+        // P2.6b device run (Quest 2): no window events while immersive; bringing the window to front then pauses and
+        // resumes it (new intent to a resumed activity).
+        openWindow()
+        m.requestImmersive()
+        m.onImmersiveCreated(activity)
+        immersive(Event.ON_START)
+        immersive(Event.ON_RESUME)
+        runBodies(m.onImmersiveReady())
+        assertEquals(State.IMMERSIVE, m.state)
+        val leave = m.requestWindow()
+        assertEquals(State.LEAVING, m.state)
+        assertTrue(leave.has(Effect.ShowWindow) && leave.has(Effect.CloseImmersive) && leave.has(Effect.DetachVideo(vm)))
+        window(Event.ON_PAUSE)
+        assertEquals(emptyList(), ran, "the window counts as resumed while it is brought back")
+        window(Event.ON_RESUME)
+        assertEquals(State.WINDOW, m.state)
+        assertEquals(Reason.WINDOW_RESUMED, m.lastReason)
+        immersive(Event.ON_PAUSE)
+        immersive(Event.ON_STOP)
+        immersive(Event.ON_DESTROY)
+        assertEquals(emptyList(), ran, "no pause, stop, start or resume ran")
+    }
+
+    @Test
+    fun `a resumed window that gets no new-intent pause returns on the leave timeout without running anything`() {
+        openWindow()
+        m.requestImmersive()
+        m.onImmersiveCreated(activity)
+        immersive(Event.ON_RESUME)
+        runBodies(m.onImmersiveReady())
+        m.requestWindow()
+        runBodies(m.onTimeout(Timer.LEAVE))
+        assertEquals(State.WINDOW, m.state)
+        assertEquals(Reason.LEAVE_TIMEOUT, m.lastReason)
+        assertEquals(emptyList(), ran)
+    }
+
+    @Test
     fun `repeated and conflicting requests`() {
         assertTrue(m.requestWindow().isEmpty(), "nothing to leave in WINDOW")
         enterImmersive()

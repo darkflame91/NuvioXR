@@ -8,6 +8,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.nuvio.tv.xr.player.PlayerSessionBroker
 import com.nuvio.tv.xr.player.XrPlayerControlsLink
 import com.nuvio.tv.xr.player.XrPlayerControlsSlot
 import com.nuvio.tv.xr.input.XrTheaterInputModel
@@ -31,8 +32,10 @@ import com.nuvio.xr.runtime.panel.XrPanel
  * panel: upstream's player controls ([XrPlayerControlsSlot.PanelContent], fed by [XrPlayerControlsLink]) in a
  * transparent VirtualDisplay + Presentation ([XrPanel]) shown as a compositor layer with texture alpha.
  *
- * - Screen: a placeholder (dark grey "no frame" layer) until P2.6b hands the video over; the rig uses the default
- *   settings until the HMD menu (P3.3) persists them.
+ * - Screen: the session player's video ([TheaterVideo], P2.6b; registered with [PlayerSessionBroker] before the theater
+ *   reports ready), letterboxed into the screen by the video's aspect; the dark grey "no frame" placeholder until the
+ *   first frame (and for mpv when its attach fails). The rig uses the default settings until the HMD menu (P3.3)
+ *   persists them.
  * - Panel size: the screen's aspect at the 2D window's height in dp ([PanelLayout]), so the controls sit where they
  *   sit in 2D.
  * - Dirty redraw ([PanelRedraw]): the layer is copied only when Compose queues a frame (D37); it is submitted only
@@ -68,6 +71,27 @@ class XrTheater(
     private var panelLayerVisible = false
     private val input = XrTheaterInput(session, onBack = { onBack() })
 
+    /** Screen content: video texture id (NO_TEXTURE until ready), content aspect and pixel size. */
+    private var videoTextureId = NO_TEXTURE
+    private var videoAspect = 0f
+    private var videoWidthPx = 1920
+    private var videoHeightPx = 1080
+
+    /** P2.6b: the video output; its texture is requested now so it is ready when the broker attaches (item 4). */
+    private val video = TheaterVideo(
+        session,
+        onAspect = { aspect, w, h ->
+            videoAspect = aspect
+            videoWidthPx = w
+            videoHeightPx = h
+            updateScreenQuad()
+        },
+        onTextureReady = { tex ->
+            videoTextureId = tex.id
+            updateScreenQuad()
+        },
+    )
+
     /** The panel (null until its texture is ready); P2.5 injects pointer events here. */
     var panel: XrPanel? = null
         private set
@@ -99,17 +123,25 @@ class XrTheater(
         contentActive = session.state.isVisible
         XrPlayerControlsLink.exitHandler = exit
         input.start()
-        session.setQuad(
-            XrQuad(SCREEN_QUAD, Pose.IDENTITY, 1f, 1f, XrQuad.Content.EXTERNAL_TEXTURE, NO_TEXTURE, zOrder = SCREEN_Z,
-                contentWidthPx = 1920, contentHeightPx = 1080).onSurface(rig.screen),
-        )
+        updateScreenQuad()
         val layout = PanelLayout.forScreen(rig.settings.aspect, XrPlayerControlsLink.current?.windowHeightDp ?: 0)
         panelLayout = layout
         XrLog.i(COMPONENT, "theater start", "panel" to "${layout.widthPx}x${layout.heightPx}", "dpi" to layout.densityDpi,
             "source" to (XrPlayerControlsLink.current != null))
         session.createExternalTexture(layout.widthPx, layout.heightPx) { onTextureReady(it, layout) }
-        // P2.6a: the theater shows; the broker enters IMMERSIVE (P2.6b attaches the video here).
-        com.nuvio.tv.xr.player.PlayerSessionBroker.onImmersiveReady()
+        // P2.6b: register the video output first; the broker enters IMMERSIVE and attaches the player to it.
+        PlayerSessionBroker.video = video
+        PlayerSessionBroker.onImmersiveReady()
+    }
+
+    /** The screen layer: the video letterboxed into the rig's screen (whole screen until the aspect is known). */
+    private fun updateScreenQuad() {
+        if (!started || closed) return
+        val rect = if (videoAspect > 0f) ScreenRig.fitContent(videoAspect, rig.settings.aspect) else UvRect.FULL
+        session.setQuad(
+            XrQuad(SCREEN_QUAD, Pose.IDENTITY, 1f, 1f, XrQuad.Content.EXTERNAL_TEXTURE, videoTextureId, zOrder = SCREEN_Z,
+                contentWidthPx = videoWidthPx, contentHeightPx = videoHeightPx).onSurface(rig.surface(rect)),
+        )
     }
 
     private fun onTextureReady(tex: XrExternalTexture, layout: PanelLayout) {
@@ -258,6 +290,9 @@ class XrTheater(
         main.removeCallbacks(recheck)
         if (XrPlayerControlsLink.exitHandler === exit) XrPlayerControlsLink.exitHandler = null
         input.close()
+        // P2.6b: the video goes back to the 2D view (if the broker has not done it) before its texture is released.
+        video.close()
+        if (PlayerSessionBroker.video === video) PlayerSessionBroker.video = null
         contentActive = false
         composeView?.disposeComposition()
         composeView = null
@@ -278,7 +313,7 @@ class XrTheater(
         const val PANEL_QUAD = 101
         const val SCREEN_Z = 0
         const val PANEL_Z = 20
-        /** No external texture has this id: the screen shows the "no frame" dark grey until P2.6 binds the video. */
+        /** No external texture has this id: the screen shows the "no frame" dark grey until the video texture exists. */
         const val NO_TEXTURE = -1
     }
 }

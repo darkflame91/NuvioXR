@@ -1,0 +1,287 @@
+package com.nuvio.tv.xr.theater
+
+import android.graphics.Canvas
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.TextureView
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.video.VideoFrameMetadataListener
+import com.nuvio.tv.ui.screens.player.NuvioMpvSurfaceView
+import com.nuvio.tv.ui.screens.player.PlayerViewModel
+import com.nuvio.tv.xr.player.PlayerSessionBroker
+import com.nuvio.tv.xr.video.Media3VideoColor
+import com.nuvio.xr.runtime.LatchPacer
+import com.nuvio.xr.runtime.RefreshRateMatcher
+import com.nuvio.xr.runtime.XrExternalTexture
+import com.nuvio.xr.runtime.XrImmersiveSession
+import com.nuvio.xr.runtime.XrLog
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+
+/**
+ * The session player's video on the theater screen (P2.6b; ARCHITECTURE.md §2.2, D70). Implements the broker's
+ * [PlayerSessionBroker.ImmersiveVideo]: [attach] moves the player's output onto the theater's video texture, [detach]
+ * moves it back to the 2D `PlayerView`. Only public player API and upstream's own surface callbacks are used (no hook).
+ *
+ * - ExoPlayer: `setVideoSurface(texture)` (this also unregisters PlayerView's SurfaceView callback); a frame-metadata
+ *   listener (upstream sets none) feeds [RefreshRateMatcher] and the texture's colour info; `onVideoSizeChanged`
+ *   letterboxes the picture into the screen ([onAspect]). Detach clears the listener and the texture surface, then
+ *   re-binds PlayerView's own surface view (ExoPlayer attaches when the window's surface is created).
+ * - A new ExoPlayer instance while attached (source switch, retry, fallback, engine failover) is picked up on the
+ *   player's next `uiState` change.
+ * - mpv (dragons, D4; best effort): once the window's surface is gone, upstream's `surfaceCreated` / `surfaceChanged` /
+ *   `surfaceDestroyed` of the mpv view are called with a holder of the texture surface. On failure the screen stays the
+ *   placeholder (audio plays) and a warning is logged.
+ * - Gap evidence: first frame on the texture after [attach], and first frame on the 2D surface after [detach].
+ *
+ * The texture is created with the theater (before the session shows) so it is ready when the broker attaches.
+ * Main thread only; the frame-metadata listener runs on the playback thread.
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+class TheaterVideo(
+    private val session: XrImmersiveSession,
+    private val onAspect: (aspect: Float, widthPx: Int, heightPx: Int) -> Unit,
+    private val onTextureReady: (XrExternalTexture) -> Unit,
+) : PlayerSessionBroker.ImmersiveVideo {
+    private val main = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val refresh = RefreshRateMatcher(session)
+    private var closed = false
+    private var texture: XrExternalTexture? = null
+    private var viewModel: PlayerViewModel? = null
+    private var watch: Job? = null
+    private var exo: ExoPlayer? = null
+    private var mpv: NuvioMpvSurfaceView? = null
+    private var mpvHolder: TextureHolder? = null
+    private var mpvWaits = 0
+    private var attachedAtMs = 0L
+    private val mpvRetry = Runnable { bind() }
+
+    private val metadata = VideoFrameMetadataListener { _, _, format, _ ->
+        refresh.onContentFps(format.frameRate.takeIf { it > 0f })
+        val tex = texture ?: return@VideoFrameMetadataListener
+        val color = Media3VideoColor.from(format)
+        if (color != null && color != tex.videoColor) tex.videoColor = color
+    }
+
+    private val analytics = object : AnalyticsListener {
+        override fun onVideoSizeChanged(eventTime: AnalyticsListener.EventTime, videoSize: VideoSize) = applySize(videoSize)
+
+        override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
+            if (output === texture?.surface) {
+                XrLog.i(COMPONENT, "handoff video: first theater frame", "msAfterAttach" to (SystemClock.elapsedRealtime() - attachedAtMs),
+                    "player" to System.identityHashCode(exo))
+            }
+        }
+    }
+
+    init {
+        session.createExternalTexture(DEFAULT_W, DEFAULT_H) { tex ->
+            if (closed) {
+                session.releaseExternalTexture(tex)
+                return@createExternalTexture
+            }
+            tex.pacing = LatchPacer.Pacing.VIDEO
+            texture = tex
+            XrLog.i(COMPONENT, "handoff video: texture ready", "id" to tex.id)
+            onTextureReady(tex)
+            bind()
+        }
+    }
+
+    override fun attach(viewModel: PlayerViewModel) {
+        if (closed) return
+        this.viewModel = viewModel
+        attachedAtMs = SystemClock.elapsedRealtime()
+        mpvWaits = 0
+        XrLog.i(COMPONENT, "handoff video: attach", "textureReady" to (texture != null))
+        watch?.cancel()
+        // A new player instance (or an engine switch) shows up as a uiState change: re-check on every emission.
+        watch = scope.launch { viewModel.uiState.collect { bind() } }
+        bind()
+    }
+
+    override fun detach(viewModel: PlayerViewModel) {
+        if (this.viewModel !== viewModel) return
+        watch?.cancel()
+        watch = null
+        main.removeCallbacks(mpvRetry)
+        unbindExo(restoreWindow = true)
+        unbindMpv()
+        this.viewModel = null
+        XrLog.i(COMPONENT, "handoff video: detached")
+    }
+
+    /** Theater closing: detach (restores the 2D output if the broker did not already), then free the texture. */
+    fun close() {
+        if (closed) return
+        viewModel?.let(::detach)
+        closed = true
+        scope.cancel()
+        texture?.let(session::releaseExternalTexture)
+        texture = null
+    }
+
+    /** Points the output at the current player of the attached ViewModel (idempotent). */
+    private fun bind() {
+        val vm = viewModel ?: return
+        val tex = texture ?: return
+        if (closed) return
+        val current = vm.exoPlayer
+        if (current !== exo) {
+            unbindExo(restoreWindow = false)
+            if (current != null) bindExo(current, tex)
+        }
+        if (current == null) bindMpv(vm, tex) else unbindMpv()
+    }
+
+    private fun bindExo(player: ExoPlayer, tex: XrExternalTexture) {
+        exo = player
+        runCatching {
+            player.setVideoFrameMetadataListener(metadata)
+            player.addAnalyticsListener(analytics)
+            player.setVideoSurface(tex.surface)
+            applySize(player.videoSize)
+        }.onFailure { XrLog.w(COMPONENT, "handoff video: ExoPlayer attach failed", throwable = it) }
+        XrLog.i(COMPONENT, "handoff video: ExoPlayer on the theater", "player" to System.identityHashCode(player),
+            "positionMs" to player.currentPosition, "playWhenReady" to player.playWhenReady)
+    }
+
+    /** [restoreWindow]: give the output back to the 2D PlayerView (detach); false when the instance was replaced. */
+    private fun unbindExo(restoreWindow: Boolean) {
+        val player = exo ?: return
+        exo = null
+        val tex = texture
+        runCatching {
+            player.clearVideoFrameMetadataListener(metadata)
+            player.removeAnalyticsListener(analytics)
+            if (tex != null) player.clearVideoSurface(tex.surface)
+        }.onFailure { XrLog.w(COMPONENT, "handoff video: ExoPlayer detach failed", throwable = it) }
+        if (!restoreWindow) return
+        // Upstream's PlayerView binds its surface view only when its player changes, so re-bind it here. A PlayerView of
+        // another player instance is rebound by its own composition when the window resumes.
+        val view = viewModel?.controller?.exoPlayerView?.takeIf { it.player === player }?.videoSurfaceView
+        val restored = runCatching {
+            when (view) {
+                is SurfaceView -> player.setVideoSurfaceView(view).let { "SurfaceView" }
+                is TextureView -> player.setVideoTextureView(view).let { "TextureView" }
+                else -> "none (${view?.javaClass?.simpleName})"
+            }
+        }.getOrElse { "failed: ${it.message}" }
+        WindowFirstFrame.watch(player)
+        XrLog.i(COMPONENT, "handoff video: ExoPlayer back to the window", "player" to System.identityHashCode(player),
+            "surface" to restored, "positionMs" to player.currentPosition, "playWhenReady" to player.playWhenReady)
+    }
+
+    private fun applySize(size: VideoSize) {
+        if (size.width <= 0 || size.height <= 0) return
+        onAspect(size.width * size.pixelWidthHeightRatio / size.height, size.width, size.height)
+    }
+
+    // --- mpv (dragons, best effort) ---
+
+    private fun bindMpv(vm: PlayerViewModel, tex: XrExternalTexture) {
+        val view = vm.controller.mpvView
+        if (view === mpv) return
+        unbindMpv()
+        view ?: return
+        // The window's surfaceDestroyed would detach us: wait until the window has stopped (its surface is gone).
+        if (view.holder.surface?.isValid == true) {
+            if (mpvWaits++ == 0) XrLog.i(COMPONENT, "handoff video: mpv waits for the window surface to go")
+            main.removeCallbacks(mpvRetry)
+            if (mpvWaits < MPV_MAX_WAITS) main.postDelayed(mpvRetry, MPV_WAIT_MS)
+            else XrLog.w(COMPONENT, "handoff video: mpv window surface still alive; theater keeps the placeholder")
+            return
+        }
+        val holder = TextureHolder(tex.surface, DEFAULT_W, DEFAULT_H)
+        val ok = runCatching {
+            view.surfaceCreated(holder)
+            view.surfaceChanged(holder, PixelFormat.RGBA_8888, DEFAULT_W, DEFAULT_H)
+        }
+        if (ok.isFailure) {
+            XrLog.w(COMPONENT, "handoff video: mpv attach failed; placeholder stays", throwable = ok.exceptionOrNull())
+            runCatching { view.surfaceDestroyed(holder) }
+            return
+        }
+        mpv = view
+        mpvHolder = holder
+        onAspect(DEFAULT_W.toFloat() / DEFAULT_H, DEFAULT_W, DEFAULT_H)  // mpv letterboxes into the surface itself
+        XrLog.i(COMPONENT, "handoff video: mpv on the theater (dragons)")
+        main.postDelayed({
+            if (mpv === view) {
+                val fps = runCatching { view.mpv.getPropertyDouble("container-fps") }.getOrNull()
+                XrLog.i(COMPONENT, "handoff video: mpv container-fps", "fps" to fps)
+                refresh.onContentFps(fps?.toFloat())
+            }
+        }, MPV_FPS_DELAY_MS)
+    }
+
+    private fun unbindMpv() {
+        val view = mpv ?: return
+        val holder = mpvHolder
+        mpv = null
+        mpvHolder = null
+        if (holder != null) runCatching { view.surfaceDestroyed(holder) }
+            .onFailure { XrLog.w(COMPONENT, "handoff video: mpv detach failed", throwable = it) }
+        XrLog.i(COMPONENT, "handoff video: mpv back to the window")
+    }
+
+    /** A [SurfaceHolder] over the texture surface, for the mpv view's own surface callbacks (no canvas). */
+    private class TextureHolder(private val target: Surface, private val w: Int, private val h: Int) : SurfaceHolder {
+        override fun getSurface(): Surface = target
+        override fun getSurfaceFrame(): Rect = Rect(0, 0, w, h)
+        override fun isCreating(): Boolean = false
+        override fun addCallback(callback: SurfaceHolder.Callback?) = Unit
+        override fun removeCallback(callback: SurfaceHolder.Callback?) = Unit
+        @Deprecated("SurfaceHolder.setType is deprecated") override fun setType(type: Int) = Unit
+        override fun setFixedSize(width: Int, height: Int) = Unit
+        override fun setSizeFromLayout() = Unit
+        override fun setFormat(format: Int) = Unit
+        override fun setKeepScreenOn(screenOn: Boolean) = Unit
+        override fun lockCanvas(): Canvas? = null
+        override fun lockCanvas(dirty: Rect?): Canvas? = null
+        override fun unlockCanvasAndPost(canvas: Canvas) = Unit
+    }
+
+    /** Logs the first frame on the 2D surface after a detach (gap evidence); removes itself, at the latest after 10 s. */
+    private object WindowFirstFrame {
+        fun watch(player: ExoPlayer) {
+            val detachedAt = SystemClock.elapsedRealtime()
+            val handler = Handler(Looper.getMainLooper())
+            lateinit var listener: AnalyticsListener
+            val stop = Runnable { runCatching { player.removeAnalyticsListener(listener) } }
+            listener = object : AnalyticsListener {
+                override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
+                    XrLog.i(COMPONENT, "handoff video: first window frame", "msAfterDetach" to (SystemClock.elapsedRealtime() - detachedAt),
+                        "player" to System.identityHashCode(player))
+                    handler.removeCallbacks(stop)
+                    handler.post(stop)
+                }
+            }
+            player.addAnalyticsListener(listener)
+            handler.postDelayed(stop, 10_000L)
+        }
+    }
+
+    private companion object {
+        const val COMPONENT = "theater"
+        const val DEFAULT_W = 1920
+        const val DEFAULT_H = 1080
+        const val MPV_WAIT_MS = 100L
+        const val MPV_MAX_WAITS = 50
+        const val MPV_FPS_DELAY_MS = 1_500L
+    }
+}

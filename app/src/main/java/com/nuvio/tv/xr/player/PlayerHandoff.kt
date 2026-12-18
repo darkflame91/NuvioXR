@@ -90,6 +90,9 @@ class PlayerHandoff(
     private var immersive: Lifecycle.State = Lifecycle.State.DESTROYED
     private var immersiveCreated = false
 
+    /** A theater activity was created during this handoff (P2.6b: the desktop is hidden, so leaving brings the window back). */
+    private var immersiveSeen = false
+
     /** Identity of that activity: events of an older instance (still finishing) are ignored. */
     private var immersiveInstance: Any? = null
 
@@ -282,6 +285,7 @@ class PlayerHandoff(
         delivered = window
         immersive = Lifecycle.State.DESTROYED
         immersiveCreated = false
+        immersiveSeen = false
         immersiveInstance = null
         immersiveSettled = false
         videoAttached = false
@@ -300,6 +304,7 @@ class PlayerHandoff(
             immersive = Lifecycle.State.CREATED
         }
         immersiveCreated = true
+        immersiveSeen = true
         if (state == State.ENTERING) out += Effect.Cancel(Timer.ENTER)
     }
 
@@ -308,13 +313,20 @@ class PlayerHandoff(
         val out = ArrayList<Effect>()
         val wasEntering = state == State.ENTERING
         leavingForcesResumed = level(delivered) >= LEVEL_STARTED
+        // P2.6b (device run): on Quest the window can stay RESUMED behind the theater. Bringing it to front then delivers
+        // a new intent to a resumed activity, i.e. ON_PAUSE, onNewIntent, ON_RESUME; that pair must fall inside LEAVING
+        // (window counted as resumed) or its pause body pauses playback. So after a theater was shown, always bring the
+        // window back and wait for its ON_RESUME (or the leave timeout); only a cancel while entering, before any theater
+        // activity was created and with the window still resumed, returns at once without bringing it to front.
+        val windowInFront = window == Lifecycle.State.RESUMED && sessionPlayer != null && sessionPlayer === player
+        val returnAtOnce = windowInFront && wasEntering && !immersiveSeen
         transition(State.LEAVING, reason, out)
         if (wasEntering) out += Effect.Cancel(Timer.ENTER)
         if (videoAttached) {
             videoAttached = false
             out += Effect.DetachVideo(sessionPlayer)
         }
-        out += Effect.ShowWindow
+        if (!returnAtOnce) out += Effect.ShowWindow
         // Close the theater if its activity runs or may still come (requested, not created yet).
         val immersivePending = wasEntering && !immersiveCreated && !immersiveSettled
         if (immersiveCreated || immersivePending) out += Effect.CloseImmersive
@@ -322,7 +334,7 @@ class PlayerHandoff(
             closePending = true
             out += Effect.Arm(Timer.CLOSE, enterTimeoutMs)
         }
-        if (window == Lifecycle.State.RESUMED && sessionPlayer != null && sessionPlayer === player) {
+        if (returnAtOnce) {
             toWindow(Reason.WINDOW_RESUMED, out)
         } else {
             out += Effect.Arm(Timer.LEAVE, leaveTimeoutMs)

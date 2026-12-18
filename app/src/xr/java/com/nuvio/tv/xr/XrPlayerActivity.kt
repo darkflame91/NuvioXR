@@ -39,8 +39,8 @@ import com.nuvio.xr.runtime.XrSessionState
  * waits for the render thread (P2.1: XrImmersiveSession.close is asynchronous).
  * P2.4: `-a com.nuvio.xr.action.ENTER_THEATER` ([XrPlayerControlsLink.ACTION_ENTER_THEATER], sent by the VR/window
  * toggle of the 2D player) shows the theater ([XrTheater]: screen-rig screen + the player controls panel). P2.6a:
- * theater sessions report their lifecycle to [PlayerSessionBroker] (handoff state, H4 lifecycle gate); the video
- * handoff onto the screen is P2.6b (ARCHITECTURE.md §2.1, §2.2).
+ * theater sessions report their lifecycle to [PlayerSessionBroker] (handoff state, H4 lifecycle gate); P2.6b: the
+ * session player's video is shown on the screen ([com.nuvio.tv.xr.theater.TheaterVideo], ARCHITECTURE.md §2.1, §2.2).
  */
 class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
 
@@ -240,10 +240,12 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
     }
 
     override fun onRefreshRateRequested(hz: Float, xrResultCode: Int) {
+        if (theater != null) XrLog.i(COMPONENT, "refresh rate requested", "hz" to hz, "result" to xrResultCode)
         probe?.onRefreshRateRequested(hz, xrResultCode)
     }
 
     override fun onRefreshRateChanged(fromHz: Float, toHz: Float) {
+        if (theater != null) XrLog.i(COMPONENT, "refresh rate changed", "fromHz" to fromHz, "currentHz" to toHz)
         probe?.onRefreshRateChanged(fromHz, toHz)
     }
 
