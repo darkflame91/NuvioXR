@@ -1,0 +1,301 @@
+package com.nuvio.tv.xr.view
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Border
+import androidx.tv.material3.Card
+import androidx.tv.material3.CardDefaults
+import androidx.tv.material3.Icon
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import com.nuvio.tv.R
+import com.nuvio.tv.ui.screens.player.PlayerOverlayScaffold
+import com.nuvio.tv.ui.theme.NuvioTheme
+import com.nuvio.tv.xr.player.XrHmdMenu
+import com.nuvio.xr.runtime.math.StereoPacking
+import kotlinx.coroutines.delay
+
+/**
+ * P3.3b: the HMD view-settings menu (R8; ARCHITECTURE.md §9 "Menu (P3.3b)"; D75, D76). Composed by
+ * [com.nuvio.tv.xr.player.XrPlayerControlsSlot.PanelContent] on the immersive controls panel (the theater passes it),
+ * under the 2D player's theme; shown while [XrHmdMenu.isOpen] (the HMD button, hook H7a).
+ *
+ * Looks like upstream's player panels: upstream's own [PlayerOverlayScaffold] (scrim, fade), title in
+ * `headlineMedium`, white text, bordered step cards with the focus ring. Left column = screen rig (profile defaults);
+ * right column = 3D of this title (stereo mode, swap eyes), environment and the actions. All buttons are TV Material
+ * cards: the VR pointer clicks them through the tap layer (semantics OnClick), the sticks move D-pad focus, and B/Y
+ * closes the menu in the theater's back chain (`XrTheater.onBack`). Every change goes through [XrViewMenuActions].
+ */
+@Composable
+fun XrViewMenu(settings: TheaterViewSettings) {
+    val open = XrHmdMenu.isOpen
+    val state by settings.state.collectAsState()
+    val defaults = state.defaults
+    val rows = XrViewMenuModel.titleRows(state)
+    val firstFocus = remember { FocusRequester() }
+
+    LaunchedEffect(open) {
+        if (!open) return@LaunchedEffect
+        delay(120)
+        runCatching { firstFocus.requestFocus() }
+    }
+
+    PlayerOverlayScaffold(
+        visible = open,
+        onDismiss = { XrHmdMenu.close() },
+        captureKeys = false,
+        contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 24.dp, bottom = 40.dp),
+    ) {
+        Column(modifier = Modifier.align(Alignment.BottomStart), verticalArrangement = Arrangement.Bottom) {
+            Text(
+                text = stringResource(R.string.xr_view_menu_title),
+                style = MaterialTheme.typography.headlineMedium,
+                color = Color.White,
+                modifier = Modifier.padding(bottom = NuvioTheme.spacing.sm),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(36.dp), verticalAlignment = Alignment.Top) {
+                Column(modifier = Modifier.width(410.dp)) {
+                    SectionHeader(stringResource(R.string.xr_view_section_screen))
+                    XrViewControl.entries.forEachIndexed { i, control ->
+                        StepRow(
+                            label = stringResource(control.labelRes()),
+                            value = control.format(defaults),
+                            decIcon = Icons.Default.Remove,
+                            incIcon = Icons.Default.Add,
+                            canDec = control.canStep(defaults, up = false),
+                            canInc = control.canStep(defaults, up = true),
+                            onDec = { XrViewMenuActions.step(settings, control, up = false) },
+                            onInc = { XrViewMenuActions.step(settings, control, up = true) },
+                            firstFocus = if (i == 0) firstFocus else null,
+                        )
+                    }
+                }
+                Column(modifier = Modifier.width(400.dp)) {
+                    SectionHeader(stringResource(R.string.xr_view_section_title))
+                    StepRow(
+                        label = stringResource(R.string.xr_view_stereo),
+                        note = sourceNote(rows.stereoFromTitle),
+                        value = stereoLabel(rows.stereoMode, rows.detected),
+                        decIcon = Icons.Default.ChevronLeft,
+                        incIcon = Icons.Default.ChevronRight,
+                        canDec = rows.enabled,
+                        canInc = rows.enabled,
+                        onDec = { XrViewMenuActions.stepStereo(settings, up = false) },
+                        onInc = { XrViewMenuActions.stepStereo(settings, up = true) },
+                    )
+                    StepRow(
+                        label = stringResource(R.string.xr_view_swap_eyes),
+                        note = sourceNote(rows.swapFromTitle),
+                        value = stringResource(if (rows.swapEyes) R.string.xr_view_on else R.string.xr_view_off),
+                        decIcon = Icons.Default.ChevronLeft,
+                        incIcon = Icons.Default.ChevronRight,
+                        canDec = rows.enabled,
+                        canInc = rows.enabled,
+                        onDec = { XrViewMenuActions.toggleSwap(settings) },
+                        onInc = { XrViewMenuActions.toggleSwap(settings) },
+                    )
+                    // Only "Black" until P2.8 applies passthrough (the stored value is never offered here yet).
+                    StepRow(
+                        label = stringResource(R.string.xr_view_environment),
+                        value = stringResource(R.string.xr_view_env_black),
+                        decIcon = Icons.Default.ChevronLeft,
+                        incIcon = Icons.Default.ChevronRight,
+                        canDec = XrViewMenuModel.ENVIRONMENTS.size > 1,
+                        canInc = XrViewMenuModel.ENVIRONMENTS.size > 1,
+                        onDec = {},
+                        onInc = {},
+                    )
+                    Spacer(modifier = Modifier.height(NuvioTheme.spacing.sm))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ActionCard(stringResource(R.string.xr_view_recenter), enabled = true, Modifier.width(110.dp)) {
+                            settings.recenter()
+                        }
+                        ActionCard(stringResource(R.string.xr_view_reset_title), enabled = rows.hasOverride, Modifier.width(140.dp)) {
+                            settings.resetTitleOverride()
+                        }
+                        ActionCard(stringResource(R.string.xr_view_use_for_all), enabled = rows.hasOverride, Modifier.width(138.dp)) {
+                            settings.saveTitleAsDefaults()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun XrViewControl.labelRes(): Int = when (this) {
+    XrViewControl.SIZE -> R.string.xr_view_size
+    XrViewControl.DISTANCE -> R.string.xr_view_distance
+    XrViewControl.CURVE -> R.string.xr_view_curve
+    XrViewControl.TILT -> R.string.xr_view_tilt
+    XrViewControl.HEIGHT -> R.string.xr_view_height
+    XrViewControl.SUBTITLE_DEPTH -> R.string.xr_view_subtitle_depth
+}
+
+@Composable
+private fun sourceNote(fromTitle: Boolean): String =
+    stringResource(if (fromTitle) R.string.xr_view_from_title else R.string.xr_view_from_default)
+
+@Composable
+private fun packingLabel(p: StereoPacking): String = stringResource(
+    when (p) {
+        StereoPacking.MONO -> R.string.xr_view_stereo_mono
+        StereoPacking.SBS_HALF -> R.string.xr_view_stereo_sbs_half
+        StereoPacking.SBS_FULL -> R.string.xr_view_stereo_sbs_full
+        StereoPacking.TB_HALF -> R.string.xr_view_stereo_tb_half
+        StereoPacking.TB_FULL -> R.string.xr_view_stereo_tb_full
+    },
+)
+
+@Composable
+private fun stereoLabel(mode: XrStereoMode, detected: StereoPacking?): String {
+    val packing = mode.packing
+    if (packing != null) return packingLabel(packing)
+    val detectedText = detected?.let { packingLabel(it) } ?: stringResource(R.string.xr_view_stereo_detecting)
+    return stringResource(R.string.xr_view_stereo_auto, detectedText)
+}
+
+@Composable
+private fun SectionHeader(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleSmall,
+        color = Color.White.copy(alpha = 0.66f),
+        modifier = Modifier.padding(bottom = NuvioTheme.spacing.xs),
+    )
+}
+
+@Composable
+private fun StepRow(
+    label: String,
+    value: String,
+    decIcon: ImageVector,
+    incIcon: ImageVector,
+    canDec: Boolean,
+    canInc: Boolean,
+    onDec: () -> Unit,
+    onInc: () -> Unit,
+    note: String? = null,
+    firstFocus: FocusRequester? = null,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(46.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = label, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.92f))
+            if (note != null) {
+                Text(text = note, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.66f))
+            }
+        }
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium,
+            color = Color.White,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            modifier = Modifier.width(150.dp).padding(end = 12.dp),
+        )
+        StepCard(decIcon, stringResource(R.string.cd_decrease), canDec, onDec, if (canDec) firstFocus else null)
+        Spacer(modifier = Modifier.width(6.dp))
+        StepCard(incIcon, stringResource(R.string.cd_increase), canInc, onInc, if (!canDec) firstFocus else null)
+    }
+}
+
+/** Same look as upstream's private audio-panel `StepCard` (transparent, thin border, focus ring). */
+@Composable
+private fun StepCard(
+    icon: ImageVector,
+    contentDescription: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    focusRequester: FocusRequester?,
+) {
+    MenuCard(enabled = enabled, onClick = onClick, focusRequester = focusRequester, modifier = Modifier.width(52.dp)) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (enabled) Color.White else Color.White.copy(alpha = 0.35f),
+        )
+    }
+}
+
+@Composable
+private fun ActionCard(text: String, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    MenuCard(enabled = enabled, onClick = onClick, focusRequester = null, modifier = modifier) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (enabled) Color.White else Color.White.copy(alpha = 0.35f),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun MenuCard(
+    enabled: Boolean,
+    onClick: () -> Unit,
+    focusRequester: FocusRequester?,
+    modifier: Modifier,
+    content: @Composable () -> Unit,
+) {
+    val shape = RoundedCornerShape(NuvioTheme.radii.md)
+    Card(
+        onClick = { if (enabled) onClick() },
+        modifier = modifier
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .focusProperties { canFocus = enabled },
+        colors = CardDefaults.colors(
+            containerColor = if (enabled) Color.Transparent else Color.White.copy(alpha = 0.06f),
+            focusedContainerColor = if (enabled) Color.Transparent else Color.White.copy(alpha = 0.06f),
+        ),
+        shape = CardDefaults.shape(shape),
+        border = CardDefaults.border(
+            border = Border(
+                border = BorderStroke(NuvioTheme.spacing.xxs, if (enabled) Color.White.copy(alpha = 0.18f) else Color.Transparent),
+                shape = shape,
+            ),
+            focusedBorder = Border(
+                border = NuvioTheme.focusRing.border(width = NuvioTheme.spacing.xxs, alpha = if (enabled) 1f else 0f),
+                shape = shape,
+            ),
+        ),
+        scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 8.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) { content() }
+    }
+}

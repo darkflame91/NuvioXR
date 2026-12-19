@@ -1,0 +1,246 @@
+package com.nuvio.tv.xr.view
+
+import com.nuvio.xr.runtime.math.StereoPacking
+import java.util.Locale
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToInt
+
+/**
+ * P3.3b: what the HMD view-settings menu ([XrViewMenu]) shows and does, without Compose (ARCHITECTURE.md §9
+ * "Menu (P3.3b)"; D75, D76). Pure; JVM-tested. The menu buttons and the xrDebug `--es view` hook both go through
+ * [XrViewMenuActions], so an unattended run exercises the same paths as the controller.
+ *
+ * - Rig rows ([XrViewControl]) change the **profile defaults** (D75: rig values are per profile).
+ * - Stereo mode and swap eyes change **this title's** override (D75: per release); "use for all titles" copies them
+ *   into the profile defaults and clears the title override; "reset this title" clears it.
+ */
+
+/** A numeric row: value in display units (inches, m, %, °, cm), step and menu range (narrower than the rig's). */
+enum class XrViewControl(val step: Float, val min: Float) {
+    /** Screen diagonal in inches (along the surface). */
+    SIZE(10f, 30f),
+    /** Distance from the head pivot in meters. */
+    DISTANCE(0.25f, 1f),
+    /** Curvature in percent (0 flat … 100 cylinder centred on the pivot). */
+    CURVE(10f, 0f),
+    /** Tilt in degrees (+ = up). */
+    TILT(5f, -45f),
+    /** Height offset in meters. */
+    HEIGHT(0.1f, -1.5f),
+    /** Subtitle layer in front of the screen, in cm (max: [XrViewSettings.maxSubtitleDepthM] of the distance). */
+    SUBTITLE_DEPTH(5f, 0f);
+
+    /** Upper end of the menu range; [SUBTITLE_DEPTH] depends on the distance. */
+    fun max(s: XrViewSettings): Float = when (this) {
+        SIZE -> 300f
+        DISTANCE -> 10f
+        CURVE -> 100f
+        TILT -> 45f
+        HEIGHT -> 1.5f
+        SUBTITLE_DEPTH -> XrViewSettings.maxSubtitleDepthM(s.distanceM) * 100f
+    }
+
+    /** Current value in display units. */
+    fun read(s: XrViewSettings): Float = when (this) {
+        SIZE -> s.diagonalM / M_PER_INCH
+        DISTANCE -> s.distanceM
+        CURVE -> s.curvature * 100f
+        TILT -> s.tiltDeg
+        HEIGHT -> s.heightM
+        SUBTITLE_DEPTH -> s.subtitleDepthM * 100f
+    }
+
+    /** [s] with this row set to [value] (display units, kept in the menu range; the settings clamp again). */
+    fun write(s: XrViewSettings, value: Float): XrViewSettings {
+        if (!value.isFinite()) return s
+        val v = value.coerceIn(min, max(s))
+        return when (this) {
+            SIZE -> s.withDiagonal(v * M_PER_INCH)
+            DISTANCE -> s.copy(distanceM = v)
+            CURVE -> s.copy(curvature = v / 100f)
+            TILT -> s.copy(tiltDeg = v)
+            HEIGHT -> s.copy(heightM = v)
+            SUBTITLE_DEPTH -> s.copy(subtitleDepthM = v / 100f)
+        }.clamped()
+    }
+
+    /** One step up or down, snapped to the step grid (108.4 in + → 110 in). */
+    fun stepped(s: XrViewSettings, up: Boolean): XrViewSettings =
+        write(s, XrViewMenuModel.snapStep(read(s), step, min, max(s), up))
+
+    fun canStep(s: XrViewSettings, up: Boolean): Boolean {
+        val v = read(s)
+        return if (up) v < max(s) - EPS_DISPLAY else v > min + EPS_DISPLAY
+    }
+
+    /** Display text, e.g. `110 in`, `2.50 m`, `40 %`, `-5°`, `+0.3 m`, `2 cm`. Units are not translated (XR fork). */
+    fun format(value: Float): String = when (this) {
+        SIZE -> "${value.roundToInt()} in"
+        DISTANCE -> String.format(Locale.ROOT, "%.2f m", value)
+        CURVE -> "${value.roundToInt()} %"
+        TILT -> "${signed(value.roundToInt().toFloat(), 0)}°"
+        HEIGHT -> "${signed(value, 1)} m"
+        SUBTITLE_DEPTH -> "${value.roundToInt()} cm"
+    }
+
+    fun format(s: XrViewSettings): String = format(read(s))
+
+    companion object {
+        const val M_PER_INCH = 0.0254f
+        private const val EPS_DISPLAY = 1e-3f
+
+        private fun signed(v: Float, decimals: Int): String {
+            val text = String.format(Locale.ROOT, "%.${decimals}f", v)
+            val zero = String.format(Locale.ROOT, "%.${decimals}f", 0f)
+            return when {
+                text == zero || text == "-$zero" -> zero
+                v > 0f -> "+$text"
+                else -> text
+            }
+        }
+
+        /** The debug hook's names (`--es view distance=+`). */
+        fun parse(name: String): XrViewControl? = when (name.trim().lowercase(Locale.ROOT)) {
+            "size" -> SIZE
+            "distance" -> DISTANCE
+            "curve", "curvature" -> CURVE
+            "tilt" -> TILT
+            "height" -> HEIGHT
+            "subdepth", "subtitledepth", "subtitle_depth" -> SUBTITLE_DEPTH
+            else -> null
+        }
+    }
+}
+
+object XrViewMenuModel {
+
+    /** Order of the stereo row (the arrows cycle and wrap). */
+    val STEREO_MODES: List<XrStereoMode> = listOf(
+        XrStereoMode.AUTO, XrStereoMode.MONO, XrStereoMode.SBS_HALF, XrStereoMode.SBS_FULL,
+        XrStereoMode.TB_HALF, XrStereoMode.TB_FULL,
+    )
+
+    /** Environments offered now: passthrough stays hidden until P2.8 applies it. */
+    val ENVIRONMENTS: List<XrEnvironmentMode> = listOf(XrEnvironmentMode.BLACK)
+
+    /**
+     * Next grid value (multiples of [step]) above / below [value], within [min] … [max]. A value already on the grid
+     * moves a whole step; one between grid points snaps to the next one in that direction.
+     */
+    fun snapStep(value: Float, step: Float, min: Float, max: Float, up: Boolean): Float {
+        val k = value / step
+        val next = if (up) floor(k + GRID_EPS) + 1f else ceil(k - GRID_EPS) - 1f
+        return (next * step).coerceIn(min, maxOf(min, max))
+    }
+
+    fun nextStereo(mode: XrStereoMode, up: Boolean): XrStereoMode {
+        val i = STEREO_MODES.indexOf(mode).coerceAtLeast(0)
+        val n = STEREO_MODES.size
+        return STEREO_MODES[(i + (if (up) 1 else -1) + n) % n]
+    }
+
+    /** What the stereo / swap rows show for [state]: this title's choice, else the profile default. */
+    data class TitleRows(
+        val stereoMode: XrStereoMode,
+        val stereoFromTitle: Boolean,
+        val swapEyes: Boolean,
+        val swapFromTitle: Boolean,
+        /** The detected layout shown next to "Auto" (null = not detected yet). */
+        val detected: StereoPacking?,
+        /** False while the stream is not identified: the title rows and actions do nothing ([TheaterViewSettings]). */
+        val enabled: Boolean,
+        /** True when this title has its own choice ("reset this title" / "use for all titles" do something). */
+        val hasOverride: Boolean,
+    )
+
+    fun titleRows(state: TheaterViewSettings.State): TitleRows {
+        val o = state.titleOverride
+        return TitleRows(
+            stereoMode = o.stereoMode ?: state.defaults.stereoMode,
+            stereoFromTitle = o.stereoMode != null,
+            swapEyes = o.swapEyes ?: state.defaults.swapEyes,
+            swapFromTitle = o.swapEyes != null,
+            detected = state.detected?.packing,
+            enabled = state.titleKey != null,
+            hasOverride = !o.isEmpty,
+        )
+    }
+
+    private const val GRID_EPS = 1e-3f
+}
+
+/**
+ * The menu's actions on the live [TheaterViewSettings] (main thread). Used by the menu buttons and by the xrDebug
+ * receiver ([runCommands]), so both take the same path.
+ */
+object XrViewMenuActions {
+
+    fun step(settings: TheaterViewSettings, control: XrViewControl, up: Boolean) =
+        settings.updateDefaults { control.stepped(it, up) }
+
+    fun set(settings: TheaterViewSettings, control: XrViewControl, value: Float) =
+        settings.updateDefaults { control.write(it, value) }
+
+    /** Stereo row arrows: cycles this title's mode, starting from what the row shows. */
+    fun stepStereo(settings: TheaterViewSettings, up: Boolean) {
+        val rows = XrViewMenuModel.titleRows(settings.state.value)
+        settings.setTitleStereoMode(XrViewMenuModel.nextStereo(rows.stereoMode, up))
+    }
+
+    fun toggleSwap(settings: TheaterViewSettings) {
+        val rows = XrViewMenuModel.titleRows(settings.state.value)
+        settings.setTitleSwapEyes(!rows.swapEyes)
+    }
+
+    /**
+     * Debug hook (`--es view "<key>=<value>[;…]"`): `size|distance|curve|tilt|height|subdepth` = `+`, `-` or a number
+     * (display units); `stereo` = `+`, `-`, `auto` or a layout name / token (`mono`, `hsbs`, `SBS_FULL`, …);
+     * `swap` = `on`, `off`, `toggle`; `recenter`, `reset`, `default` (no value); `factory` (debug only: profile defaults
+     * back to [XrViewSettings.DEFAULT]). Separate commands with `,` (`;` is a separator in `adb shell`). Returns one
+     * result line per command.
+     */
+    fun runCommands(settings: TheaterViewSettings, commands: String): List<String> =
+        commands.split(';', ',').map { it.trim() }.filter { it.isNotEmpty() }.map { run(settings, it) }
+
+    private fun run(settings: TheaterViewSettings, command: String): String {
+        val key = command.substringBefore('=').trim().lowercase(Locale.ROOT)
+        val value = command.substringAfter('=', "").trim().lowercase(Locale.ROOT)
+        XrViewControl.parse(key)?.let { control ->
+            when (value) {
+                "+" -> step(settings, control, up = true)
+                "-" -> step(settings, control, up = false)
+                else -> value.toFloatOrNull()?.let { set(settings, control, it) } ?: return "$command: bad value"
+            }
+            return "$command: ${control.format(settings.state.value.defaults)}"
+        }
+        when (key) {
+            "stereo" -> when (value) {
+                "+" -> stepStereo(settings, up = true)
+                "-" -> stepStereo(settings, up = false)
+                else -> settings.setTitleStereoMode(parseStereo(value) ?: return "$command: bad value")
+            }
+            "swap" -> when (value) {
+                "on", "true", "1" -> settings.setTitleSwapEyes(true)
+                "off", "false", "0" -> settings.setTitleSwapEyes(false)
+                "toggle", "" -> toggleSwap(settings)
+                else -> return "$command: bad value"
+            }
+            "recenter" -> return "$command: ${settings.recenter()}"
+            "reset" -> settings.resetTitleOverride()
+            "default" -> settings.saveTitleAsDefaults()
+            "factory" -> settings.updateDefaults { XrViewSettings.DEFAULT }  // debug only: test hygiene, no menu row
+            else -> return "$command: unknown key"
+        }
+        val rows = XrViewMenuModel.titleRows(settings.state.value)
+        return "$command: stereo=${rows.stereoMode}${if (rows.stereoFromTitle) "(title)" else ""} swap=${rows.swapEyes} " +
+            "title=${rows.enabled}"
+    }
+
+    /** `auto`, or anything [StereoPacking.parse] knows (catalog names and tokens, as the `--es stereo` hook). */
+    fun parseStereo(value: String): XrStereoMode? {
+        if (value.trim().equals("auto", ignoreCase = true)) return XrStereoMode.AUTO
+        val packing = StereoPacking.parse(value) ?: return null
+        return XrStereoMode.entries.firstOrNull { it.packing == packing }
+    }
+}

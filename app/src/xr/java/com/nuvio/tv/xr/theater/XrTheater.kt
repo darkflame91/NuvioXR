@@ -9,12 +9,14 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.nuvio.tv.xr.player.PlayerSessionBroker
+import com.nuvio.tv.xr.player.XrHmdMenu
 import com.nuvio.tv.xr.player.XrPlayerControlsLink
 import com.nuvio.tv.xr.player.XrPlayerControlsSlot
 import com.nuvio.tv.xr.input.XrTheaterInputModel
 import com.nuvio.tv.xr.pointer.XrPointerInput
 import com.nuvio.tv.xr.view.TheaterViewSettings
 import com.nuvio.tv.xr.view.XrEffectiveView
+import com.nuvio.tv.xr.view.XrViewMenu
 import com.nuvio.tv.xr.view.XrViewSettingsRepository
 import com.nuvio.tv.xr.view.XrViewSettingsStore
 import com.nuvio.xr.runtime.XrExternalTexture
@@ -57,18 +59,20 @@ import kotlinx.coroutines.SupervisorJob
  *   map to [panelLayout] pixels and go through the panel window's tap layer ([XrPointerInput.installOnWindow]) as
  *   in the 2D window; sticks and A/X off the panel are D-pad keys; B/Y runs the 2D player's back logic ([onBack]).
  *   Input stays on while the controls are hidden (hover / a tap shows or toggles them as in 2D).
+ * - HMD menu (P3.3b, [XrViewMenu]): passed to the panel content; the HMD button opens it ([XrHmdMenu]); BACK closes it
+ *   first ([onBack]); leaving the theater closes it.
  *
- * Main thread only.
+ * Main thread only. The rig starts at [ScreenRigSettings.DEFAULT] and follows [viewSettings] (P3.3b: the former
+ * `settings` constructor parameter was dropped; nothing passed it since P3.3a).
  */
 class XrTheater(
     private val activity: ComponentActivity,
     private val session: XrImmersiveSession,
-    settings: ScreenRigSettings = ScreenRigSettings.DEFAULT,
     repository: XrViewSettingsRepository = XrViewSettingsStore.from(activity),
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val redraw = PanelRedraw()
-    private var rig = ScreenRig(settings)
+    private var rig = ScreenRig(ScreenRigSettings.DEFAULT)
     private var started = false
     private var closed = false
     private var producerAttached = true
@@ -90,6 +94,7 @@ class XrTheater(
         CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
         headPose = { input.headPose },
         debugLayout = { TheaterStereoOverride.layout },
+        writeScope = TheaterViewSettings.appWriteScope,
         apply = { applyView(it) },
     )
 
@@ -150,6 +155,7 @@ class XrTheater(
         // land on it. Posted: this runs inside a click of the panel's own tree.
         main.post {
             if (XrPlayerControlsLink.exitHandler === exit) XrPlayerControlsLink.exitHandler = null
+            XrHmdMenu.close(showControls = false)
             setContentActive(false)
             input.cancel("exit")
             session.requestExit()
@@ -254,6 +260,8 @@ class XrTheater(
 
     private fun onControlsVisible(visible: Boolean) {
         if (closed) return
+        XrLog.i(COMPONENT, "panel content visible", "visible" to visible, "menu" to XrHmdMenu.isOpen,
+            "controls" to (XrPlayerControlsLink.current?.controls != null))
         redraw.onContentVisible(visible, SystemClock.uptimeMillis())
         updatePanelLayer()
     }
@@ -283,6 +291,7 @@ class XrTheater(
      */
     private fun onBack() {
         if (closed) return
+        if (XrHmdMenu.close()) return  // P3.3b: the menu first (D67 chain)
         if (!XrPlayerControlsLink.onBack()) {
             XrLog.i(COMPONENT, "back without a player: leaving the theater")
             XrPlayerControlsLink.requestWindow()
@@ -324,7 +333,12 @@ class XrTheater(
     private fun applyContentActive() {
         val view = composeView ?: return
         if (contentActive && !closed) {
-            view.setContent { XrPlayerControlsSlot.PanelContent { visible -> onControlsVisible(visible) } }
+            view.setContent {
+                XrPlayerControlsSlot.PanelContent(
+                    onVisibleChanged = { visible -> onControlsVisible(visible) },
+                    menu = { XrViewMenu(viewSettings) },
+                )
+            }
         } else {
             input.setScene(null)
             view.disposeComposition()
@@ -359,6 +373,7 @@ class XrTheater(
         main.removeCallbacks(recheck)
         if (XrPlayerControlsLink.exitHandler === exit) XrPlayerControlsLink.exitHandler = null
         if (TheaterStereoOverride.listener === stereoListener) TheaterStereoOverride.listener = null
+        XrHmdMenu.close(showControls = false)
         viewSettings.close()
         input.close()
         // P2.6b: the video goes back to the 2D view (if the broker has not done it) before its texture is released.

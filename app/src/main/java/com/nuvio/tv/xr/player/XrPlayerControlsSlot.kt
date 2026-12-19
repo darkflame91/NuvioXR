@@ -49,7 +49,8 @@ object XrPlayerControlsSlot {
      * In xr: the VR/window toggle (R12) and, on the panel only, the HMD button (R8).
      * - Toggle, 2D window: opens the immersive theater ([XrPlayerControlsLink.requestImmersive]; the handoff is P2.6).
      * - Toggle, panel: back to the window ([XrPlayerControlsLink.requestWindow]).
-     * - HMD button: placeholder, no action yet (the HMD view-settings menu is P3.3).
+     * - HMD button: opens / closes the view-settings menu ([XrHmdMenu], P3.3b), which the theater passes to
+     *   [PanelContent].
      * Clicking on the panel needs the immersive input of P2.5.
      */
     @Composable
@@ -61,7 +62,7 @@ object XrPlayerControlsSlot {
             SlotButton(
                 icon = Icons.Default.ViewInAr,
                 contentDescription = stringResource(R.string.xr_cd_hmd_menu),
-                onClick = { /* P3.3: HMD view-settings menu */ },
+                onClick = { XrHmdMenu.toggle() },
                 onFocused = onFocused,
             )
         }
@@ -99,11 +100,14 @@ object XrPlayerControlsSlot {
      * Content of the immersive controls panel (a ComposeView in the panel's Presentation, src/xr `XrControlsPanel`).
      * Shows upstream's controls published by [XrPlayerControlsLink.Publish], with the locals of the 2D player (theme,
      * fonts, ViewModel store) under the panel's own platform locals (context, view, density, lifecycle, focus), and
-     * fades them like the 2D controls. [onVisibleChanged] reports whether the controls are showing (the panel hides its
-     * layer after the fade, PanelRedraw).
+     * fades them like the 2D controls. [onVisibleChanged] reports whether the controls (or the menu) are showing (the
+     * panel hides its layer after the fade, PanelRedraw).
+     *
+     * P3.3b: [menu] (the theater's HMD view-settings menu, src/xr) is composed over the same locals; while
+     * [XrHmdMenu.isOpen] the controls are hidden and the menu shows (it fades itself in and out).
      */
     @Composable
-    fun PanelContent(onVisibleChanged: (Boolean) -> Unit) {
+    fun PanelContent(onVisibleChanged: (Boolean) -> Unit, menu: (@Composable () -> Unit)? = null) {
         val reportVisible by rememberUpdatedState(onVisibleChanged)
         val source = XrPlayerControlsLink.current
         val controls = source?.controls
@@ -112,19 +116,22 @@ object XrPlayerControlsSlot {
             return
         }
         val uiState by source.viewModel.uiState.collectAsState()
-        val visible = XrPlayerControlsLink.controlsVisible(uiState)
+        val menuOpen = menu != null && XrHmdMenu.isOpen
+        val controlsShown = XrPlayerControlsLink.controlsVisible(uiState) && !menuOpen
+        val visible = controlsShown || menuOpen
         LaunchedEffect(visible) { reportVisible(visible) }
         val own = currentCompositionLocalContext
         CompositionLocalProvider(source.locals ?: own) {
             CompositionLocalProvider(own) {
                 CompositionLocalProvider(LocalInXrPanel provides true) {
                     AnimatedVisibility(
-                        visible = visible,
+                        visible = controlsShown,
                         enter = fadeIn(animationSpec = tween(FADE_MS)),
                         exit = fadeOut(animationSpec = tween(FADE_MS)),
                     ) {
                         Box(modifier = Modifier.fillMaxSize()) { controls() }
                     }
+                    menu?.invoke()
                 }
             }
         }

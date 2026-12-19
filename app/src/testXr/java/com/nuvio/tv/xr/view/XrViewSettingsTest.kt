@@ -122,6 +122,13 @@ class XrViewSettingsTest {
         assertNotNull(a)
         assertEquals(a, XrTitleKey.of("tt1", "tt1:1:2", " movie.hsbs.MKV ", "https://other/y?token=2"), "filename wins, case-insensitive")
         assertNotEquals(a, XrTitleKey.of("tt1", "tt1:1:2", "Movie.2D.mkv", null), "another release of the same title")
+        assertEquals(a, XrTitleKey.of("tt1", "tt1:1:2", null, "https://h/x/Movie.HSBS.mkv?token=1"),
+            "P3.3b: no filename passed = the filename from the URL path, same key as with the filename")
+        assertEquals(a, XrTitleKey.of("tt1", "tt1:1:2", null, "https://cdn2/other/path/movie.hsbs.mkv"))
+        assertNotEquals(XrTitleKey.of("tt1", null, null, "https://h/a/play?id=1"), XrTitleKey.of("tt1", null, null, "https://h/b/play?id=1"),
+            "no filename in the path: the URL without query")
+        assertEquals("Movie.mkv", XrTitleKey.filenameFromUrl("https://h/x/Movie.mkv?t=1"))
+        assertEquals(null, XrTitleKey.filenameFromUrl("https://h/x/play"))
         assertNotEquals(a, XrTitleKey.of("tt1", "tt1:1:3", "Movie.HSBS.mkv", null), "another episode")
         assertEquals(24, a.length)
         assertTrue(a.all { it in '0'..'9' || it in 'a'..'f' })

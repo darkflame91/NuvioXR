@@ -13,12 +13,16 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 /** P3.3a: what [TheaterViewSettings] reads and writes (the store below; a fake in tests). */
 interface XrViewSettingsRepository {
@@ -38,6 +42,9 @@ interface XrViewSettingsRepository {
  * P3.3a: the per-profile `xr_view` store ([ProfileDataStoreFactory], feature [XrDataStores.VIEW_SETTINGS_FEATURE]).
  * Local-only (D16, D75): no sync service lists it, and hook H23 marks it local-only in the factory. Mapping in
  * [XrViewSettingsCodec]. Reads and writes follow the active profile.
+ *
+ * P3.3b: `factory.get` (may open or recover the file) and the decoding (the `title.overrides` JSON) run on [io], never
+ * on the caller's (main) thread.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @Singleton
@@ -45,6 +52,7 @@ class XrViewSettingsStore internal constructor(
     private val storeFor: (profileId: Int) -> DataStore<Preferences>,
     private val activeProfileId: StateFlow<Int>,
     private val nowMs: () -> Long,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : XrViewSettingsRepository {
 
     @Inject
@@ -58,18 +66,18 @@ class XrViewSettingsStore internal constructor(
 
     override val defaults: Flow<XrViewSettings> = activeProfileId.flatMapLatest { pid ->
         storeFor(pid).data.map(XrViewSettingsCodec::readDefaults)
-    }.distinctUntilChanged()
+    }.distinctUntilChanged().flowOn(io)
 
     override fun titleOverride(key: String): Flow<XrTitleOverride> = activeProfileId.flatMapLatest { pid ->
         storeFor(pid).data.map { XrViewSettingsCodec.readTitleOverride(it, key) }
-    }.distinctUntilChanged()
+    }.distinctUntilChanged().flowOn(io)
 
     override suspend fun setDefaults(settings: XrViewSettings) {
-        store().edit { XrViewSettingsCodec.writeDefaults(it, settings) }
+        withContext(io) { store().edit { XrViewSettingsCodec.writeDefaults(it, settings) } }
     }
 
     override suspend fun setTitleOverride(key: String, override: XrTitleOverride) {
-        store().edit { XrViewSettingsCodec.writeTitleOverride(it, key, override, nowMs()) }
+        withContext(io) { store().edit { XrViewSettingsCodec.writeTitleOverride(it, key, override, nowMs()) } }
     }
 
     @EntryPoint

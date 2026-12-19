@@ -127,8 +127,12 @@ object XrPlayerControlsLink {
         return true
     }
 
-    /** Theater keys: whether the controls are showing now (the panel composes nothing while they are hidden). */
-    fun controlsShowing(): Boolean = current?.viewModel?.uiState?.value?.let(::controlsVisible) == true
+    /**
+     * Theater keys: whether the controls (or the P3.3b HMD menu, [XrHmdMenu]) are showing now (the panel composes
+     * nothing while they are hidden).
+     */
+    fun controlsShowing(): Boolean =
+        XrHmdMenu.isOpen || current?.viewModel?.uiState?.value?.let(::controlsVisible) == true
 
     /** Theater keys: show the controls (or restart their hide timer) as pointer activity does (P1.3 bridge). */
     fun showControls() = com.nuvio.tv.xr.pointer.XrPlayerPointerBridge.onPointerActivity()

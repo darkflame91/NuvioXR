@@ -4,14 +4,20 @@ import com.nuvio.xr.runtime.XrLog
 import com.nuvio.xr.runtime.math.Pose
 import com.nuvio.xr.runtime.math.StereoLayout
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * P3.3a: the theater's live view settings (ARCHITECTURE.md §9 "View settings (P3.3a)"). Combines the profile defaults
@@ -20,15 +26,22 @@ import kotlinx.coroutines.sync.withLock
  *
  * The P3.3b menu calls [updateDefaults], [setTitleStereoMode], [setTitleSwapEyes], [resetTitleOverride] and [recenter]
  * on [current] and reads [state]. Changes apply at once (local state first, then the store write), so a slider drag
- * does not wait for DataStore; store emissions are ignored while own writes are in flight.
+ * does not wait for DataStore; store emissions are ignored while own writes are pending or in flight.
  *
- * Main thread only ([scope] must run on it; the theater passes `Dispatchers.Main.immediate`).
+ * P3.3b fixes: rapid changes (menu steps) are coalesced into at most one write per [writeDelayMs] per kind (defaults,
+ * title); [close] and a title change flush the pending write at once. Writes run in [writeScope] (the theater passes
+ * the app-lifetime [appWriteScope]) under `NonCancellable`, so they survive the theater closing. Store read errors
+ * (DataStore `IOException`) are logged and the last values kept, never thrown into the theater.
+ *
+ * Main thread only ([scope] and [writeScope] must run on it; the theater passes `Dispatchers.Main.immediate`).
  */
 class TheaterViewSettings(
     private val repository: XrViewSettingsRepository,
     private val scope: CoroutineScope,
     private val headPose: () -> Pose? = { null },
     private val debugLayout: () -> StereoLayout? = { null },
+    private val writeScope: CoroutineScope = scope,
+    private val writeDelayMs: Long = WRITE_DELAY_MS,
     private val apply: (XrEffectiveView) -> Unit,
 ) {
     /** What the menu shows. [titleKey] null: no stream identified (the title actions do nothing). */
@@ -48,14 +61,21 @@ class TheaterViewSettings(
     private var lastApplied: XrEffectiveView? = null
     private var titleJob: Job? = null
     private val writeLock = Mutex()
+    /** Own writes pending (coalesced, not started) or in flight; store emissions are ignored while > 0. */
     private var defaultsWrites = 0
     private var titleWrites = 0
+    private var pendingDefaults: XrViewSettings? = null
+    private var pendingDefaultsJob: Job? = null
+    private var pendingTitle: Pair<String, XrTitleOverride>? = null
+    private var pendingTitleJob: Job? = null
 
     /** Starts reading the store and applies the defaults once (today's behaviour until the store answers). */
     fun start() {
         if (closed) return
         scope.launch {
-            repository.defaults.collect { d -> if (defaultsWrites == 0) update { it.copy(defaults = d) } }
+            repository.defaults
+                .catch { XrLog.w(COMPONENT, "view settings read failed (defaults kept)", throwable = it) }
+                .collect { d -> if (defaultsWrites == 0) update { it.copy(defaults = d) } }
         }
         resolveAndApply()
     }
@@ -68,14 +88,17 @@ class TheaterViewSettings(
     /** The playing stream's [XrTitleKey] (null = unknown); a change loads that title's override. */
     fun onTitle(key: String?) {
         if (closed || key == _state.value.titleKey) return
+        flushTitle()
         titleJob?.cancel()
         titleWrites = 0
         update { it.copy(titleKey = key, titleOverride = XrTitleOverride.NONE) }
         if (key == null) return
         titleJob = scope.launch {
-            repository.titleOverride(key).collect { o ->
-                if (titleWrites == 0 && _state.value.titleKey == key) update { it.copy(titleOverride = o) }
-            }
+            repository.titleOverride(key)
+                .catch { XrLog.w(COMPONENT, "view settings read failed (title override kept)", throwable = it) }
+                .collect { o ->
+                    if (titleWrites == 0 && _state.value.titleKey == key) update { it.copy(titleOverride = o) }
+                }
         }
     }
 
@@ -90,7 +113,9 @@ class TheaterViewSettings(
         val next = transform(_state.value.defaults).clamped()
         if (next == _state.value.defaults) return
         update { it.copy(defaults = next) }
-        persist(isTitle = false) { repository.setDefaults(next) }
+        if (pendingDefaults == null) defaultsWrites++
+        pendingDefaults = next
+        if (pendingDefaultsJob == null) pendingDefaultsJob = scope.launch { delay(writeDelayMs); pendingDefaultsJob = null; flushDefaults() }
     }
 
     /** This title's stereo mode; null = follow the profile default. */
@@ -101,6 +126,18 @@ class TheaterViewSettings(
 
     /** Forgets this title's override. */
     fun resetTitleOverride() = updateTitle { XrTitleOverride.NONE }
+
+    /**
+     * "Use for all titles" (P3.3b, D75): this title's stereo mode / swap eyes become the profile defaults and the title
+     * override is cleared, so the title keeps its look and every title without its own choice gets it too.
+     */
+    fun saveTitleAsDefaults() {
+        if (closed) return
+        val o = _state.value.titleOverride
+        if (o.isEmpty) return
+        updateDefaults { it.copy(stereoMode = o.stereoMode ?: it.stereoMode, swapEyes = o.swapEyes ?: it.swapEyes) }
+        resetTitleOverride()
+    }
 
     /** Puts the screen in front of where the head looks (yaw only; not stored). False when no head pose is known. */
     fun recenter(): Boolean {
@@ -113,6 +150,8 @@ class TheaterViewSettings(
 
     fun close() {
         if (closed) return
+        flushDefaults()
+        flushTitle()
         closed = true
         if (current === this) current = null
         scope.cancel()
@@ -126,15 +165,35 @@ class TheaterViewSettings(
         val next = transform(_state.value.titleOverride)
         if (next == _state.value.titleOverride) return
         update { it.copy(titleOverride = next) }
-        persist(isTitle = true) { repository.setTitleOverride(key, next) }
+        if (pendingTitle == null) titleWrites++
+        pendingTitle = key to next
+        if (pendingTitleJob == null) pendingTitleJob = scope.launch { delay(writeDelayMs); pendingTitleJob = null; flushTitle() }
     }
 
+    /** Starts the pending defaults write now (the delay ran out, or [close]). */
+    private fun flushDefaults() {
+        pendingDefaultsJob?.cancel()
+        pendingDefaultsJob = null
+        val v = pendingDefaults ?: return
+        pendingDefaults = null
+        persist(isTitle = false) { repository.setDefaults(v) }
+    }
+
+    /** Starts the pending title write now (the delay ran out, a title change, or [close]). */
+    private fun flushTitle() {
+        pendingTitleJob?.cancel()
+        pendingTitleJob = null
+        val (key, o) = pendingTitle ?: return
+        pendingTitle = null
+        persist(isTitle = true) { repository.setTitleOverride(key, o) }
+    }
+
+    /** The write itself: [writeScope] + NonCancellable, so closing the theater never drops it. The counter was taken when it was scheduled. */
     private fun persist(isTitle: Boolean, write: suspend () -> Unit) {
-        if (isTitle) titleWrites++ else defaultsWrites++
         val titleJobAtStart = titleJob
-        scope.launch {
+        writeScope.launch {
             try {
-                writeLock.withLock { write() }
+                withContext(NonCancellable) { writeLock.withLock { write() } }
             } catch (t: Throwable) {
                 if (t is kotlinx.coroutines.CancellationException) throw t
                 XrLog.w(COMPONENT, "view settings write failed", throwable = t)
@@ -170,6 +229,12 @@ class TheaterViewSettings(
 
     companion object {
         private const val COMPONENT = "view"
+
+        /** Coalescing window of store writes (menu steps). */
+        const val WRITE_DELAY_MS = 300L
+
+        /** App-lifetime scope for the store writes, so they survive the theater (main thread; DataStore does its own IO). */
+        val appWriteScope: CoroutineScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
 
         /** The live theater's settings (set by `XrTheater.start`, cleared on close); the P3.3b menu's entry point. Main thread. */
         var current: TheaterViewSettings? = null

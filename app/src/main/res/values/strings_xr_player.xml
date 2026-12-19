@@ -1,8 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- NuvioXR (XR-owned file, task P2.4): player-control strings used by com.nuvio.tv.xr.player (hook H7). Lives in
+<!-- NuvioXR (XR-owned file, tasks P2.4, P3.3b): player-control strings used by com.nuvio.tv.xr.player (hook H7). Lives in
      src/main because the hook's composable compiles in every flavor; only the xr flavor shows these strings. -->
 <resources>
     <string translatable="false" name="xr_cd_watch_in_vr">Watch in VR</string>
     <string translatable="false" name="xr_cd_back_to_window">Back to window</string>
     <string translatable="false" name="xr_cd_hmd_menu">Headset view settings</string>
+    <!-- P3.3b: HMD view-settings menu (src/xr XrViewMenu) -->
+    <string translatable="false" name="xr_view_menu_title">View settings</string>
+    <string translatable="false" name="xr_view_section_screen">Screen (all titles)</string>
+    <string translatable="false" name="xr_view_section_title">3D (this title)</string>
+    <string translatable="false" name="xr_view_size">Size</string>
+    <string translatable="false" name="xr_view_distance">Distance</string>
+    <string translatable="false" name="xr_view_curve">Curve</string>
+    <string translatable="false" name="xr_view_tilt">Tilt</string>
+    <string translatable="false" name="xr_view_height">Height</string>
+    <string translatable="false" name="xr_view_subtitle_depth">Subtitle depth</string>
+    <string translatable="false" name="xr_view_stereo">Stereo mode</string>
+    <string translatable="false" name="xr_view_swap_eyes">Swap eyes</string>
+    <string translatable="false" name="xr_view_environment">Environment</string>
+    <string translatable="false" name="xr_view_stereo_auto">Auto (%1$s)</string>
+    <string translatable="false" name="xr_view_stereo_detecting">detecting</string>
+    <string translatable="false" name="xr_view_stereo_mono">2D</string>
+    <string translatable="false" name="xr_view_stereo_sbs_half">Half SBS</string>
+    <string translatable="false" name="xr_view_stereo_sbs_full">Full SBS</string>
+    <string translatable="false" name="xr_view_stereo_tb_half">Half TB</string>
+    <string translatable="false" name="xr_view_stereo_tb_full">Full TB</string>
+    <string translatable="false" name="xr_view_on">On</string>
+    <string translatable="false" name="xr_view_off">Off</string>
+    <string translatable="false" name="xr_view_env_black">Black</string>
+    <string translatable="false" name="xr_view_from_title">this title</string>
+    <string translatable="false" name="xr_view_from_default">default</string>
+    <string translatable="false" name="xr_view_recenter">Recenter</string>
+    <string translatable="false" name="xr_view_reset_title">Reset this title</string>
+    <string translatable="false" name="xr_view_use_for_all">Use for all titles</string>
+    <string translatable="false" name="xr_view_previous">Previous</string>
+    <string translatable="false" name="xr_view_next">Next</string>
 </resources>

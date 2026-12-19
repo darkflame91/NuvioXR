@@ -10,15 +10,18 @@ import kotlin.math.sqrt
  * P3.3a: the key a per-title override is remembered under (ARCHITECTURE.md §9; decision D75). Pure; JVM-tested.
  *
  * Key = meta id + video id (episode) + the release: the stereo layout belongs to the file, not to the title (the same
- * film can have a 2D and an HSBS stream), so the release name (`currentFilename`, which the player already derives from
- * the URL path when no filename is passed) is part of it. Without a filename, the stream URL without query and
- * fragment (debrid tokens rotate there). The result is a SHA-256 prefix, so the store holds no names or URLs.
+ * film can have a 2D and an HSBS stream), so the release name is part of it: `currentFilename`, else (P3.3b) the
+ * filename taken from the URL path here, the same way upstream's `streamFilenameFromUrl` does it (the player derives
+ * it on some stream paths but not on others, so the key must not depend on which path set the stream). Only when the
+ * URL path has no filename either: the stream URL without query and fragment (debrid tokens rotate there). The result
+ * is a SHA-256 prefix, so the store holds no names or URLs.
  */
 object XrTitleKey {
 
     /** Null when nothing identifies the stream. */
     fun of(contentId: String?, videoId: String?, filename: String?, streamUrl: String?): String? {
         val release = filename?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            ?: streamUrl?.let(::filenameFromUrl)?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
             ?: streamUrl?.let(::urlWithoutQuery)?.lowercase()?.takeIf { it.isNotEmpty() }
         val content = contentId?.trim()?.takeIf { it.isNotEmpty() }
         if (release == null && content == null) return null
@@ -27,6 +30,13 @@ object XrTitleKey {
     }
 
     internal fun urlWithoutQuery(url: String): String = url.trim().substringBefore('#').substringBefore('?')
+
+    /**
+     * Mirror of upstream's `streamFilenameFromUrl` (`PlayerRuntimeControllerStreams.kt`; check at upstream merges): the
+     * last path segment before the query, if it has a dot.
+     */
+    internal fun filenameFromUrl(url: String): String? =
+        url.trim().substringBefore('?').substringAfterLast('/', "").takeIf { it.isNotBlank() && it.contains('.') }
 
     private fun hash(text: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
