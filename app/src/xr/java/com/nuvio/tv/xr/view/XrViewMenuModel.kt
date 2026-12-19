@@ -194,10 +194,10 @@ object XrViewMenuActions {
     }
 
     /**
-     * Debug hook (`--es view "<key>=<value>[;…]"`): `size|distance|curve|tilt|height|subdepth` = `+`, `-` or a number
+     * Debug hook (`--es view "<key>=<value>[,…]"`): `size|distance|curve|tilt|height|subdepth` = `+`, `-` or a number
      * (display units); `stereo` = `+`, `-`, `auto` or a layout name / token (`mono`, `hsbs`, `SBS_FULL`, …);
      * `swap` = `on`, `off`, `toggle`; `recenter`, `reset`, `default` (no value); `factory` (debug only: profile defaults
-     * back to [XrViewSettings.DEFAULT]). Separate commands with `,` (`;` is a separator in `adb shell`). Returns one
+     * back to [XrViewSettings.DEFAULT]). Separate commands with `,` (the parser also accepts `;`, but `adb shell` splits on it, so use `,`). Returns one
      * result line per command.
      */
     fun runCommands(settings: TheaterViewSettings, commands: String): List<String> =

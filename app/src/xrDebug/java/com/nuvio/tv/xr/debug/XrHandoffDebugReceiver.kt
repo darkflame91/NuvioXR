@@ -23,9 +23,9 @@ import com.nuvio.xr.runtime.math.StereoPacking
  * ones; can be combined with `to`. Runs on the main thread, like the toggle.
  *
  * P3.3b (HMD menu, same code paths as its buttons): `--es menu open|close|toggle` = the HMD button / BACK
- * ([XrHmdMenu]); `--es view "<key>=<value>[;…]"` = the menu rows and actions on the live theater
+ * ([XrHmdMenu]); `--es view "<key>=<value>[,…]"` = the menu rows and actions on the live theater
  * ([XrViewMenuActions.runCommands]: `size|distance|curve|tilt|height|subdepth=+|-|<number>`,
- * `stereo=+|-|auto|mono|hsbs|…`, `swap=on|off|toggle`, `recenter`, `reset`, `default`, `factory`; separate with `,`). Logged as `[view] debug …`.
+ * `stereo=+|-|auto|mono|hsbs|…`, `swap=on|off|toggle`, `recenter`, `reset`, `default`, `factory`; separate commands with `,`, which the parser accepts with `;`; use `,` because `adb shell` splits on `;`). Logged as `[view] debug …`.
  */
 class XrHandoffDebugReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
