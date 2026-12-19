@@ -173,8 +173,9 @@ class MvHevcRewriter(private val options: Options = Options()) {
 
     /**
      * Rewrites one MV-HEVC access unit (all its NAL units, both layers, decode order, without start codes or length
-     * prefixes) into two output access units: the base-view picture (preceded by the output parameter sets when they
-     * are new or changed, or when the input carried parameter sets in band) and the second-view picture.
+     * prefixes) into two or three output access units (D79): the base-view picture (preceded by the output parameter sets when
+     * they are new or changed, or when the input carried parameter sets in band), the non-output copy picture when one
+     * is made, and the second-view picture.
      */
     fun rewrite(accessUnit: List<ByteArray>): ParseResult<List<List<ByteArray>>> = guarded { rewriteAu(accessUnit) }
 
