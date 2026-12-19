@@ -29,3 +29,4 @@ include(":baselineprofile")
 include(":ffmpeg-decoder-downmix")
 // NuvioXR (fork-only, used by the xr flavor): hook H1 in notes:UPSTREAM_HOOKS
 include(":xr-runtime")
+include(":xr-bitstream")

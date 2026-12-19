@@ -62,6 +62,8 @@ android.sourceSets.getByName("test${xrFlavor.capitalize()}").java.srcDir("src/te
 // The OpenXR runtime module (and with it the Khronos loader, libopenxr_loader.so) only ships in xr builds.
 dependencies {
     xrImplementation project(":xr-runtime")
+    // Pure Kotlin/JVM bitstream parsing for the MV-HEVC / MVC rewriters (P4.1; used by the player from P4.3).
+    xrImplementation project(":xr-bitstream")
 }
 
 androidComponents {
