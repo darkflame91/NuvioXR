@@ -14,7 +14,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** P2.6a: the VR ↔ window handoff state machine and its lifecycle gate (hook H4; ARCHITECTURE.md §2.1, D68, D69). */
+/** P2.6a: the VR ↔ window handoff state machine and its lifecycle gate (hook H4; ARCHITECTURE-handoff.md §2.1, D68, D69). */
 class PlayerHandoffTest {
 
     private val m = PlayerHandoff()
@@ -150,6 +150,82 @@ class PlayerHandoffTest {
         immersive(Event.ON_STOP)
         immersive(Event.ON_DESTROY)
         assertEquals(emptyList(), ran, "no pause, stop, start or resume ran")
+    }
+
+    /** P2.6d: Quest 2 keeps the hidden window RESUMED without any events (device run P2.6c); only the theater reports. */
+    private fun enterWithResumedWindow() {
+        openWindow()
+        // The kept bodies come from the window's own earlier events (the entry was paused and stopped once before).
+        window(Event.ON_PAUSE)
+        window(Event.ON_STOP)
+        window(Event.ON_START)
+        window(Event.ON_RESUME)
+        ran.clear()
+        m.requestImmersive()
+        m.onImmersiveCreated(activity)
+        immersive(Event.ON_START)
+        immersive(Event.ON_RESUME)
+        runBodies(m.onImmersiveReady())
+        assertEquals(State.IMMERSIVE, m.state)
+        assertEquals(emptyList(), ran)
+    }
+
+    @Test
+    fun `quest home pauses even though the hidden window stays resumed`() {
+        enterWithResumedWindow()
+        immersive(Event.ON_PAUSE)
+        assertEquals(listOf(Event.ON_PAUSE), ran)
+        immersive(Event.ON_STOP)
+        assertEquals(listOf(Event.ON_PAUSE, Event.ON_STOP), ran)
+        immersive(Event.ON_START)
+        immersive(Event.ON_RESUME)
+        assertEquals(listOf(Event.ON_PAUSE, Event.ON_STOP, Event.ON_START, Event.ON_RESUME), ran,
+            "back from home: resumeForLifecycle, no auto-play")
+        assertEquals(State.IMMERSIVE, m.state)
+    }
+
+    @Test
+    fun `leaving from quest home brings the window back and starts it once`() {
+        enterWithResumedWindow()
+        immersive(Event.ON_PAUSE)
+        immersive(Event.ON_STOP)
+        assertEquals(listOf(Event.ON_PAUSE, Event.ON_STOP), ran)
+        val leave = runBodies(m.requestWindow())
+        assertEquals(State.LEAVING, m.state)
+        assertTrue(leave.has(Effect.ShowWindow) && leave.has(Effect.CloseImmersive))
+        // The window is still RESUMED, so leaving lifts the merged level: one START and one RESUME.
+        assertEquals(listOf(Event.ON_PAUSE, Event.ON_STOP, Event.ON_START, Event.ON_RESUME), ran)
+        // The new intent to the resumed window then pauses and resumes it once more (the handoff was not forced up
+        // because the player was stopped when leaving began). The player ends paused: resumeForLifecycle never plays.
+        window(Event.ON_PAUSE)
+        window(Event.ON_RESUME)
+        assertEquals(State.WINDOW, m.state)
+        assertEquals(Reason.WINDOW_RESUMED, m.lastReason)
+        val expected = listOf(Event.ON_PAUSE, Event.ON_STOP, Event.ON_START, Event.ON_RESUME, Event.ON_PAUSE, Event.ON_RESUME)
+        assertEquals(expected, ran)
+        immersive(Event.ON_DESTROY)
+        assertEquals(expected, ran, "the old theater finishing runs nothing")
+    }
+
+    @Test
+    fun `theater closed after it paused and stopped does not pause again`() {
+        enterWithResumedWindow()
+        immersive(Event.ON_PAUSE)
+        immersive(Event.ON_STOP)
+        val closed = immersive(Event.ON_DESTROY)
+        assertEquals(State.WINDOW, m.state)
+        assertEquals(Reason.IMMERSIVE_CLOSED, m.lastReason)
+        assertFalse(closed.has(Effect.ShowWindow))
+        assertEquals(1, ran.count { it == Event.ON_PAUSE }, "no second pause: $ran")
+        assertEquals(1, ran.count { it == Event.ON_STOP }, "$ran")
+    }
+
+    @Test
+    fun `theater that never paused leaves the resumed window alone`() {
+        enterWithResumedWindow()
+        immersive(Event.ON_DESTROY)
+        assertEquals(State.WINDOW, m.state)
+        assertEquals(emptyList(), ran)
     }
 
     @Test

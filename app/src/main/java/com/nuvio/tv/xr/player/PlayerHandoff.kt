@@ -5,7 +5,7 @@ import com.nuvio.tv.ui.screens.player.PlayerUiState
 import com.nuvio.tv.ui.screens.player.PostPlayMode
 
 /**
- * Pure state machine of the VR ↔ window player handoff (task P2.6a; ARCHITECTURE.md §2.1, D7, D68, D69). No Android
+ * Pure state machine of the VR ↔ window player handoff (task P2.6a; ARCHITECTURE-handoff.md §2.1, D7, D68, D69). No Android
  * calls: every input returns the [Effect]s that [PlayerSessionBroker] executes in order, so the logic is JVM-tested.
  *
  * - [State]: WINDOW (no handoff) → ENTERING (immersive activity starting) → IMMERSIVE (theater up) → LEAVING (window
@@ -64,7 +64,7 @@ class PlayerHandoff(
         data class Run(val event: Lifecycle.Event, val body: () -> Unit) : Effect
         data class Arm(val timer: Timer, val delayMs: Long) : Effect
         data class Cancel(val timer: Timer) : Effect
-        /** Log the session player's position and play state (device-check evidence; ARCHITECTURE.md §2.1). */
+        /** Log the session player's position and play state (device-check evidence; ARCHITECTURE-handoff.md §2.1). */
         data class Snapshot(val label: String, val player: Any?) : Effect
     }
 
@@ -374,8 +374,11 @@ class PlayerHandoff(
     }
 
     private fun merged(): Lifecycle.State {
+        // IMMERSIVE (P2.6d): the theater alone decides. On Quest the hidden window stays RESUMED without any events,
+        // so max(window, immersive) would never fall when the headset goes home (D68 update 2026-12-19).
+        if (state == State.IMMERSIVE) return if (immersiveSettled) immersive else Lifecycle.State.RESUMED
         val w = if (state == State.LEAVING && leavingForcesResumed) Lifecycle.State.RESUMED else window
-        val immersivePending = (state == State.ENTERING || state == State.IMMERSIVE) && !immersiveSettled
+        val immersivePending = state == State.ENTERING && !immersiveSettled
         val i = if (immersivePending) Lifecycle.State.RESUMED else immersive
         return if (w >= i) w else i
     }

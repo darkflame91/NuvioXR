@@ -18,7 +18,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * The VR ↔ window player handoff of NuvioXR (task P2.6a; ARCHITECTURE.md §2.1, D7, D68, D69). Executes the effects of
+ * The VR ↔ window player handoff of NuvioXR (task P2.6a; ARCHITECTURE-handoff.md §2.1, D7, D68, D69). Executes the effects of
  * the pure [PlayerHandoff] machine: starts / closes the immersive theater, brings the 2D window back, runs the 2D
  * player's held lifecycle bodies (hook H4) and, from P2.6b, moves the video output ([video]).
  *
@@ -62,6 +62,7 @@ object PlayerSessionBroker {
             body()
             return
         }
+        if (machine.state != PlayerHandoff.State.WINDOW) Log.i(TAG, "handoff: window $event (${machine.state})")
         execute(machine.onWindowEvent(viewModel, event, body))
     }
 
@@ -102,7 +103,9 @@ object PlayerSessionBroker {
     }
 
     fun onImmersiveLifecycle(activity: Context, event: Lifecycle.Event) {
-        if (XrFeaturePolicy.isXr) execute(machine.onImmersiveEvent(activity, event))
+        if (!XrFeaturePolicy.isXr) return
+        if (machine.state != PlayerHandoff.State.WINDOW) Log.i(TAG, "handoff: theater $event (${machine.state})")
+        execute(machine.onImmersiveEvent(activity, event))
     }
 
     /** The theater shows (session visible). */
@@ -126,7 +129,10 @@ object PlayerSessionBroker {
                     video?.attach(vm) ?: Log.i(TAG, "handoff: no immersive video output yet (P2.6b)")
                 }
                 is PlayerHandoff.Effect.DetachVideo -> (effect.player as? PlayerViewModel)?.let { vm -> video?.detach(vm) }
-                is PlayerHandoff.Effect.Run -> effect.body()
+                is PlayerHandoff.Effect.Run -> {
+                    if (machine.state != PlayerHandoff.State.WINDOW) Log.i(TAG, "handoff: lifecycle ${effect.event} runs (${machine.state})")
+                    effect.body()
+                }
                 is PlayerHandoff.Effect.Arm -> arm(effect.timer, effect.delayMs)
                 is PlayerHandoff.Effect.Cancel -> timers.remove(effect.timer)?.let(main::removeCallbacks)
                 is PlayerHandoff.Effect.Snapshot -> snapshot(effect.label, effect.player as? PlayerViewModel)
@@ -177,7 +183,7 @@ object PlayerSessionBroker {
         main.postDelayed(r, delayMs)
     }
 
-    /** Device-check evidence: position and play state at each handoff edge (ARCHITECTURE.md §2.1 "Fallback"). */
+    /** Device-check evidence: position and play state at each handoff edge (ARCHITECTURE-handoff.md §2.1 "Fallback"). */
     private fun snapshot(label: String, vm: PlayerViewModel?) {
         val exo = vm?.exoPlayer
         val s = vm?.uiState?.value

@@ -32,7 +32,7 @@ import com.nuvio.tv.xr.XrFeaturePolicy
  * Reader: the immersive panel ([current], [XrPlayerControlsSlot.PanelContent]); it never touches upstream code.
  *
  * P2.6a: [attach] / [detach] also report to [PlayerSessionBroker], which runs the handoff; [requestImmersive] /
- * [requestWindow] delegate to it (ARCHITECTURE.md §2.1). The panel side keeps reading [current] unchanged.
+ * [requestWindow] delegate to it (ARCHITECTURE-handoff.md §2.1). The panel side keeps reading [current] unchanged.
  */
 object XrPlayerControlsLink {
     private const val TAG = "NuvioXR"
@@ -153,7 +153,7 @@ object XrPlayerControlsLink {
             s.postPlayMode !is PostPlayMode.StillWatching
 
     /**
-     * VR/window toggle in the 2D window: starts the handoff ([PlayerSessionBroker], ARCHITECTURE.md §2.1). Until P2.6b
+     * VR/window toggle in the 2D window: starts the handoff ([PlayerSessionBroker], ARCHITECTURE-handoff.md §2.1). Until P2.6b
      * the theater screen stays the placeholder (the video keeps its 2D surface) but playback no longer pauses (H4).
      */
     fun requestImmersive(context: Context) {

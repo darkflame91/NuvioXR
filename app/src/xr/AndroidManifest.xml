@@ -102,7 +102,7 @@
         </activity>
 
         <!-- Immersive OpenXR activity. Own task (taskAffinity + singleTask) so the 2D panel task (MainActivity, player)
-             stays alive behind it; same process so the player can be handed over in memory (ARCHITECTURE.md §2).
+             stays alive behind it; same process so the player can be handed over in memory (ARCHITECTURE-handoff.md §2).
              MAIN + DEFAULT without LAUNCHER: no own launcher icon; started by the app (or adb) with an explicit
              intent. Excluded from recents: it is only meaningful when entered from the 2D app. -->
         <activity

@@ -32,7 +32,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * The session player's video on the theater screen (P2.6b; ARCHITECTURE.md §2.2, D70). Implements the broker's
+ * The session player's video on the theater screen (P2.6b; ARCHITECTURE-handoff.md §2.2, D70). Implements the broker's
  * [PlayerSessionBroker.ImmersiveVideo]: [attach] moves the player's output onto the theater's video texture, [detach]
  * moves it back to the 2D `PlayerView`. Only public player API and upstream's own surface callbacks are used (no hook).
  *
@@ -74,6 +74,7 @@ class TheaterVideo(
     private val mpvRetry = Runnable { bind() }
     private val outputGuard = TheaterOutputGuard()
     private val reassert = Runnable { reassertTexture() }
+    private val retrySuppressed = Runnable { reassertTexture() }
 
     private val metadata = VideoFrameMetadataListener { _, _, format, _ ->
         refresh.onContentFps(format.frameRate.takeIf { it > 0f })
@@ -91,15 +92,27 @@ class TheaterVideo(
                 XrLog.i(COMPONENT, "handoff video: first theater frame", "msAfterAttach" to (SystemClock.elapsedRealtime() - attachedAtMs),
                     "player" to System.identityHashCode(exo))
             }
-            if (exo != null && outputGuard.onFirstFrame(onTexture, SystemClock.elapsedRealtime())) {
+            if (exo == null) return
+            if (outputGuard.onFirstFrame(onTexture, SystemClock.elapsedRealtime())) {
                 requestReassert("first frame on ${output.javaClass.simpleName}")
+            } else {
+                retrySuppressedLater()
             }
         }
 
         // M1: any output change shows up here; only our setVideoSurface(texture) reports LENGTH_UNSET x LENGTH_UNSET.
         override fun onSurfaceSizeChanged(eventTime: AnalyticsListener.EventTime, width: Int, height: Int) {
-            if (exo != null && outputGuard.onSurfaceSize(width, height, SystemClock.elapsedRealtime())) {
+            if (exo == null) return
+            // Upstream's clearVideoSurface() before release() reports a surface change of an instance that is gone.
+            if (viewModel?.exoPlayer !== exo) {
+                XrLog.i(COMPONENT, "handoff video: instance released", "surface" to "${width}x$height",
+                    "player" to System.identityHashCode(exo))
+                return
+            }
+            if (outputGuard.onSurfaceSize(width, height, SystemClock.elapsedRealtime())) {
                 requestReassert("surface ${width}x$height")
+            } else {
+                retrySuppressedLater()
             }
         }
     }
@@ -136,6 +149,7 @@ class TheaterVideo(
         watch = null
         main.removeCallbacks(mpvRetry)
         main.removeCallbacks(reassert)
+        main.removeCallbacks(retrySuppressed)
         unbindExo(restoreWindow = true)
         unbindMpv()
         this.viewModel = null
@@ -186,6 +200,15 @@ class TheaterVideo(
         main.post(reassert)
     }
 
+    /** The guard capped a re-assert: warn once and retry once after its window, so the takeover is not left in place. */
+    private fun retrySuppressedLater() {
+        if (!outputGuard.takeSuppressionNotice()) return
+        XrLog.w(COMPONENT, "handoff video: re-assert suppressed (output ping-pong?), retrying once",
+            "retryMs" to outputGuard.windowMs, "suppressed" to outputGuard.suppressed)
+        main.removeCallbacks(retrySuppressed)
+        main.postDelayed(retrySuppressed, outputGuard.windowMs)
+    }
+
     /** M1: puts the texture back as the output of the current instance (also unregisters the other view's callback). */
     private fun reassertTexture() {
         val player = exo ?: return
@@ -203,6 +226,7 @@ class TheaterVideo(
         val player = exo ?: return
         exo = null
         main.removeCallbacks(reassert)
+        main.removeCallbacks(retrySuppressed)
         val tex = texture
         runCatching {
             player.clearVideoFrameMetadataListener(metadata)

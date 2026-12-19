@@ -49,4 +49,31 @@ class TheaterOutputGuardTest {
         guard.reset()
         assertTrue(guard.onSurfaceSize(0, 0, 2))
     }
+
+    @Test
+    fun suppressionAsksForOneRetryPerBurst() {
+        val guard = TheaterOutputGuard(maxPerWindow = 2, windowMs = 1_000)
+        assertTrue(guard.onSurfaceSize(0, 0, 0))
+        assertTrue(guard.onSurfaceSize(0, 0, 1))
+        assertFalse(guard.takeSuppressionNotice(), "nothing suppressed yet")
+        assertFalse(guard.onSurfaceSize(0, 0, 2))
+        assertTrue(guard.takeSuppressionNotice(), "first suppression of the burst")
+        assertFalse(guard.onFirstFrame(onTexture = false, nowMs = 3))
+        assertFalse(guard.takeSuppressionNotice(), "once per burst")
+        assertEquals(2, guard.suppressed)
+        // After the window a re-assert is allowed again and a later burst asks again.
+        assertTrue(guard.onSurfaceSize(0, 0, 1_500))
+        assertTrue(guard.onSurfaceSize(0, 0, 1_501))
+        assertFalse(guard.onSurfaceSize(0, 0, 1_502))
+        assertTrue(guard.takeSuppressionNotice())
+    }
+
+    @Test
+    fun resetClearsThePendingNotice() {
+        val guard = TheaterOutputGuard(maxPerWindow = 1, windowMs = 1_000)
+        guard.onSurfaceSize(0, 0, 0)
+        guard.onSurfaceSize(0, 0, 1)
+        guard.reset()
+        assertFalse(guard.takeSuppressionNotice())
+    }
 }
