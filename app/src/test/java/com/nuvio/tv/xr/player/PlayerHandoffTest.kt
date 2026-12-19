@@ -14,7 +14,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** P2.6a: the VR ↔ window handoff state machine and its lifecycle gate (hook H4; ARCHITECTURE-handoff.md §2.1, D68, D69). */
+/** P2.6a: the VR ↔ window handoff state machine and its lifecycle gate (hook H4; ARCHITECTURE-handoff.md §2.1b, D68, D69). */
 class PlayerHandoffTest {
 
     private val m = PlayerHandoff()

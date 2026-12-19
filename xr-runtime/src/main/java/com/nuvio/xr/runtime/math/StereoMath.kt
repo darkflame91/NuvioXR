@@ -3,7 +3,7 @@ package com.nuvio.xr.runtime.math
 import kotlin.math.roundToInt
 
 /**
- * P3.1 frame-packed stereo, render side (ARCHITECTURE-render.md §3.11). Vocabulary of the test-media catalog
+ * P3.1 frame-packed stereo, render side (ARCHITECTURE-render-stereo.md §3.11). Vocabulary of the test-media catalog
  * (TESTING-media.md §5.1): [MONO], [SBS_HALF], [SBS_FULL], [TB_HALF], [TB_FULL]. MV-HEVC / MVC (Phase 4) and VR
  * projections (Phase 5) are not frame-packed layouts and are not covered here.
  *

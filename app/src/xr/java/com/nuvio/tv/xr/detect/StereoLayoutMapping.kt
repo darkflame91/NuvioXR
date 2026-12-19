@@ -5,7 +5,7 @@ import com.nuvio.xr.runtime.math.StereoPacking
 
 /**
  * P3.2b: the one explicit map from the detection result ([DetectedFormat], ARCHITECTURE.md §6) to the renderer's
- * `com.nuvio.xr.runtime.math.StereoLayout` (packing + swapEyes, ARCHITECTURE-render.md §3.11). Pure; JVM-tested.
+ * `com.nuvio.xr.runtime.math.StereoLayout` (packing + swapEyes, ARCHITECTURE-render-stereo.md §3.11). Pure; JVM-tested.
  *
  * - Frame-packed layouts map one to one; `eyeOrder == RIGHT_FIRST` becomes `swapEyes`.
  * - Anything the flat screen cannot draw as stereo maps to MONO (the 2D picture): MV-HEVC / MVC until Phase 4 (the

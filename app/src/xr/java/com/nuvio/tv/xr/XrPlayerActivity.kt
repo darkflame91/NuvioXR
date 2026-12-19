@@ -40,7 +40,7 @@ import com.nuvio.xr.runtime.XrSessionState
  * P2.4: `-a com.nuvio.xr.action.ENTER_THEATER` ([XrPlayerControlsLink.ACTION_ENTER_THEATER], sent by the VR/window
  * toggle of the 2D player) shows the theater ([XrTheater]: screen-rig screen + the player controls panel). P2.6a:
  * theater sessions report their lifecycle to [PlayerSessionBroker] (handoff state, H4 lifecycle gate); P2.6b: the
- * session player's video is shown on the screen ([com.nuvio.tv.xr.theater.TheaterVideo], ARCHITECTURE-handoff.md §2.1, §2.2).
+ * session player's video is shown on the screen ([com.nuvio.tv.xr.theater.TheaterVideo], ARCHITECTURE-handoff.md §2.1, §2.1b, §2.2).
  */
 class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
 
