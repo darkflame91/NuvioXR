@@ -58,6 +58,17 @@ struct QuadDesc {
     // P2.4 UI panels: the external texture carries PREMULTIPLIED alpha (a VirtualDisplay with transparent areas). The
     // shader keeps it (unpremultiply, colour handling, premultiply again) and the layer blends by it (LayerBlendMode).
     bool textureAlpha = false;
+    // P3.1 frame-packed stereo: source region per eye (left, right) as (u0, v0, uScale, vScale) in content UV space
+    // (v = 0 at the bottom, before the SurfaceTexture transform; com.nuvio.xr.runtime.math.StereoMath.eyeRects).
+    // Both {0, 0, 1, 1} = mono (unchanged behaviour). Layer path: one layer per eye (eyeVisibility LEFT / RIGHT), each
+    // with its own swapchain; projection path: each eye samples its region.
+    float eyeSrcRect[2][4] = {{0, 0, 1, 1}, {0, 0, 1, 1}};
+    bool stereo() const {
+        for (int i = 0; i < 4; ++i) {
+            if (eyeSrcRect[0][i] != eyeSrcRect[1][i]) return true;
+        }
+        return false;
+    }
 };
 
 // P2.2 colour parameters per external texture: the uniform block of color_glsl.inc, computed in Kotlin
@@ -107,9 +118,10 @@ public:
     void Destroy();
     bool ready() const { return vao_ != 0 && checker_.program != 0; }
     // Draws one quad. externalTexture may be null for non-texture content (an external quad without a frame yet is
-    // drawn dark grey).
-    void Draw(const Mat4& viewProjection, const QuadDesc& quad, const ExternalTexture* externalTexture);
-    // Multiview variant: draws the quad into both views of the bound multiview framebuffer in one call.
+    // drawn dark grey). eye (0 = left, 1 = right) picks the quad's source region (P3.1 stereo).
+    void Draw(const Mat4& viewProjection, const QuadDesc& quad, const ExternalTexture* externalTexture, int eye = 0);
+    // Multiview variant: draws the quad into both views of the bound multiview framebuffer in one call (each view
+    // samples its eye's source region, uSrcRect[gl_ViewID_OVR]).
     void DrawMultiview(const Mat4 viewProjection[2], const QuadDesc& quad, const ExternalTexture* externalTexture);
     bool multiview() const { return multiview_; }
     bool yuvTargetReady() const { return externalYuv_.program != 0; }
@@ -140,10 +152,10 @@ private:
         GLint texAlpha = -1;
     };
     bool Build(Program& p, const char* fragmentSource);
-    // mvp: mvpCount column-major 4x4 matrices (1, or 2 for multiview).
+    // mvp: mvpCount column-major 4x4 matrices (1, or 2 for multiview); srcUvRect: mvpCount source rects (4 floats each).
     // curveAngle: central angle (rad) of a curved quad drawn with the curve mesh, 0 = flat 4-vertex quad.
     void DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad, const ExternalTexture* externalTexture,
-                  const float srcUvRect[4], bool blendAllowed, float curveAngle = 0.0f);
+                  const float* srcUvRect, bool blendAllowed, float curveAngle = 0.0f);
 
     static constexpr int kCurveSegments = 64;
     bool linearOutput_ = true;

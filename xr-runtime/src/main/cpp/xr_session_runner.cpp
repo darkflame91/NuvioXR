@@ -1282,7 +1282,7 @@ bool XrSessionRunner::RenderProjection(const std::vector<QuadDesc>& quads, uint3
         if (!RenderEyesMultiview(quads, viewCount, transparent)) return false;
     } else {
         for (uint32_t i = 0; i < viewCount; ++i) {
-            if (!RenderEye(eyes_[i], views_[i], quads, transparent)) return false;
+            if (!RenderEye(eyes_[i], static_cast<int>(i), views_[i], quads, transparent)) return false;
         }
     }
     for (uint32_t i = 0; i < viewCount; ++i) {
@@ -1345,8 +1345,8 @@ bool XrSessionRunner::RenderEyesMultiview(const std::vector<QuadDesc>& quads, ui
     return FrameCallOk(xrReleaseSwapchainImage(eye.handle, &releaseInfo), "xrReleaseSwapchainImage");
 }
 
-bool XrSessionRunner::RenderEye(EyeSwapchain& eye, const XrView& view, const std::vector<QuadDesc>& quads,
-                                bool transparentClear) {
+bool XrSessionRunner::RenderEye(EyeSwapchain& eye, int eyeIndex, const XrView& view,
+                                const std::vector<QuadDesc>& quads, bool transparentClear) {
     uint32_t imageIndex = 0;
     XrSwapchainImageAcquireInfo acquireInfo{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
     if (!FrameCallOk(xrAcquireSwapchainImage(eye.handle, &acquireInfo, &imageIndex), "xrAcquireSwapchainImage")) {
@@ -1372,7 +1372,7 @@ bool XrSessionRunner::RenderEye(EyeSwapchain& eye, const XrView& view, const std
                 auto it = textures_.find(quad.textureId);
                 if (it != textures_.end()) texture = &it->second;
             }
-            quads_.Draw(viewProjection, quad, texture);
+            quads_.Draw(viewProjection, quad, texture, eyeIndex);
         }
     }
     glBindFramebuffer(GL_FRAMEBUFFER, 0);

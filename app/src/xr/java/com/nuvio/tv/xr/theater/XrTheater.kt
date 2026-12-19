@@ -21,6 +21,8 @@ import com.nuvio.xr.runtime.XrSessionLifecycle
 import com.nuvio.xr.runtime.math.Pose
 import com.nuvio.xr.runtime.math.ScreenRig
 import com.nuvio.xr.runtime.math.ScreenRigSettings
+import com.nuvio.xr.runtime.math.StereoLayout
+import com.nuvio.xr.runtime.math.StereoMath
 import com.nuvio.xr.runtime.math.UvRect
 import com.nuvio.xr.runtime.panel.PanelLayout
 import com.nuvio.xr.runtime.panel.PanelRedraw
@@ -35,7 +37,8 @@ import com.nuvio.xr.runtime.panel.XrPanel
  * - Screen: the session player's video ([TheaterVideo], P2.6b; registered with [PlayerSessionBroker] before the theater
  *   reports ready), letterboxed into the screen by the video's aspect; the dark grey "no frame" placeholder until the
  *   first frame (and for mpv when its attach fails). The rig uses the default settings until the HMD menu (P3.3)
- *   persists them.
+ *   persists them. Frame-packed 3D (P3.1): [stereoLayout] (or the debug [TheaterStereoOverride]) gives each eye its
+ *   half of the frame and letterboxes by the per-eye aspect ([StereoMath]); MONO is the 2D screen as before.
  * - Panel size: the screen's aspect at the 2D window's height in dp ([PanelLayout]), so the controls sit where they
  *   sit in 2D.
  * - Dirty redraw ([PanelRedraw]): the layer is copied only when Compose queues a frame (D37); it is submitted only
@@ -92,6 +95,19 @@ class XrTheater(
         },
     )
 
+    /**
+     * P3.1 entry point: frame-packed layout of the screen (MONO = 2D, the default). Detection (P3.2b) and the HMD menu
+     * (P3.3) set it; the debug [TheaterStereoOverride] wins while set. Applied at once (main thread).
+     */
+    var stereoLayout: StereoLayout = StereoLayout.MONO
+        set(value) {
+            if (field == value) return
+            field = value
+            updateScreenQuad()
+        }
+
+    private var loggedStereo: StereoLayout? = null
+
     /** The panel (null until its texture is ready); P2.5 injects pointer events here. */
     var panel: XrPanel? = null
         private set
@@ -122,6 +138,7 @@ class XrTheater(
         started = true
         contentActive = session.state.isVisible
         XrPlayerControlsLink.exitHandler = exit
+        TheaterStereoOverride.listener = stereoListener
         input.start()
         updateScreenQuad()
         val layout = PanelLayout.forScreen(rig.settings.aspect, XrPlayerControlsLink.current?.windowHeightDp ?: 0)
@@ -134,13 +151,26 @@ class XrTheater(
         PlayerSessionBroker.onImmersiveReady()
     }
 
-    /** The screen layer: the video letterboxed into the rig's screen (whole screen until the aspect is known). */
+    private val stereoListener: () -> Unit = { updateScreenQuad() }
+
+    /**
+     * The screen layer: the video letterboxed into the rig's screen (whole screen until the aspect is known). Stereo
+     * (P3.1): letterboxed by one eye's display aspect; the quad carries the layout, so each eye gets its own region.
+     */
     private fun updateScreenQuad() {
         if (!started || closed) return
-        val rect = if (videoAspect > 0f) ScreenRig.fitContent(videoAspect, rig.settings.aspect) else UvRect.FULL
+        val stereo = TheaterStereoOverride.layout ?: stereoLayout
+        val aspect = StereoMath.eyeAspect(videoAspect, stereo.packing)
+        val rect = if (aspect > 0f) ScreenRig.fitContent(aspect, rig.settings.aspect) else UvRect.FULL
+        if (stereo != loggedStereo) {
+            loggedStereo = stereo
+            XrLog.i(COMPONENT, "screen stereo layout", "packing" to stereo.packing, "swapEyes" to stereo.swapEyes,
+                "forced" to (TheaterStereoOverride.layout != null), "video" to "${videoWidthPx}x$videoHeightPx",
+                "eyeAspect" to aspect)
+        }
         session.setQuad(
             XrQuad(SCREEN_QUAD, Pose.IDENTITY, 1f, 1f, XrQuad.Content.EXTERNAL_TEXTURE, videoTextureId, zOrder = SCREEN_Z,
-                contentWidthPx = videoWidthPx, contentHeightPx = videoHeightPx).onSurface(rig.surface(rect)),
+                contentWidthPx = videoWidthPx, contentHeightPx = videoHeightPx, stereo = stereo).onSurface(rig.surface(rect)),
         )
     }
 
@@ -289,6 +319,7 @@ class XrTheater(
         closed = true
         main.removeCallbacks(recheck)
         if (XrPlayerControlsLink.exitHandler === exit) XrPlayerControlsLink.exitHandler = null
+        if (TheaterStereoOverride.listener === stereoListener) TheaterStereoOverride.listener = null
         input.close()
         // P2.6b: the video goes back to the 2D view (if the broker has not done it) before its texture is released.
         video.close()

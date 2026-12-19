@@ -2,6 +2,8 @@ package com.nuvio.xr.runtime
 
 import com.nuvio.xr.runtime.math.Pose
 import com.nuvio.xr.runtime.math.RigSurface
+import com.nuvio.xr.runtime.math.StereoLayout
+import com.nuvio.xr.runtime.math.StereoMath
 
 /**
  * A flat quad in the immersive scene (session app space = OpenXR LOCAL: origin at the head when the session started,
@@ -48,6 +50,14 @@ data class XrQuad(
      * ([com.nuvio.xr.runtime.math.LayerMath.layerBlend]). False (video): the texture is treated as opaque.
      */
     val textureAlpha: Boolean = false,
+    /**
+     * P3.1 frame-packed stereo: each eye sees its own region of the content ([StereoMath.eyeRects]). MONO (default):
+     * both eyes see the whole frame, exactly as before. Layer path: one layer per eye (eyeVisibility LEFT / RIGHT),
+     * each with its own swapchain sized to the eye's region of [contentWidthPx] × [contentHeightPx]; projection path:
+     * each eye samples its region. The quad's [width] / [height] are the displayed (per-eye) size, so the caller sizes
+     * the quad by [StereoMath.eyeAspect].
+     */
+    val stereo: StereoLayout = StereoLayout.MONO,
 ) {
     enum class Content(val nativeValue: Int) { CHECKER(0), EXTERNAL_TEXTURE(1), SOLID(2) }
 
@@ -81,10 +91,17 @@ data class XrQuad(
     fun onSurface(surface: RigSurface): XrQuad =
         copy(pose = surface.pose, width = surface.width, height = surface.height, curveRadius = surface.radius)
 
-    /** px, py, pz, qx, qy, qz, qw, width, height, r, g, b, a, curveRadius, textureAlpha (layout read by nativeSetQuad). */
-    internal fun nativeParams(): FloatArray = floatArrayOf(
-        pose.position.x, pose.position.y, pose.position.z,
-        pose.orientation.x, pose.orientation.y, pose.orientation.z, pose.orientation.w,
-        width, height, color.r, color.g, color.b, color.a, curveRadius, if (textureAlpha) 1f else 0f,
-    )
+    /**
+     * px, py, pz, qx, qy, qz, qw, width, height, r, g, b, a, curveRadius, textureAlpha, then (P3.1) the left and right
+     * eye source rects as (u0, v0, uScale, vScale) each (layout read by nativeSetQuad).
+     */
+    internal fun nativeParams(): FloatArray {
+        val (left, right) = StereoMath.eyeRects(stereo)
+        return floatArrayOf(
+            pose.position.x, pose.position.y, pose.position.z,
+            pose.orientation.x, pose.orientation.y, pose.orientation.z, pose.orientation.w,
+            width, height, color.r, color.g, color.b, color.a, curveRadius, if (textureAlpha) 1f else 0f,
+            left.u0, left.v0, left.width, left.height, right.u0, right.v0, right.width, right.height,
+        )
+    }
 }

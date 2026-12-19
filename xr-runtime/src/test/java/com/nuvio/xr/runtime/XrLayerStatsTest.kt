@@ -49,12 +49,17 @@ class XrLayerStatsTest {
     @Test
     fun `quad native params keep their layout`() {
         val quad = XrQuad(1, com.nuvio.xr.runtime.math.Pose(), 2f, 1f, contentWidthPx = 1920, contentHeightPx = 1080)
-        assertEquals(15, quad.nativeParams().size)
+        assertEquals(23, quad.nativeParams().size)
         assertEquals(0f, quad.nativeParams()[13])
         assertEquals(1.5f, quad.copy(curveRadius = 1.5f).nativeParams()[13])
         // P2.4: 15th float = texture alpha (UI panels).
         assertEquals(0f, quad.nativeParams()[14])
         assertEquals(1f, quad.copy(textureAlpha = true).nativeParams()[14])
         assertEquals(XrQuad.LayerFilter.SUPER_SAMPLING, quad.layerFilter)
+        // P3.1: floats 15..22 = left and right eye source rects (u0, v0, uScale, vScale); MONO = the full frame twice.
+        assertEquals(listOf(0f, 0f, 1f, 1f, 0f, 0f, 1f, 1f), quad.nativeParams().drop(15))
+        val hsbsRl = quad.copy(stereo = com.nuvio.xr.runtime.math.StereoLayout(
+            com.nuvio.xr.runtime.math.StereoPacking.SBS_HALF, swapEyes = true))
+        assertEquals(listOf(0.5f, 0f, 0.5f, 1f, 0f, 0f, 0.5f, 1f), hsbsRl.nativeParams().drop(15))
     }
 }

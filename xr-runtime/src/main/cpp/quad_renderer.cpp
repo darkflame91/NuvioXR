@@ -42,7 +42,8 @@ layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aUv;
 uniform mat4 uMvp[2];
 uniform mat4 uTexTransform;
-uniform vec4 uSrcRect;
+// P3.1: per-view source region (left, right); mono quads pass the same rect twice.
+uniform vec4 uSrcRect[2];
 uniform float uCurve;
 out vec2 vUv;
 out vec2 vLocal;
@@ -55,7 +56,8 @@ void main() {
         p = vec3(sin(a) / uCurve, aPos.y, (1.0 - cos(a)) / uCurve);
     }
     gl_Position = uMvp[gl_ViewID_OVR] * vec4(p, 1.0);
-    vec2 uv = uSrcRect.xy + aUv * uSrcRect.zw;
+    vec4 src = uSrcRect[gl_ViewID_OVR];
+    vec2 uv = src.xy + aUv * src.zw;
     vUv = (uTexTransform * vec4(uv, 0.0, 1.0)).xy;
     vLocal = aUv;
 }
@@ -341,11 +343,12 @@ void QuadRenderer::Destroy() {
     curveVao_ = 0;
 }
 
-void QuadRenderer::Draw(const Mat4& viewProjection, const QuadDesc& quad, const ExternalTexture* externalTexture) {
+void QuadRenderer::Draw(const Mat4& viewProjection, const QuadDesc& quad, const ExternalTexture* externalTexture,
+                        int eye) {
     if (multiview_) return;  // a multiview program needs a multiview framebuffer (DrawMultiview)
     // Z scaled by the width: the curve mesh bends in units of the width (flat quads have z = 0).
     const Mat4 mvp = viewProjection * ModelMatrix(quad.pose, quad.width, quad.height, quad.width);
-    DrawWith(mvp.m, 1, quad, externalTexture, kFullRect, true, CurveAngle(quad));
+    DrawWith(mvp.m, 1, quad, externalTexture, quad.eyeSrcRect[eye == 1 ? 1 : 0], true, CurveAngle(quad));
 }
 
 void QuadRenderer::DrawMultiview(const Mat4 viewProjection[2], const QuadDesc& quad,
@@ -357,7 +360,7 @@ void QuadRenderer::DrawMultiview(const Mat4 viewProjection[2], const QuadDesc& q
     float mvps[32];
     std::copy(left.m, left.m + 16, mvps);
     std::copy(right.m, right.m + 16, mvps + 16);
-    DrawWith(mvps, 2, quad, externalTexture, kFullRect, true, CurveAngle(quad));
+    DrawWith(mvps, 2, quad, externalTexture, &quad.eyeSrcRect[0][0], true, CurveAngle(quad));
 }
 
 void QuadRenderer::DrawFullscreen(const QuadDesc& quad, const ExternalTexture* externalTexture,
@@ -396,7 +399,7 @@ void QuadRenderer::DrawRaw(const ExternalTexture& externalTexture, bool yuvTarge
 }
 
 void QuadRenderer::DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad,
-                            const ExternalTexture* externalTexture, const float srcUvRect[4], bool blendAllowed,
+                            const ExternalTexture* externalTexture, const float* srcUvRect, bool blendAllowed,
                             float curveAngle) {
     const Program* p = &solid_;
     float color[4] = {quad.color[0], quad.color[1], quad.color[2], quad.color[3]};
@@ -437,7 +440,7 @@ void QuadRenderer::DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad
     glUseProgram(p->program);
     glUniformMatrix4fv(p->mvp, mvpCount, GL_FALSE, mvp);
     if (p->texTransform >= 0) glUniformMatrix4fv(p->texTransform, 1, GL_FALSE, texTransform);
-    if (p->srcRect >= 0) glUniform4fv(p->srcRect, 1, srcUvRect);
+    if (p->srcRect >= 0) glUniform4fv(p->srcRect, mvpCount, srcUvRect);
     const bool curved = curveAngle > 0.0f && curveVao_ != 0;
     if (p->curve >= 0) glUniform1f(p->curve, curved ? curveAngle : 0.0f);
     if (p->color >= 0) glUniform4fv(p->color, 1, color);

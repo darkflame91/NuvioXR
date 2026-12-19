@@ -19,9 +19,11 @@
 // 90th and 240th frame since the diagnostic was armed (first sample or last colour change), 8 x 8 points are sampled
 // raw through the implicit conversion and (when available) through GL_EXT_YUV_target, read back (one GPU sync each) and kept for
 // Kotlin (YuvSamples; classified by com.nuvio.xr.runtime.color.YuvConversionCheck).
-// Extension points: stereo content
-// (Phase 3) copies per-eye UV regions (DrawFullscreen srcUvRect) and submits one quad per eye (eyeVisibility LEFT /
-// RIGHT with the matching subImage.imageRect).
+// P3.1 frame-packed stereo (QuadDesc::stereo()): the quad gets a second swapchain (rightLayers_) and each eye's layer
+// is copied from its own source region (QuadDesc::eyeSrcRect, DrawFullscreen srcUvRect) at that region's pixel size
+// (EyeContentSize, 1:1), then submitted as two layers, eyeVisibility LEFT and RIGHT, with the same pose and size (two
+// slots of the layer budget). Separate swapchains (not halves of one image) keep the mips of one eye free of the other
+// eye's texels. Mono quads are unchanged (one layer, BOTH; a right-eye swapchain left from stereo is destroyed).
 // P2.3: a quad with curveRadius > 0 is submitted as XrCompositionLayerCylinderKHR (XR_KHR_composition_layer_cylinder)
 // with the same swapchain, border and settings handling (CylinderLayerFor in layer_math.h); without the extension it
 // stays a flat quad layer (logged once).
@@ -34,6 +36,7 @@
 #include <mutex>
 #include <vector>
 
+#include "layer_math.h"
 #include "quad_renderer.h"
 #include "xr_common.h"
 
@@ -125,6 +128,7 @@ private:
         bool sourceHadFrame = false;
         float color[4] = {1, 1, 1, 1};
         bool textureAlpha = false;  // P2.4
+        float srcRect[4] = {0, 0, 1, 1};  // P3.1 source region of the released image
         // Swapchain creation failed for this size: do not retry every frame (shown in the projection layer instead).
         bool failed = false;
         LayerStats stats;
@@ -132,7 +136,17 @@ private:
 
     bool CreateSwapchain(Layer& layer, int32_t width, int32_t height, int32_t border);
     void DestroySwapchain(Layer& layer);
-    XrResult Copy(Layer& layer, const QuadDesc& quad, const ExternalTexture* texture);
+    XrResult Copy(Layer& layer, const QuadDesc& quad, const ExternalTexture* texture, const float srcRect[4]);
+    // Outcome of preparing one eye's (or the mono) layer of a quad.
+    enum class Prepared { kOk, kFallback, kError };
+    // Sizes / (re)creates the swapchain and copies changed content (source region srcRect); fills the layer's fit.
+    Prepared PrepareLayer(Layer& layer, const QuadDesc& quad, const ExternalTexture* texture, const float srcRect[4],
+                          int32_t contentWidth, int32_t contentHeight, bool edgeAa, bool diagnostics,
+                          BorderedLayer& fit, XrResult& error);
+    // Fills slot `slot` of the frame's struct storage for `layer` and returns the header to submit.
+    const XrCompositionLayerBaseHeader* BuildLayer(size_t slot, const Layer& layer, const QuadDesc& quad,
+                                                   const BorderedLayer& fit, XrEyeVisibility eye,
+                                                   bool& cylinder);
     uint32_t SettingsFlags(LayerFilter filter) const;
     // P2.2 YUV diagnostic (see the file comment); render thread, after a copy of an external texture.
     void MaybeSampleYuv(const ExternalTexture& texture);
@@ -151,7 +165,8 @@ private:
     QuadRenderer copy_;  // highp variant of the projection-path shaders
     GLuint framebuffer_ = 0;
     std::atomic<bool> edgeAa_{true};
-    std::map<int32_t, Layer> layers_;
+    std::map<int32_t, Layer> layers_;       // mono quads, and the left eye of stereo quads
+    std::map<int32_t, Layer> rightLayers_;  // P3.1: right eye of stereo quads
     std::vector<XrCompositionLayerQuad> quadStructs_;
     std::vector<XrCompositionLayerCylinderKHR> cylinderStructs_;  // P2.3, same slots as quadStructs_
     bool cylinderFallbackLogged_ = false;

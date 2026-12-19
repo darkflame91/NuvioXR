@@ -53,6 +53,17 @@ inline LayerSize FitLayerSize(int32_t contentWidth, int32_t contentHeight, float
     return out;
 }
 
+// P3.1 stereo: pixel size of one eye's region (uScale x vScale of the frame) of a contentWidth x contentHeight frame,
+// i.e. the per-eye layer's content size (copied 1:1). Unknown (<= 0) sizes stay 0. Kotlin twin:
+// StereoMath.eyeContentSize (StereoMathTest).
+inline LayerSize EyeContentSize(int32_t contentWidth, int32_t contentHeight, float uScale, float vScale) {
+    if (contentWidth <= 0 || contentHeight <= 0) return {};
+    LayerSize out;
+    out.width = std::max<int32_t>(1, static_cast<int32_t>(std::lround(contentWidth * static_cast<double>(uScale))));
+    out.height = std::max<int32_t>(1, static_cast<int32_t>(std::lround(contentHeight * static_cast<double>(vScale))));
+    return out;
+}
+
 // P2.0a edge anti-aliasing: every layer swapchain gets a transparent (RGBA 0, premultiplied) border of this many texels
 // on each side; the content is copied into the inner rectangle and the quad layer is enlarged by the same amount so the
 // visible content keeps its exact size. The compositor then filters the quad edge (blend by texture alpha) instead of

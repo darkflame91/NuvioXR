@@ -10,9 +10,8 @@ namespace nuvioxr {
 
 namespace {
 
-const float kFullRect[4] = {0, 0, 1, 1};
-
 bool SameColor(const float a[4], const float b[4]) { return std::memcmp(a, b, 4 * sizeof(float)) == 0; }
+bool SameRect(const float a[4], const float b[4]) { return std::memcmp(a, b, 4 * sizeof(float)) == 0; }
 
 float Distance(const XrVector3f& a, const XrVector3f& b) {
     const float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
@@ -63,6 +62,8 @@ void QuadLayers::Rebind(XrSession session, XrSpace space) {
 void QuadLayers::DestroyLayers() {
     for (auto& entry : layers_) DestroySwapchain(entry.second);
     layers_.clear();
+    for (auto& entry : rightLayers_) DestroySwapchain(entry.second);
+    rightLayers_.clear();
     std::lock_guard<std::mutex> lock(statsMutex_);
     stats_.clear();
 }
@@ -142,7 +143,8 @@ uint32_t QuadLayers::SettingsFlags(LayerFilter filter) const {
     }
 }
 
-XrResult QuadLayers::Copy(Layer& layer, const QuadDesc& quad, const ExternalTexture* texture) {
+XrResult QuadLayers::Copy(Layer& layer, const QuadDesc& quad, const ExternalTexture* texture,
+                          const float srcRect[4]) {
     uint32_t index = 0;
     XrSwapchainImageAcquireInfo acquireInfo{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
     XrResult r = xrAcquireSwapchainImage(layer.swapchain, &acquireInfo, &index);
@@ -177,7 +179,7 @@ XrResult QuadLayers::Copy(Layer& layer, const QuadDesc& quad, const ExternalText
     glClear(GL_COLOR_BUFFER_BIT);
     // The content fills the inner rectangle at integer texel offsets (1:1 with the source, no resampling shift).
     glViewport(layer.border, layer.border, layer.width - 2 * layer.border, layer.height - 2 * layer.border);
-    copy_.DrawFullscreen(quad, texture, kFullRect);
+    copy_.DrawFullscreen(quad, texture, srcRect);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     if (layer.mipLevels > 1) {
@@ -200,6 +202,129 @@ XrResult QuadLayers::Copy(Layer& layer, const QuadDesc& quad, const ExternalText
     return XR_SUCCESS;
 }
 
+QuadLayers::Prepared QuadLayers::PrepareLayer(Layer& layer, const QuadDesc& quad, const ExternalTexture* texture,
+                                              const float srcRect[4], int32_t contentWidth, int32_t contentHeight,
+                                              bool edgeAa, bool diagnostics, BorderedLayer& fit, XrResult& error) {
+    const float aspect = quad.height > 0.0f ? quad.width / quad.height : 0.0f;
+    fit = FitBorderedLayer(contentWidth, contentHeight, aspect, config_.maxWidth, config_.maxHeight,
+                           edgeAa ? kEdgeBorderPx : 0);
+    const LayerSize& size = fit.total;
+    const bool sizeChanged = size.width != layer.width || size.height != layer.height || fit.border != layer.border;
+    if (sizeChanged) layer.failed = false;
+    if (layer.failed) return Prepared::kFallback;
+    if (layer.swapchain == XR_NULL_HANDLE || sizeChanged) {
+        if (!CreateSwapchain(layer, size.width, size.height, fit.border)) {
+            layer.failed = true;
+            layer.width = size.width;
+            layer.height = size.height;
+            layer.border = fit.border;
+            XR_LOGW("layer %d: drawn into the projection layer instead", quad.id);
+            return Prepared::kFallback;
+        }
+    }
+
+    const bool hasFrame = texture != nullptr && texture->hasFrame;
+    const uint64_t frame = texture != nullptr ? texture->frameCounter : 0;
+    const uint64_t colorGeneration = texture != nullptr ? texture->colorGeneration : 0;
+    const bool changed = !layer.hasImage || layer.content != quad.content || layer.textureId != quad.textureId ||
+                         layer.sourceHadFrame != hasFrame || layer.sourceFrame != frame ||
+                         layer.sourceColorGeneration != colorGeneration || !SameColor(layer.color, quad.color) ||
+                         layer.textureAlpha != quad.textureAlpha || !SameRect(layer.srcRect, srcRect);
+    if (changed) {
+        XrResult r = Copy(layer, quad, texture, srcRect);
+        if (XR_FAILED(r)) {
+            error = r;
+            return Prepared::kError;
+        }
+        // Video only, never panels; once per source frame (the left eye's copy of a stereo quad).
+        if (diagnostics && hasFrame && texture->color[kColorVideoIndex] > 0.5f) MaybeSampleYuv(*texture);
+        layer.content = quad.content;
+        layer.textureId = quad.textureId;
+        layer.sourceFrame = frame;
+        layer.sourceColorGeneration = colorGeneration;
+        layer.sourceHadFrame = hasFrame;
+        std::memcpy(layer.color, quad.color, sizeof(layer.color));
+        layer.textureAlpha = quad.textureAlpha;
+        std::memcpy(layer.srcRect, srcRect, sizeof(layer.srcRect));
+    }
+    return Prepared::kOk;
+}
+
+const XrCompositionLayerBaseHeader* QuadLayers::BuildLayer(size_t slot, const Layer& layer, const QuadDesc& quad,
+                                                           const BorderedLayer& fit, XrEyeVisibility eye,
+                                                           bool& cylinder) {
+    XrCompositionLayerQuad& q = quadStructs_[slot];
+    XrCompositionLayerSettingsFB& settings = settingsStructs_[slot];
+    // Content alpha below 1 (translucent panels): blend with what is below, straight alpha from the copy pass.
+    // With an edge border (P2.0a) every layer blends by texture alpha so the transparent border fades the edge;
+    // opaque content stays premultiplied (alpha 1 inside, 0 in the border), which also keeps the mip levels right
+    // (box-filtering premultiplied texels does not darken the edge as straight alpha would).
+    // P2.4: a panel with texture alpha (QuadDesc::textureAlpha) is premultiplied and always blends by it.
+    // Rule: LayerBlendMode (layer_math.h; JVM twin LayerMath.layerBlend).
+    switch (LayerBlendMode(quad.textureAlpha, quad.color[3], layer.border)) {
+        case kLayerBlendStraight:
+            q.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT |
+                           XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
+            break;
+        case kLayerBlendPremultiplied:
+            q.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+            break;
+        default:
+            q.layerFlags = 0;
+            break;
+    }
+    q.space = config_.space;
+    // Mono: one layer for both eyes. Stereo (P3.1): two layers, LEFT / RIGHT, each with its own swapchain.
+    q.eyeVisibility = eye;
+    q.subImage.swapchain = layer.swapchain;
+    q.subImage.imageRect.offset = {0, 0};
+    q.subImage.imageRect.extent = {layer.width, layer.height};
+    q.subImage.imageArrayIndex = 0;
+    q.pose = quad.pose;
+    // The scene quad spans the inner (content) rectangle; the layer also covers the border around it.
+    q.size = {quad.width * fit.scaleX, quad.height * fit.scaleY};
+    const uint32_t flags = SettingsFlags(quad.layerFilter);
+    if (flags != 0) {
+        settings.layerFlags = flags;
+        q.next = &settings;
+    }
+    // P2.3 curved screen surface: same swapchain, flags and settings as a cylinder layer. The section's front centre is
+    // the quad pose; the cylinder pose is on the axis (CylinderCenter), the arc and aspect include the border.
+    cylinder = false;
+    if (quad.curveRadius > 0.0f) {
+        const CylinderLayerParams params =
+                CylinderLayerFor(quad.width, quad.height, quad.curveRadius, fit.scaleX, fit.scaleY);
+        if (!config_.cylinderExt) {
+            if (!cylinderFallbackLogged_) {
+                XR_LOGW("layer %d: curved screen requested but XR_KHR_composition_layer_cylinder is unavailable; "
+                        "submitting a flat quad",
+                        quad.id);
+                cylinderFallbackLogged_ = true;
+            }
+        } else if (params.centralAngle > 0.0f && params.centralAngle < 6.2f && params.aspectRatio > 0.0f) {
+            XrCompositionLayerCylinderKHR& c = cylinderStructs_[slot];
+            c.next = q.next;
+            c.layerFlags = q.layerFlags;
+            c.space = q.space;
+            c.eyeVisibility = q.eyeVisibility;
+            c.subImage = q.subImage;
+            c.pose.orientation = quad.pose.orientation;
+            float position[3] = {quad.pose.position.x, quad.pose.position.y, quad.pose.position.z};
+            float orientation[4] = {quad.pose.orientation.x, quad.pose.orientation.y, quad.pose.orientation.z,
+                                    quad.pose.orientation.w};
+            float center[3];
+            CylinderCenter(position, orientation, params.radius, center);
+            c.pose.position = {center[0], center[1], center[2]};
+            c.radius = params.radius;
+            c.centralAngle = params.centralAngle;
+            c.aspectRatio = params.aspectRatio;
+            cylinder = true;
+        }
+    }
+    return cylinder ? reinterpret_cast<const XrCompositionLayerBaseHeader*>(&cylinderStructs_[slot])
+                    : reinterpret_cast<const XrCompositionLayerBaseHeader*>(&q);
+}
+
 XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<int32_t, ExternalTexture>& textures,
                             const XrView& eye, int32_t eyeWidthPx, uint32_t maxQuadLayers,
                             std::vector<const XrCompositionLayerBaseHeader*>& out,
@@ -207,20 +332,23 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
     // Layers whose quad left the scene: free their swapchains.
     std::set<int32_t> ids;
     for (const QuadDesc& quad : quads) ids.insert(quad.id);
-    for (auto it = layers_.begin(); it != layers_.end();) {
-        if (ids.count(it->first) == 0) {
-            XR_LOGI("layer %d: removed", it->first);
-            DestroySwapchain(it->second);
-            it = layers_.erase(it);
-        } else {
-            ++it;
+    for (auto* map : {&layers_, &rightLayers_}) {
+        for (auto it = map->begin(); it != map->end();) {
+            if (ids.count(it->first) == 0) {
+                XR_LOGI("layer %d%s: removed", it->first, map == &rightLayers_ ? " (right eye)" : "");
+                DestroySwapchain(it->second);
+                it = map->erase(it);
+            } else {
+                ++it;
+            }
         }
     }
 
-    // Stable storage for this frame's structs (the out pointers point into it).
-    quadStructs_.assign(quads.size(), XrCompositionLayerQuad{XR_TYPE_COMPOSITION_LAYER_QUAD});
-    cylinderStructs_.assign(quads.size(), XrCompositionLayerCylinderKHR{XR_TYPE_COMPOSITION_LAYER_CYLINDER_KHR});
-    settingsStructs_.assign(quads.size(), XrCompositionLayerSettingsFB{XR_TYPE_COMPOSITION_LAYER_SETTINGS_FB});
+    // Stable storage for this frame's structs (the out pointers point into it); two slots per quad (stereo).
+    const size_t slots = quads.size() * 2;
+    quadStructs_.assign(slots, XrCompositionLayerQuad{XR_TYPE_COMPOSITION_LAYER_QUAD});
+    cylinderStructs_.assign(slots, XrCompositionLayerCylinderKHR{XR_TYPE_COMPOSITION_LAYER_CYLINDER_KHR});
+    settingsStructs_.assign(slots, XrCompositionLayerSettingsFB{XR_TYPE_COMPOSITION_LAYER_SETTINGS_FB});
     const bool edgeAa = edgeAa_.load();
     const float pixelsPerTangent = PixelsPerTangent(eyeWidthPx, eye.fov.angleLeft, eye.fov.angleRight);
     uint32_t submitted = 0;
@@ -228,142 +356,87 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
 
     for (const QuadDesc& quad : quads) {
         if (quad.content == QuadContent::kSolid) {
-            auto stale = layers_.find(quad.id);  // content changed to solid: its swapchain is no longer used
-            if (stale != layers_.end()) {
-                DestroySwapchain(stale->second);
-                layers_.erase(stale);
+            // Content changed to solid: its swapchains are no longer used.
+            for (auto* map : {&layers_, &rightLayers_}) {
+                auto stale = map->find(quad.id);
+                if (stale != map->end()) {
+                    DestroySwapchain(stale->second);
+                    map->erase(stale);
+                }
             }
             if (quad.visible) projectionQuads.push_back(quad);
             continue;
+        }
+        const bool stereo = quad.stereo();
+        if (!stereo) {  // back to mono: the right eye's swapchain is no longer used
+            auto stale = rightLayers_.find(quad.id);
+            if (stale != rightLayers_.end()) {
+                XR_LOGI("layer %d: mono again, right-eye swapchain removed", quad.id);
+                DestroySwapchain(stale->second);
+                rightLayers_.erase(stale);
+            }
         }
         Layer& layer = layers_[quad.id];
         layer.id = quad.id;
         layer.stats.id = quad.id;
         layer.stats.visible = quad.visible;
-        if (!quad.visible) continue;  // keep the swapchain, submit nothing
+        if (!quad.visible) continue;  // keep the swapchains, submit nothing
 
-        const float aspect = quad.height > 0.0f ? quad.width / quad.height : 0.0f;
-        const BorderedLayer fit = FitBorderedLayer(quad.contentWidth, quad.contentHeight, aspect, config_.maxWidth,
-                                                   config_.maxHeight, edgeAa ? kEdgeBorderPx : 0);
-        const LayerSize& size = fit.total;
-        const bool sizeChanged =
-                size.width != layer.width || size.height != layer.height || fit.border != layer.border;
-        if (sizeChanged) layer.failed = false;
-        if (submitted >= maxQuadLayers || layer.failed) {
+        const uint32_t needed = stereo ? 2 : 1;
+        if (submitted + needed > maxQuadLayers) {
             projectionQuads.push_back(quad);
             continue;
         }
-        if (layer.swapchain == XR_NULL_HANDLE || sizeChanged) {
-            if (!CreateSwapchain(layer, size.width, size.height, fit.border)) {
-                layer.failed = true;
-                layer.width = size.width;
-                layer.height = size.height;
-                layer.border = fit.border;
-                XR_LOGW("layer %d: drawn into the projection layer instead", quad.id);
-                projectionQuads.push_back(quad);
-                continue;
-            }
-        }
-
         const ExternalTexture* texture = nullptr;
         if (quad.content == QuadContent::kExternalTexture) {
             auto it = textures.find(quad.textureId);
             if (it != textures.end()) texture = &it->second;
         }
-        const bool hasFrame = texture != nullptr && texture->hasFrame;
-        const uint64_t frame = texture != nullptr ? texture->frameCounter : 0;
-        const uint64_t colorGeneration = texture != nullptr ? texture->colorGeneration : 0;
-        const bool changed = !layer.hasImage || layer.content != quad.content || layer.textureId != quad.textureId ||
-                             layer.sourceHadFrame != hasFrame || layer.sourceFrame != frame ||
-                             layer.sourceColorGeneration != colorGeneration || !SameColor(layer.color, quad.color) ||
-                             layer.textureAlpha != quad.textureAlpha;
-        if (changed) {
-            XrResult r = Copy(layer, quad, texture);
-            if (XR_FAILED(r)) return r;
-            if (hasFrame && texture->color[kColorVideoIndex] > 0.5f) MaybeSampleYuv(*texture);  // video only, never panels
-            layer.content = quad.content;
-            layer.textureId = quad.textureId;
-            layer.sourceFrame = frame;
-            layer.sourceColorGeneration = colorGeneration;
-            layer.sourceHadFrame = hasFrame;
-            std::memcpy(layer.color, quad.color, sizeof(layer.color));
-            layer.textureAlpha = quad.textureAlpha;
+
+        // Mono: eyeSrcRect[0] is the whole frame, so the size is the content size (unchanged P2.0 behaviour).
+        XrResult error = XR_SUCCESS;
+        BorderedLayer fit;
+        const float* leftRect = quad.eyeSrcRect[0];
+        const LayerSize leftSize = EyeContentSize(quad.contentWidth, quad.contentHeight, leftRect[2], leftRect[3]);
+        Prepared prepared = PrepareLayer(layer, quad, texture, leftRect, leftSize.width, leftSize.height, edgeAa,
+                                         /*diagnostics=*/true, fit, error);
+        if (prepared == Prepared::kError) return error;
+        if (prepared == Prepared::kFallback) {
+            projectionQuads.push_back(quad);
+            continue;
+        }
+        Layer* right = nullptr;
+        BorderedLayer rightFit;
+        if (stereo) {
+            Layer& r = rightLayers_[quad.id];
+            r.id = quad.id;
+            r.stats.id = quad.id;
+            r.stats.visible = true;
+            const float* rightRect = quad.eyeSrcRect[1];
+            const LayerSize rightSize =
+                    EyeContentSize(quad.contentWidth, quad.contentHeight, rightRect[2], rightRect[3]);
+            prepared = PrepareLayer(r, quad, texture, rightRect, rightSize.width, rightSize.height, edgeAa,
+                                    /*diagnostics=*/false, rightFit, error);
+            if (prepared == Prepared::kError) return error;
+            if (prepared == Prepared::kFallback) {
+                projectionQuads.push_back(quad);  // the projection path samples each eye's region itself
+                continue;
+            }
+            right = &r;
         }
 
-        XrCompositionLayerQuad& q = quadStructs_[slot];
-        XrCompositionLayerSettingsFB& settings = settingsStructs_[slot];
-        ++slot;
-        // Content alpha below 1 (translucent panels): blend with what is below, straight alpha from the copy pass.
-        // With an edge border (P2.0a) every layer blends by texture alpha so the transparent border fades the edge;
-        // opaque content stays premultiplied (alpha 1 inside, 0 in the border), which also keeps the mip levels right
-        // (box-filtering premultiplied texels does not darken the edge as straight alpha would).
-        // P2.4: a panel with texture alpha (QuadDesc::textureAlpha) is premultiplied and always blends by it.
-        // Rule: LayerBlendMode (layer_math.h; JVM twin LayerMath.layerBlend).
-        switch (LayerBlendMode(quad.textureAlpha, quad.color[3], layer.border)) {
-            case kLayerBlendStraight:
-                q.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT |
-                               XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
-                break;
-            case kLayerBlendPremultiplied:
-                q.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
-                break;
-            default:
-                q.layerFlags = 0;
-                break;
-        }
-        q.space = config_.space;
-        // Mono: one layer for both eyes. Stereo (Phase 3): two layers, LEFT / RIGHT, each with its eye's imageRect.
-        q.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
-        q.subImage.swapchain = layer.swapchain;
-        q.subImage.imageRect.offset = {0, 0};
-        q.subImage.imageRect.extent = {layer.width, layer.height};
-        q.subImage.imageArrayIndex = 0;
-        q.pose = quad.pose;
-        // The scene quad spans the inner (content) rectangle; the layer also covers the border around it.
-        q.size = {quad.width * fit.scaleX, quad.height * fit.scaleY};
-        const uint32_t flags = SettingsFlags(quad.layerFilter);
-        if (flags != 0) {
-            settings.layerFlags = flags;
-            q.next = &settings;
-        }
-        // P2.3 curved screen surface: same swapchain, flags and settings as a cylinder layer. The section's front centre is
-        // the quad pose; the cylinder pose is on the axis (CylinderCenter), the arc and aspect include the border.
         bool cylinder = false;
-        if (quad.curveRadius > 0.0f) {
-            const CylinderLayerParams params =
-                    CylinderLayerFor(quad.width, quad.height, quad.curveRadius, fit.scaleX, fit.scaleY);
-            if (!config_.cylinderExt) {
-                if (!cylinderFallbackLogged_) {
-                    XR_LOGW("layer %d: curved screen requested but XR_KHR_composition_layer_cylinder is unavailable; "
-                            "submitting a flat quad",
-                            quad.id);
-                    cylinderFallbackLogged_ = true;
-                }
-            } else if (params.centralAngle > 0.0f && params.centralAngle < 6.2f && params.aspectRatio > 0.0f) {
-                XrCompositionLayerCylinderKHR& c = cylinderStructs_[slot - 1];
-                c.next = q.next;
-                c.layerFlags = q.layerFlags;
-                c.space = q.space;
-                c.eyeVisibility = q.eyeVisibility;
-                c.subImage = q.subImage;
-                c.pose.orientation = quad.pose.orientation;
-                float position[3] = {quad.pose.position.x, quad.pose.position.y, quad.pose.position.z};
-                float orientation[4] = {quad.pose.orientation.x, quad.pose.orientation.y, quad.pose.orientation.z,
-                                        quad.pose.orientation.w};
-                float center[3];
-                CylinderCenter(position, orientation, params.radius, center);
-                c.pose.position = {center[0], center[1], center[2]};
-                c.radius = params.radius;
-                c.centralAngle = params.centralAngle;
-                c.aspectRatio = params.aspectRatio;
-                cylinder = true;
-            }
-        }
-        out.push_back(cylinder ? reinterpret_cast<const XrCompositionLayerBaseHeader*>(&cylinderStructs_[slot - 1])
-                               : reinterpret_cast<const XrCompositionLayerBaseHeader*>(&q));
+        out.push_back(BuildLayer(slot++, layer, quad, fit, stereo ? XR_EYE_VISIBILITY_LEFT : XR_EYE_VISIBILITY_BOTH,
+                                 cylinder));
         ++submitted;
+        if (right != nullptr) {
+            bool rightCylinder = false;
+            out.push_back(BuildLayer(slot++, *right, quad, rightFit, XR_EYE_VISIBILITY_RIGHT, rightCylinder));
+            ++submitted;
+        }
         layer.stats.cylinder = cylinder;
 
+        // Stats: the mono / left-eye layer (the right eye of a stereo quad mirrors it and is not listed).
         const float distance = Distance(eye.pose.position, quad.pose.position);
         layer.stats.width = layer.width;
         layer.stats.height = layer.height;
@@ -373,7 +446,7 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
         // Content texels per eye pixel: the inner region spans the scene quad.
         layer.stats.footprintPx = FootprintPx(quad.width, distance, pixelsPerTangent);
         layer.stats.texelsPerPixel = TexelsPerPixel(fit.inner.width, layer.stats.footprintPx);
-        layer.stats.settingsFlags = flags;
+        layer.stats.settingsFlags = SettingsFlags(quad.layerFilter);
     }
 
     std::lock_guard<std::mutex> lock(statsMutex_);

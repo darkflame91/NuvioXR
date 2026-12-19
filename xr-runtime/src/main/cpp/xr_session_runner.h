@@ -225,7 +225,9 @@ private:
     // False only on a fatal failure (the loop ends); XR_ERROR_SESSION_LOST schedules a recreation instead.
     bool RenderFrame();
     bool FrameCallOk(XrResult result, const char* what);
-    bool RenderEye(EyeSwapchain& eye, const XrView& view, const std::vector<QuadDesc>& quads, bool transparentClear);
+    // eye: view index (0 = left, 1 = right); selects each quad's per-eye source region (P3.1 stereo).
+    bool RenderEye(EyeSwapchain& eye, int eyeIndex, const XrView& view, const std::vector<QuadDesc>& quads,
+                   bool transparentClear);
     bool RenderEyesMultiview(const std::vector<QuadDesc>& quads, uint32_t viewCount, bool transparentClear);
     // Renders both eyes with quads and fills projectionLayer_. False on a swapchain failure.
     bool RenderProjection(const std::vector<QuadDesc>& quads, uint32_t viewCount, bool transparent);

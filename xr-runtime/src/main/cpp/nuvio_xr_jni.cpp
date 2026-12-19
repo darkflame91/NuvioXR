@@ -385,7 +385,8 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeReleaseSession(J
 
 // --- P0.6: scene, external textures, refresh rate, passthrough, frame timing ---
 
-// params: px, py, pz, qx, qy, qz, qw, width, height, r, g, b, a (13 floats).
+// params: px, py, pz, qx, qy, qz, qw, width, height, r, g, b, a (13 floats), then optional curveRadius, textureAlpha
+// and (P3.1) the two eye source rects (XrQuad.nativeParams).
 // contentWidth/contentHeight/layerFilter: compositor-layer path (P2.0, see QuadDesc).
 JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetQuad(JNIEnv* env, jclass, jlong handle, jint id,
                                                                         jint content, jint textureId, jint zOrder,
@@ -417,6 +418,23 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetQuad(JNIEnv* 
         float textureAlpha = 0.0f;
         env->GetFloatArrayRegion(params, 14, 1, &textureAlpha);
         quad.textureAlpha = textureAlpha > 0.5f;
+    }
+    // P3.1: optional floats 15..22 = left / right eye source rects (u0, v0, uScale, vScale); invalid values keep mono.
+    if (env->GetArrayLength(params) >= 23) {
+        float rects[8];
+        env->GetFloatArrayRegion(params, 15, 8, rects);
+        bool valid = true;
+        for (int i = 0; i < 8; ++i) valid = valid && std::isfinite(rects[i]) && rects[i] >= 0.0f && rects[i] <= 1.0f;
+        for (int eye = 0; eye < 2; ++eye) {
+            const float* r = rects + eye * 4;
+            valid = valid && r[2] > 0.0f && r[3] > 0.0f && r[0] + r[2] <= 1.0001f && r[1] + r[3] <= 1.0001f;
+        }
+        if (valid) {
+            for (int i = 0; i < 4; ++i) {
+                quad.eyeSrcRect[0][i] = rects[i];
+                quad.eyeSrcRect[1][i] = rects[4 + i];
+            }
+        }
     }
     quad.content = static_cast<nuvioxr::QuadContent>(content);
     quad.textureId = textureId;
