@@ -5,6 +5,14 @@ plugins {
     // No version here: the Kotlin Gradle plugin is already on the build classpath through the root build
     // (alias(libs.plugins.kotlin.android) apply false), and a plugin on the classpath must be requested without one.
     id("org.jetbrains.kotlin.jvm")
+    // CLI harness `xr-bitstream` (P4.1: rewrite an elementary stream file on the Mac): ./gradlew :xr-bitstream:installDist,
+    // then xr-bitstream/build/install/xr-bitstream/bin/xr-bitstream. Core Gradle plugin, no new dependency.
+    application
+}
+
+application {
+    mainClass.set("com.nuvio.xr.bitstream.cli.XrBitstreamCliKt")
+    applicationName = "xr-bitstream"
 }
 
 java {
