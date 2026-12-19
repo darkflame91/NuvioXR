@@ -109,7 +109,7 @@ object NetworkModule {
             .addInterceptor { chain ->
                 val version = BuildConfig.VERSION_NAME.ifBlank { "dev" }
                 val request = chain.request().newBuilder()
-                    .header("User-Agent", "NuvioTV/$version")
+                    .header("User-Agent", com.nuvio.tv.xr.XrUserAgent.addon("NuvioTV/$version")) // NuvioXR H24
                     .header("Accept-Language", buildAcceptLanguageHeader())
                     .build()
                 chain.proceed(request)
