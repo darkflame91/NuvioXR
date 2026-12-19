@@ -48,6 +48,10 @@ class XrTheaterInput(
     @Volatile private var target: Target? = null
     @Volatile private var closed = false
 
+    /** P3.3a: the last head pose the runtime reported (render thread writes, recenter reads on the main thread). */
+    @Volatile var headPose: com.nuvio.xr.runtime.math.Pose? = null
+        private set
+
     /** Held while setting/removing the laser and cursor quads, so a late frame cannot resurrect them after close(). */
     private val quadLock = Any()
 
@@ -123,6 +127,7 @@ class XrTheaterInput(
 
     private fun onFrame(frame: XrImmersiveSession.XrFrame) {
         if (closed) return
+        frame.controllers.head?.let { headPose = it }
         val nowNs = System.nanoTime()
         val t = target
         val m = modelFor(t)

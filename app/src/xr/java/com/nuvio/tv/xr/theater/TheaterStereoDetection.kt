@@ -7,6 +7,7 @@ import com.nuvio.tv.xr.detect.DetectionInput
 import com.nuvio.tv.xr.detect.FormatDetector
 import com.nuvio.tv.xr.detect.Media3DetectionAdapter
 import com.nuvio.tv.xr.detect.StereoLayoutMapping
+import com.nuvio.tv.xr.view.XrTitleKey
 import com.nuvio.xr.runtime.XrLog
 import com.nuvio.xr.runtime.math.StereoLayout
 
@@ -20,20 +21,30 @@ import com.nuvio.xr.runtime.math.StereoLayout
  * re-detects only when the [DetectionInput] differs from the last run, so [TheaterVideo] calls it on every player
  * `uiState` emission (new instance, new stream) and on every video format change (track switch). Nothing runs before
  * the first video format is known. Each distinct result is logged once, tag `[detect]`.
+ *
+ * P3.3a: every [refresh] also reports the stream's [XrTitleKey] to [onTitle] (meta id, video id, filename / URL), so
+ * the view settings load that title's override; [detach] reports null.
  */
-class TheaterStereoDetection(private val onLayout: (StereoLayout) -> Unit) {
+class TheaterStereoDetection(
+    private val onTitle: (String?) -> Unit = {},
+    private val onLayout: (StereoLayout) -> Unit,
+) {
     private var viewModel: PlayerViewModel? = null
     private var lastInput: DetectionInput? = null
     private var lastResult: DetectedFormat? = null
+    private var lastTitleParts: List<String?>? = null
 
     fun attach(viewModel: PlayerViewModel) {
         this.viewModel = viewModel
         lastInput = null
+        lastTitleParts = null
     }
 
     fun detach() {
         viewModel = null
         lastInput = null
+        lastTitleParts = null
+        onTitle(null)
     }
 
     /** Main thread. [format]: the new video format when the caller has it (a listener), else the player's current one. */
@@ -42,6 +53,13 @@ class TheaterStereoDetection(private val onLayout: (StereoLayout) -> Unit) {
         val exo = vm.exoPlayer
         val state = vm.uiState.value
         val controller = vm.controller
+        runCatching {
+            val parts = listOf(controller.contentId, controller.currentVideoId, controller.currentFilename, controller.currentStreamUrl)
+            if (parts != lastTitleParts) {
+                lastTitleParts = parts
+                onTitle(XrTitleKey.of(parts[0], parts[1], parts[2], parts[3]))
+            }
+        }
         val input = runCatching {
             Media3DetectionAdapter.inputFrom(
                 format = if (exo != null) format ?: exo.videoFormat else null,

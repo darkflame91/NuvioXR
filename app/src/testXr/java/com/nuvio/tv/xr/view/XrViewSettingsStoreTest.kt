@@ -1,0 +1,90 @@
+package com.nuvio.tv.xr.view
+
+import androidx.datastore.preferences.core.mutablePreferencesOf
+import androidx.datastore.preferences.core.stringPreferencesKey
+import com.nuvio.tv.TestPreferencesStore
+import com.nuvio.xr.runtime.math.ScreenRigSettings
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.Test
+
+class XrViewSettingsStoreTest {
+
+    @Test
+    fun defaultsRoundTrip() {
+        val s = XrViewSettings(screenWidthM = 3.1f, distanceM = 4f, curvature = 0.4f, tiltDeg = -20f, heightM = 0.3f,
+            stereoMode = XrStereoMode.TB_FULL, swapEyes = true, subtitleDepthM = 0.1f, environment = XrEnvironmentMode.PASSTHROUGH)
+        val prefs = mutablePreferencesOf()
+        XrViewSettingsCodec.writeDefaults(prefs, s)
+        assertEquals(s, XrViewSettingsCodec.readDefaults(prefs))
+        assertEquals(XrViewSettingsCodec.VERSION, prefs[XrViewSettingsCodec.KEY_VERSION])
+        assertEquals(3.1f, prefs[androidx.datastore.preferences.core.floatPreferencesKey(ScreenRigSettings.KEY_WIDTH)],
+            "rig keys use the ScreenRigSettings names")
+    }
+
+    @Test
+    fun emptyOrBadValuesReadAsClampedDefaults() {
+        assertEquals(XrViewSettings.DEFAULT, XrViewSettingsCodec.readDefaults(mutablePreferencesOf()))
+        val prefs = mutablePreferencesOf()
+        prefs[XrViewSettingsCodec.KEY_DISTANCE] = 99f
+        prefs[XrViewSettingsCodec.KEY_STEREO_MODE] = "SBS_QUARTER"
+        prefs[XrViewSettingsCodec.KEY_ENVIRONMENT] = "SPACE"
+        val r = XrViewSettingsCodec.readDefaults(prefs)
+        assertEquals(ScreenRigSettings.MAX_DISTANCE_M, r.distanceM)
+        assertEquals(XrStereoMode.AUTO, r.stereoMode)
+        assertEquals(XrEnvironmentMode.BLACK, r.environment)
+    }
+
+    @Test
+    fun titleOverridesSetReadRemove() {
+        val prefs = mutablePreferencesOf()
+        XrViewSettingsCodec.writeTitleOverride(prefs, "a", XrTitleOverride(XrStereoMode.SBS_HALF, true), 10)
+        XrViewSettingsCodec.writeTitleOverride(prefs, "b", XrTitleOverride(swapEyes = false), 11)
+        assertEquals(XrTitleOverride(XrStereoMode.SBS_HALF, true), XrViewSettingsCodec.readTitleOverride(prefs, "a"))
+        assertEquals(XrTitleOverride(swapEyes = false), XrViewSettingsCodec.readTitleOverride(prefs, "b"))
+        assertEquals(XrTitleOverride.NONE, XrViewSettingsCodec.readTitleOverride(prefs, "c"))
+        XrViewSettingsCodec.writeTitleOverride(prefs, "a", XrTitleOverride.NONE, 12)
+        assertEquals(XrTitleOverride.NONE, XrViewSettingsCodec.readTitleOverride(prefs, "a"))
+        XrViewSettingsCodec.writeTitleOverride(prefs, "b", XrTitleOverride.NONE, 13)
+        assertNull(prefs[XrViewSettingsCodec.KEY_TITLE_OVERRIDES], "no entries: key removed")
+    }
+
+    @Test
+    fun titleOverridesKeepTheMostRecent() {
+        val prefs = mutablePreferencesOf()
+        val n = XrViewSettingsCodec.MAX_TITLE_OVERRIDES
+        for (i in 0..n) XrViewSettingsCodec.writeTitleOverride(prefs, "k$i", XrTitleOverride(XrStereoMode.MONO), i.toLong())
+        val all = XrViewSettingsCodec.readTitleOverrides(prefs)
+        assertEquals(n, all.size)
+        assertEquals(XrTitleOverride.NONE, XrViewSettingsCodec.readTitleOverride(prefs, "k0"), "oldest dropped")
+        assertEquals(XrTitleOverride(XrStereoMode.MONO), XrViewSettingsCodec.readTitleOverride(prefs, "k$n"))
+    }
+
+    @Test
+    fun brokenTitleJsonReadsAsEmpty() {
+        val prefs = mutablePreferencesOf(stringPreferencesKey("title.overrides") to "{not json")
+        assertEquals(emptyMap(), XrViewSettingsCodec.readTitleOverrides(prefs))
+        prefs[XrViewSettingsCodec.KEY_TITLE_OVERRIDES] = """{"a":{"s":"NOPE","w":"x"},"b":3,"c":{"s":"TB_HALF"}}"""
+        assertEquals(mapOf("c" to XrTitleOverride(XrStereoMode.TB_HALF)), XrViewSettingsCodec.readTitleOverrides(prefs).mapValues { it.value.override })
+        XrViewSettingsCodec.writeTitleOverride(prefs, "d", XrTitleOverride(swapEyes = true), 1)
+        assertEquals(setOf("c", "d"), XrViewSettingsCodec.readTitleOverrides(prefs).keys)
+    }
+
+    @Test
+    fun storeFollowsTheActiveProfile() = runTest {
+        val stores = mapOf(1 to TestPreferencesStore(), 2 to TestPreferencesStore())
+        val profile = MutableStateFlow(1)
+        val store = XrViewSettingsStore({ stores.getValue(it) }, profile, { 5L })
+        store.setDefaults(XrViewSettings(distanceM = 3f))
+        store.setTitleOverride("t", XrTitleOverride(XrStereoMode.SBS_FULL))
+        assertEquals(3f, store.defaults.first().distanceM)
+        assertEquals(XrTitleOverride(XrStereoMode.SBS_FULL), store.titleOverride("t").first())
+        profile.value = 2
+        assertEquals(XrViewSettings.DEFAULT, store.defaults.first(), "profile 2 has its own defaults")
+        assertEquals(XrTitleOverride.NONE, store.titleOverride("t").first())
+        assertEquals(3f, XrViewSettingsCodec.readDefaults(stores.getValue(1).value).distanceM)
+    }
+}

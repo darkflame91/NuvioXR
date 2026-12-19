@@ -13,6 +13,10 @@ import com.nuvio.tv.xr.player.XrPlayerControlsLink
 import com.nuvio.tv.xr.player.XrPlayerControlsSlot
 import com.nuvio.tv.xr.input.XrTheaterInputModel
 import com.nuvio.tv.xr.pointer.XrPointerInput
+import com.nuvio.tv.xr.view.TheaterViewSettings
+import com.nuvio.tv.xr.view.XrEffectiveView
+import com.nuvio.tv.xr.view.XrViewSettingsRepository
+import com.nuvio.tv.xr.view.XrViewSettingsStore
 import com.nuvio.xr.runtime.XrExternalTexture
 import com.nuvio.xr.runtime.XrImmersiveSession
 import com.nuvio.xr.runtime.XrLog
@@ -27,6 +31,9 @@ import com.nuvio.xr.runtime.math.UvRect
 import com.nuvio.xr.runtime.panel.PanelLayout
 import com.nuvio.xr.runtime.panel.PanelRedraw
 import com.nuvio.xr.runtime.panel.XrPanel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 /**
  * The immersive theater of [com.nuvio.tv.xr.XrPlayerActivity] (P2.4; ARCHITECTURE.md §4, ARCHITECTURE-render.md §3.9):
@@ -36,9 +43,11 @@ import com.nuvio.xr.runtime.panel.XrPanel
  *
  * - Screen: the session player's video ([TheaterVideo], P2.6b; registered with [PlayerSessionBroker] before the theater
  *   reports ready), letterboxed into the screen by the video's aspect; the dark grey "no frame" placeholder until the
- *   first frame (and for mpv when its attach fails). The rig uses the default settings until the HMD menu (P3.3)
- *   persists them. Frame-packed 3D (P3.1): [stereoLayout] (set by [TheaterStereoDetection], P3.2b; the debug [TheaterStereoOverride] wins) gives each eye its
- *   half of the frame and letterboxes by the per-eye aspect ([StereoMath]); MONO is the 2D screen as before.
+ *   first frame (and for mpv when its attach fails). Frame-packed 3D (P3.1): [stereoLayout] gives each eye its half of
+ *   the frame and letterboxes by the per-eye aspect ([StereoMath]); MONO is the 2D screen as before.
+ * - View settings (P3.3a, [viewSettings], ARCHITECTURE.md §9): the profile defaults + per-title override + detection
+ *   ([TheaterStereoDetection], P3.2b) + the debug [TheaterStereoOverride] resolve to the rig and [stereoLayout],
+ *   applied live ([applyView]); until the store answers, the default rig and AUTO (today's behaviour).
  * - Panel size: the screen's aspect at the 2D window's height in dp ([PanelLayout]), so the controls sit where they
  *   sit in 2D.
  * - Dirty redraw ([PanelRedraw]): the layer is copied only when Compose queues a frame (D37); it is submitted only
@@ -55,10 +64,11 @@ class XrTheater(
     private val activity: ComponentActivity,
     private val session: XrImmersiveSession,
     settings: ScreenRigSettings = ScreenRigSettings.DEFAULT,
+    repository: XrViewSettingsRepository = XrViewSettingsStore.from(activity),
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val redraw = PanelRedraw()
-    private val rig = ScreenRig(settings)
+    private var rig = ScreenRig(settings)
     private var started = false
     private var closed = false
     private var producerAttached = true
@@ -74,6 +84,15 @@ class XrTheater(
     private var panelLayerVisible = false
     private val input = XrTheaterInput(session, onBack = { onBack() })
 
+    /** P3.3a: effective view settings; the P3.3b menu reaches it through [TheaterViewSettings.current]. */
+    private val viewSettings = TheaterViewSettings(
+        repository,
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        headPose = { input.headPose },
+        debugLayout = { TheaterStereoOverride.layout },
+        apply = { applyView(it) },
+    )
+
     /** Screen content: video texture id (NO_TEXTURE until ready), content aspect and pixel size. */
     private var videoTextureId = NO_TEXTURE
     private var videoAspect = 0f
@@ -81,7 +100,7 @@ class XrTheater(
     private var videoHeightPx = 1080
 
     /** P3.2b: format detection of the playing stream; its result goes to [stereoLayout]. */
-    private val detection = TheaterStereoDetection { stereoLayout = it }
+    private val detection = TheaterStereoDetection(onTitle = { viewSettings.onTitle(it) }) { viewSettings.onDetected(it) }
 
     /** P2.6b: the video output; its texture is requested now so it is ready when the broker attaches (item 4). */
     private val video = TheaterVideo(
@@ -100,8 +119,9 @@ class XrTheater(
     )
 
     /**
-     * P3.1 entry point: frame-packed layout of the screen (MONO = 2D, the default). Detection ([TheaterStereoDetection], P3.2b) and the HMD menu
-     * (P3.3) set it; the debug [TheaterStereoOverride] wins while set. Applied at once (main thread).
+     * P3.1 entry point: frame-packed layout of the screen (MONO = 2D, the default). Set by [applyView] from the
+     * resolved view settings (P3.3a; detection, title override, profile default); the debug [TheaterStereoOverride]
+     * also wins here while set. Applied at once (main thread).
      */
     var stereoLayout: StereoLayout = StereoLayout.MONO
         set(value) {
@@ -143,6 +163,8 @@ class XrTheater(
         contentActive = session.state.isVisible
         XrPlayerControlsLink.exitHandler = exit
         TheaterStereoOverride.listener = stereoListener
+        TheaterViewSettings.current = viewSettings
+        viewSettings.start()
         input.start()
         updateScreenQuad()
         val layout = PanelLayout.forScreen(rig.settings.aspect, XrPlayerControlsLink.current?.windowHeightDp ?: 0)
@@ -155,7 +177,20 @@ class XrTheater(
         PlayerSessionBroker.onImmersiveReady()
     }
 
-    private val stereoListener: () -> Unit = { updateScreenQuad() }
+    private val stereoListener: () -> Unit = { viewSettings.refresh(); updateScreenQuad() }
+
+    /** P3.3a: applies resolved view settings live (rig: screen, panel layer and hit surface; stereo layout). */
+    private fun applyView(view: XrEffectiveView) {
+        if (closed) return
+        val rigChanged = view.rig.clamped() != rig.settings
+        if (rigChanged) rig = ScreenRig(view.rig)
+        stereoLayout = view.stereo
+        if (rigChanged) {
+            updateScreenQuad()
+            updatePanelLayer()
+            updateInputTarget()
+        }
+    }
 
     /**
      * The screen layer: the video letterboxed into the rig's screen (whole screen until the aspect is known). Stereo
@@ -324,6 +359,7 @@ class XrTheater(
         main.removeCallbacks(recheck)
         if (XrPlayerControlsLink.exitHandler === exit) XrPlayerControlsLink.exitHandler = null
         if (TheaterStereoOverride.listener === stereoListener) TheaterStereoOverride.listener = null
+        viewSettings.close()
         input.close()
         // P2.6b: the video goes back to the 2D view (if the broker has not done it) before its texture is released.
         video.close()
