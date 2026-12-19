@@ -3,6 +3,8 @@ package com.nuvio.xr.bitstream.cli
 import com.nuvio.xr.bitstream.BitstreamException
 import com.nuvio.xr.bitstream.NalFraming
 import com.nuvio.xr.bitstream.ParseResult
+import com.nuvio.xr.bitstream.h264.H264AccessUnits
+import com.nuvio.xr.bitstream.h264.MvcRewriter
 import com.nuvio.xr.bitstream.hevc.HevcAccessUnits
 import com.nuvio.xr.bitstream.hevc.HevcConfigRecord
 import com.nuvio.xr.bitstream.hevc.MvHevcRewriter
@@ -11,6 +13,7 @@ import java.io.File
 import kotlin.system.exitProcess
 
 private const val USAGE = """usage: xr-bitstream mvhevc [--fps <rate>] [--no-copies] [--info] <input.mov|.mp4|.hevc> [<output.hevc>]
+       xr-bitstream mvc [--fps <rate>] [--dep <dependent.h264>] [--input-out <mvc.264>] [--info] <input.264|.m2ts|.mts|.ssif> [<output.264>]
 
 Rewrites a two-view MV-HEVC stream (MP4 / MOV hvc1 + lhvC track, or an Annex B elementary stream) into a
 single-layer HEVC Annex B stream at twice the output picture rate: base view at POC 4k, a non-output copy of it
@@ -18,6 +21,13 @@ single-layer HEVC Annex B stream at twice the output picture rate: base view at 
 --fps        content frame rate, for the output level (default: from the MP4 track; Annex B: twice the input level's rate)
 --no-copies  no copy pictures: base 2k, second view 2k + 1 (inexact second view, see ARCHITECTURE-bitstream.md B4)
 --info       rewrite in memory and print the report only
+
+mvc: rewrites two-view H.264 MVC (Annex B byte stream with both views, or a base-view stream plus --dep with the
+non-base view stream, e.g. Blu-ray PIDs 0x1011 / 0x1012 extracted with ffmpeg) into one AVC Annex B stream at twice
+the picture rate: base view at POC 2k, second view at POC 2k + 1 (notes:ARCHITECTURE-bitstream-mvc).
+--dep        separate non-base view stream, paired with the base stream access unit by access unit
+--input-out  also write the input MVC access units (both views, one Annex B stream; e.g. for a reference decoder)
+Transport streams (.m2ts / .mts / .ssif / .ts): base view stream_type 0x1B and MVC dependent view 0x20 paired by DTS.
 
 Exit status: 0 rewritten, 2 unsupported stream (play the base view in 2D), 3 malformed stream, 1 usage or I/O error."""
 
@@ -28,6 +38,7 @@ fun main(args: Array<String>) {
 
 object XrBitstreamCli {
     fun run(args: List<String>): Int {
+        if (args.firstOrNull() == "mvc") return runMvc(args)
         if (args.firstOrNull() != "mvhevc") return usage()
         var fps: Double? = null
         var info = false
@@ -52,6 +63,97 @@ object XrBitstreamCli {
         } catch (e: java.io.IOException) {
             System.err.println("I/O error: ${e.message}")
             1
+        }
+    }
+
+    private fun runMvc(args: List<String>): Int {
+        var fps: Double? = null
+        var info = false
+        var dep: String? = null
+        var inputOut: String? = null
+        val files = ArrayList<String>()
+        var i = 1
+        while (i < args.size) {
+            when (val a = args[i]) {
+                "--fps" -> fps = args.getOrNull(++i)?.toDoubleOrNull() ?: return usage()
+                "--dep" -> dep = args.getOrNull(++i) ?: return usage()
+                "--input-out" -> inputOut = args.getOrNull(++i) ?: return usage()
+                "--info" -> info = true
+                else -> if (a.startsWith("--")) return usage() else files += a
+            }
+            i++
+        }
+        if (files.isEmpty() || files.size > 2 || (!info && files.size != 2)) return usage()
+        return try {
+            mvc(File(files[0]), dep?.let(::File), files.getOrNull(1)?.takeIf { !info }?.let(::File), fps, inputOut?.let(::File))
+        } catch (e: BitstreamException) {
+            System.err.println("MALFORMED: ${e.message}")
+            3
+        } catch (e: java.io.IOException) {
+            System.err.println("I/O error: ${e.message}")
+            1
+        }
+    }
+
+    private fun mvc(input: File, dep: File?, output: File?, fps: Double?, inputOut: File?): Int {
+        val accessUnits: List<List<ByteArray>> = if (input.extension.lowercase() in setOf("m2ts", "mts", "ssif", "ts")) {
+            // Transport stream: pair the base view PES (stream_type 0x1B) and the dependent view PES (0x20) by DTS.
+            val ts = MpegTs.read(input)
+            val dependent = ts.dependent
+            if (dependent.isNullOrEmpty()) {
+                H264AccessUnits.split(NalFraming.splitAnnexB(ts.base.fold(ByteArray(0)) { a, p -> a + p.payload }))
+            } else {
+                val byTime = dependent.associateBy { it.time }
+                val paired = ts.base.mapNotNull { b -> byTime[b.time]?.let { d -> b to d } }
+                println("transport stream: base PID 0x%x (%d PES), dependent PID 0x%x (%d PES), %d paired by DTS"
+                    .format(ts.basePid, ts.base.size, ts.dependentPid, dependent.size, paired.size))
+                paired.map { (b, d) ->
+                    NalFraming.splitAnnexB(b.payload) + NalFraming.splitAnnexB(d.payload).filter {
+                        val t = it[0].toInt() and 0x1F
+                        t != 24 && t != 9
+                    }
+                }
+            }
+        } else {
+            val base = NalFraming.splitAnnexB(input.readBytes())
+            if (dep == null) H264AccessUnits.split(base)
+            else H264AccessUnits.merge(H264AccessUnits.split(base), H264AccessUnits.splitDependent(NalFraming.splitAnnexB(dep.readBytes())))
+        }
+        inputOut?.outputStream()?.buffered()?.use { o -> for (au in accessUnits) o.write(NalFraming.joinAnnexB(au)) }
+        val rw = MvcRewriter(MvcRewriter.Options(frameRate = fps))
+        val sink = output?.let { BufferedOutputStream(it.outputStream(), 1 shl 20) }
+        var result: ParseResult<*> = ParseResult.Ok(Unit)
+        var written = 0
+        try {
+            for ((n, au) in accessUnits.withIndex()) {
+                result = rw.rewrite(au)
+                val r = result
+                if (r !is ParseResult.Ok) {
+                    System.err.println("stopped at access unit $n of ${accessUnits.size}")
+                    break
+                }
+                @Suppress("UNCHECKED_CAST")
+                for (outAu in r.value as List<List<ByteArray>>) {
+                    if (sink != null) sink.write(NalFraming.joinAnnexB(outAu))
+                    written++
+                }
+            }
+        } finally {
+            sink?.close()
+        }
+        println("input: $input${dep?.let { " + $it" } ?: ""} (Annex B, ${accessUnits.size} access units${fps?.let { ", %.3f fps".format(it) } ?: ""})")
+        rw.views?.let { println("views: base view id ${it.baseViewId}, second view id ${it.secondViewId}") }
+        rw.outputSets?.let { o ->
+            val v = o.sps.vui
+            println("level: ${o.inputLevelIdc} -> ${o.sps.levelIdc}; max_num_ref_frames ${o.sps.maxNumRefFrames}; frame_num bits ${o.sps.log2MaxFrameNumMinus4 + 4}; POC LSB bits ${o.sps.log2MaxPicOrderCntLsbMinus4 + 4}" +
+                (if (v?.bitstreamRestrictionFlag == true) "; dpb ${v.maxDecFrameBuffering} reorder ${v.maxNumReorderFrames}" else ""))
+        }
+        println("stats: ${rw.stats}")
+        println("output: ${output ?: "(none)"}, $written access units")
+        return when (val r = result) {
+            is ParseResult.Ok -> { println("OK"); 0 }
+            is ParseResult.Unsupported -> { println("UNSUPPORTED: ${r.reason}"); 2 }
+            is ParseResult.Malformed -> { println("MALFORMED: ${r.reason}"); 3 }
         }
     }
 
