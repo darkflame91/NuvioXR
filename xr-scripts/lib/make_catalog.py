@@ -8,6 +8,12 @@ OUT = os.path.join(os.path.dirname(HERE), "catalog.json")
 items = []
 
 
+def neutral(plain):
+    """Title for a nometa item: the title is passed to the app as a name hint (device.sh play), so it must carry no
+    stereo/VR token (HSBS, SBS, 360, VR180, fisheye, ...), only the neutral clip number. The human description is in notes."""
+    return "Clip %s (no metadata)" % plain[4:6]
+
+
 def add(id, title, path, group, layout="MONO", projection="FLAT", stereo="MONO", audio="STEREO", hdr="SDR",
         source="default", notes="", truth=None, origin="generated", **extra):
     it = {"id": id, "title": title, "path": path, "group": group,
@@ -32,11 +38,13 @@ add("real_bbb_1080p", "Big Buck Bunny 1080p (60 s cut)", "real/bbb_1080p_60s.mp4
 # ---- 3D frame packed ----
 PK = {"fsbs": ("FSBS", "SBS_FULL", "LR", "3840x1080"), "hsbs": ("HSBS", "SBS_HALF", "LR", "1920x1080"),
       "ftb": ("FTB", "TB_FULL", "TB", "1920x2160"), "htb": ("HTB", "TB_HALF", "TB", "1920x1080")}
+# Neutral names for the bare (nometa) files: a format token in the name would make detection find the layout (P3.2b).
+PLAIN3D = {"fsbs": "clip01_3840x1080", "hsbs": "clip02_1920x1080", "ftb": "clip03_1920x2160", "htb": "clip04_1920x1080"}
 for k, (nm, lay, st, res) in PK.items():
     base = "3d/%s_%s" % (k, res)
     note = "Left eye = blue tint 'LEFT EYE', right eye = orange 'RIGHT EYE'; disparity NEAR +24px, SCREEN 0, FAR -20px, ball +16px. Left eye first (%s)." % ("left" if st == "LR" else "top")
-    add("3d_%s_nometa" % k, "%s (no metadata)" % nm, base + "_nometa.mkv", "3d", layout="MONO", stereo="MONO", source="default",
-        truth={"layout": lay, "stereo": st}, notes="Bare file, name carries no token: detection gives 2D unless a heuristic fires (32:9 aspect for FSBS only). Manual override must work. " + note)
+    add("3d_%s_nometa" % k, neutral(PLAIN3D[k]), "3d/" + PLAIN3D[k] + "_nometa.mkv", "3d", layout="MONO", stereo="MONO", source="default",
+        truth={"layout": lay, "stereo": st}, notes="Bare file with a neutral name (no token): detection gives 2D, as 32:9 / 1:2 aspects alone never decide. Manual override must work. " + note)
     add("3d_%s_meta_mkv" % k, "%s (MKV StereoMode)" % nm, base + "_meta.mkv", "3d", layout=lay, stereo=st, source="metadata",
         notes="Matroska StereoMode=%d written by mkvmerge. " % (1 if st == "LR" else 3) + note)
 for k in ("fsbs", "hsbs", "ftb", "htb"):
@@ -81,9 +89,11 @@ V = [  # id, title, base, proj, packing layout, stereo, meta kinds, note
     ("fisheye190", "Fisheye 190 SBS", "vr/fisheye190_sbs_3840x1920", "FISHEYE_190", "SBS_FULL", "LR", []),
     ("fisheye200", "Fisheye 200 SBS", "vr/fisheye200_sbs_3840x1920", "FISHEYE_200", "SBS_FULL", "LR", []),
 ]
+PLAINVR = {"erp360_mono": "clip11_3840x1920", "erp360_tb": "clip12_2880x2880", "erp180_sbs": "clip13_3840x1920", "heq180_mono": "clip14_1920x1920",
+           "cubemap3x2": "clip15_3072x2048", "eac": "clip16_3072x2048", "fisheye180": "clip17_3840x1920", "fisheye190": "clip18_3840x1920", "fisheye200": "clip19_3840x1920"}
 note_vr = "Labelled cubemap (FRONT/BACK/LEFT/RIGHT/UP/DOWN, 15-degree yaw/pitch grid, yaw + is LEFT) via v360; HUD clocks every 90 degrees; orbiting ball. Stereo: blue left/orange right tint, ball +/-8 px."
 for id, title, base, proj, lay, st, metas in V:
-    add("vr_%s_nometa" % id, "%s (no metadata)" % title, base + "_nometa.mkv", "vr", layout="MONO", projection="FLAT", stereo="MONO", source="default",
+    add("vr_%s_nometa" % id, neutral(PLAINVR[id]), "vr/" + PLAINVR[id] + "_nometa.mkv", "vr", layout="MONO", projection="FLAT", stereo="MONO", source="default",
         truth={"layout": lay, "projection": proj, "stereo": st}, notes="Bare MKV: detection falls back to 2D (or an aspect heuristic); manual override must work. " + note_vr)
     if "mkv" in metas:
         add("vr_%s_meta_mkv" % id, "%s (MKV Projection/StereoMode)" % title, base + "_meta.mkv", "vr", layout=lay, projection=proj, stereo=st, source="metadata",
@@ -92,7 +102,7 @@ for id, title, base, proj, lay, st, metas in V:
         add("vr_%s_meta_mp4" % id, "%s (MP4 sv3d/st3d)" % title, base + "_meta.mp4", "vr", layout=lay, projection=proj, stereo=st, source="metadata",
             notes="ISO sv3d (equi%s) %s injected with google/spatial-media. %s" % (" + VR180 bounds" if proj in ("ERP_180", "HEQ_180") else "", "+ st3d" if st != "MONO" else "", note_vr))
 for id, title, base, proj, lay, st in (("erp360_mono", "ERP 360 mono", "vr/erp360_mono_3840x1920", "ERP_360", "MONO", "MONO"), ("erp180_sbs", "ERP 180 (VR180) stereo SBS", "vr/erp180_sbs_3840x1920", "ERP_180", "SBS_FULL", "LR")):
-    add("vr_%s_nometa_mp4" % id, "%s (MP4, no sv3d/st3d)" % title, base + "_nometa.mp4", "vr", layout="MONO", projection="FLAT", stereo="MONO", source="default",
+    add("vr_%s_nometa_mp4" % id, neutral(PLAINVR[id]).replace(" (no", " MP4 (no"), "vr/" + PLAINVR[id] + "_nometa.mp4", "vr", layout="MONO", projection="FLAT", stereo="MONO", source="default",
         truth={"layout": lay, "projection": proj, "stereo": st}, notes="Same video as the meta MP4 but without sv3d/st3d: detection falls back to 2D; manual override must work. " + note_vr)
 for fn, base, proj, lay, st in (("Movie.2024.360.mkv", "erp360_mono", "ERP_360", "MONO", "MONO"), ("Movie.2024.360.3D.TB.mkv", "erp360_tb", "ERP_360", "TB_FULL", "TB"),
                                 ("Movie.2024.VR180.3D.SBS.mkv", "erp180_sbs", "ERP_180", "SBS_FULL", "LR"), ("Movie.2024.VR180.HEQ.mkv", "heq180_mono", "HEQ_180", "MONO", "MONO"),
@@ -101,16 +111,16 @@ for fn, base, proj, lay, st in (("Movie.2024.360.mkv", "erp360_mono", "ERP_360",
                                 ("Movie.2024.MKX200.3D.SBS.mkv", "fisheye200", "FISHEYE_200", "SBS_FULL", "LR")):
     add("vr_token_" + fn[len("Movie.2024."):-4].lower().replace(".", "_"), "Filename token: " + fn, "vr/" + fn, "vr", layout=lay, projection=proj, stereo=st, source="filename",
         notes="Hardlink of vr_%s_nometa; only the file name carries the format." % base)
-add("vr_cubemap_atlas", "Labelled cubemap atlas (PNG, reference)", "vr/cubemap_labelled_atlas.png", "vr-ref", notes="Source atlas: face order r,l,u,d,f,b (v360 c3x2). Not playable video.", audio="NONE")
+add("vr_cubemap_atlas", "Labelled faces atlas (PNG, reference)", "vr/labelled_faces_atlas.png", "vr-ref", notes="Source atlas: face order r,l,u,d,f,b (v360 c3x2). Not playable video.", audio="NONE")
 
 # ---- Spatial audio ----
 AM = "First-order ambisonic AmbiX (ACN W,Y,Z,X; SN3D) 1 kHz beeps every 0.5 s; source jumps FRONT 0-6 s, LEFT 6-12, BACK 12-18, RIGHT 18-24, UP 24-30; on-screen text + red marker show the true direction. With head tracking the sound must stay world-fixed."
 add("ambi_aac_meta", "360 ERP + FOA AmbiX AAC (sv3d + SA3D)", "audio/ambi_foa_erp360_aac.mp4", "spatial-audio", projection="ERP_360", audio="FOA_AMBIX", source="metadata", notes=AM + " AAC 4.0 4ch.")
-add("ambi_aac_nometa", "360 ERP + 4ch AAC (no metadata)", "audio/ambi_foa_erp360_aac_nometa.mp4", "spatial-audio", projection="FLAT", audio="MULTICH_4", source="default", truth={"projection": "ERP_360", "audio": "FOA_AMBIX"}, notes="Same without sv3d/SA3D: must play as 2D with 4-channel downmix; manual override must work. " + AM)
+add("ambi_aac_nometa", "Audio clip A1 (no metadata)", "audio/ambi_foa_erp360_aac_nometa.mp4", "spatial-audio", projection="FLAT", audio="MULTICH_4", source="default", truth={"projection": "ERP_360", "audio": "FOA_AMBIX"}, notes="Same without sv3d/SA3D: must play as 2D with 4-channel downmix; manual override must work. " + AM)
 add("ambi_opus_meta", "360 ERP + FOA Opus 4ch (sv3d + SA3D if tagging worked)", "audio/ambi_foa_erp360_opus.mp4", "spatial-audio", projection="ERP_360", audio="FOA_AMBIX", source="metadata", notes=AM + " Opus mapping family 255 in MP4; SA3D tagging may be absent, see README.")
-add("ambi_opus_nometa", "360 ERP + Opus 4ch (no metadata)", "audio/ambi_foa_erp360_opus_nometa.mp4", "spatial-audio", projection="FLAT", audio="MULTICH_4", source="default", truth={"projection": "ERP_360", "audio": "FOA_AMBIX"}, notes=AM)
+add("ambi_opus_nometa", "Audio clip A2 (no metadata)", "audio/ambi_foa_erp360_opus_nometa.mp4", "spatial-audio", projection="FLAT", audio="MULTICH_4", source="default", truth={"projection": "ERP_360", "audio": "FOA_AMBIX"}, notes=AM)
 add("ambi_hl_meta", "360 ERP + FOA + head-locked stereo (SA3D, 6ch Opus)", "audio/ambi_foa_headlocked_erp360_opus.mp4", "spatial-audio", projection="ERP_360", audio="FOA_AMBIX_HEADLOCKED", source="metadata", notes=AM + " Channels 5-6 = head-locked stereo (440 Hz left / 660 Hz right, quiet): must NOT rotate with the head.")
-add("ambi_hl_nometa", "360 ERP + 6ch Opus (no metadata)", "audio/ambi_foa_headlocked_erp360_opus_nometa.mp4", "spatial-audio", projection="FLAT", audio="MULTICH_6", source="default", truth={"projection": "ERP_360", "audio": "FOA_AMBIX_HEADLOCKED"}, notes=AM)
+add("ambi_hl_nometa", "Audio clip A3 (no metadata)", "audio/ambi_foa_headlocked_erp360_opus_nometa.mp4", "spatial-audio", projection="FLAT", audio="MULTICH_6", source="default", truth={"projection": "ERP_360", "audio": "FOA_AMBIX_HEADLOCKED"}, notes=AM)
 
 # ---- Subtitles ----
 add("sub_ext_srt", "External SRT (sidecar) on 2D 1080p", "subs/sub_ext_srt.mp4", "subtitles", notes="Sidecars sub_ext_srt.en.srt / .de.srt (cue 3 uses {\\an8} top; italics/bold/colour; unicode; long line). Hardlink of the 2D reference.", sidecars=["subs/sub_ext_srt.en.srt", "subs/sub_ext_srt.de.srt"])

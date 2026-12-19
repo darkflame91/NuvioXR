@@ -164,8 +164,8 @@
   },
   {
    "id": "3d_fsbs_nometa",
-   "title": "FSBS (no metadata)",
-   "path": "3d/fsbs_3840x1080_nometa.mkv",
+   "title": "Clip 01 (no metadata)",
+   "path": "3d/clip01_3840x1080_nometa.mkv",
    "group": "3d",
    "expect": {
     "layout": "MONO",
@@ -176,7 +176,7 @@
     "source": "default"
    },
    "origin": "generated",
-   "notes": "Bare file, name carries no token: detection gives 2D unless a heuristic fires (32:9 aspect for FSBS only). Manual override must work. Left eye = blue tint 'LEFT EYE', right eye = orange 'RIGHT EYE'; disparity NEAR +24px, SCREEN 0, FAR -20px, ball +16px. Left eye first (left).",
+   "notes": "Bare file with a neutral name (no token): detection gives 2D, as 32:9 / 1:2 aspects alone never decide. Manual override must work. Left eye = blue tint 'LEFT EYE', right eye = orange 'RIGHT EYE'; disparity NEAR +24px, SCREEN 0, FAR -20px, ball +16px. Left eye first (left).",
    "truth": {
     "layout": "SBS_FULL",
     "stereo": "LR"
@@ -200,8 +200,8 @@
   },
   {
    "id": "3d_hsbs_nometa",
-   "title": "HSBS (no metadata)",
-   "path": "3d/hsbs_1920x1080_nometa.mkv",
+   "title": "Clip 02 (no metadata)",
+   "path": "3d/clip02_1920x1080_nometa.mkv",
    "group": "3d",
    "expect": {
     "layout": "MONO",
@@ -212,7 +212,7 @@
     "source": "default"
    },
    "origin": "generated",
-   "notes": "Bare file, name carries no token: detection gives 2D unless a heuristic fires (32:9 aspect for FSBS only). Manual override must work. Left eye = blue tint 'LEFT EYE', right eye = orange 'RIGHT EYE'; disparity NEAR +24px, SCREEN 0, FAR -20px, ball +16px. Left eye first (left).",
+   "notes": "Bare file with a neutral name (no token): detection gives 2D, as 32:9 / 1:2 aspects alone never decide. Manual override must work. Left eye = blue tint 'LEFT EYE', right eye = orange 'RIGHT EYE'; disparity NEAR +24px, SCREEN 0, FAR -20px, ball +16px. Left eye first (left).",
    "truth": {
     "layout": "SBS_HALF",
     "stereo": "LR"
@@ -236,8 +236,8 @@
   },
   {
    "id": "3d_ftb_nometa",
-   "title": "FTB (no metadata)",
-   "path": "3d/ftb_1920x2160_nometa.mkv",
+   "title": "Clip 03 (no metadata)",
+   "path": "3d/clip03_1920x2160_nometa.mkv",
    "group": "3d",
    "expect": {
     "layout": "MONO",
@@ -248,7 +248,7 @@
     "source": "default"
    },
    "origin": "generated",
-   "notes": "Bare file, name carries no token: detection gives 2D unless a heuristic fires (32:9 aspect for FSBS only). Manual override must work. Left eye = blue tint 'LEFT EYE', right eye = orange 'RIGHT EYE'; disparity NEAR +24px, SCREEN 0, FAR -20px, ball +16px. Left eye first (top).",
+   "notes": "Bare file with a neutral name (no token): detection gives 2D, as 32:9 / 1:2 aspects alone never decide. Manual override must work. Left eye = blue tint 'LEFT EYE', right eye = orange 'RIGHT EYE'; disparity NEAR +24px, SCREEN 0, FAR -20px, ball +16px. Left eye first (top).",
    "truth": {
     "layout": "TB_FULL",
     "stereo": "TB"
@@ -272,8 +272,8 @@
   },
   {
    "id": "3d_htb_nometa",
-   "title": "HTB (no metadata)",
-   "path": "3d/htb_1920x1080_nometa.mkv",
+   "title": "Clip 04 (no metadata)",
+   "path": "3d/clip04_1920x1080_nometa.mkv",
    "group": "3d",
    "expect": {
     "layout": "MONO",
@@ -284,7 +284,7 @@
     "source": "default"
    },
    "origin": "generated",
-   "notes": "Bare file, name carries no token: detection gives 2D unless a heuristic fires (32:9 aspect for FSBS only). Manual override must work. Left eye = blue tint 'LEFT EYE', right eye = orange 'RIGHT EYE'; disparity NEAR +24px, SCREEN 0, FAR -20px, ball +16px. Left eye first (top).",
+   "notes": "Bare file with a neutral name (no token): detection gives 2D, as 32:9 / 1:2 aspects alone never decide. Manual override must work. Left eye = blue tint 'LEFT EYE', right eye = orange 'RIGHT EYE'; disparity NEAR +24px, SCREEN 0, FAR -20px, ball +16px. Left eye first (top).",
    "truth": {
     "layout": "TB_HALF",
     "stereo": "TB"
@@ -744,8 +744,8 @@
   },
   {
    "id": "vr_erp360_mono_nometa",
-   "title": "ERP 360 mono (no metadata)",
-   "path": "vr/erp360_mono_3840x1920_nometa.mkv",
+   "title": "Clip 11 (no metadata)",
+   "path": "vr/clip11_3840x1920_nometa.mkv",
    "group": "vr",
    "expect": {
     "layout": "MONO",
@@ -797,8 +797,8 @@
   },
   {
    "id": "vr_erp360_tb_nometa",
-   "title": "ERP 360 stereo TB (no metadata)",
-   "path": "vr/erp360_tb_2880x2880_nometa.mkv",
+   "title": "Clip 12 (no metadata)",
+   "path": "vr/clip12_2880x2880_nometa.mkv",
    "group": "vr",
    "expect": {
     "layout": "MONO",
@@ -850,8 +850,8 @@
   },
   {
    "id": "vr_erp180_sbs_nometa",
-   "title": "ERP 180 (VR180) stereo SBS (no metadata)",
-   "path": "vr/erp180_sbs_3840x1920_nometa.mkv",
+   "title": "Clip 13 (no metadata)",
+   "path": "vr/clip13_3840x1920_nometa.mkv",
    "group": "vr",
    "expect": {
     "layout": "MONO",
@@ -903,8 +903,8 @@
   },
   {
    "id": "vr_heq180_mono_nometa",
-   "title": "HEQ 180 mono (half-equirect) (no metadata)",
-   "path": "vr/heq180_mono_1920x1920_nometa.mkv",
+   "title": "Clip 14 (no metadata)",
+   "path": "vr/clip14_1920x1920_nometa.mkv",
    "group": "vr",
    "expect": {
     "layout": "MONO",
@@ -956,8 +956,8 @@
   },
   {
    "id": "vr_cubemap3x2_nometa",
-   "title": "Cubemap 3x2 mono (no metadata)",
-   "path": "vr/cubemap3x2_mono_3072x2048_nometa.mkv",
+   "title": "Clip 15 (no metadata)",
+   "path": "vr/clip15_3072x2048_nometa.mkv",
    "group": "vr",
    "expect": {
     "layout": "MONO",
@@ -993,8 +993,8 @@
   },
   {
    "id": "vr_eac_nometa",
-   "title": "EAC mono (YouTube 3x2) (no metadata)",
-   "path": "vr/eac_mono_3072x2048_nometa.mkv",
+   "title": "Clip 16 (no metadata)",
+   "path": "vr/clip16_3072x2048_nometa.mkv",
    "group": "vr",
    "expect": {
     "layout": "MONO",
@@ -1014,8 +1014,8 @@
   },
   {
    "id": "vr_fisheye180_nometa",
-   "title": "Fisheye 180 SBS (no metadata)",
-   "path": "vr/fisheye180_sbs_3840x1920_nometa.mkv",
+   "title": "Clip 17 (no metadata)",
+   "path": "vr/clip17_3840x1920_nometa.mkv",
    "group": "vr",
    "expect": {
     "layout": "MONO",
@@ -1035,8 +1035,8 @@
   },
   {
    "id": "vr_fisheye190_nometa",
-   "title": "Fisheye 190 SBS (no metadata)",
-   "path": "vr/fisheye190_sbs_3840x1920_nometa.mkv",
+   "title": "Clip 18 (no metadata)",
+   "path": "vr/clip18_3840x1920_nometa.mkv",
    "group": "vr",
    "expect": {
     "layout": "MONO",
@@ -1056,8 +1056,8 @@
   },
   {
    "id": "vr_fisheye200_nometa",
-   "title": "Fisheye 200 SBS (no metadata)",
-   "path": "vr/fisheye200_sbs_3840x1920_nometa.mkv",
+   "title": "Clip 19 (no metadata)",
+   "path": "vr/clip19_3840x1920_nometa.mkv",
    "group": "vr",
    "expect": {
     "layout": "MONO",
@@ -1077,8 +1077,8 @@
   },
   {
    "id": "vr_erp360_mono_nometa_mp4",
-   "title": "ERP 360 mono (MP4, no sv3d/st3d)",
-   "path": "vr/erp360_mono_3840x1920_nometa.mp4",
+   "title": "Clip 11 MP4 (no metadata)",
+   "path": "vr/clip11_3840x1920_nometa.mp4",
    "group": "vr",
    "expect": {
     "layout": "MONO",
@@ -1098,8 +1098,8 @@
   },
   {
    "id": "vr_erp180_sbs_nometa_mp4",
-   "title": "ERP 180 (VR180) stereo SBS (MP4, no sv3d/st3d)",
-   "path": "vr/erp180_sbs_3840x1920_nometa.mp4",
+   "title": "Clip 13 MP4 (no metadata)",
+   "path": "vr/clip13_3840x1920_nometa.mp4",
    "group": "vr",
    "expect": {
     "layout": "MONO",
@@ -1263,8 +1263,8 @@
   },
   {
    "id": "vr_cubemap_atlas",
-   "title": "Labelled cubemap atlas (PNG, reference)",
-   "path": "vr/cubemap_labelled_atlas.png",
+   "title": "Labelled faces atlas (PNG, reference)",
+   "path": "vr/labelled_faces_atlas.png",
    "group": "vr-ref",
    "expect": {
     "layout": "MONO",
@@ -1295,7 +1295,7 @@
   },
   {
    "id": "ambi_aac_nometa",
-   "title": "360 ERP + 4ch AAC (no metadata)",
+   "title": "Audio clip A1 (no metadata)",
    "path": "audio/ambi_foa_erp360_aac_nometa.mp4",
    "group": "spatial-audio",
    "expect": {
@@ -1331,7 +1331,7 @@
   },
   {
    "id": "ambi_opus_nometa",
-   "title": "360 ERP + Opus 4ch (no metadata)",
+   "title": "Audio clip A2 (no metadata)",
    "path": "audio/ambi_foa_erp360_opus_nometa.mp4",
    "group": "spatial-audio",
    "expect": {
@@ -1367,7 +1367,7 @@
   },
   {
    "id": "ambi_hl_nometa",
-   "title": "360 ERP + 6ch Opus (no metadata)",
+   "title": "Audio clip A3 (no metadata)",
    "path": "audio/ambi_foa_headlocked_erp360_opus_nometa.mp4",
    "group": "spatial-audio",
    "expect": {

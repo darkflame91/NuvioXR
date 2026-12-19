@@ -202,19 +202,31 @@ class FormatDetectorTest {
     }
 }
 
-/** The real catalog filenames of the "nometa" items carry tokens; the catalog expects "default" for them (see report). */
+/**
+ * P3.2b: the bare catalog files have neutral names (`clip02_1920x1080_nometa.mkv`), so a nometa item without metadata and
+ * without a token detects as 2D. The old token-carrying names are kept here to show why they were renamed.
+ */
 class CatalogFilenameTest {
     private fun detect(file: String, w: Int, h: Int) =
         FormatDetector.detect(DetectionInput.of(StreamMetadata(width = w, height = h), filename = file))
 
     @Test
-    fun nometaNamesAreDetectedByFilename() {
+    fun neutralNometaNamesStayTwoD() {
+        for ((file, w, h) in listOf(Triple("clip01_3840x1080_nometa.mkv", 3840, 1080), Triple("clip02_1920x1080_nometa.mkv", 1920, 1080),
+            Triple("clip03_1920x2160_nometa.mkv", 1920, 2160), Triple("clip04_1920x1080_nometa.mkv", 1920, 1080),
+            Triple("clip17_3840x1920_nometa.mkv", 3840, 1920), Triple("clip16_3072x2048_nometa.mkv", 3072, 2048))) {
+            val r = detect(file, w, h)
+            assertEquals(StereoLayout.MONO to Projection.FLAT, r.layout to r.projection, file)
+            assertEquals(DetectionSource.DEFAULT, r.source, file)
+        }
+    }
+
+    @Test
+    fun oldTokenNamesWereDetectedByFilename() {
         assertEquals(StereoLayout.SBS_HALF, detect("hsbs_1920x1080_nometa.mkv", 1920, 1080).layout)
         assertEquals(StereoLayout.TB_FULL, detect("ftb_1920x2160_nometa.mkv", 1920, 2160).layout)
         val fish = detect("fisheye190_sbs_3840x1920_nometa.mkv", 3840, 1920)
         assertEquals(StereoLayout.SBS_FULL to Projection.FISHEYE_190, fish.layout to fish.projection)
         assertEquals(Projection.EAC, detect("eac_mono_3072x2048_nometa.mkv", 3072, 2048).projection)
-        // Without a VR token the ERP name stays 2D ("erp360" is one word).
-        assertEquals(Projection.FLAT, detect("erp360_mono_3840x1920_nometa.mkv", 3840, 1920).projection)
     }
 }

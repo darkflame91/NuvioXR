@@ -41,7 +41,7 @@ Layout of `media/`: `2d/ 3d/ vr/ audio/ subs/ real/ ext/` (`ext/` = downloads). 
 * MKV: `mkvmerge --stereo-mode` (1 = SBS left first, 3 = TB left first) and `--projection-type` (1 equirect, 2 cubemap) with ProjectionPrivate (VR180 bounds 25 % left/right). ffprobe shows Stereo3D / Spherical side data.
 * MP4: `st3d` (frame-packed and VR stereo) and `sv3d` (equirect, VR180 bounds) via google/spatial-media (`-2`); `SA3D` for ambisonics (`-a`).
 * No standard container signalling exists for EAC, fisheye or half/full SBS: those rely on filename tokens or manual override (nometa + token files).
-* The `Movie.2024....` token files are hardlinks to the nometa files (zero extra disk).
+* The `Movie.2024....` token files are hardlinks to the nometa files (zero extra disk). The nometa files themselves have neutral names (`clip01_3840x1080_nometa.mkv`, ...), so they test "no metadata, no token: 2D"; the `*_meta.*` files keep format names (metadata decides first).
 
 ## Notes
 

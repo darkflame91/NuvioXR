@@ -121,8 +121,8 @@ stage_3d() {
     mv "$t" "$src"
   fi
   # name | filter graph producing the packed frame | mkv stereo-mode | mp4 st3d
-  pack3d() { # name label graph stereomode st3d
-    local name="$1" label="$2" graph="$3" sm="$4" st3d="$5" o="$d/${1}_nometa.mkv" m="$d/${1}_meta.mkv"
+  pack3d() { # name label graph stereomode st3d plain  (plain = neutral file name of the bare file: no format token in it)
+    local name="$1" label="$2" graph="$3" sm="$4" st3d="$5" o="$d/${6}_nometa.mkv" m="$d/${1}_meta.mkv"
     if need "$o"; then
       log "3d: $o"; t="$(tmp "$o")"
       "${FF[@]}" -i "$src" -filter_complex "$graph" -map "[v]" -map 0:a "${H264[@]}" "${BT709[@]}" -c:a copy "$t"; mv "$t" "$o"
@@ -138,19 +138,19 @@ stage_3d() {
     fi
   }
   local L='[0:v]split[a][b];[a]crop=1920:1080:0:0[l0];[b]crop=1920:1080:1920:0[r0]'
-  pack3d fsbs_3840x1080 FSBS "$L;[l0][r0]hstack[v]" 1 left-right
-  pack3d hsbs_1920x1080 HSBS "$L;[l0]scale=960:1080[l];[r0]scale=960:1080[r];[l][r]hstack[v]" 1 left-right
-  pack3d ftb_1920x2160 FTB "$L;[l0][r0]vstack[v]" 3 top-bottom
-  pack3d htb_1920x1080 HTB "$L;[l0]scale=1920:540[l];[r0]scale=1920:540[r];[l][r]vstack[v]" 3 top-bottom
+  pack3d fsbs_3840x1080 FSBS "$L;[l0][r0]hstack[v]" 1 left-right clip01_3840x1080
+  pack3d hsbs_1920x1080 HSBS "$L;[l0]scale=960:1080[l];[r0]scale=960:1080[r];[l][r]hstack[v]" 1 left-right clip02_1920x1080
+  pack3d ftb_1920x2160 FTB "$L;[l0][r0]vstack[v]" 3 top-bottom clip03_1920x2160
+  pack3d htb_1920x1080 HTB "$L;[l0]scale=1920:540[l];[r0]scale=1920:540[r];[l][r]vstack[v]" 3 top-bottom clip04_1920x1080
   # filename-token variants (bare files, identical content to the nometa ones)
-  lnk "$d/hsbs_1920x1080_nometa.mkv" "$d/Movie.2024.3D.HSBS.1080p.mkv"
-  lnk "$d/hsbs_1920x1080_nometa.mkv" "$d/Movie.2024.3D.Half-SBS.1080p.mkv"
-  lnk "$d/fsbs_3840x1080_nometa.mkv" "$d/Movie.2024.3D.FSBS.1080p.mkv"
-  lnk "$d/fsbs_3840x1080_nometa.mkv" "$d/Movie.2024.3D.SBS.1080p.mkv"
-  lnk "$d/htb_1920x1080_nometa.mkv" "$d/Movie.2024.3D.HTB.1080p.mkv"
-  lnk "$d/htb_1920x1080_nometa.mkv" "$d/Movie.2024.3D.H-OU.1080p.mkv"
-  lnk "$d/ftb_1920x2160_nometa.mkv" "$d/Movie.2024.3D.FTB.1080p.mkv"
-  lnk "$d/ftb_1920x2160_nometa.mkv" "$d/Movie.2024.3D.TAB.1080p.mkv"
+  lnk "$d/clip02_1920x1080_nometa.mkv" "$d/Movie.2024.3D.HSBS.1080p.mkv"
+  lnk "$d/clip02_1920x1080_nometa.mkv" "$d/Movie.2024.3D.Half-SBS.1080p.mkv"
+  lnk "$d/clip01_3840x1080_nometa.mkv" "$d/Movie.2024.3D.FSBS.1080p.mkv"
+  lnk "$d/clip01_3840x1080_nometa.mkv" "$d/Movie.2024.3D.SBS.1080p.mkv"
+  lnk "$d/clip04_1920x1080_nometa.mkv" "$d/Movie.2024.3D.HTB.1080p.mkv"
+  lnk "$d/clip04_1920x1080_nometa.mkv" "$d/Movie.2024.3D.H-OU.1080p.mkv"
+  lnk "$d/clip03_1920x2160_nometa.mkv" "$d/Movie.2024.3D.FTB.1080p.mkv"
+  lnk "$d/clip03_1920x2160_nometa.mkv" "$d/Movie.2024.3D.TAB.1080p.mkv"
   return 0
 }
 
@@ -190,12 +190,12 @@ stage_vr() {
   local E360="v360=input=e:output=e:w=2880:h=1440:interp=cubic"
   local E180="v360=input=e:output=hequirect:w=1920:h=1920:interp=cubic"
 
-  vr_encode "$mono" "[0:v]null[v]" "$d/erp360_mono_3840x1920_nometa.mkv"
-  vr_encode "$st" "$(eyes "$E360" vstack)" "$d/erp360_tb_2880x2880_nometa.mkv"
-  vr_encode "$st" "$(eyes "$E180" hstack)" "$d/erp180_sbs_3840x1920_nometa.mkv"
-  vr_encode "$mono" "[0:v]v360=input=e:output=hequirect:w=1920:h=1920:interp=cubic[v]" "$d/heq180_mono_1920x1920_nometa.mkv"
-  vr_encode "$mono" "[0:v]v360=input=e:output=c3x2:w=3072:h=2048:interp=cubic[v]" "$d/cubemap3x2_mono_3072x2048_nometa.mkv"
-  vr_encode "$mono" "[0:v]v360=input=e:output=eac:w=3072:h=2048:interp=cubic[v]" "$d/eac_mono_3072x2048_nometa.mkv"
+  vr_encode "$mono" "[0:v]null[v]" "$d/clip11_3840x1920_nometa.mkv"
+  vr_encode "$st" "$(eyes "$E360" vstack)" "$d/clip12_2880x2880_nometa.mkv"
+  vr_encode "$st" "$(eyes "$E180" hstack)" "$d/clip13_3840x1920_nometa.mkv"
+  vr_encode "$mono" "[0:v]v360=input=e:output=hequirect:w=1920:h=1920:interp=cubic[v]" "$d/clip14_1920x1920_nometa.mkv"
+  vr_encode "$mono" "[0:v]v360=input=e:output=c3x2:w=3072:h=2048:interp=cubic[v]" "$d/clip15_3072x2048_nometa.mkv"
+  vr_encode "$mono" "[0:v]v360=input=e:output=eac:w=3072:h=2048:interp=cubic[v]" "$d/clip16_3072x2048_nometa.mkv"
   local fov
   for fov in 180 190 200; do
     vr_encode "$st" "$(eyes "v360=input=e:output=fisheye:h_fov=$fov:v_fov=$fov:w=1920:h=1920:interp=cubic,format=yuv420p,geq=lum='if(gt(hypot(X-W/2,Y-H/2),W/2),16,lum(X,Y))':cb='if(gt(hypot(X-W/2,Y-H/2),W/2),128,cb(X,Y))':cr='if(gt(hypot(X-W/2,Y-H/2),W/2),128,cr(X,Y))'" hstack)" "$d/fisheye${fov}_sbs_3840x1920_nometa.mkv"
@@ -204,29 +204,29 @@ stage_vr() {
   # metadata variants. Matroska: StereoMode + Projection (type 1 = equirect, 2 = cubemap). VR180 bounds: left/right 0x40000000.
   local B180="00000000 00000000 00000000 40000000 40000000"
   local eqpriv0="00000000 00000000 00000000 00000000 00000000"
-  vr_meta_mkv "$d/erp360_mono_3840x1920_nometa.mkv" "$d/erp360_mono_3840x1920_meta.mkv" --projection-type 0:1 --projection-private "0:${eqpriv0// /}"
-  vr_meta_mkv "$d/erp360_tb_2880x2880_nometa.mkv" "$d/erp360_tb_2880x2880_meta.mkv" --stereo-mode 0:3 --projection-type 0:1 --projection-private "0:${eqpriv0// /}"
-  vr_meta_mkv "$d/erp180_sbs_3840x1920_nometa.mkv" "$d/erp180_sbs_3840x1920_meta.mkv" --stereo-mode 0:1 --projection-type 0:1 --projection-private "0:${B180// /}"
-  vr_meta_mkv "$d/heq180_mono_1920x1920_nometa.mkv" "$d/heq180_mono_1920x1920_meta.mkv" --projection-type 0:1 --projection-private "0:${B180// /}"
-  vr_meta_mkv "$d/cubemap3x2_mono_3072x2048_nometa.mkv" "$d/cubemap3x2_mono_3072x2048_meta.mkv" --projection-type 0:2 --projection-private "0:000000000000000000000000"
+  vr_meta_mkv "$d/clip11_3840x1920_nometa.mkv" "$d/erp360_mono_3840x1920_meta.mkv" --projection-type 0:1 --projection-private "0:${eqpriv0// /}"
+  vr_meta_mkv "$d/clip12_2880x2880_nometa.mkv" "$d/erp360_tb_2880x2880_meta.mkv" --stereo-mode 0:3 --projection-type 0:1 --projection-private "0:${eqpriv0// /}"
+  vr_meta_mkv "$d/clip13_3840x1920_nometa.mkv" "$d/erp180_sbs_3840x1920_meta.mkv" --stereo-mode 0:1 --projection-type 0:1 --projection-private "0:${B180// /}"
+  vr_meta_mkv "$d/clip14_1920x1920_nometa.mkv" "$d/heq180_mono_1920x1920_meta.mkv" --projection-type 0:1 --projection-private "0:${B180// /}"
+  vr_meta_mkv "$d/clip15_3072x2048_nometa.mkv" "$d/cubemap3x2_mono_3072x2048_meta.mkv" --projection-type 0:2 --projection-private "0:000000000000000000000000"
   # MP4 (sv3d + st3d via google spatial-media; the injector only knows equirect)
-  vr_meta_mp4 "$d/erp360_mono_3840x1920_nometa.mkv" "$d/erp360_mono_3840x1920_meta.mp4" -p equirectangular
-  vr_meta_mp4 "$d/erp360_tb_2880x2880_nometa.mkv" "$d/erp360_tb_2880x2880_meta.mp4" -p equirectangular -s top-bottom
-  vr_meta_mp4 "$d/erp180_sbs_3840x1920_nometa.mkv" "$d/erp180_sbs_3840x1920_meta.mp4" -p equirectangular -s left-right -b 0:0:1073741824:1073741824
-  vr_meta_mp4 "$d/heq180_mono_1920x1920_nometa.mkv" "$d/heq180_mono_1920x1920_meta.mp4" -p equirectangular -b 0:0:1073741824:1073741824
-  for f in erp360_mono_3840x1920 erp180_sbs_3840x1920; do
+  vr_meta_mp4 "$d/clip11_3840x1920_nometa.mkv" "$d/erp360_mono_3840x1920_meta.mp4" -p equirectangular
+  vr_meta_mp4 "$d/clip12_2880x2880_nometa.mkv" "$d/erp360_tb_2880x2880_meta.mp4" -p equirectangular -s top-bottom
+  vr_meta_mp4 "$d/clip13_3840x1920_nometa.mkv" "$d/erp180_sbs_3840x1920_meta.mp4" -p equirectangular -s left-right -b 0:0:1073741824:1073741824
+  vr_meta_mp4 "$d/clip14_1920x1920_nometa.mkv" "$d/heq180_mono_1920x1920_meta.mp4" -p equirectangular -b 0:0:1073741824:1073741824
+  for f in clip11_3840x1920 clip13_3840x1920; do
     if need "$d/${f}_nometa.mp4"; then remux "$d/${f}_nometa.mkv" "$d/${f}_nometa.mp4"; fi
   done
   # filename-token variants
-  lnk "$d/erp180_sbs_3840x1920_nometa.mkv" "$d/Movie.2024.VR180.3D.SBS.mkv"
-  lnk "$d/erp360_tb_2880x2880_nometa.mkv" "$d/Movie.2024.360.3D.TB.mkv"
-  lnk "$d/erp360_mono_3840x1920_nometa.mkv" "$d/Movie.2024.360.mkv"
-  lnk "$d/heq180_mono_1920x1920_nometa.mkv" "$d/Movie.2024.VR180.HEQ.mkv"
-  lnk "$d/cubemap3x2_mono_3072x2048_nometa.mkv" "$d/Movie.2024.360.CUBEMAP.mkv"
-  lnk "$d/eac_mono_3072x2048_nometa.mkv" "$d/Movie.2024.360.EAC.mkv"
-  lnk "$d/fisheye180_sbs_3840x1920_nometa.mkv" "$d/Movie.2024.FISHEYE180.3D.SBS.mkv"
-  lnk "$d/fisheye190_sbs_3840x1920_nometa.mkv" "$d/Movie.2024.FISHEYE190.3D.SBS.mkv"
-  lnk "$d/fisheye200_sbs_3840x1920_nometa.mkv" "$d/Movie.2024.MKX200.3D.SBS.mkv"
+  lnk "$d/clip13_3840x1920_nometa.mkv" "$d/Movie.2024.VR180.3D.SBS.mkv"
+  lnk "$d/clip12_2880x2880_nometa.mkv" "$d/Movie.2024.360.3D.TB.mkv"
+  lnk "$d/clip11_3840x1920_nometa.mkv" "$d/Movie.2024.360.mkv"
+  lnk "$d/clip14_1920x1920_nometa.mkv" "$d/Movie.2024.VR180.HEQ.mkv"
+  lnk "$d/clip15_3072x2048_nometa.mkv" "$d/Movie.2024.360.CUBEMAP.mkv"
+  lnk "$d/clip16_3072x2048_nometa.mkv" "$d/Movie.2024.360.EAC.mkv"
+  lnk "$d/clip17_3840x1920_nometa.mkv" "$d/Movie.2024.FISHEYE180.3D.SBS.mkv"
+  lnk "$d/clip18_3840x1920_nometa.mkv" "$d/Movie.2024.FISHEYE190.3D.SBS.mkv"
+  lnk "$d/clip19_3840x1920_nometa.mkv" "$d/Movie.2024.MKX200.3D.SBS.mkv"
   return 0
 }
 
@@ -268,12 +268,12 @@ stage_ambi() {
 }
 stage_vr_bg() { cube_atlas; erp_bg; }
 cube_atlas() {
-  local o="$MEDIA/vr/cubemap_labelled_atlas.png" t; need "$o" || return 0; t="$(tmp "$o")"
+  local o="$MEDIA/vr/labelled_faces_atlas.png" t; need "$o" || return 0; t="$(tmp "$o")"
   log "vr: labelled cube atlas"; gen cube --size 1024 --out "$t" && mv "$t" "$o"
 }
 erp_bg() {
   local o="$WORK/erp_bg.png" t; need "$o" || return 0; t="$(tmp "$o")"
-  "${FF[@]}" -i "$MEDIA/vr/cubemap_labelled_atlas.png" -vf "v360=input=c3x2:output=e:w=3840:h=1920:interp=cubic" -frames:v 1 -update 1 "$t" && mv "$t" "$o"
+  "${FF[@]}" -i "$MEDIA/vr/labelled_faces_atlas.png" -vf "v360=input=c3x2:output=e:w=3840:h=1920:interp=cubic" -frames:v 1 -update 1 "$t" && mv "$t" "$o"
 }
 
 # ---------------------------------------------------------------------------------------------- subtitles

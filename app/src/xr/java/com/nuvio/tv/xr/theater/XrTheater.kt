@@ -37,7 +37,7 @@ import com.nuvio.xr.runtime.panel.XrPanel
  * - Screen: the session player's video ([TheaterVideo], P2.6b; registered with [PlayerSessionBroker] before the theater
  *   reports ready), letterboxed into the screen by the video's aspect; the dark grey "no frame" placeholder until the
  *   first frame (and for mpv when its attach fails). The rig uses the default settings until the HMD menu (P3.3)
- *   persists them. Frame-packed 3D (P3.1): [stereoLayout] (or the debug [TheaterStereoOverride]) gives each eye its
+ *   persists them. Frame-packed 3D (P3.1): [stereoLayout] (set by [TheaterStereoDetection], P3.2b; the debug [TheaterStereoOverride] wins) gives each eye its
  *   half of the frame and letterboxes by the per-eye aspect ([StereoMath]); MONO is the 2D screen as before.
  * - Panel size: the screen's aspect at the 2D window's height in dp ([PanelLayout]), so the controls sit where they
  *   sit in 2D.
@@ -80,6 +80,9 @@ class XrTheater(
     private var videoWidthPx = 1920
     private var videoHeightPx = 1080
 
+    /** P3.2b: format detection of the playing stream; its result goes to [stereoLayout]. */
+    private val detection = TheaterStereoDetection { stereoLayout = it }
+
     /** P2.6b: the video output; its texture is requested now so it is ready when the broker attaches (item 4). */
     private val video = TheaterVideo(
         session,
@@ -93,10 +96,11 @@ class XrTheater(
             videoTextureId = tex.id
             updateScreenQuad()
         },
+        detection = detection,
     )
 
     /**
-     * P3.1 entry point: frame-packed layout of the screen (MONO = 2D, the default). Detection (P3.2b) and the HMD menu
+     * P3.1 entry point: frame-packed layout of the screen (MONO = 2D, the default). Detection ([TheaterStereoDetection], P3.2b) and the HMD menu
      * (P3.3) set it; the debug [TheaterStereoOverride] wins while set. Applied at once (main thread).
      */
     var stereoLayout: StereoLayout = StereoLayout.MONO

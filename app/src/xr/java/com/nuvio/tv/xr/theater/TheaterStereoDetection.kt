@@ -1,0 +1,78 @@
+package com.nuvio.tv.xr.theater
+
+import androidx.media3.common.Format
+import com.nuvio.tv.ui.screens.player.PlayerViewModel
+import com.nuvio.tv.xr.detect.DetectedFormat
+import com.nuvio.tv.xr.detect.DetectionInput
+import com.nuvio.tv.xr.detect.FormatDetector
+import com.nuvio.tv.xr.detect.Media3DetectionAdapter
+import com.nuvio.tv.xr.detect.StereoLayoutMapping
+import com.nuvio.xr.runtime.XrLog
+import com.nuvio.xr.runtime.math.StereoLayout
+
+/**
+ * P3.2b: runs [FormatDetector] on the stream the theater shows and hands the mapped layout to [onLayout]
+ * (`XrTheater.stereoLayout`; the debug [TheaterStereoOverride] still wins there). ARCHITECTURE.md §6 "Wiring (P3.2b)".
+ *
+ * Inputs, read on the main thread whenever [refresh] runs: the video `Format` (ExoPlayer's `onVideoInputFormatChanged`,
+ * else `exoPlayer.videoFormat`; mpv has none, so its decoded size), and the names of the attached [PlayerViewModel]
+ * (`currentFilename`, `currentStreamName`, `currentStreamDescription`, `title`). [refresh] is cheap and idempotent: it
+ * re-detects only when the [DetectionInput] differs from the last run, so [TheaterVideo] calls it on every player
+ * `uiState` emission (new instance, new stream) and on every video format change (track switch). Nothing runs before
+ * the first video format is known. Each distinct result is logged once, tag `[detect]`.
+ */
+class TheaterStereoDetection(private val onLayout: (StereoLayout) -> Unit) {
+    private var viewModel: PlayerViewModel? = null
+    private var lastInput: DetectionInput? = null
+    private var lastResult: DetectedFormat? = null
+
+    fun attach(viewModel: PlayerViewModel) {
+        this.viewModel = viewModel
+        lastInput = null
+    }
+
+    fun detach() {
+        viewModel = null
+        lastInput = null
+    }
+
+    /** Main thread. [format]: the new video format when the caller has it (a listener), else the player's current one. */
+    fun refresh(format: Format? = null) {
+        val vm = viewModel ?: return
+        val exo = vm.exoPlayer
+        val state = vm.uiState.value
+        val controller = vm.controller
+        val input = runCatching {
+            Media3DetectionAdapter.inputFrom(
+                format = if (exo != null) format ?: exo.videoFormat else null,
+                fallbackWidth = controller.currentVideoWidth,
+                fallbackHeight = controller.currentVideoHeight,
+                filename = controller.currentFilename,
+                streamName = state.currentStreamName,
+                streamDescription = controller.currentStreamDescription ?: state.currentStreamDescription,
+                title = state.title,
+            )
+        }.getOrNull() ?: return
+        if (input == lastInput) return
+        lastInput = input
+        val result = runCatching { FormatDetector.detect(input) }
+            .onFailure { XrLog.w(COMPONENT, "detection failed; staying 2D", throwable = it) }
+            .getOrNull() ?: return
+        val mapped = StereoLayoutMapping.toRuntime(result)
+        if (result != lastResult) {
+            lastResult = result
+            XrLog.i(COMPONENT, "stereo format", "layout" to result.layout, "projection" to result.projection,
+                "confidence" to result.confidence, "source" to result.source, "layoutSource" to result.layoutSource,
+                "projectionSource" to result.projectionSource, "eyes" to result.eyeOrder,
+                "mapped" to "${mapped.packing}${if (mapped.swapEyes) "+swap" else ""}",
+                "video" to "${input.metadata?.width}x${input.metadata?.height}",
+                "stereoMode" to input.metadata?.stereoMode, "file" to input.names.firstOrNull()?.text,
+                "hints" to result.hints.takeIf { it.isNotEmpty() }, "conflicts" to result.conflicts.takeIf { it.isNotEmpty() })
+        }
+        onLayout(mapped)
+    }
+
+    private companion object {
+        const val COMPONENT = "detect"
+    }
+}

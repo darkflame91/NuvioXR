@@ -29,6 +29,29 @@ object Media3DetectionAdapter {
         )
     }
 
+    /**
+     * P3.2b: the engine input for the playing stream. [format] is the video track's Media3 `Format` (null for mpv, which
+     * has none: pass [fallbackWidth] / [fallbackHeight], ARCHITECTURE.md §6 "Runtime inputs"). Null when neither a
+     * format nor a size is known yet (detection waits for the first video format instead of reporting a premature 2D).
+     */
+    fun inputFrom(
+        format: Format?,
+        fallbackWidth: Int? = null,
+        fallbackHeight: Int? = null,
+        filename: String? = null,
+        streamName: String? = null,
+        streamDescription: String? = null,
+        title: String? = null,
+    ): DetectionInput? {
+        val metadata = when {
+            format != null -> metadataFrom(format)
+            fallbackWidth != null && fallbackHeight != null && fallbackWidth > 0 && fallbackHeight > 0 ->
+                StreamMetadata(width = fallbackWidth, height = fallbackHeight)
+            else -> return null
+        }
+        return DetectionInput.of(metadata, filename = filename, streamName = streamName, streamDescription = streamDescription, title = title)
+    }
+
     fun stereoMode(mode: Int): MetaStereoMode? = when (mode) {
         C.STEREO_MODE_MONO -> MetaStereoMode.MONO
         C.STEREO_MODE_LEFT_RIGHT -> MetaStereoMode.LEFT_RIGHT

@@ -10,8 +10,10 @@ import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.TextureView
+import androidx.media3.common.Format
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.video.VideoFrameMetadataListener
@@ -48,6 +50,8 @@ import kotlinx.coroutines.launch
  * - mpv (dragons, D4; best effort): once the window's surface is gone, upstream's `surfaceCreated` / `surfaceChanged` /
  *   `surfaceDestroyed` of the mpv view are called with a holder of the texture surface. On failure the screen stays the
  *   placeholder (audio plays) and a warning is logged.
+ * - Stereo detection (P3.2b, [detection]): re-run on every `uiState` emission (new instance, new stream) and on
+ *   ExoPlayer's `onVideoInputFormatChanged` (track switch); it only acts when its inputs changed.
  * - Gap evidence: first frame on the texture after [attach], and first frame on the 2D surface after [detach].
  *
  * The texture is created with the theater (before the session shows) so it is ready when the broker attaches.
@@ -58,6 +62,7 @@ class TheaterVideo(
     private val session: XrImmersiveSession,
     private val onAspect: (aspect: Float, widthPx: Int, heightPx: Int) -> Unit,
     private val onTextureReady: (XrExternalTexture) -> Unit,
+    private val detection: TheaterStereoDetection,
 ) : PlayerSessionBroker.ImmersiveVideo {
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -85,6 +90,10 @@ class TheaterVideo(
 
     private val analytics = object : AnalyticsListener {
         override fun onVideoSizeChanged(eventTime: AnalyticsListener.EventTime, videoSize: VideoSize) = applySize(videoSize)
+
+        override fun onVideoInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
+            if (exo != null) detection.refresh(format)
+        }
 
         override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
             val onTexture = output === texture?.surface
@@ -134,6 +143,7 @@ class TheaterVideo(
     override fun attach(viewModel: PlayerViewModel) {
         if (closed) return
         this.viewModel = viewModel
+        detection.attach(viewModel)
         attachedAtMs = SystemClock.elapsedRealtime()
         mpvWaits = 0
         XrLog.i(COMPONENT, "handoff video: attach", "textureReady" to (texture != null))
@@ -152,6 +162,7 @@ class TheaterVideo(
         main.removeCallbacks(retrySuppressed)
         unbindExo(restoreWindow = true)
         unbindMpv()
+        detection.detach()
         this.viewModel = null
         XrLog.i(COMPONENT, "handoff video: detached")
     }
@@ -177,6 +188,7 @@ class TheaterVideo(
             if (current != null) bindExo(current, tex)
         }
         if (current == null) bindMpv(vm, tex) else unbindMpv()
+        detection.refresh()
     }
 
     private fun bindExo(player: ExoPlayer, tex: XrExternalTexture) {
