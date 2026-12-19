@@ -19,6 +19,10 @@ import kotlin.math.abs
  *
  * In both modes a buffer whose timestamp equals the previous one is a duplicate latch (the producer signalled a frame
  * that `updateTexImage` did not deliver, or the same buffer twice): not shown again, so no extra copy pass.
+ *
+ * Draining (P2.6c, M2): while the session runs no frames (not running: IDLE, STOPPING, READY before begin) the render
+ * thread still acquires every queued buffer and drops it ([onDrained]), so a producer (MediaCodec, mpv) never blocks on
+ * a full queue. The held frame is dropped with them; the next frame loop latches the next new buffer.
  */
 class LatchPacer(@Volatile var pacing: Pacing = Pacing.IMMEDIATE) {
 
@@ -52,6 +56,9 @@ class LatchPacer(@Volatile var pacing: Pacing = Pacing.IMMEDIATE) {
     @Volatile var holds = 0L
         private set
     @Volatile var maxHoldNs = 0L
+        private set
+    /** Buffers acquired and dropped while the session ran no frames ([onDrained]). */
+    @Volatile var drained = 0L
         private set
 
     /** Buffers to acquire now given [pending] queued ones (0 while a frame is held). */
@@ -87,6 +94,17 @@ class LatchPacer(@Volatile var pacing: Pacing = Pacing.IMMEDIATE) {
         held = null
         if (nowNs - h.latchNs > maxHoldNs) maxHoldNs = nowNs - h.latchNs
         return h
+    }
+
+    /**
+     * [count] buffers were acquired without a display frame (session not running); [timestampNs] is the newest. They are
+     * dropped: the held frame is forgotten and the newest timestamp counts as seen (no duplicate show later).
+     */
+    fun onDrained(timestampNs: Long, count: Int) {
+        if (count <= 0) return
+        held = null
+        lastTimestampNs = timestampNs
+        drained += count
     }
 
     /** Session paused / texture reset: forget the held frame (the next acquire shows at once if due). */

@@ -21,6 +21,10 @@ import java.util.concurrent.atomic.AtomicInteger
  * on the display frame nearest its timestamp (the player's release time), so every decoded frame is shown once and
  * at the right time. Duplicate latches (same timestamp again) are never shown twice.
  *
+ * While the session runs no frames (not running: headset asleep, app in the background, READY before begin) the render
+ * thread drains queued buffers instead ([drain], P2.6c): acquired and dropped, so the producer never stalls on a full
+ * queue; nothing is shown and no layer is submitted.
+ *
  * Colour (P2.2): [videoColor] (set by the player glue, e.g. from Media3 `Format.colorInfo`) or, if unset, the
  * buffer's dataspace (API 33+) selects the shader's transfer / tone mapping / YUV handling ([effectiveColor]).
  *
@@ -63,6 +67,9 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
         private set
 
     private val pacer = LatchPacer()
+
+    /** Buffers dropped by [drain] (session not running). */
+    val drainedBuffers: Long get() = pacer.drained
 
     /** Latch pacing (P2.2), any thread; see the class comment. */
     var pacing: LatchPacer.Pacing
@@ -108,6 +115,7 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
         "skippedBuffers" to pacer.skipped,
         "heldFrames" to pacer.holds,
         "maxHoldMs" to "%.1f".format(pacer.maxHoldNs / 1e6),
+        "drainedBuffers" to pacer.drained,
         "dataSpace" to "0x%08x".format(dataSpace),
         "color" to effectiveColor.describe(),
     )
@@ -156,6 +164,27 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
             LatchPacer.Decision.SHOW -> show(timestamp, now, count, displayNs, false, apply)
             LatchPacer.Decision.HOLD, LatchPacer.Decision.DUPLICATE -> null
         }
+    }
+
+    /**
+     * Render thread, while the session runs no frames: acquires every queued buffer and drops it (nothing is shown).
+     * Returns the number of buffers drained.
+     */
+    internal fun drain(): Int {
+        if (released) return 0
+        val count = pending.get()
+        if (count <= 0) return 0
+        try {
+            repeat(count) { surfaceTexture.updateTexImage() }
+        } catch (error: RuntimeException) {
+            XrLog.w("texture", "updateTexImage failed (drain)", "id" to id, throwable = error)
+            return 0
+        }
+        pending.updateAndGet { (it - count).coerceAtLeast(0) }
+        framesLatched += count
+        pacer.onDrained(surfaceTexture.timestamp, count)
+        readDataSpace()
+        return count
     }
 
     private fun show(

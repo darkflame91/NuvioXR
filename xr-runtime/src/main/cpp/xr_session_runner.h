@@ -89,6 +89,10 @@ public:
     // Every frame while the session runs. The callee may latch SurfaceTextures (GL context is current) and update
     // quads / texture frames; changes apply to this frame.
     virtual void OnFrame(const FrameInfo& /*frame*/) {}
+    // P2.6c: at every idle poll while the session is not running (no frame loop) and external textures exist. The
+    // callee drains (acquires and drops) queued SurfaceTexture buffers (GL context is current) so producers do not
+    // stall; returns true if it drained any (the loop then polls every kIdlePollDrain).
+    virtual bool OnIdle() { return false; }
     // An external texture requested with CreateExternalTexture exists (GL_TEXTURE_EXTERNAL_OES name).
     virtual void OnExternalTextureCreated(int32_t /*id*/, uint32_t /*glName*/) {}
     // XR_FB_display_refresh_rate: result of a request, and the runtime's change event.
@@ -253,6 +257,7 @@ private:
     XrSpace appSpace_ = XR_NULL_HANDLE;
     XrSessionState state_ = XR_SESSION_STATE_UNKNOWN;
     bool sessionRunning_ = false;
+    std::chrono::steady_clock::time_point lastIdleDrain_{};  // last OnIdle that drained a buffer (P2.6c)
     bool exitLoop_ = false;
     bool exitSessionRequested_ = false;
     bool recreatePending_ = false;

@@ -34,6 +34,10 @@ constexpr int32_t kMaxRecoveries = 2;
 constexpr auto kIdlePollFast = std::chrono::milliseconds(5);
 constexpr auto kIdlePollSlow = std::chrono::milliseconds(50);
 constexpr auto kIdleFastWindow = std::chrono::seconds(2);
+// P2.6c: while OnIdle keeps draining texture buffers (a producer still queues frames), poll every kIdlePollDrain for
+// kIdleDrainWindow after the last drained buffer, so a 60 fps producer never fills its queue.
+constexpr auto kIdlePollDrain = std::chrono::milliseconds(8);
+constexpr auto kIdleDrainWindow = std::chrono::seconds(1);
 // GL internal formats (GLES3 headers have both, named here for clarity).
 constexpr int64_t kFormatSrgba8 = GL_SRGB8_ALPHA8;
 constexpr int64_t kFormatRgba8 = GL_RGBA8;
@@ -273,9 +277,15 @@ void XrSessionRunner::ThreadMain() {
 
         if (!sessionRunning_) {
             // IDLE/READY-before-begin/EXITING: nothing to render. Poll fast right after a state change, then slowly
-            // (hours of headset sleep should not wake the CPU 200 times a second).
-            const bool recent = std::chrono::steady_clock::now() - lastStateChange_ < kIdleFastWindow;
-            std::this_thread::sleep_for(recent ? kIdlePollFast : kIdlePollSlow);
+            // (hours of headset sleep should not wake the CPU 200 times a second). P2.6c: external textures are
+            // drained meanwhile (no frame loop latches them), faster while a producer still queues buffers.
+            if (callbacks_ != nullptr && !textures_.empty() && callbacks_->OnIdle()) {
+                lastIdleDrain_ = std::chrono::steady_clock::now();
+            }
+            const auto now = std::chrono::steady_clock::now();
+            const bool draining = now - lastIdleDrain_ < kIdleDrainWindow;
+            const bool recent = now - lastStateChange_ < kIdleFastWindow;
+            std::this_thread::sleep_for(draining ? kIdlePollDrain : recent ? kIdlePollFast : kIdlePollSlow);
             continue;
         }
         if (!RenderFrame()) {

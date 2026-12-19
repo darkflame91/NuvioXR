@@ -38,10 +38,12 @@
             android:exported="true"
             tools:replace="android:exported" />
 
-        <!-- P2.6b: VR / window handoff requests by adb (the toggle's path), for unattended switch runs. -->
+        <!-- P2.6b: VR / window handoff requests by adb (the toggle's path), for unattended switch runs. Senders need
+             DUMP (adb shell holds it; other apps cannot drive the handoff). -->
         <receiver
             android:name="com.nuvio.tv.xr.debug.XrHandoffDebugReceiver"
-            android:exported="true" />
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
 
         <!-- Test library: second launcher icon in the headset, also reachable via adb. -->
         <activity

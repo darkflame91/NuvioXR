@@ -69,4 +69,29 @@ class LatchPacerTest {
         assertEquals(3, pacer.buffersToAcquire(LatchPacer.MAX_BACKLOG + 2))
         assertEquals(2, pacer.skipped)
     }
+
+    @Test
+    fun drainDropsTheHeldFrameAndUnblocksAcquiring() {
+        val pacer = LatchPacer(LatchPacer.Pacing.VIDEO)
+        assertEquals(Decision.HOLD, pacer.onAcquired(base + 3 * period, 1, base, period, base))
+        assertEquals(0, pacer.buffersToAcquire(2), "held: nothing acquired")
+        // Session stops running: the idle drain acquires and drops the queued buffers.
+        pacer.onDrained(base + 5 * period, 2)
+        assertEquals(2, pacer.drained)
+        assertNull(pacer.held)
+        assertNull(pacer.takeDueHeld(base + 10 * period, period, base + 10 * period), "the dropped held frame is never shown")
+        // Frames again: the next new buffer is acquired and shown when due.
+        assertEquals(1, pacer.buffersToAcquire(1))
+        assertEquals(Decision.SHOW, pacer.onAcquired(base + 6 * period, 1, base + 6 * period, period, base))
+    }
+
+    @Test
+    fun drainedTimestampCountsAsSeen() {
+        val pacer = LatchPacer(LatchPacer.Pacing.IMMEDIATE)
+        pacer.onDrained(base, 1)
+        // updateTexImage with no new buffer re-delivers the drained one: a duplicate, not shown.
+        assertEquals(Decision.DUPLICATE, pacer.onAcquired(base, 1, base + period, period, base))
+        pacer.onDrained(base, 0)
+        assertEquals(1, pacer.drained, "a drain of nothing changes nothing")
+    }
 }

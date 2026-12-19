@@ -54,6 +54,8 @@ public:
         // P0.6 callbacks (optional: a missing one is skipped).
         onFrame_ = env->GetMethodID(cls, "onNativeFrame", "(JJJI[F)V");
         if (ClearPending(env, "onNativeFrame")) onFrame_ = nullptr;
+        onIdle_ = env->GetMethodID(cls, "onNativeIdle", "()Z");  // P2.6c
+        if (ClearPending(env, "onNativeIdle")) onIdle_ = nullptr;
         onTextureCreated_ = env->GetMethodID(cls, "onNativeTextureCreated", "(II)V");
         if (ClearPending(env, "onNativeTextureCreated")) onTextureCreated_ = nullptr;
         onRateRequested_ = env->GetMethodID(cls, "onNativeRefreshRateRequested", "(FI)V");
@@ -153,6 +155,13 @@ public:
                             static_cast<jlong>(frame.predictedDisplayMonotonicNs),
                             static_cast<jlong>(frame.displayPeriodNs), flags, input_);
         ClearException(env);
+    }
+
+    bool OnIdle() override {
+        JNIEnv* env = Env();
+        if (env == nullptr || onIdle_ == nullptr) return false;
+        const jboolean drained = env->CallBooleanMethod(target_, onIdle_);
+        return !ClearException(env) && drained == JNI_TRUE;
     }
 
     void OnExternalTextureCreated(int32_t id, uint32_t glName) override {
@@ -261,6 +270,7 @@ private:
     jmethodID onStateChanged_ = nullptr;
     jmethodID onSessionEnded_ = nullptr;
     jmethodID onFrame_ = nullptr;
+    jmethodID onIdle_ = nullptr;  // P2.6c
     jmethodID onTextureCreated_ = nullptr;
     jmethodID onRateRequested_ = nullptr;
     jmethodID onRateChanged_ = nullptr;

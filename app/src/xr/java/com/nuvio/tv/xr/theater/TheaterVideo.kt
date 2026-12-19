@@ -42,6 +42,9 @@ import kotlinx.coroutines.launch
  *   re-binds PlayerView's own surface view (ExoPlayer attaches when the window's surface is created).
  * - A new ExoPlayer instance while attached (source switch, retry, fallback, engine failover) is picked up on the
  *   player's next `uiState` change.
+ * - The output is re-asserted whenever something else takes it while attached (P2.6c, M1): the window can stay RESUMED
+ *   behind the theater and recompose, and upstream's PlayerView of a new instance then binds its own surface view.
+ *   Detected by ExoPlayer's `onSurfaceSizeChanged` (and `onRenderedFirstFrame` off the texture); [TheaterOutputGuard].
  * - mpv (dragons, D4; best effort): once the window's surface is gone, upstream's `surfaceCreated` / `surfaceChanged` /
  *   `surfaceDestroyed` of the mpv view are called with a holder of the texture surface. On failure the screen stays the
  *   placeholder (audio plays) and a warning is logged.
@@ -69,6 +72,8 @@ class TheaterVideo(
     private var mpvWaits = 0
     private var attachedAtMs = 0L
     private val mpvRetry = Runnable { bind() }
+    private val outputGuard = TheaterOutputGuard()
+    private val reassert = Runnable { reassertTexture() }
 
     private val metadata = VideoFrameMetadataListener { _, _, format, _ ->
         refresh.onContentFps(format.frameRate.takeIf { it > 0f })
@@ -81,9 +86,20 @@ class TheaterVideo(
         override fun onVideoSizeChanged(eventTime: AnalyticsListener.EventTime, videoSize: VideoSize) = applySize(videoSize)
 
         override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
-            if (output === texture?.surface) {
+            val onTexture = output === texture?.surface
+            if (onTexture) {
                 XrLog.i(COMPONENT, "handoff video: first theater frame", "msAfterAttach" to (SystemClock.elapsedRealtime() - attachedAtMs),
                     "player" to System.identityHashCode(exo))
+            }
+            if (exo != null && outputGuard.onFirstFrame(onTexture, SystemClock.elapsedRealtime())) {
+                requestReassert("first frame on ${output.javaClass.simpleName}")
+            }
+        }
+
+        // M1: any output change shows up here; only our setVideoSurface(texture) reports LENGTH_UNSET x LENGTH_UNSET.
+        override fun onSurfaceSizeChanged(eventTime: AnalyticsListener.EventTime, width: Int, height: Int) {
+            if (exo != null && outputGuard.onSurfaceSize(width, height, SystemClock.elapsedRealtime())) {
+                requestReassert("surface ${width}x$height")
             }
         }
     }
@@ -119,6 +135,7 @@ class TheaterVideo(
         watch?.cancel()
         watch = null
         main.removeCallbacks(mpvRetry)
+        main.removeCallbacks(reassert)
         unbindExo(restoreWindow = true)
         unbindMpv()
         this.viewModel = null
@@ -150,6 +167,7 @@ class TheaterVideo(
 
     private fun bindExo(player: ExoPlayer, tex: XrExternalTexture) {
         exo = player
+        outputGuard.reset()
         runCatching {
             player.setVideoFrameMetadataListener(metadata)
             player.addAnalyticsListener(analytics)
@@ -160,10 +178,31 @@ class TheaterVideo(
             "positionMs" to player.currentPosition, "playWhenReady" to player.playWhenReady)
     }
 
+    /** Posted (never inside ExoPlayer's listener dispatch); a burst of reports re-asserts once. */
+    private fun requestReassert(why: String) {
+        XrLog.i(COMPONENT, "handoff video: output taken while on the theater", "why" to why,
+            "player" to System.identityHashCode(exo), "reasserts" to outputGuard.reasserts)
+        main.removeCallbacks(reassert)
+        main.post(reassert)
+    }
+
+    /** M1: puts the texture back as the output of the current instance (also unregisters the other view's callback). */
+    private fun reassertTexture() {
+        val player = exo ?: return
+        val tex = texture ?: return
+        if (closed) return
+        if (viewModel?.exoPlayer !== player) return bind()  // a newer instance: bind it (its uiState may not have emitted)
+        runCatching { player.setVideoSurface(tex.surface) }
+            .onFailure { XrLog.w(COMPONENT, "handoff video: re-assert failed", throwable = it) }
+        XrLog.i(COMPONENT, "handoff video: ExoPlayer back on the theater", "player" to System.identityHashCode(player),
+            "reasserts" to outputGuard.reasserts, "suppressed" to outputGuard.suppressed)
+    }
+
     /** [restoreWindow]: give the output back to the 2D PlayerView (detach); false when the instance was replaced. */
     private fun unbindExo(restoreWindow: Boolean) {
         val player = exo ?: return
         exo = null
+        main.removeCallbacks(reassert)
         val tex = texture
         runCatching {
             player.clearVideoFrameMetadataListener(metadata)

@@ -237,6 +237,8 @@ class XrImmersiveSession(private val listener: Listener) {
     private val pendingTextures = ConcurrentHashMap<Int, PendingTexture>()
     /** Textures to free on the render thread at the next frame ([releaseExternalTexture]). */
     private val texturesToDelete = ConcurrentHashMap.newKeySet<Int>()
+    /** Render thread: [onNativeIdle] drained since the last frame (log once per stretch). */
+    private var idleDraining = false
     private val nextTextureId = AtomicInteger(1)
 
     private class PendingTexture(val width: Int, val height: Int, val onReady: (XrExternalTexture) -> Unit)
@@ -478,6 +480,8 @@ class XrImmersiveSession(private val listener: Listener) {
     private fun onNativeSessionEnded(xrResultCode: Int, reason: String) {
         XrLog.i(COMPONENT, "ended", "result" to xrResultCode, "reason" to reason)
         lifecycleModel.onEnded()
+        val drained = textures.values.sumOf { it.drainedBuffers }
+        if (drained > 0) XrLog.i(COMPONENT, "textures drained while not running", "buffers" to drained)
         textures.values.forEach { it.release() }
         textures.clear()
         pendingTextures.clear()
@@ -497,6 +501,10 @@ class XrImmersiveSession(private val listener: Listener) {
 
     @Suppress("unused")
     private fun onNativeFrame(index: Long, displayNs: Long, periodNs: Long, flags: Int, input: FloatArray) {
+        if (idleDraining) {
+            idleDraining = false
+            XrLog.i(COMPONENT, "frames again after draining", "drained" to textures.values.sumOf { it.drainedBuffers })
+        }
         if (texturesToDelete.isNotEmpty()) deleteReleasedTextures()
         val latches = if (textures.isEmpty()) emptyList() else textures.values.mapNotNull { texture ->
             texture.latch(displayNs, periodNs) { transform, timestamp ->
@@ -529,6 +537,23 @@ class XrImmersiveSession(private val listener: Listener) {
         }
     }
 
+    /**
+     * Render thread, about every 5–50 ms while the session is not running (no frame loop; P2.6c, M2): drains the
+     * external textures so their producers (MediaCodec, mpv) do not stall on a full buffer queue. Returns true if any
+     * buffer was drained (the native loop then polls faster). Only called while textures exist.
+     */
+    @Suppress("unused")
+    private fun onNativeIdle(): Boolean {
+        if (texturesToDelete.isNotEmpty()) deleteReleasedTextures()
+        var drained = 0
+        for (texture in textures.values) drained += texture.drain()
+        if (drained > 0 && !idleDraining) {
+            idleDraining = true
+            XrLog.i(COMPONENT, "draining textures while not running", "state" to state, "buffers" to drained)
+        }
+        return drained > 0
+    }
+
     /** Render thread. */
     private fun deleteReleasedTextures() {
         val ids = texturesToDelete.toList()
@@ -537,7 +562,7 @@ class XrImmersiveSession(private val listener: Listener) {
             val texture = textures.remove(id) ?: continue
             texture.release()
             withHandle { XrNative.nativeDeleteExternalTexture(it, id) }
-            XrLog.i(COMPONENT, "external texture released", "id" to id)
+            XrLog.i(COMPONENT, "external texture released", "id" to id, "drainedBuffers" to texture.drainedBuffers)
         }
     }
 
