@@ -47,7 +47,7 @@ import kotlinx.coroutines.withContext
 /**
  * Debug-only "XR Test Library": lists the items of the local test-media server (`xr-scripts/serve_test_media.py`,
  * reached through `adb reverse tcp:8765 tcp:8765`) and plays the tapped one like [XrTestLaunchActivity] does.
- * Pointer and D-pad friendly (plain Material 3 components). Has a second launcher icon in debug builds.
+ * Pointer and D-pad friendly (plain Material 3 components). No launcher icon (the app's own launcher stays the default); started by adb or `xr-scripts/device.sh library`.
  */
 class XrTestLibraryActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
