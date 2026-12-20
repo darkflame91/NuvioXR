@@ -108,6 +108,8 @@ struct ExternalTexture {
     uint64_t colorGeneration = 0;        // incremented when color changes (forces a re-copy of a paused frame)
     // P3.5: GL_R8 nearness map (0 far .. 1 near, row 0 = picture bottom) for QuadDesc::synth; 0 = none.
     GLuint depthName = 0;
+    int32_t depthWidth = 0;        // size of the allocated depth map (glTexSubImage2D when unchanged)
+    int32_t depthHeight = 0;
     uint64_t depthGeneration = 0;  // incremented per upload (forces a re-copy of a paused frame)
 };
 

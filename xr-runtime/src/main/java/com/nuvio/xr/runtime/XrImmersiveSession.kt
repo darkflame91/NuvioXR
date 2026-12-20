@@ -337,11 +337,6 @@ class XrImmersiveSession(private val listener: Listener) {
     }
 
     /**
-     * Frees an external texture before the session ends (P2.1): its SurfaceTexture and GL texture are released on the
-     * render thread at the next frame callback (or at session end, whichever comes first). The producer must have
-     * detached; quads still pointing at it show the "no frame" dark grey until they are changed or removed.
-     */
-    /**
      * P3.5 2D to 3D: sets (or with null removes) the nearness map of [texture] used by quads with [XrQuad.synthStereo]
      * (`depth.DepthMap`: 0 far … 255 near, row 0 = top; flipped here to the GL bottom-up order). Any thread.
      */
@@ -355,6 +350,29 @@ class XrImmersiveSession(private val listener: Listener) {
         }
     }
 
+    /**
+     * P3.5b ZD-3a: asks for one [width] × [height] RGBA (sRGB-encoded) copy of the next new frame of [texture] that a
+     * synthesising screen quad shows ([XrQuad.synthStereo]); fetched with [takeDepthCapture]. Any thread.
+     */
+    fun requestDepthCapture(texture: XrExternalTexture, width: Int, height: Int) {
+        withHandle { XrNative.nativeRequestDepthCapture(it, texture.id, width, height) }
+    }
+
+    /**
+     * P3.5b: copies the newest finished capture of [texture] (rows top-down, 4 bytes per pixel, [out] sized for the
+     * requested size) when it is newer than [lastSeq]. Returns its sequence (> 0), or 0. Any thread.
+     */
+    fun takeDepthCapture(texture: XrExternalTexture, lastSeq: Long, out: ByteArray): Long {
+        var seq = 0L
+        withHandle { seq = XrNative.nativeTakeDepthCapture(it, texture.id, lastSeq, out) }
+        return seq
+    }
+
+    /**
+     * Frees an external texture before the session ends (P2.1): its SurfaceTexture and GL texture are released on the
+     * render thread at the next frame callback (or at session end, whichever comes first). The producer must have
+     * detached; quads still pointing at it show the "no frame" dark grey until they are changed or removed.
+     */
     fun releaseExternalTexture(texture: XrExternalTexture) {
         if (textures.containsKey(texture.id)) texturesToDelete.add(texture.id)
     }

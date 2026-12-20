@@ -39,6 +39,7 @@ bool QuadLayers::Init(const Config& config) {
 
 void QuadLayers::Destroy() {
     DestroyLayers();
+    DestroyDepthCapture();
     copy_.Destroy();
     if (diagTexture_ != 0) {
         glDeleteTextures(1, &diagTexture_);
@@ -377,6 +378,7 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
                             const XrView& eye, int32_t eyeWidthPx, uint32_t maxQuadLayers,
                             std::vector<const XrCompositionLayerBaseHeader*>& out,
                             std::vector<QuadDesc>& projectionQuads) {
+    PollDepthCapture();  // P3.5b: hand a finished capture to Kotlin (never waits)
     // Layers whose quad left the scene: free their swapchains.
     std::set<int32_t> ids;
     for (const QuadDesc& quad : quads) ids.insert(quad.id);
@@ -454,6 +456,7 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
             projectionQuads.push_back(quad);
             continue;
         }
+        if (quad.synth() && texture != nullptr && texture->hasFrame) MaybeCaptureDepth(quad, *texture);  // P3.5b
         Layer* right = nullptr;
         BorderedLayer rightFit;
         if (stereo) {
@@ -505,6 +508,125 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
         if (entry.second.swapchain != XR_NULL_HANDLE) stats_.push_back(entry.second.stats);
     }
     return XR_SUCCESS;
+}
+
+void QuadLayers::RequestDepthCapture(int32_t textureId, int32_t width, int32_t height) {
+    std::lock_guard<std::mutex> lock(captureMutex_);
+    const bool valid = textureId > 0 && width > 0 && height > 0 && width <= 1024 && height <= 1024;
+    captureRequestId_ = valid ? textureId : -1;
+    captureRequestWidth_ = width;
+    captureRequestHeight_ = height;
+}
+
+uint64_t QuadLayers::TakeDepthCapture(int32_t textureId, uint64_t lastSeq, std::vector<uint8_t>& out,
+                                      int32_t& width, int32_t& height) const {
+    std::lock_guard<std::mutex> lock(captureMutex_);
+    if (captureSeq_ <= lastSeq || captureResultId_ != textureId || captureResult_.empty()) return 0;
+    out = captureResult_;
+    width = captureResultWidth_;
+    height = captureResultHeight_;
+    return captureSeq_;
+}
+
+void QuadLayers::MaybeCaptureDepth(const QuadDesc& quad, const ExternalTexture& texture) {
+    if (capture_.fence != nullptr || texture.frameCounter == capture_.lastFrame || capture_.failed) return;
+    int32_t w = 0, h = 0;
+    {
+        std::lock_guard<std::mutex> lock(captureMutex_);
+        if (captureRequestId_ != texture.id) return;
+        w = captureRequestWidth_;
+        h = captureRequestHeight_;
+        captureRequestId_ = -1;  // one-shot
+    }
+    if (capture_.width != w || capture_.height != h || capture_.texture == 0) {
+        if (capture_.texture != 0) glDeleteTextures(1, &capture_.texture);  // immutable storage: new size, new texture
+        else Resources().glTextures++;
+        glGenTextures(1, &capture_.texture);
+        if (capture_.pbo == 0) {
+            glGenBuffers(1, &capture_.pbo);
+            Resources().glBuffers++;
+        }
+        // sRGB target when the copy shader outputs linear (sRGB swapchains): the stored bytes are then sRGB-encoded,
+        // the same values the model was trained on (8-bit sRGB photos).
+        glBindTexture(GL_TEXTURE_2D, capture_.texture);
+        glTexStorage2D(GL_TEXTURE_2D, 1, config_.linearOutput ? GL_SRGB8_ALPHA8 : GL_RGBA8, w, h);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, capture_.pbo);
+        glBufferData(GL_PIXEL_PACK_BUFFER, static_cast<GLsizeiptr>(w) * h * 4, nullptr, GL_STREAM_READ);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+        capture_.width = w;
+        capture_.height = h;
+        XR_LOGI("depth capture: %dx%d %s", w, h, config_.linearOutput ? "SRGB8_ALPHA8" : "RGBA8");
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, capture_.texture, 0);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        XR_LOGE("depth capture: framebuffer incomplete, capture disabled");
+        capture_.failed = true;
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        return;
+    }
+    glDisable(GL_BLEND);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_DEPTH_TEST);
+    glViewport(0, 0, w, h);
+    QuadDesc plain = quad;  // the model input must not follow a fade or dim of the visible quad
+    for (float& c : plain.color) c = 1.0f;
+    copy_.DrawFullscreen(plain, &texture, quad.eyeSrcRect[0], -1);  // plain (unwarped) whole frame
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, capture_.pbo);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);  // into the PBO: asynchronous
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    capture_.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    capture_.textureId = texture.id;
+    capture_.lastFrame = texture.frameCounter;
+}
+
+void QuadLayers::PollDepthCapture() {
+    if (capture_.fence == nullptr) return;
+    const GLenum status = glClientWaitSync(capture_.fence, 0, 0);  // timeout 0: a query, never a wait
+    if (status == GL_TIMEOUT_EXPIRED) return;
+    glDeleteSync(capture_.fence);
+    capture_.fence = nullptr;
+    if (status == GL_WAIT_FAILED) return;
+    const int32_t w = capture_.width, h = capture_.height;
+    const size_t row = static_cast<size_t>(w) * 4;
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, capture_.pbo);
+    const auto* mapped = static_cast<const uint8_t*>(
+            glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, static_cast<GLsizeiptr>(row * h), GL_MAP_READ_BIT));
+    if (mapped != nullptr) {
+        std::lock_guard<std::mutex> lock(captureMutex_);
+        captureResult_.resize(row * h);
+        // GL rows are bottom-up (the copy pass draws the picture upright in GL orientation): flip to top-down.
+        for (int32_t y = 0; y < h; y++) std::memcpy(&captureResult_[y * row], mapped + (h - 1 - y) * row, row);
+        captureResultId_ = capture_.textureId;
+        captureResultWidth_ = w;
+        captureResultHeight_ = h;
+        captureSeq_++;
+        glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+    }
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+}
+
+void QuadLayers::DestroyDepthCapture() {
+    if (capture_.fence != nullptr) glDeleteSync(capture_.fence);
+    if (capture_.texture != 0) {
+        glDeleteTextures(1, &capture_.texture);
+        Resources().glTextures--;
+    }
+    if (capture_.pbo != 0) {
+        glDeleteBuffers(1, &capture_.pbo);
+        Resources().glBuffers--;
+    }
+    capture_ = DepthCapture{};
+    std::lock_guard<std::mutex> lock(captureMutex_);
+    captureRequestId_ = -1;
+    captureResultId_ = -1;
+    captureResult_.clear();
+    captureResult_.shrink_to_fit();
 }
 
 void QuadLayers::MaybeSampleYuv(const ExternalTexture& texture) {

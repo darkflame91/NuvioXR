@@ -22,6 +22,7 @@ import com.nuvio.tv.xr.view.XrViewSettingsStore
 import com.nuvio.xr.runtime.XrExternalTexture
 import com.nuvio.xr.runtime.XrImmersiveSession
 import com.nuvio.xr.runtime.XrLog
+import com.nuvio.xr.runtime.depth.DepthEstimator
 import com.nuvio.xr.runtime.XrQuad
 import com.nuvio.xr.runtime.XrSessionLifecycle
 import com.nuvio.xr.runtime.math.Pose
@@ -148,6 +149,8 @@ class XrTheater(
     private var depth3d = false
     /** P3.5: the texture that currently carries a depth map (null = none set). */
     private var depthTexture: XrExternalTexture? = null
+    /** P3.5b: ZipDepth worker for [depthTexture] (null while off). */
+    private var depthEstimator: DepthEstimator? = null
 
     /** The panel (null until its texture is ready); P2.5 injects pointer events here. */
     var panel: XrPanel? = null
@@ -246,14 +249,23 @@ class XrTheater(
         )
     }
 
-    /** P3.5: sets the depth map on [target] (removing it from a previous texture), or removes it (null). */
+    /**
+     * P3.5: sets the depth map on [target] (removing it from a previous texture), or removes it (null). P3.5b: the
+     * prior first, then ZipDepth estimates from [DepthEstimator] (background thread) while the target is set.
+     */
     private fun updateDepthMap(target: XrExternalTexture?) {
         val current = depthTexture
         if (current === target) return
+        depthEstimator?.stop()  // before removing: nothing is published after stop()
+        depthEstimator = null
         if (current != null) session.setTextureDepth(current, null)
-        if (target != null) session.setTextureDepth(target, TheaterDepth3d.fallbackMap)
+        if (target != null) {
+            session.setTextureDepth(target, TheaterDepth3d.fallbackMap)
+            depthEstimator = DepthEstimator(activity, session, target, TheaterDepth3d.fallbackMap,
+                TheaterDepth3d.MODEL_ASSET).also { it.start() }
+        }
         depthTexture = target
-        XrLog.i(COMPONENT, "depth3d", "on" to (target != null), "source" to "prior")
+        XrLog.i(COMPONENT, "depth3d", "on" to (target != null), "source" to if (target != null) "zipdepth" else "none")
     }
 
     private fun onTextureReady(tex: XrExternalTexture, layout: PanelLayout) {
@@ -419,6 +431,8 @@ class XrTheater(
         video.close()
         if (PlayerSessionBroker.video === video) PlayerSessionBroker.video = null
         contentActive = false
+        depthEstimator?.stop()  // P3.5b; the texture (and its depth map) is released with the video below
+        depthEstimator = null
         subtitles.close()
         composeView?.disposeComposition()
         composeView = null

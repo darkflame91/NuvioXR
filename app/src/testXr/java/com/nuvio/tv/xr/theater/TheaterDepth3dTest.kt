@@ -16,6 +16,23 @@ class TheaterDepth3dTest {
     private val rig = ScreenRigSettings()
 
     @Test
+    fun bundledModelMatchesItsPin() {
+        // Unit tests run in the app module directory; the model is an xr-flavor asset (ZD-8).
+        val file = java.io.File("src/xr/assets/${TheaterDepth3d.MODEL_ASSET}")
+        assertTrue(file.isFile, "missing ${file.absolutePath}")
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(1 shl 16)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        assertEquals(TheaterDepth3d.MODEL_SHA256, digest.digest().joinToString("") { "%02x".format(it) })
+    }
+
+    @Test
     fun offByDefaultAndResolvedFromTheProfile() {
         assertFalse(XrViewSettings().depth3d)
         assertFalse(XrViewResolver.resolve(XrViewSettings()).depth3d)

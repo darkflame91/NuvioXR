@@ -71,10 +71,13 @@ class DepthPostProcess(
         /** Maps [values] to 0 … 1 between their 2nd and 98th percentiles (clamped); a flat map becomes 0.5. */
         fun normalize(values: FloatArray, count: Int = values.size): FloatArray {
             val finite = FloatArray(count) { if (values[it].isFinite()) values[it] else Float.NaN }
-            val sorted = finite.filter { !it.isNaN() }.sorted()
-            if (sorted.isEmpty()) return FloatArray(count) { 0.5f }
-            val lo = sorted[((sorted.size - 1) * LOW_PERCENTILE).roundToInt()]
-            val hi = sorted[((sorted.size - 1) * HIGH_PERCENTILE).roundToInt()]
+            var n = 0
+            val sorted = FloatArray(count)
+            for (v in finite) if (!v.isNaN()) sorted[n++] = v
+            if (n == 0) return FloatArray(count) { 0.5f }
+            java.util.Arrays.sort(sorted, 0, n)
+            val lo = sorted[((n - 1) * LOW_PERCENTILE).roundToInt()]
+            val hi = sorted[((n - 1) * HIGH_PERCENTILE).roundToInt()]
             val span = hi - lo
             if (span <= 1e-6f) return FloatArray(count) { 0.5f }
             return FloatArray(count) { i ->

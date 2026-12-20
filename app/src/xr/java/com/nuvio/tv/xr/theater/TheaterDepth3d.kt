@@ -25,7 +25,16 @@ object TheaterDepth3d {
 
     /**
      * The depth map used until an estimated one is available (ZD-3, "without the model"): the ground-plane prior.
-     * Estimated maps (ZipDepth through ONNX Runtime, ZD-3a/b) replace it through XrImmersiveSession.setTextureDepth.
+     * Estimated maps (ZipDepth through ONNX Runtime, ZD-3a/b, com.nuvio.xr.runtime.depth.DepthEstimator) replace it
+     * through XrImmersiveSession.setTextureDepth.
      */
     val fallbackMap: DepthMap by lazy { DepthPostProcess.groundPlanePrior() }
+
+    /**
+     * P3.5b ZD-8: the bundled ZipDepth model (xr flavor assets only), exported by xr-scripts/zipdepth_export.py from
+     * the `_npu` checkpoint of fabiotosi92/ZipDepth at commit 91f3fd2 (static 1x3x224x384 input, opset 17).
+     */
+    const val MODEL_ASSET = "zipdepth/zipdepth_base_npu_384x224.onnx"
+    /** SHA-256 of [MODEL_ASSET] (checked by TheaterDepth3dTest, so a changed export updates this pin too). */
+    const val MODEL_SHA256 = "10aed46fdc7fbce128f6cbaf5a493392b16a4fc23f8e1b337267eccbd172acf7"
 }

@@ -43,11 +43,17 @@ internal object XrNative {
     /** Render thread only (P2.2): ColorMath.uniforms for texture [id]. */
     @JvmStatic external fun nativeSetExternalTextureColor(handle: Long, id: Int, params: FloatArray)
 
-    /** P2.2 YUV diagnostic samples (6 floats per point), empty if none yet. */
     /** P3.5: nearness map (width × height bytes, row 0 = picture bottom) of texture [id]; null = remove. Any thread. */
     @JvmStatic external fun nativeSetExternalTextureDepth(handle: Long, id: Int, width: Int, height: Int, nearness: ByteArray?)
 
+    /** P2.2 YUV diagnostic samples (6 floats per point), empty if none yet. */
     @JvmStatic external fun nativeGetYuvSamples(handle: Long, id: Int): FloatArray?
+
+    /** P3.5b ZD-3a: one-shot request for a [width] × [height] RGBA capture of texture [id]'s next frame. Any thread. */
+    @JvmStatic external fun nativeRequestDepthCapture(handle: Long, id: Int, width: Int, height: Int)
+
+    /** P3.5b: copies the newest capture (rows top-down, RGBA) into [out] if newer than [lastSeq]; its sequence or 0. */
+    @JvmStatic external fun nativeTakeDepthCapture(handle: Long, id: Int, lastSeq: Long, out: ByteArray): Long
 
     /** P2.2 XR_FB_color_space source colour space (XrColorSpaceFB value, -1 = runtime default). */
     @JvmStatic external fun nativeSetColorSpace(handle: Long, colorSpace: Int)

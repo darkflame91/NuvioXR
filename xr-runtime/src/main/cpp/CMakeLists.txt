@@ -18,7 +18,15 @@ add_library(nuvio_xr SHARED
         quad_layers.cpp
         xr_input.cpp
         xr_passthrough.cpp
-        foveation.cpp)
+        foveation.cpp
+        zipdepth_ort.cpp)
+
+# P3.5b: ONNX Runtime C API headers (1.28.2, MIT), downloaded SHA-pinned by xr-runtime/build.gradle.kts (ortHeaders).
+# Header only: libonnxruntime.so (from the app's sherpa-onnx AAR) is dlopen()ed at run time, never linked.
+if(NOT NUVIO_ORT_INCLUDE_DIR)
+    message(FATAL_ERROR "NUVIO_ORT_INCLUDE_DIR not set (xr-runtime/build.gradle.kts passes it)")
+endif()
+target_include_directories(nuvio_xr PRIVATE ${NUVIO_ORT_INCLUDE_DIR})
 
 target_compile_definitions(nuvio_xr PRIVATE
         XR_USE_PLATFORM_ANDROID
@@ -32,7 +40,8 @@ target_link_libraries(nuvio_xr
         android
         log
         EGL
-        GLESv3)
+        GLESv3
+        dl)
 
 # 16 KB page alignment (required for Android 15+ devices with 16 KB pages; harmless elsewhere).
 target_link_options(nuvio_xr PRIVATE "-Wl,-z,max-page-size=16384")

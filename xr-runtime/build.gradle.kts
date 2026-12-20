@@ -1,3 +1,6 @@
+import java.net.URI
+import java.security.MessageDigest
+
 // NuvioXR runtime: OpenXR session, rendering and (later) input/audio for the xr flavor of the app.
 // Only the xr flavor depends on this module (app/xr.gradle: xrImplementation project(":xr-runtime")).
 plugins {
@@ -9,6 +12,46 @@ plugins {
 // Khronos OpenXR loader for Android (Apache-2.0). Ships libopenxr_loader.so for arm64-v8a, armeabi-v7a, x86 and
 // x86_64, the OpenXR headers via prefab, and the global manifest entries (OPENXR permissions + broker <queries>).
 val openXrLoaderVersion = "1.1.65"
+
+// P3.5b ZipDepth inference (notes:ARCHITECTURE-render-zipdepth ZD-3b): the ONNX Runtime C API headers (MIT) of the
+// libonnxruntime.so the app already ships through the sherpa-onnx AAR (1.28.2), downloaded during the build (never at
+// configuration time) and SHA-256 checked, like app/build.gradle.kts does for that AAR. Build-only: nothing is packaged.
+val ortVersion = "1.28.2"
+val ortHeaders = mapOf(
+    "onnxruntime_c_api.h" to "b69a133143c0da61782b2b02cc8a620d21ac139231fd211719776d10385135c1",
+    "onnxruntime_ep_c_api.h" to "db86df0f846b8d3bdbf429a5c76c5805293196575ca3c475878612591cd18e51",
+    "onnxruntime_error_code.h" to "5ce3b054e798eced8d14f5b86e98692fd33470463f96194ce0700a2d53dd8721",
+)
+val ortHeadersDir = layout.buildDirectory.dir("ort-headers/$ortVersion")
+val downloadOrtHeaders by tasks.registering {
+    inputs.property("version", ortVersion)
+    inputs.property("sha256", ortHeaders.toString())
+    outputs.dir(ortHeadersDir)
+    doLast {
+        val dir = ortHeadersDir.get().asFile
+        dir.mkdirs()
+        ortHeaders.forEach { (name, sha256) ->
+            val target = File(dir, name)
+            val url = URI(
+                "https://raw.githubusercontent.com/microsoft/onnxruntime/v$ortVersion/include/onnxruntime/core/session/$name",
+            )
+            val bytes = url.toURL().openConnection().apply {
+                connectTimeout = 30_000
+                readTimeout = 60_000
+            }.getInputStream().use { it.readBytes() }
+            val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+                .joinToString("") { "%02x".format(it) }
+            check(digest == sha256) { "Checksum mismatch for $url" }
+            target.writeBytes(bytes)
+        }
+    }
+}
+// Every CMake configure / build task needs the headers first.
+tasks.configureEach {
+    if (name.startsWith("configureCMake") || name.startsWith("buildCMake") || name.startsWith("generateJsonModel")) {
+        dependsOn(downloadOrtHeaders)
+    }
+}
 
 android {
     namespace = "com.nuvio.xr.runtime"
@@ -27,7 +70,10 @@ android {
         }
         externalNativeBuild {
             cmake {
-                arguments += listOf("-DANDROID_STL=c++_static")
+                arguments += listOf(
+                    "-DANDROID_STL=c++_static",
+                    "-DNUVIO_ORT_INCLUDE_DIR=${ortHeadersDir.get().asFile.absolutePath}",
+                )
             }
         }
     }

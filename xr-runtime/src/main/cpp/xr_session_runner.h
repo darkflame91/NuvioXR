@@ -169,6 +169,14 @@ public:
     void SetExternalTextureDepth(int32_t id, int32_t width, int32_t height, std::vector<uint8_t> nearness);
     // P2.2 YUV diagnostic samples (QuadLayers::YuvSamples). Any thread.
     std::vector<float> YuvSamples(int32_t textureId) const { return layers_.YuvSamples(textureId); }
+    // P3.5b depth capture (QuadLayers::RequestDepthCapture / TakeDepthCapture). Any thread.
+    void RequestDepthCapture(int32_t textureId, int32_t width, int32_t height) {
+        layers_.RequestDepthCapture(textureId, width, height);
+    }
+    uint64_t TakeDepthCapture(int32_t textureId, uint64_t lastSeq, std::vector<uint8_t>& out, int32_t& width,
+                              int32_t& height) const {
+        return layers_.TakeDepthCapture(textureId, lastSeq, out, width, height);
+    }
     // P2.2: source colour space for xrSetColorSpaceFB (XrColorSpaceFB value; -1 = runtime default, the default).
     // Any thread; applied now if the session exists and after every session creation.
     void SetColorSpace(int32_t colorSpace);

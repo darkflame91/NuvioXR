@@ -523,6 +523,29 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetExternalTextu
     session->runner->SetExternalTextureDepth(id, width, height, std::move(data));
 }
 
+// P3.5b, any thread: one-shot request for a width x height RGBA capture of texture id's next frame (ZD-3a).
+JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeRequestDepthCapture(JNIEnv*, jclass, jlong handle,
+                                                                                    jint id, jint width,
+                                                                                    jint height) {
+    NativeSession* session = FromHandle(handle);
+    if (session != nullptr) session->runner->RequestDepthCapture(id, width, height);
+}
+
+// P3.5b, any thread: copies the newest capture of texture id (rows top-down, RGBA) into out when it is newer than
+// lastSeq and out holds width * height * 4 bytes of the requested size; returns its sequence, else 0.
+JNIEXPORT jlong JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeTakeDepthCapture(JNIEnv* env, jclass, jlong handle,
+                                                                                 jint id, jlong lastSeq,
+                                                                                 jbyteArray out) {
+    NativeSession* session = FromHandle(handle);
+    if (session == nullptr || out == nullptr) return 0;
+    std::vector<uint8_t> data;
+    int32_t width = 0, height = 0;
+    const uint64_t seq = session->runner->TakeDepthCapture(id, static_cast<uint64_t>(lastSeq), data, width, height);
+    if (seq == 0 || static_cast<size_t>(env->GetArrayLength(out)) != data.size()) return 0;
+    env->SetByteArrayRegion(out, 0, static_cast<jsize>(data.size()), reinterpret_cast<const jbyte*>(data.data()));
+    return static_cast<jlong>(seq);
+}
+
 // P2.2 YUV diagnostic samples of a texture (QuadLayers::YuvSamples layout); empty array if none yet.
 JNIEXPORT jfloatArray JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeGetYuvSamples(JNIEnv* env, jclass,
                                                                                      jlong handle, jint id) {

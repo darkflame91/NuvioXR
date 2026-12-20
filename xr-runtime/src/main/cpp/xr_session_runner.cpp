@@ -624,6 +624,7 @@ void XrSessionRunner::SetExternalTextureDepth(int32_t id, int32_t width, int32_t
                 glDeleteTextures(1, &texture.depthName);
                 Resources().glTextures--;
                 texture.depthName = 0;
+                texture.depthWidth = texture.depthHeight = 0;
                 texture.depthGeneration++;
             }
             return;
@@ -634,7 +635,13 @@ void XrSessionRunner::SetExternalTextureDepth(int32_t id, int32_t width, int32_t
         }
         glBindTexture(GL_TEXTURE_2D, texture.depthName);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, width, height, 0, GL_RED, GL_UNSIGNED_BYTE, data.data());
+        if (texture.depthWidth == width && texture.depthHeight == height) {
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RED, GL_UNSIGNED_BYTE, data.data());
+        } else {
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, width, height, 0, GL_RED, GL_UNSIGNED_BYTE, data.data());
+            texture.depthWidth = width;
+            texture.depthHeight = height;
+        }
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
