@@ -62,6 +62,13 @@ class PlayerHandoff(
         data class DetachVideo(val player: Any?) : Effect
         /** Run a 2D player lifecycle observer body now (upstream's own code). */
         data class Run(val event: Lifecycle.Event, val body: () -> Unit) : Effect
+        /**
+         * BL9 (D68 update): ON_PAUSE / ON_RESUME crossed while no observer body of that event was kept (the hidden window
+         * never paused, e.g. Quest home from the theater). The broker calls the player's own `pauseForLifecycle()` /
+         * `resumeForLifecycle()`: upstream's bodies for these two events have no condition (ON_STOP has one, so it gets
+         * no fallback).
+         */
+        data class Fallback(val event: Lifecycle.Event, val player: Any?) : Effect
         data class Arm(val timer: Timer, val delayMs: Long) : Effect
         data class Cancel(val timer: Timer) : Effect
         /** Log the session player's position and play state (device-check evidence; ARCHITECTURE-handoff.md §2.1). */
@@ -398,7 +405,9 @@ class PlayerHandoff(
     private fun run(event: Lifecycle.Event, out: MutableList<Effect>) {
         // Only the session player's own bodies; a different or missing player has nothing to run.
         if (sessionPlayer == null || sessionPlayer !== player) return
-        bodies[event]?.let { out += Effect.Run(event, it) }
+        val body = bodies[event]
+        if (body != null) out += Effect.Run(event, body)
+        else if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_RESUME) out += Effect.Fallback(event, sessionPlayer)
     }
 
     /** CREATED or lower counts as CREATED: the gate only cares about the STARTED and RESUMED crossings. */

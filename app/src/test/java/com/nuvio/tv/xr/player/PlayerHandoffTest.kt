@@ -30,6 +30,8 @@ class PlayerHandoffTest {
 
     private fun immersive(event: Event, instance: Any = activity) = runBodies(m.onImmersiveEvent(instance, event))
 
+    private fun List<Effect>.fallbacks() = filterIsInstance<Effect.Fallback>().map { it.event }
+
     private fun List<Effect>.has(effect: Effect) = contains(effect)
 
     private fun List<Effect>.transition() = filterIsInstance<Effect.Transition>().lastOrNull()
@@ -182,6 +184,35 @@ class PlayerHandoffTest {
         assertEquals(listOf(Event.ON_PAUSE, Event.ON_STOP, Event.ON_START, Event.ON_RESUME), ran,
             "back from home: resumeForLifecycle, no auto-play")
         assertEquals(State.IMMERSIVE, m.state)
+    }
+
+    @Test
+    fun `quest home pauses through the fallback when no body was kept`() {
+        // BL9 (device run P2.6d): the window never paused, so no ON_PAUSE body exists; the pause is the broker's fallback.
+        openWindow()  // attached, CREATE/START/RESUME only: bodies for START and RESUME, none for PAUSE or STOP
+        m.requestImmersive()
+        m.onImmersiveCreated(activity)
+        immersive(Event.ON_START)
+        immersive(Event.ON_RESUME)
+        runBodies(m.onImmersiveReady())
+        assertEquals(State.IMMERSIVE, m.state)
+        val pause = immersive(Event.ON_PAUSE)
+        assertEquals(listOf(Event.ON_PAUSE), pause.fallbacks())
+        assertEquals(Effect.Fallback(Event.ON_PAUSE, vm), pause.filterIsInstance<Effect.Fallback>().single())
+        assertEquals(emptyList(), ran)
+        assertEquals(emptyList(), immersive(Event.ON_STOP).fallbacks(), "ON_STOP has a condition upstream: no fallback")
+        immersive(Event.ON_START)
+        val resume = immersive(Event.ON_RESUME)
+        assertEquals(listOf(Event.ON_START, Event.ON_RESUME), ran, "the kept ON_START and ON_RESUME bodies run (resumeForLifecycle, no auto-play)")
+        assertEquals(emptyList(), resume.fallbacks())
+        assertEquals(State.IMMERSIVE, m.state)
+    }
+
+    @Test
+    fun `a kept pause body runs instead of the fallback`() {
+        enterWithResumedWindow()
+        assertEquals(emptyList(), immersive(Event.ON_PAUSE).fallbacks())
+        assertEquals(listOf(Event.ON_PAUSE), ran)
     }
 
     @Test

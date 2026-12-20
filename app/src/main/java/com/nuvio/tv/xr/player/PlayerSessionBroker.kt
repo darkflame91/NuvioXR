@@ -133,6 +133,10 @@ object PlayerSessionBroker {
                     if (machine.state != PlayerHandoff.State.WINDOW) Log.i(TAG, "handoff: lifecycle ${effect.event} runs (${machine.state})")
                     effect.body()
                 }
+                is PlayerHandoff.Effect.Fallback -> (effect.player as? PlayerViewModel)?.let { vm ->
+                    Log.i(TAG, "handoff: lifecycle ${effect.event} fallback (no kept body, ${machine.state})")
+                    if (effect.event == Lifecycle.Event.ON_PAUSE) vm.pauseForLifecycle() else vm.resumeForLifecycle()
+                }
                 is PlayerHandoff.Effect.Arm -> arm(effect.timer, effect.delayMs)
                 is PlayerHandoff.Effect.Cancel -> timers.remove(effect.timer)?.let(main::removeCallbacks)
                 is PlayerHandoff.Effect.Snapshot -> snapshot(effect.label, effect.player as? PlayerViewModel)
