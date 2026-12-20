@@ -99,7 +99,8 @@ GUARDIAN_PATTERN="GuardianDialogActivity (has extras)"
 
 on_exit() {
   if [[ -n "$LOGCAT_PID" ]]; then kill "$LOGCAT_PID" 2>/dev/null || true; fi
-  if [[ "$PROX_CLOSED" == true ]]; then
+  # only undo an override this invocation set itself (and not with XR_KEEP_PROX=1)
+  if [[ "$PROX_CLOSED" == true && "${XR_KEEP_PROX:-0}" != 1 ]]; then
     a shell am broadcast -a com.oculus.vrpowermanager.automation_disable >/dev/null 2>&1 || true
   fi
   release_lock
@@ -142,8 +143,16 @@ release_lock() {
   LOCK_HELD=false
 }
 
-# Keeps the display/tracking running off-head (Quest): undone by automation_disable in the EXIT trap.
+# Keeps the display/tracking running off-head (Quest): undone by automation_disable in the EXIT trap, but only when
+# this invocation set the override (the virtual proximity state was DISABLED beforehand). An override that was already
+# active (set by a caller or an earlier step) is left alone; XR_KEEP_PROX=1 also leaves our own override in place.
 prox_close() {
+  local before
+  before="$(a shell dumpsys vrpowermanager 2>/dev/null | grep -m1 'Virtual proximity state' || true)"
+  if [[ -n "$before" && "$before" != *DISABLED* ]]; then
+    info "proximity override already active ($before); leaving it for the caller"
+    return 0
+  fi
   a shell am broadcast -a com.oculus.vrpowermanager.prox_close >/dev/null 2>&1 || info "prox_close broadcast failed"
   PROX_CLOSED=true
 }
