@@ -89,6 +89,9 @@ class XrTheater(
     private var panelLayerVisible = false
     private val input = XrTheaterInput(session, onBack = { onBack() })
 
+    /** P2.7: the subtitle layer on the screen (ARCHITECTURE-render-subtitles.md). */
+    private val subtitles = TheaterSubtitles(activity, session)
+
     /** P3.3a: effective view settings; the P3.3b menu reaches it through [TheaterViewSettings.current]. */
     private val viewSettings = TheaterViewSettings(
         repository,
@@ -187,6 +190,9 @@ class XrTheater(
         XrLog.i(COMPONENT, "theater start", "panel" to "${layout.widthPx}x${layout.heightPx}", "dpi" to layout.densityDpi,
             "source" to (XrPlayerControlsLink.current != null))
         session.createExternalTexture(layout.widthPx, layout.heightPx) { onTextureReady(it, layout) }
+        subtitles.start(layout)
+        subtitles.setActive(contentActive)
+        updateScreenQuad()
         // P2.6b: register the video output first; the broker enters IMMERSIVE and attaches the player to it.
         PlayerSessionBroker.video = video
         PlayerSessionBroker.onImmersiveReady()
@@ -230,6 +236,9 @@ class XrTheater(
         // P3.5: 2D to 3D only for MONO screens with the toggle on; the depth map lives on the video texture.
         val synth = TheaterDepth3d.synthFor(depth3d, stereo, rig.settings)
         updateDepthMap(if (synth != null) videoTexture else null)
+        // P2.7: subtitles over the whole screen rect, libass positioned on the displayed (eye) video rect.
+        subtitles.setGeometry(rig.surface(UvRect.FULL, TheaterSubtitles.SUBTITLE_SURFACE_RAISE_M), rect, stereo.packing,
+            aspect, videoWidthPx, videoHeightPx)
         session.setQuad(
             XrQuad(SCREEN_QUAD, Pose.IDENTITY, 1f, 1f, XrQuad.Content.EXTERNAL_TEXTURE, videoTextureId, zOrder = SCREEN_Z,
                 contentWidthPx = videoWidthPx, contentHeightPx = videoHeightPx, stereo = stereo,
@@ -299,6 +308,7 @@ class XrTheater(
         if (closed) return
         producerAttached = PanelRedraw.producerAttached(phase)
         panel?.setProducerAttached(producerAttached)
+        subtitles.setProducerAttached(producerAttached)
         val wasFocused = phaseFocused
         phaseFocused = phase == XrSessionLifecycle.Phase.FOCUSED
         if (wasFocused && !phaseFocused) input.cancel("phase $phase")
@@ -359,6 +369,7 @@ class XrTheater(
     }
 
     private fun applyContentActive() {
+        subtitles.setActive(contentActive && !closed)
         val view = composeView ?: return
         if (contentActive && !closed) {
             view.setContent {
@@ -408,6 +419,7 @@ class XrTheater(
         video.close()
         if (PlayerSessionBroker.video === video) PlayerSessionBroker.video = null
         contentActive = false
+        subtitles.close()
         composeView?.disposeComposition()
         composeView = null
         panel?.let { p ->

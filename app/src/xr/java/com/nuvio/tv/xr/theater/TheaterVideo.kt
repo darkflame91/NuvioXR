@@ -84,7 +84,13 @@ class TheaterVideo(
 
     private var mvFrames = 0L
 
-    private val metadata = VideoFrameMetadataListener { presentationTimeUs, releaseTimeNs, format, _ ->
+    /** P2.7: libass's own frame-metadata listener (one slot per player), forwarded while attached and restored. */
+    @Volatile private var assFrameListener: VideoFrameMetadataListener? = null
+
+    private val metadata = VideoFrameMetadataListener { presentationTimeUs, releaseTimeNs, format, mediaFormat ->
+        assFrameListener?.let { l ->
+            runCatching { l.onVideoFrameAboutToBeRendered(presentationTimeUs, releaseTimeNs, format, mediaFormat) }
+        }
         // P4.3: a rewritten MV-HEVC / MVC track alternates eye frames; tag each by its time's parity (MV3) and match
         // the display to the input rate, not the doubled one.
         val mv = com.nuvio.tv.xr.mvstereo.MvStereoInfo.from(format)
@@ -210,6 +216,7 @@ class TheaterVideo(
     private fun bindExo(player: ExoPlayer, tex: XrExternalTexture) {
         exo = player
         outputGuard.reset()
+        assFrameListener = XrAssLink.handler(player)?.let(XrAssLink::frameListener)
         runCatching {
             player.setVideoFrameMetadataListener(metadata)
             player.addAnalyticsListener(analytics)
@@ -261,6 +268,9 @@ class TheaterVideo(
             player.removeAnalyticsListener(analytics)
             if (tex != null) player.clearVideoSurface(tex.surface)
         }.onFailure { XrLog.w(COMPONENT, "handoff video: ExoPlayer detach failed", throwable = it) }
+        // P2.7: give libass its listener back (the slot was ours), so 2D keeps frame-accurate subtitle timing.
+        assFrameListener?.let { l -> runCatching { player.setVideoFrameMetadataListener(l) } }
+        assFrameListener = null
         if (!restoreWindow) return
         // Upstream's PlayerView binds its surface view only when its player changes, so re-bind it here. A PlayerView of
         // another player instance is rebound by its own composition when the window resumes.
