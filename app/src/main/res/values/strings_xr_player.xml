@@ -2,6 +2,8 @@
 <!-- NuvioXR (XR-owned file, tasks P2.4, P3.3b): player-control strings used by com.nuvio.tv.xr.player (hook H7). Lives in
      src/main because the hook's composable compiles in every flavor; only the xr flavor shows these strings. -->
 <resources>
+    <!-- PM.3 (temporary, hook H26): sidebar entry opening the xrDebug Test Library -->
+    <string translatable="false" name="xr_nav_debug_tool">Debug Tool</string>
     <string translatable="false" name="xr_cd_watch_in_vr">Watch in VR</string>
     <string translatable="false" name="xr_cd_back_to_window">Back to window</string>
     <string translatable="false" name="xr_cd_hmd_menu">Headset view settings</string>
