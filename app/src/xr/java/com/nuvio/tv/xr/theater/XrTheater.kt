@@ -15,6 +15,7 @@ import com.nuvio.tv.xr.player.XrPlayerControlsSlot
 import com.nuvio.tv.xr.input.XrTheaterInputModel
 import com.nuvio.tv.xr.pointer.XrPointerInput
 import com.nuvio.tv.xr.view.TheaterViewSettings
+import com.nuvio.tv.xr.view.XrDepthModel
 import com.nuvio.tv.xr.view.XrEffectiveView
 import com.nuvio.tv.xr.view.XrViewMenu
 import com.nuvio.tv.xr.view.XrViewSettingsRepository
@@ -147,6 +148,9 @@ class XrTheater(
 
     /** P3.5: the view setting `depth3d` (2D to 3D from estimated depth); applied only while the screen is MONO. */
     private var depth3d = false
+    /** P3.5c: the ZipDepth model and the parallax scale (1 = comfort-limited) from the view settings. */
+    private var depth3dModel = XrDepthModel.FP32
+    private var depth3dStrength = 1f
     /** P3.5: the texture that currently carries a depth map (null = none set). */
     private var depthTexture: XrExternalTexture? = null
     /** P3.5b: ZipDepth worker for [depthTexture] (null while off). */
@@ -208,8 +212,13 @@ class XrTheater(
         if (closed) return
         val rigChanged = view.rig.clamped() != rig.settings
         if (rigChanged) rig = ScreenRig(view.rig)
-        val depthChanged = view.depth3d != depth3d
+        val depthChanged = view.depth3d != depth3d || view.depth3dStrength != depth3dStrength
         depth3d = view.depth3d
+        depth3dStrength = view.depth3dStrength
+        if (view.depth3dModel != depth3dModel) {
+            depth3dModel = view.depth3dModel
+            depthEstimator?.setModel(TheaterDepth3d.modelAsset(depth3dModel))
+        }
         stereoLayout = view.stereo
         if (depthChanged && !rigChanged) updateScreenQuad()
         if (rigChanged) {
@@ -237,7 +246,7 @@ class XrTheater(
                 "eyeAspect" to aspect)
         }
         // P3.5: 2D to 3D only for MONO screens with the toggle on; the depth map lives on the video texture.
-        val synth = TheaterDepth3d.synthFor(depth3d, stereo, rig.settings)
+        val synth = TheaterDepth3d.synthFor(depth3d, stereo, rig.settings, depth3dStrength)
         updateDepthMap(if (synth != null) videoTexture else null)
         // P2.7: subtitles over the whole screen rect, libass positioned on the displayed (eye) video rect.
         subtitles.setGeometry(rig.surface(UvRect.FULL, TheaterSubtitles.SUBTITLE_SURFACE_RAISE_M), rect, stereo.packing,
@@ -262,7 +271,7 @@ class XrTheater(
         if (target != null) {
             session.setTextureDepth(target, TheaterDepth3d.fallbackMap)
             depthEstimator = DepthEstimator(activity, session, target, TheaterDepth3d.fallbackMap,
-                TheaterDepth3d.MODEL_ASSET).also { it.start() }
+                TheaterDepth3d.modelAsset(depth3dModel)).also { it.start() }
         }
         depthTexture = target
         XrLog.i(COMPONENT, "depth3d", "on" to (target != null), "source" to if (target != null) "zipdepth" else "none")

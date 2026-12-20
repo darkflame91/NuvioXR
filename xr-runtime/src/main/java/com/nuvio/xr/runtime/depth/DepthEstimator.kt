@@ -18,6 +18,9 @@ import com.nuvio.xr.runtime.XrLog
  * - The caller sets [fallback] (the ground-plane prior) first; it stays whenever the model or the runtime is missing or
  *   fails (logged once), and comes back while the device is degraded (slow or hot).
  * - Paused video / hidden theater: no new frames, so no capture arrives; the worker just polls slowly (no inference).
+ * - [setModel] (P3.5c, any thread) swaps the model live: the worker publishes the prior, frees the engine, loads the new
+ *   model (still holding the engine lock, so never two sessions) and goes on; if that fails it reloads the previous
+ *   one, and only if both fail it ends (prior depth).
  * - [stop] (toggle off, stereo content, theater closed) ends the worker; no depth map is published after it returns,
  *   and the worker frees the engine on its way out. A new instance waits for the previous one's engine to be destroyed
  *   (one ORT session at a time). Not restartable: make a new instance.
@@ -27,9 +30,11 @@ class DepthEstimator(
     private val session: XrImmersiveSession,
     private val texture: XrExternalTexture,
     private val fallback: DepthMap,
-    private val modelAsset: String,
+    modelAsset: String,
     private val threads: Int = DEFAULT_THREADS,
 ) {
+    /** The model the worker should run; [setModel] changes it, the worker swaps at its next loop turn. */
+    @Volatile private var requestedAsset: String = modelAsset
     private val assets = context.applicationContext.assets
     private val power = context.applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
     private val lock = Any()
@@ -38,6 +43,11 @@ class DepthEstimator(
 
     fun start() {
         thread.start()
+    }
+
+    /** Switches to the model at [asset] (an APK asset path); takes effect live, see the class doc. */
+    fun setModel(asset: String) {
+        requestedAsset = asset
     }
 
     fun stop() {
@@ -68,47 +78,69 @@ class DepthEstimator(
 
     private fun runWithEngine() {
         if (stopped) return
-        val engine = createEngine() ?: return
+        var asset = requestedAsset
+        var engine = createEngine(asset)
+        if (engine == 0L) return
         try {
-            loop(engine)
+            while (!stopped) {
+                if (!loop(engine, asset)) break
+                // A model change was requested: prior depth while the engine is replaced (ENGINE_LOCK stays held).
+                val next = requestedAsset
+                XrLog.i(COMPONENT, "model swap", "from" to variantFor(asset), "to" to variantFor(next))
+                publish(fallback)
+                ZipDepthNative.nativeDestroy(engine)
+                engine = 0L
+                var loaded = createEngine(next)
+                if (loaded != 0L) {
+                    asset = next
+                } else if (!stopped) {
+                    XrLog.w(COMPONENT, "model swap failed, reloading", "model" to variantFor(asset))
+                    requestedAsset = asset
+                    loaded = createEngine(asset)
+                }
+                if (loaded == 0L) return
+                engine = loaded
+            }
         } catch (e: InterruptedException) {
             // stop()
         } catch (t: Throwable) {
             XrLog.e(COMPONENT, "inference stopped, prior depth", throwable = t)
             publish(fallback)
         } finally {
-            ZipDepthNative.nativeDestroy(engine)
+            if (engine != 0L) ZipDepthNative.nativeDestroy(engine)
             XrLog.i(COMPONENT, "stopped", "inferences" to inferences)
         }
     }
 
-    private fun createEngine(): Long? {
+    /** The engine handle for [asset], or 0 when the model or the runtime is missing, or stopped meanwhile. */
+    private fun createEngine(asset: String): Long {
         val started = SystemClock.elapsedRealtime()
         val handle = try {
             // Fails cleanly (UnsatisfiedLinkError) if a build ever drops the sherpa-onnx runtime.
             System.loadLibrary("onnxruntime")
-            ZipDepthNative.nativeCreate(assets, modelAsset, threads, xnnpack = true)
+            ZipDepthNative.nativeCreate(assets, asset, threads, xnnpack = true)
         } catch (t: Throwable) {
             XrLog.w(COMPONENT, "onnxruntime unavailable, prior depth", throwable = t)
             0L
         }
         if (handle == 0L) {
             logUnavailableOnce()
-            return null
+            return 0L
         }
-        XrLog.i(COMPONENT, "model loaded", "provider" to ZipDepthNative.nativeProvider(handle),
+        XrLog.i(COMPONENT, "model loaded", "variant" to variantFor(asset), "asset" to asset, "provider" to ZipDepthNative.nativeProvider(handle),
             "threads" to threads, "ms" to (SystemClock.elapsedRealtime() - started))
         if (stopped) {
             ZipDepthNative.nativeDestroy(handle)
-            return null
+            return 0L
         }
         return handle
     }
 
     private var inferences = 0L
 
-    private fun loop(engine: Long) {
-        val size = ZipDepthNative.nativeInputSize(engine) ?: return
+    /** Runs until stopped, failing, or a different model was requested; true = swap to [requestedAsset]. */
+    private fun loop(engine: Long, asset: String): Boolean {
+        val size = ZipDepthNative.nativeInputSize(engine) ?: return false
         val height = size[0]
         val width = size[1]
         captureWidth = width
@@ -126,8 +158,10 @@ class DepthEstimator(
         var windowRunMs = 0f
         var windowTotalMs = 0f
         while (!stopped) {
+            if (requestedAsset != asset) return true
             session.requestDepthCapture(texture, width, height)
-            val seq = awaitCapture(lastSeq, rgba)
+            val seq = awaitCapture(lastSeq, rgba, asset)
+            if (seq <= 0) return true  // model change while waiting (paused video)
             lastSeq = seq
             val t0 = SystemClock.elapsedRealtimeNanos()
             DepthTensor.rgbaToPlanarRgb(rgba, width, height, input)
@@ -136,7 +170,7 @@ class DepthEstimator(
                 if (++failures >= MAX_FAILURES) {
                     XrLog.w(COMPONENT, "inference failing, prior depth", "failures" to failures)
                     publish(fallback)
-                    return
+                    return false
                 }
                 continue
             }
@@ -179,13 +213,18 @@ class DepthEstimator(
             }
             Thread.sleep(pacer.delayMs(runMs, mode))
         }
+        return false
     }
 
-    /** Waits for a capture newer than [lastSeq]; polls fast at first, then slowly (paused video, hidden theater). */
-    private fun awaitCapture(lastSeq: Long, out: ByteArray): Long {
+    /**
+     * Waits for a capture newer than [lastSeq]; polls fast at first, then slowly (paused video, hidden theater).
+     * Returns 0 when the requested model is no longer [asset].
+     */
+    private fun awaitCapture(lastSeq: Long, out: ByteArray, asset: String): Long {
         val started = SystemClock.elapsedRealtime()
         while (true) {
             if (stopped) throw InterruptedException()
+            if (requestedAsset != asset) return 0L
             val seq = session.takeDepthCapture(texture, lastSeq, out)
             if (seq > 0) return seq
             val waited = SystemClock.elapsedRealtime() - started
@@ -216,6 +255,9 @@ class DepthEstimator(
 
         /** Held by the worker for the whole life of its engine (see [run]). */
         private val ENGINE_LOCK = java.util.concurrent.locks.ReentrantLock()
+
+        /** Log name of a model asset: `int8` when its file name says so, else `fp32` (P3.5c). */
+        fun variantFor(asset: String): String = if (asset.contains("int8", ignoreCase = true)) "int8" else "fp32"
 
         @Volatile private var unavailableLogged = false
 

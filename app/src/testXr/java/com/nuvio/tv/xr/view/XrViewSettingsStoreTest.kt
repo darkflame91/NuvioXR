@@ -26,6 +26,19 @@ class XrViewSettingsStoreTest {
     }
 
     @Test
+    fun depthModelAndStrengthRoundTripAndFallBack() {
+        val s = XrViewSettings(depth3d = true, depth3dModel = XrDepthModel.INT8, depth3dStrengthPct = 175)
+        val prefs = mutablePreferencesOf()
+        XrViewSettingsCodec.writeDefaults(prefs, s)
+        assertEquals(s, XrViewSettingsCodec.readDefaults(prefs))
+        prefs[XrViewSettingsCodec.KEY_DEPTH3D_MODEL] = "FP16"
+        prefs[XrViewSettingsCodec.KEY_DEPTH3D_STRENGTH] = 5000
+        val r = XrViewSettingsCodec.readDefaults(prefs)
+        assertEquals(XrDepthModel.FP32, r.depth3dModel)
+        assertEquals(XrViewSettings.MAX_DEPTH_STRENGTH_PCT, r.depth3dStrengthPct)
+    }
+
+    @Test
     fun emptyOrBadValuesReadAsClampedDefaults() {
         assertEquals(XrViewSettings.DEFAULT, XrViewSettingsCodec.readDefaults(mutablePreferencesOf()))
         val prefs = mutablePreferencesOf()

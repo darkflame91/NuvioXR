@@ -17,6 +17,13 @@ data class SynthStereo(val halfShift: Float, val convergence: Float = DEFAULT_CO
     /** Horizontal displacement of nearness [z] in eye [eye] (0 = left, 1 = right), fraction of the width. */
     fun eyeShift(z: Float, eye: Int): Float = if (eye == 0) -parallax(z) / 2f else parallax(z) / 2f
 
+    /**
+     * P3.5c depth strength: the parallax scaled by [factor] (1 = the comfort-limited default). Applied after the
+     * [forScreen] caps on purpose, so a factor above 1 may exceed them (the user's experiment, D84).
+     */
+    fun scaled(factor: Float): SynthStereo =
+        if (!factor.isFinite() || factor <= 0f || factor == 1f) this else copy(halfShift = halfShift * factor)
+
     companion object {
         const val DEFAULT_CONVERGENCE = 0.5f
         /** Comfort budget: total disparity range in degrees of visual angle (the "1° rule"). */

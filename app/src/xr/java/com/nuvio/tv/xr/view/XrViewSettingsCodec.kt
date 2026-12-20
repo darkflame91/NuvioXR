@@ -41,6 +41,8 @@ object XrViewSettingsCodec {
     val KEY_SUBTITLE_DEPTH = floatPreferencesKey("view.subtitleDepthM")
     val KEY_ENVIRONMENT = stringPreferencesKey("view.environment")
     val KEY_DEPTH3D = booleanPreferencesKey("view.depth3d")  // P3.5
+    val KEY_DEPTH3D_MODEL = stringPreferencesKey("view.depth3dModel")  // P3.5c
+    val KEY_DEPTH3D_STRENGTH = intPreferencesKey("view.depth3dStrengthPct")  // P3.5c
     val KEY_TITLE_OVERRIDES = stringPreferencesKey("title.overrides")
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -58,6 +60,8 @@ object XrViewSettingsCodec {
             subtitleDepthM = prefs[KEY_SUBTITLE_DEPTH] ?: d.subtitleDepthM,
             environment = XrEnvironmentMode.parse(prefs[KEY_ENVIRONMENT]) ?: d.environment,
             depth3d = prefs[KEY_DEPTH3D] ?: d.depth3d,
+            depth3dModel = XrDepthModel.parse(prefs[KEY_DEPTH3D_MODEL]) ?: d.depth3dModel,
+            depth3dStrengthPct = prefs[KEY_DEPTH3D_STRENGTH] ?: d.depth3dStrengthPct,
         ).clamped()
     }
 
@@ -75,6 +79,8 @@ object XrViewSettingsCodec {
         prefs[KEY_SUBTITLE_DEPTH] = s.subtitleDepthM
         prefs[KEY_ENVIRONMENT] = s.environment.name
         prefs[KEY_DEPTH3D] = s.depth3d
+        prefs[KEY_DEPTH3D_MODEL] = s.depth3dModel.name
+        prefs[KEY_DEPTH3D_STRENGTH] = s.depth3dStrengthPct
     }
 
     fun readTitleOverride(prefs: Preferences, key: String): XrTitleOverride =

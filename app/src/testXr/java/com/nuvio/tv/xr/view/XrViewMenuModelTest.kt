@@ -48,6 +48,18 @@ class XrViewMenuModelTest {
     }
 
     @Test
+    fun depthStrengthStepsIn25PercentWithinRange() {
+        assertEquals(125, XrViewMenuActions.steppedStrength(100, up = true))
+        assertEquals(75, XrViewMenuActions.steppedStrength(100, up = false))
+        assertEquals(200, XrViewMenuActions.steppedStrength(200, up = true))
+        assertEquals(25, XrViewMenuActions.steppedStrength(25, up = false))
+        assertEquals(125, XrViewMenuActions.steppedStrength(110, up = true), "snaps to the grid")
+        assertFalse(XrViewMenuActions.canStepDepthStrength(200, up = true))
+        assertFalse(XrViewMenuActions.canStepDepthStrength(25, up = false))
+        assertTrue(XrViewMenuActions.canStepDepthStrength(100, up = true) && XrViewMenuActions.canStepDepthStrength(100, up = false))
+    }
+
+    @Test
     fun rangeEndsDisableTheStepButtons() {
         val near = XrViewSettings(distanceM = 1f)
         assertFalse(XrViewControl.DISTANCE.canStep(near, up = false))

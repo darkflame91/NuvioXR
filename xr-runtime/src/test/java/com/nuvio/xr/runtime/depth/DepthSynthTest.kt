@@ -9,6 +9,16 @@ import org.junit.Test
 
 class DepthSynthTest {
     @Test
+    fun scaledMultipliesTheShiftAndIgnoresBadFactors() {
+        val s = SynthStereo(halfShift = 0.01f, convergence = 0.4f)
+        assertEquals(0.02f, s.scaled(2f).halfShift, 1e-7f)
+        assertEquals(0.4f, s.scaled(2f).convergence)
+        assertEquals(s, s.scaled(1f))
+        assertEquals(s, s.scaled(Float.NaN))
+        assertEquals(s, s.scaled(0f))
+    }
+
+    @Test
     fun comfortRangeIsOneDegreeOfTheScreen() {
         val s = assertNotNull(SynthStereo.forScreen(screenWidthM = 3.3f, distanceM = 4f))
         val expected = 4f * tan(Math.toRadians(1.0)).toFloat() / 3.3f

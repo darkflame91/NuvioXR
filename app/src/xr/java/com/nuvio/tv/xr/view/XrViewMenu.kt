@@ -134,6 +134,31 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                         onDec = { XrViewMenuActions.toggleDepth3d(settings) },
                         onInc = { XrViewMenuActions.toggleDepth3d(settings) },
                     )
+                    // P3.5c: ZipDepth model and depth strength (profile defaults, applied live while 2D to 3D is on).
+                    // Above 100 % the parallax exceeds the comfort limit (D84): for experiments.
+                    StepRow(
+                        label = stringResource(R.string.xr_view_depth3d_model),
+                        value = stringResource(
+                            if (defaults.depth3dModel == XrDepthModel.INT8) R.string.xr_view_depth3d_model_int8
+                            else R.string.xr_view_depth3d_model_fp32,
+                        ),
+                        decIcon = Icons.Default.ChevronLeft,
+                        incIcon = Icons.Default.ChevronRight,
+                        canDec = true,
+                        canInc = true,
+                        onDec = { XrViewMenuActions.toggleDepthModel(settings) },
+                        onInc = { XrViewMenuActions.toggleDepthModel(settings) },
+                    )
+                    StepRow(
+                        label = stringResource(R.string.xr_view_depth3d_strength),
+                        value = "${defaults.depth3dStrengthPct} %",
+                        decIcon = Icons.Default.Remove,
+                        incIcon = Icons.Default.Add,
+                        canDec = XrViewMenuActions.canStepDepthStrength(defaults.depth3dStrengthPct, up = false),
+                        canInc = XrViewMenuActions.canStepDepthStrength(defaults.depth3dStrengthPct, up = true),
+                        onDec = { XrViewMenuActions.stepDepthStrength(settings, up = false) },
+                        onInc = { XrViewMenuActions.stepDepthStrength(settings, up = true) },
+                    )
                     // Only "Black" until P2.8 applies passthrough (the stored value is never offered here yet).
                     StepRow(
                         label = stringResource(R.string.xr_view_environment),

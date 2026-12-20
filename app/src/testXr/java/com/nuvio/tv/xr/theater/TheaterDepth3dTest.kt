@@ -1,5 +1,6 @@
 package com.nuvio.tv.xr.theater
 
+import com.nuvio.tv.xr.view.XrDepthModel
 import com.nuvio.tv.xr.view.XrViewResolver
 import com.nuvio.tv.xr.view.XrViewSettings
 import com.nuvio.xr.runtime.math.ScreenRigSettings
@@ -16,9 +17,34 @@ class TheaterDepth3dTest {
     private val rig = ScreenRigSettings()
 
     @Test
-    fun bundledModelMatchesItsPin() {
-        // Unit tests run in the app module directory; the model is an xr-flavor asset (ZD-8).
-        val file = java.io.File("src/xr/assets/${TheaterDepth3d.MODEL_ASSET}")
+    fun bundledModelMatchesItsPin() = assertPinned(TheaterDepth3d.MODEL_ASSET, TheaterDepth3d.MODEL_SHA256)
+
+    @Test
+    fun bundledInt8ModelMatchesItsPin() = assertPinned(TheaterDepth3d.MODEL_INT8_ASSET, TheaterDepth3d.MODEL_INT8_SHA256)
+
+    @Test
+    fun modelAssetPerVariant() {
+        assertEquals(TheaterDepth3d.MODEL_ASSET, TheaterDepth3d.modelAsset(XrDepthModel.FP32))
+        assertEquals(TheaterDepth3d.MODEL_INT8_ASSET, TheaterDepth3d.modelAsset(XrDepthModel.INT8))
+    }
+
+    @Test
+    fun strengthScalesTheParallaxOnly() {
+        val base = assertNotNull(TheaterDepth3d.synthFor(true, StereoLayout.MONO, rig))
+        assertEquals(base, TheaterDepth3d.synthFor(true, StereoLayout.MONO, rig, 1f))
+        val half = assertNotNull(TheaterDepth3d.synthFor(true, StereoLayout.MONO, rig, 0.5f))
+        assertEquals(base.halfShift * 0.5f, half.halfShift, 1e-7f)
+        assertEquals(base.convergence, half.convergence)
+        // Above 100 % the D84 cap (P <= 3 %) may be exceeded on purpose; bad factors change nothing.
+        val double = assertNotNull(TheaterDepth3d.synthFor(true, StereoLayout.MONO, rig, 2f))
+        assertEquals(base.halfShift * 2f, double.halfShift, 1e-7f)
+        assertEquals(base, TheaterDepth3d.synthFor(true, StereoLayout.MONO, rig, Float.NaN))
+        assertNull(TheaterDepth3d.synthFor(false, StereoLayout.MONO, rig, 2f))
+    }
+
+    private fun assertPinned(asset: String, sha256: String) {
+        // Unit tests run in the app module directory; the models are xr-flavor assets (ZD-8).
+        val file = java.io.File("src/xr/assets/$asset")
         assertTrue(file.isFile, "missing ${file.absolutePath}")
         val digest = java.security.MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
@@ -29,7 +55,7 @@ class TheaterDepth3dTest {
                 digest.update(buffer, 0, n)
             }
         }
-        assertEquals(TheaterDepth3d.MODEL_SHA256, digest.digest().joinToString("") { "%02x".format(it) })
+        assertEquals(sha256, digest.digest().joinToString("") { "%02x".format(it) })
     }
 
     @Test
@@ -37,6 +63,14 @@ class TheaterDepth3dTest {
         assertFalse(XrViewSettings().depth3d)
         assertFalse(XrViewResolver.resolve(XrViewSettings()).depth3d)
         assertTrue(XrViewResolver.resolve(XrViewSettings(depth3d = true)).depth3d)
+        // P3.5c defaults = today's behaviour; the resolved view carries the model and the strength.
+        assertEquals(XrDepthModel.FP32, XrViewSettings().depth3dModel)
+        assertEquals(100, XrViewSettings().depth3dStrengthPct)
+        val e = XrViewResolver.resolve(XrViewSettings(depth3dModel = XrDepthModel.INT8, depth3dStrengthPct = 150))
+        assertEquals(XrDepthModel.INT8, e.depth3dModel)
+        assertEquals(1.5f, e.depth3dStrength)
+        assertEquals(25, XrViewSettings(depth3dStrengthPct = 0).clamped().depth3dStrengthPct)
+        assertEquals(200, XrViewSettings(depth3dStrengthPct = 900).clamped().depth3dStrengthPct)
     }
 
     @Test

@@ -32,6 +32,16 @@ enum class XrStereoMode(val packing: StereoPacking?) {
     }
 }
 
+/** P3.5c ZipDepth model of 2D to 3D (both bundled in the xr APK, ARCHITECTURE-render-zipdepth.md ZD-8). */
+enum class XrDepthModel {
+    FP32,
+    INT8;
+
+    companion object {
+        fun parse(name: String?): XrDepthModel? = entries.firstOrNull { it.name == name }
+    }
+}
+
 /** Environment behind the screen. [PASSTHROUGH] is stored but not applied until P2.8 (the theater stays black). */
 enum class XrEnvironmentMode {
     BLACK,
@@ -60,13 +70,18 @@ data class XrViewSettings(
     val environment: XrEnvironmentMode = XrEnvironmentMode.BLACK,
     /** P3.5: render 2D content in 3D from estimated depth (ARCHITECTURE-render-zipdepth.md). Default off. */
     val depth3d: Boolean = false,
+    /** P3.5c: which ZipDepth model estimates the depth (default fp32 = P3.5b). */
+    val depth3dModel: XrDepthModel = XrDepthModel.FP32,
+    /** P3.5c: depth effect strength in percent of the comfort-limited parallax; 100 = P3.5b, may exceed D84's cap above. */
+    val depth3dStrengthPct: Int = DEFAULT_DEPTH_STRENGTH_PCT,
 ) {
     /** Ranges of [ScreenRigSettings.clamped]; non-finite values fall back to the defaults. Subtitle depth: see [maxSubtitleDepthM]. */
     fun clamped(): XrViewSettings {
         val rig = toRig().clamped()
         val depth = finiteOr(subtitleDepthM, DEFAULT_SUBTITLE_DEPTH_M).coerceIn(0f, maxSubtitleDepthM(rig.distanceM))
         return copy(screenWidthM = rig.widthM, distanceM = rig.distanceM, curvature = rig.curvature, tiltDeg = rig.tiltDeg,
-            heightM = rig.heightM, subtitleDepthM = depth)
+            heightM = rig.heightM, subtitleDepthM = depth,
+            depth3dStrengthPct = depth3dStrengthPct.coerceIn(MIN_DEPTH_STRENGTH_PCT, MAX_DEPTH_STRENGTH_PCT))
     }
 
     /** The screen rig for these settings; [yawDeg] comes from recenter (transient). Aspect stays the 16:9 default. */
@@ -83,6 +98,12 @@ data class XrViewSettings(
     companion object {
         const val DEFAULT_SUBTITLE_DEPTH_M = ScreenRig.SUBTITLE_RAISE_M
         const val MAX_SUBTITLE_DEPTH_M = 1f
+
+        /** P3.5c depth strength menu range and step, percent (the 100 default is the comfort-limited parallax, D84). */
+        const val MIN_DEPTH_STRENGTH_PCT = 25
+        const val MAX_DEPTH_STRENGTH_PCT = 200
+        const val DEPTH_STRENGTH_STEP_PCT = 25
+        const val DEFAULT_DEPTH_STRENGTH_PCT = 100
 
         val DEFAULT = XrViewSettings()
 
@@ -114,6 +135,9 @@ data class XrEffectiveView(
     val environment: XrEnvironmentMode,
     /** P3.5: the profile's 2D-to-3D toggle; the theater applies it only while [stereo] is MONO. */
     val depth3d: Boolean = false,
+    /** P3.5c: the ZipDepth model and the parallax scale (1 = comfort-limited) the theater applies while [depth3d]. */
+    val depth3dModel: XrDepthModel = XrDepthModel.FP32,
+    val depth3dStrength: Float = 1f,
 )
 
 object XrViewResolver {
@@ -132,7 +156,8 @@ object XrViewResolver {
     ): XrEffectiveView {
         val d = defaults.clamped()
         val (stereo, source) = stereoFor(d, title, detected, debug)
-        return XrEffectiveView(d.toRig(yawDeg), stereo, source, d.subtitleDepthM, d.environment, d.depth3d)
+        return XrEffectiveView(d.toRig(yawDeg), stereo, source, d.subtitleDepthM, d.environment, d.depth3d,
+            d.depth3dModel, d.depth3dStrengthPct / 100f)
     }
 
     fun stereoFor(

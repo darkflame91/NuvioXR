@@ -193,6 +193,33 @@ object XrViewMenuActions {
         settings.updateDefaults { it.copy(depth3d = !it.depth3d) }
     }
 
+    /** P3.5c: the model row's arrows (two models: both toggle). */
+    fun toggleDepthModel(settings: TheaterViewSettings) {
+        settings.updateDefaults {
+            it.copy(depth3dModel = if (it.depth3dModel == XrDepthModel.FP32) XrDepthModel.INT8 else XrDepthModel.FP32)
+        }
+    }
+
+    /** P3.5c: depth strength one 25 % step up or down (kept in 25 … 200 %). */
+    fun stepDepthStrength(settings: TheaterViewSettings, up: Boolean) {
+        settings.updateDefaults { it.copy(depth3dStrengthPct = steppedStrength(it.depth3dStrengthPct, up)) }
+    }
+
+    fun setDepthStrength(settings: TheaterViewSettings, pct: Int) {
+        settings.updateDefaults { it.copy(depth3dStrengthPct = pct) }
+    }
+
+    /** Next grid value (multiples of the step) in the direction, within the menu range. */
+    fun steppedStrength(pct: Int, up: Boolean): Int {
+        val step = XrViewSettings.DEPTH_STRENGTH_STEP_PCT
+        val next = XrViewMenuModel.snapStep(pct.toFloat(), step.toFloat(), XrViewSettings.MIN_DEPTH_STRENGTH_PCT.toFloat(),
+            XrViewSettings.MAX_DEPTH_STRENGTH_PCT.toFloat(), up)
+        return next.roundToInt()
+    }
+
+    fun canStepDepthStrength(pct: Int, up: Boolean): Boolean =
+        if (up) pct < XrViewSettings.MAX_DEPTH_STRENGTH_PCT else pct > XrViewSettings.MIN_DEPTH_STRENGTH_PCT
+
     fun toggleSwap(settings: TheaterViewSettings) {
         val rows = XrViewMenuModel.titleRows(settings.state.value)
         settings.setTitleSwapEyes(!rows.swapEyes)
@@ -201,7 +228,8 @@ object XrViewMenuActions {
     /**
      * Debug hook (`--es view "<key>=<value>[,…]"`): `size|distance|curve|tilt|height|subdepth` = `+`, `-` or a number
      * (display units); `stereo` = `+`, `-`, `auto` or a layout name / token (`mono`, `hsbs`, `SBS_FULL`, …);
-     * `swap` = `on`, `off`, `toggle`; `recenter`, `reset`, `default` (no value); `factory` (debug only: profile defaults
+     * `swap` = `on`, `off`, `toggle`; `depth3d` = `on`, `off`, `toggle`; `depthmodel` = `fp32`, `int8`, `toggle`;
+     * `depthstrength` = `+`, `-` or a percent (25 … 200); `recenter`, `reset`, `default` (no value); `factory` (debug only: profile defaults
      * back to [XrViewSettings.DEFAULT]). Separate commands with `,` (the parser also accepts `;`, but `adb shell` splits on it, so use `,`). Returns one
      * result line per command.
      */
@@ -231,11 +259,33 @@ object XrViewMenuActions {
                 "toggle", "" -> toggleSwap(settings)
                 else -> return "$command: bad value"
             }
+            "depth3d" -> when (value) {
+                "on", "true", "1" -> settings.updateDefaults { it.copy(depth3d = true) }
+                "off", "false", "0" -> settings.updateDefaults { it.copy(depth3d = false) }
+                "toggle", "" -> toggleDepth3d(settings)
+                else -> return "$command: bad value"
+            }
+            "depthmodel" -> when (value) {
+                "toggle", "" -> toggleDepthModel(settings)
+                else -> {
+                    val model = XrDepthModel.parse(value.uppercase(Locale.ROOT)) ?: return "$command: bad value"
+                    settings.updateDefaults { it.copy(depth3dModel = model) }
+                }
+            }
+            "depthstrength" -> when (value) {
+                "+" -> stepDepthStrength(settings, up = true)
+                "-" -> stepDepthStrength(settings, up = false)
+                else -> setDepthStrength(settings, value.toIntOrNull() ?: return "$command: bad value")
+            }
             "recenter" -> return "$command: ${settings.recenter()}"
             "reset" -> settings.resetTitleOverride()
             "default" -> settings.saveTitleAsDefaults()
             "factory" -> settings.updateDefaults { XrViewSettings.DEFAULT }  // debug only: test hygiene, no menu row
             else -> return "$command: unknown key"
+        }
+        if (key.startsWith("depth")) {
+            val d = settings.state.value.defaults
+            return "$command: depth3d=${d.depth3d} model=${d.depth3dModel} strength=${d.depth3dStrengthPct} %"
         }
         val rows = XrViewMenuModel.titleRows(settings.state.value)
         return "$command: stereo=${rows.stereoMode}${if (rows.stereoFromTitle) "(title)" else ""} swap=${rows.swapEyes} " +
