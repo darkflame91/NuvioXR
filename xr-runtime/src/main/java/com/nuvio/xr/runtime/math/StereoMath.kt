@@ -13,7 +13,14 @@ import kotlin.math.roundToInt
  *   FTB 1920x2160 → 16:9 per eye).
  */
 enum class StereoPacking {
-    MONO, SBS_HALF, SBS_FULL, TB_HALF, TB_FULL;
+    MONO, SBS_HALF, SBS_FULL, TB_HALF, TB_FULL,
+
+    /**
+     * P4.3 (ARCHITECTURE-render-mvstereo.md MV4): MV-HEVC / MVC rewritten to alternating eye frames. Each eye gets the
+     * whole frame of its own tagged pictures ([com.nuvio.xr.runtime.XrExternalTexture.stereoFrames]); eye aspect =
+     * frame aspect. `swapEyes` swaps the tagged eyes.
+     */
+    FRAME_SEQUENTIAL;
 
     val sideBySide: Boolean get() = this == SBS_HALF || this == SBS_FULL
     val topBottom: Boolean get() = this == TB_HALF || this == TB_FULL
@@ -28,6 +35,7 @@ enum class StereoPacking {
             entries.firstOrNull { it.name.lowercase() == v }?.let { return it }
             return when (v) {
                 "mono", "2d", "off", "none" -> MONO
+                "mv", "multiview", "fs", "frame_seq", "sequential" -> FRAME_SEQUENTIAL
                 "hsbs", "half_sbs", "h_sbs" -> SBS_HALF
                 "fsbs", "sbs", "full_sbs" -> SBS_FULL
                 "htb", "hou", "h_ou", "half_tb", "half_ou", "half_tab" -> TB_HALF
@@ -80,7 +88,7 @@ object StereoMath {
         return when (packing) {
             StereoPacking.SBS_FULL -> frameAspect / 2f
             StereoPacking.TB_FULL -> frameAspect * 2f
-            StereoPacking.MONO, StereoPacking.SBS_HALF, StereoPacking.TB_HALF -> frameAspect
+            StereoPacking.MONO, StereoPacking.SBS_HALF, StereoPacking.TB_HALF, StereoPacking.FRAME_SEQUENTIAL -> frameAspect
         }
     }
 

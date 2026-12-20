@@ -436,6 +436,12 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetQuad(JNIEnv* 
             }
         }
     }
+    // P4.3: optional float 23 = frame-sequential eyes (0 off, 1 on, 2 swapped).
+    if (env->GetArrayLength(params) >= 24) {
+        float fs = 0.0f;
+        env->GetFloatArrayRegion(params, 23, 1, &fs);
+        quad.frameSequential = fs > 1.5f ? 2 : (fs > 0.5f ? 1 : 0);
+    }
     quad.content = static_cast<nuvioxr::QuadContent>(content);
     quad.textureId = textureId;
     quad.zOrder = zOrder;
@@ -462,12 +468,20 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeCreateExternalTe
 JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetExternalTextureFrame(JNIEnv* env, jclass,
                                                                                         jlong handle, jint id,
                                                                                         jfloatArray transform,
-                                                                                        jlong timestampNs) {
+                                                                                        jlong timestampNs, jint eye) {
     NativeSession* session = FromHandle(handle);
     if (session == nullptr || transform == nullptr || env->GetArrayLength(transform) < 16) return;
     float m[16];
     env->GetFloatArrayRegion(transform, 0, 16, m);
-    session->runner->SetExternalTextureFrame(id, m, timestampNs);
+    session->runner->SetExternalTextureFrame(id, m, timestampNs, eye);
+}
+
+// P4.3, render thread only (inside onNativeFrame): copy the eye now in texture id into its swapchain of every
+// frame-sequential quad, before the next buffer of the pair is latched.
+JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeFlushExternalTextureEye(JNIEnv*, jclass, jlong handle,
+                                                                                        jint id) {
+    NativeSession* session = FromHandle(handle);
+    if (session != nullptr) session->runner->FlushExternalTextureEye(id);
 }
 
 // P2.2, render thread only (inside onNativeFrame): colour parameters (ColorMath.uniforms, kColorParamCount floats).

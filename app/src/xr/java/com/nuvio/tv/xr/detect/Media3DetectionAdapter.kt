@@ -19,6 +19,12 @@ object Media3DetectionAdapter {
         val markers = buildSet {
             addAll(extraMarkers)
             if (format.sampleMimeType == MimeTypes.VIDEO_MV_HEVC) add(CodecMarker.MV_HEVC_MIME)
+            // P4.3: a track the xr extractor rewrote (BL13: Media3 has no MVC / rewritten MV-HEVC field).
+            when (com.nuvio.tv.xr.mvstereo.MvStereoInfo.from(format)?.codec) {
+                com.nuvio.tv.xr.mvstereo.MvCodec.MV_HEVC -> add(CodecMarker.MV_HEVC_LAYER1_NAL)
+                com.nuvio.tv.xr.mvstereo.MvCodec.MVC -> add(CodecMarker.MVC_NAL20)
+                null -> Unit
+            }
         }
         return StreamMetadata(
             width = format.width.takeIf { it != Format.NO_VALUE && it > 0 },

@@ -29,6 +29,7 @@ import com.nuvio.xr.runtime.math.ScreenRig
 import com.nuvio.xr.runtime.math.ScreenRigSettings
 import com.nuvio.xr.runtime.math.StereoLayout
 import com.nuvio.xr.runtime.math.StereoMath
+import com.nuvio.xr.runtime.math.StereoPacking
 import com.nuvio.xr.runtime.math.UvRect
 import com.nuvio.xr.runtime.panel.PanelLayout
 import com.nuvio.xr.runtime.panel.PanelRedraw
@@ -100,6 +101,8 @@ class XrTheater(
 
     /** Screen content: video texture id (NO_TEXTURE until ready), content aspect and pixel size. */
     private var videoTextureId = NO_TEXTURE
+    /** P4.3: the video texture, for its frame-sequential eye pairing ([XrExternalTexture.stereoFrames]). */
+    private var videoTexture: XrExternalTexture? = null
     private var videoAspect = 0f
     private var videoWidthPx = 1920
     private var videoHeightPx = 1080
@@ -118,6 +121,7 @@ class XrTheater(
         },
         onTextureReady = { tex ->
             videoTextureId = tex.id
+            videoTexture = tex
             updateScreenQuad()
         },
         detection = detection,
@@ -205,6 +209,8 @@ class XrTheater(
     private fun updateScreenQuad() {
         if (!started || closed) return
         val stereo = TheaterStereoOverride.layout ?: stereoLayout
+        // P4.3: pair tagged eye frames only on a frame-sequential screen (otherwise the left view plays in 2D).
+        videoTexture?.stereoFrames = stereo.packing == StereoPacking.FRAME_SEQUENTIAL
         val aspect = StereoMath.eyeAspect(videoAspect, stereo.packing)
         val rect = if (aspect > 0f) ScreenRig.fitContent(aspect, rig.settings.aspect) else UvRect.FULL
         if (stereo != loggedStereo) {

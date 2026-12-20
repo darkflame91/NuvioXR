@@ -156,7 +156,11 @@ public:
     // Creates a GL_TEXTURE_EXTERNAL_OES texture; SessionCallbacks::OnExternalTextureCreated follows.
     void CreateExternalTexture(int32_t id);
     // Render thread only (from OnFrame / OnExternalTextureCreated): new frame latched into texture id.
-    void SetExternalTextureFrame(int32_t id, const float transform[16], int64_t timestampNs);
+    // eye (P4.3): -1 untagged, 0 left, 1 right (ExternalTexture::eye).
+    void SetExternalTextureFrame(int32_t id, const float transform[16], int64_t timestampNs, int32_t eye = -1);
+    // P4.3, render thread only (from OnFrame): copies the tagged eye now in texture id into the matching swapchain of
+    // every frame-sequential quad (layer path only), so the next buffer can be latched in the same frame.
+    void FlushExternalTextureEye(int32_t id);
     // P2.2, render thread only (from OnFrame): colour parameters of texture id (ExternalTexture::color); a change
     // bumps its colorGeneration so a paused frame is re-copied with the new settings.
     void SetExternalTextureColor(int32_t id, const float color[kColorParamCount]);

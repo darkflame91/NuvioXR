@@ -35,7 +35,10 @@ internal object XrNative {
     @JvmStatic external fun nativeCreateExternalTexture(handle: Long, id: Int)
 
     /** Render thread only. */
-    @JvmStatic external fun nativeSetExternalTextureFrame(handle: Long, id: Int, transform: FloatArray, timestampNs: Long)
+    /** eye (P4.3): -1 untagged, 0 left, 1 right. */
+    @JvmStatic external fun nativeSetExternalTextureFrame(handle: Long, id: Int, transform: FloatArray, timestampNs: Long, eye: Int)
+    /** P4.3: copy the eye texture [id] holds now into its frame-sequential swapchains (render thread, in onNativeFrame). */
+    @JvmStatic external fun nativeFlushExternalTextureEye(handle: Long, id: Int)
 
     /** Render thread only (P2.2): ColorMath.uniforms for texture [id]. */
     @JvmStatic external fun nativeSetExternalTextureColor(handle: Long, id: Int, params: FloatArray)

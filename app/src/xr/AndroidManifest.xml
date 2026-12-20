@@ -54,6 +54,12 @@
         android:label="@string/xr_app_name"
         tools:replace="android:label">
 
+        <!-- P4.3: registers the MV-HEVC / MVC extractor wrapper with hook H25 at process start (not exported). -->
+        <provider
+            android:name="com.nuvio.tv.xr.mvstereo.MvStereoHooksInstaller"
+            android:authorities="${applicationId}.xr.mvstereo"
+            android:exported="false" />
+
         <!-- F3: boot / INITIALIZE_PROGRAMS receiver that schedules the TV channel refresh (exported). -->
         <receiver
             android:name=".core.sync.androidtv.TvChannelBootReceiver"

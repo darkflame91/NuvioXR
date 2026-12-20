@@ -507,8 +507,12 @@ class XrImmersiveSession(private val listener: Listener) {
         }
         if (texturesToDelete.isNotEmpty()) deleteReleasedTextures()
         val latches = if (textures.isEmpty()) emptyList() else textures.values.mapNotNull { texture ->
-            texture.latch(displayNs, periodNs) { transform, timestamp ->
-                withHandle { XrNative.nativeSetExternalTextureFrame(it, texture.id, transform, timestamp) }
+            texture.latch(
+                displayNs,
+                periodNs,
+                flushEye = { withHandle { XrNative.nativeFlushExternalTextureEye(it, texture.id) } },
+            ) { transform, timestamp, eye ->
+                withHandle { XrNative.nativeSetExternalTextureFrame(it, texture.id, transform, timestamp, eye) }
             }
         }
         // P2.2: colour uniforms of textures whose description or the tone-mapping settings changed (before drawing).

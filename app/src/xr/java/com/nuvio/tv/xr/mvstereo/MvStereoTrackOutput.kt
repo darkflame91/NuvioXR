@@ -1,0 +1,370 @@
+package com.nuvio.tv.xr.mvstereo
+
+import androidx.media3.common.C
+import androidx.media3.common.DataReader
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.ParsableByteArray
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.extractor.TrackOutput
+import com.nuvio.xr.bitstream.NalFraming
+import com.nuvio.xr.bitstream.ParseResult
+import com.nuvio.xr.bitstream.h264.MvcRewriter
+import com.nuvio.xr.bitstream.hevc.MvHevcRewriter
+import com.nuvio.xr.runtime.XrLog
+import java.io.EOFException
+import java.nio.ByteBuffer
+
+/**
+ * P4.3 (ARCHITECTURE-render-mvstereo.md MV2, MV3, MV6): the video [TrackOutput] between an extractor and its sample
+ * queue. MV-HEVC (`video/mv-hevc`, Media3 `Mp4Extractor`) and H.264 MVC (`video/avc` whose first sample carries NAL
+ * type 20 or 15, e.g. MakeMKV MKV) access units are rewritten by `:xr-bitstream` into single-layer samples (base view,
+ * [copy picture,] second view) for a stock decoder; every other track passes straight through.
+ *
+ * Rewritten samples carry the eye in their time's parity ([MvStereoTiming]) and the format carries [MvStereoInfo]. On
+ * an Unsupported / Malformed result, an encrypted or multi-part sample, the track falls back to the original format and
+ * bytes (2D base view) for the rest of the stream. Loader thread only (like every [TrackOutput]).
+ */
+@UnstableApi
+internal class MvStereoTrackOutput(private val downstream: TrackOutput, private val trackId: Int) : TrackOutput {
+
+    private enum class Mode { UNDECIDED, PASSTHROUGH, PROBE_AVC, REWRITE }
+
+    private var mode = Mode.UNDECIDED
+    private var codec: MvCodec? = null
+    private var inputFormat: Format? = null
+    private var emittedSps: List<ByteArray>? = null
+    private var hevc: MvHevcRewriter? = null
+    private var mvc: MvcRewriter? = null
+    private var dropLeadingPictures = false
+    private val inBandSets = LinkedHashMap<ByteBuffer, ByteArray>()
+
+    private var buffer = ByteArray(INITIAL_BUFFER)
+    private var bufferLength = 0
+    private val scratch = ParsableByteArray()
+
+    private var accessUnits = 0L
+    private var outputSamples = 0L
+    private var droppedLeading = 0L
+    private var orphanSecondViews = 0L
+
+    /** MVC: the base view of an access unit whose second view may still come with the next sample ([reframeMvc]). */
+    private var carry: Access? = null
+
+    private class Access(val nals: List<ByteArray>, val timeUs: Long, val flags: Int)
+
+    /** Whether this track is being rewritten now (for tests and logs). */
+    val rewriting: Boolean get() = mode == Mode.REWRITE
+
+    override fun durationUs(durationUs: Long) = downstream.durationUs(durationUs)
+
+    override fun format(format: Format) {
+        val previous = inputFormat
+        inputFormat = format
+        when (mode) {
+            Mode.PASSTHROUGH -> downstream.format(format)
+            Mode.REWRITE -> {
+                // A new sample description: its parameter sets go to the rewriter; the output format follows on change.
+                if (previous == null || previous.initializationData != format.initializationData) {
+                    val fed = feed(initNals(format))
+                    if (fed !is ParseResult.Ok) fallback("format change: $fed", null)
+                }
+            }
+            Mode.PROBE_AVC -> if (format.sampleMimeType != MimeTypes.VIDEO_H264) passThroughFrom(format)
+            Mode.UNDECIDED -> when (format.sampleMimeType) {
+                MimeTypes.VIDEO_MV_HEVC -> if (!start(MvCodec.MV_HEVC)) passThroughFrom(format)
+                MimeTypes.VIDEO_H264 -> mode = Mode.PROBE_AVC  // format held until the first sample says MVC or not
+                else -> passThroughFrom(format)
+            }
+        }
+    }
+
+    override fun sampleData(input: DataReader, length: Int, allowEndOfInput: Boolean, sampleDataPart: Int): Int {
+        if (!buffering()) return downstream.sampleData(input, length, allowEndOfInput, sampleDataPart)
+        if (sampleDataPart != TrackOutput.SAMPLE_DATA_PART_MAIN) {
+            fallback("sample data part $sampleDataPart", null)
+            return downstream.sampleData(input, length, allowEndOfInput, sampleDataPart)
+        }
+        ensureCapacity(bufferLength + length)
+        val read = input.read(buffer, bufferLength, length)
+        if (read == C.RESULT_END_OF_INPUT) {
+            if (allowEndOfInput) return C.RESULT_END_OF_INPUT
+            throw EOFException()
+        }
+        bufferLength += read
+        return read
+    }
+
+    override fun sampleData(data: ParsableByteArray, length: Int, sampleDataPart: Int) {
+        if (!buffering()) return downstream.sampleData(data, length, sampleDataPart)
+        if (sampleDataPart != TrackOutput.SAMPLE_DATA_PART_MAIN) {
+            fallback("sample data part $sampleDataPart", null)
+            return downstream.sampleData(data, length, sampleDataPart)
+        }
+        ensureCapacity(bufferLength + length)
+        data.readBytes(buffer, bufferLength, length)
+        bufferLength += length
+    }
+
+    override fun sampleMetadata(timeUs: Long, flags: Int, size: Int, offset: Int, cryptoData: TrackOutput.CryptoData?) {
+        if (!buffering()) return downstream.sampleMetadata(timeUs, flags, size, offset, cryptoData)
+        if (cryptoData != null || (flags and C.BUFFER_FLAG_ENCRYPTED) != 0 || offset != 0 || size != bufferLength) {
+            fallback("sample layout (encrypted=${cryptoData != null}, offset=$offset, size=$size/$bufferLength)", null)
+            return downstream.sampleMetadata(timeUs, flags, size, offset, cryptoData)
+        }
+        val sample = buffer.copyOf(bufferLength)
+        bufferLength = 0
+        val nals = NalFraming.splitAnnexB(sample)
+        if (mode == Mode.PROBE_AVC) {
+            val format = inputFormat
+            if (format == null || !looksLikeMvc(nals) || !start(MvCodec.MVC)) {
+                if (format != null) downstream.format(format)
+                mode = Mode.PASSTHROUGH
+                writeDownstream(sample, timeUs, flags)
+                return
+            }
+        }
+        if (codec != MvCodec.MVC) return rewrite(sample, nals, timeUs, flags)
+        for (au in reframeMvc(nals, timeUs, flags)) {
+            val bytes = NalFraming.joinAnnexB(au.nals)
+            if (mode == Mode.REWRITE) rewrite(bytes, au.nals, au.timeUs, au.flags) else writeDownstream(bytes, au.timeUs, au.flags)
+        }
+    }
+
+    /**
+     * MVC access units from MKV blocks. mkvmerge (not MVC-aware) ends a frame at the SEI in front of the second view,
+     * so a block holds the previous picture's second view (SEI, type 20 slices) and then this picture's base view
+     * (MakeMKV-style blocks hold whole access units). NAL units in front of the first base-view slice up to the last
+     * type 20 one complete the carried access unit; an access unit is passed on once it has type 20 slices after its
+     * base view, or when the next base view starts. A second view with no carried base view (after a seek) is dropped.
+     */
+    private fun reframeMvc(nals: List<ByteArray>, timeUs: Long, flags: Int): List<Access> {
+        val out = ArrayList<Access>(2)
+        val firstBase = nals.indexOfFirst { avcType(it).let { t -> t == 1 || t == 5 } }
+        val leadEnd = (0 until (if (firstBase < 0) nals.size else firstBase)).lastOrNull { avcType(nals[it]) == 20 } ?: -1
+        val lead = nals.subList(0, leadEnd + 1)
+        val rest = nals.subList(leadEnd + 1, nals.size)
+        val held = carry
+        carry = null
+        if (held != null) {
+            out += Access(held.nals + lead, held.timeUs, held.flags)
+        } else if (lead.isNotEmpty()) {
+            orphanSecondViews++
+        }
+        if (rest.any { avcType(it).let { t -> t == 1 || t == 5 } }) {
+            val access = Access(rest.toList(), timeUs, flags)
+            if (hasSecondViewAfterBase(rest)) out += access else carry = access
+        }
+        return out
+    }
+
+    /** The extractor seeked: drop a partial sample and restart the rewriter (in-band parameter sets kept). */
+    fun onSeek() {
+        bufferLength = 0
+        carry = null
+        if (mode != Mode.REWRITE) return
+        val c = codec ?: return
+        hevc = null
+        mvc = null
+        val fed = create(c)
+        if (fed !is ParseResult.Ok) {
+            fallback("restart after seek: $fed", null)
+            return
+        }
+        dropLeadingPictures = c == MvCodec.MV_HEVC
+    }
+
+    private fun buffering(): Boolean = mode == Mode.REWRITE || mode == Mode.PROBE_AVC
+
+    private fun start(c: MvCodec): Boolean {
+        codec = c
+        val fed = create(c)
+        if (fed !is ParseResult.Ok) {
+            XrLog.w(COMPONENT, "not rewritten: parameter sets", "codec" to c, "track" to trackId, "result" to fed)
+            return false
+        }
+        mode = Mode.REWRITE
+        XrLog.i(COMPONENT, "rewriting stereo track", "codec" to c, "track" to trackId,
+            "fps" to inputFormat?.frameRate, "size" to "${inputFormat?.width}x${inputFormat?.height}")
+        return true
+    }
+
+    private fun create(c: MvCodec): ParseResult<Unit> {
+        val fps = inputFormat?.frameRate?.takeIf { it > 0f }?.toDouble()
+        when (c) {
+            MvCodec.MV_HEVC -> hevc = MvHevcRewriter(MvHevcRewriter.Options(frameRate = fps))
+            MvCodec.MVC -> mvc = MvcRewriter(MvcRewriter.Options(frameRate = fps))
+        }
+        val format = inputFormat ?: return ParseResult.Ok(Unit)
+        return feed(initNals(format) + inBandSets.values)
+    }
+
+    private fun feed(nals: List<ByteArray>): ParseResult<Unit> = runCatching {
+        hevc?.acceptParameterSets(nals) ?: mvc?.acceptParameterSets(nals) ?: ParseResult.Ok(Unit)
+    }.getOrElse { ParseResult.Malformed("exception: $it") }
+
+    private fun rewrite(sample: ByteArray, nals: List<ByteArray>, timeUs: Long, flags: Int) {
+        val c = codec ?: return fallback("no codec", Triple(sample, timeUs, flags))
+        rememberParameterSets(c, nals)
+        if (dropLeadingPictures) {
+            if (c == MvCodec.MV_HEVC && isRaslAccessUnit(nals)) {
+                droppedLeading++
+                return
+            }
+            dropLeadingPictures = false
+        }
+        accessUnits++
+        val result = runCatching { hevc?.rewrite(nals) ?: mvc?.rewrite(nals) ?: ParseResult.Malformed("no rewriter") }
+            .getOrElse { ParseResult.Malformed("exception: $it") }
+        val outputs = when (result) {
+            is ParseResult.Ok -> result.value
+            else -> return fallback(result.toString(), Triple(sample, timeUs, flags))
+        }
+        if (outputs.isEmpty()) return  // MVC before the first IDR access unit
+        val format = inputFormat ?: return fallback("no format", Triple(sample, timeUs, flags))
+        val baseIsLeft = MvStereoInfo.resolveBaseIsLeft(hevc?.views?.baseIsLeft, format.stereoMode)
+        val fps = contentFps(format)
+        // A new format (codec reconfiguration) only when the output VPS / SPS change: in-band PPS updates are rewritten
+        // into the samples and reach the decoder there (the trailer's PPS change every few pictures).
+        val sps = outputSps(c)
+        if (emittedSps == null || !sameCsd(emittedSps!!, sps)) {
+            val csd = outputCsd(c)
+            if (csd.isEmpty() || sps.isEmpty()) return fallback("no output parameter sets", Triple(sample, timeUs, flags))
+            emittedSps = sps
+            val info = MvStereoInfo(c, fps.coerceAtLeast(0f), baseIsLeft)
+            downstream.format(MvStereoInfo.rewrittenFormat(format, info, csd))
+            XrLog.i(COMPONENT, "rewritten format", "codec" to c, "track" to trackId, "baseIsLeft" to baseIsLeft,
+                "views" to (hevc?.views ?: mvc?.views), "level" to outputLevel(c), "fps" to fps)
+        }
+        val (baseTime, secondTime) = MvStereoTiming.times(timeUs, baseIsLeft, MvStereoTiming.secondViewOffsetUs(fps))
+        val nonKey = flags and C.BUFFER_FLAG_KEY_FRAME.inv() and C.BUFFER_FLAG_LAST_SAMPLE.inv()
+        for ((index, au) in outputs.withIndex()) {
+            val last = index == outputs.lastIndex
+            val time = if (last && index > 0) secondTime else baseTime
+            var sampleFlags = if (index == 0) flags and C.BUFFER_FLAG_LAST_SAMPLE.inv() else nonKey
+            if (last) sampleFlags = sampleFlags or (flags and C.BUFFER_FLAG_LAST_SAMPLE)
+            writeDownstream(NalFraming.joinAnnexB(au), time, sampleFlags)
+            outputSamples++
+        }
+        if (accessUnits % STATS_EVERY == 0L) {
+            XrLog.i(COMPONENT, "stats", "codec" to c, "accessUnits" to accessUnits, "samples" to outputSamples,
+                "droppedLeading" to droppedLeading, "orphanSecondViews" to orphanSecondViews, "rewriter" to (hevc?.stats ?: mvc?.stats))
+        }
+    }
+
+    /** Switches to the original stream for good; [pending] (sample, time, flags) is written through unchanged. */
+    private fun fallback(reason: String, pending: Triple<ByteArray, Long, Int>?) {
+        XrLog.w(COMPONENT, "stereo rewrite off, 2D base view", "codec" to codec, "track" to trackId, "reason" to reason,
+            "accessUnits" to accessUnits)
+        val buffered = buffer.copyOf(bufferLength)
+        bufferLength = 0
+        mode = Mode.PASSTHROUGH
+        hevc = null
+        mvc = null
+        inputFormat?.let { downstream.format(it) }
+        // Whole samples first (the failed one, then a carried MVC base view), then a partial sample's bytes.
+        pending?.let { (sample, time, flags) -> writeDownstream(sample, time, flags) }
+        carry?.let { writeDownstream(NalFraming.joinAnnexB(it.nals), it.timeUs, it.flags) }
+        carry = null
+        if (buffered.isNotEmpty()) {
+            scratch.reset(buffered)
+            downstream.sampleData(scratch, buffered.size)
+        }
+    }
+
+    private fun passThroughFrom(format: Format) {
+        mode = Mode.PASSTHROUGH
+        downstream.format(format)
+    }
+
+    private fun writeDownstream(bytes: ByteArray, timeUs: Long, flags: Int) {
+        scratch.reset(bytes)
+        downstream.sampleData(scratch, bytes.size)
+        downstream.sampleMetadata(timeUs, flags, bytes.size, 0, null)
+    }
+
+    private fun outputCsd(c: MvCodec): List<ByteArray> = when (c) {
+        MvCodec.MV_HEVC -> hevc?.outputSets?.nalUnits?.let { listOf(NalFraming.joinAnnexB(it)) } ?: emptyList()
+        MvCodec.MVC -> mvc?.outputParameterSetNals()?.takeIf { it.isNotEmpty() }?.let {
+            listOf(NalFraming.joinAnnexB(it.take(1)), NalFraming.joinAnnexB(it.drop(1)))
+        } ?: emptyList()
+    }
+
+    /** Output VPS / SPS (a change needs a new format). */
+    private fun outputSps(c: MvCodec): List<ByteArray> = when (c) {
+        MvCodec.MV_HEVC -> hevc?.outputSets?.nalUnits?.filter { it.isNotEmpty() && hevcType(it) in 32..33 } ?: emptyList()
+        MvCodec.MVC -> mvc?.outputSets?.spsNal?.let { listOf(it) } ?: emptyList()
+    }
+
+    /**
+     * Content frame rate: the container's, else the stream's H.264 VUI timing (MKV carries none in the format; the
+     * output SPS timing is the doubled input rate). NO_VALUE when unknown.
+     */
+    private fun contentFps(format: Format): Float {
+        if (format.frameRate > 0f) return format.frameRate
+        val vui = mvc?.outputSets?.sps?.vui?.takeIf { it.timingInfoPresentFlag && it.numUnitsInTick > 0 && it.timeScale > 0 }
+            ?: return Format.NO_VALUE.toFloat()
+        return (vui.timeScale.toDouble() / (4.0 * vui.numUnitsInTick)).toFloat()
+    }
+
+    private fun outputLevel(c: MvCodec): Any? = when (c) {
+        MvCodec.MV_HEVC -> hevc?.outputSets?.let { "${it.inputLevelIdc}->${it.sps.profileTierLevel?.generalLevelIdc}" }
+        MvCodec.MVC -> mvc?.outputSets?.let { "${it.inputLevelIdc}->${it.sps.levelIdc}" }
+    }
+
+    private fun rememberParameterSets(c: MvCodec, nals: List<ByteArray>) {
+        for (nal in nals) {
+            if (nal.isEmpty()) continue
+            val isSet = when (c) {
+                MvCodec.MV_HEVC -> hevcType(nal) in 32..34
+                MvCodec.MVC -> (nal[0].toInt() and 0x1f).let { it == 7 || it == 8 || it == 15 }
+            }
+            if (!isSet) continue
+            val key = ByteBuffer.wrap(nal)
+            inBandSets.remove(key)
+            inBandSets[key] = nal
+            if (inBandSets.size > MAX_IN_BAND_SETS) inBandSets.remove(inBandSets.keys.first())
+        }
+    }
+
+    private fun ensureCapacity(size: Int) {
+        if (size <= buffer.size) return
+        buffer = buffer.copyOf(maxOf(size, buffer.size * 2))
+    }
+
+    companion object {
+        private const val COMPONENT = "mvstereo"
+        private const val INITIAL_BUFFER = 256 * 1024
+        private const val STATS_EVERY = 300L
+        private const val MAX_IN_BAND_SETS = 32
+
+        /** Media3 init data (each array Annex B, start-code prefixed NAL units) split into NAL units. */
+        fun initNals(format: Format): List<ByteArray> = format.initializationData.flatMap { NalFraming.splitAnnexB(it) }
+
+        private fun hevcType(nal: ByteArray): Int = (nal[0].toInt() shr 1) and 0x3f
+
+        private fun avcType(nal: ByteArray): Int = if (nal.isEmpty()) -1 else nal[0].toInt() and 0x1f
+
+        /** A type 20 slice after the first base-view slice: the access unit holds both views. */
+        fun hasSecondViewAfterBase(nals: List<ByteArray>): Boolean {
+            val firstBase = nals.indexOfFirst { avcType(it).let { t -> t == 1 || t == 5 } }
+            return firstBase >= 0 && (firstBase + 1 until nals.size).any { avcType(nals[it]) == 20 }
+        }
+
+        private fun hevcLayer(nal: ByteArray): Int =
+            if (nal.size < 2) 0 else ((nal[0].toInt() and 1) shl 5) or ((nal[1].toInt() and 0xff) shr 3)
+
+        /** NAL type 20 (MVC slice extension) or 15 (subset SPS) anywhere in the access unit. */
+        fun looksLikeMvc(nals: List<ByteArray>): Boolean =
+            nals.any { it.isNotEmpty() && (it[0].toInt() and 0x1f).let { t -> t == 20 || t == 15 } }
+
+        /** The base layer's first VCL NAL unit is RASL (types 8, 9): not decodable right after a restart. */
+        fun isRaslAccessUnit(nals: List<ByteArray>): Boolean {
+            val vcl = nals.firstOrNull { it.size >= 2 && hevcType(it) < 32 && hevcLayer(it) == 0 } ?: return false
+            return hevcType(vcl) == 8 || hevcType(vcl) == 9
+        }
+
+        private fun sameCsd(a: List<ByteArray>, b: List<ByteArray>): Boolean =
+            a.size == b.size && a.indices.all { a[it].contentEquals(b[it]) }
+    }
+}

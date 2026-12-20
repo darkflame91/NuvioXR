@@ -707,6 +707,22 @@
    "notes": "445 MB MVC M2TS (PIDs 0x1011/0x1012 style) - key MVC test, downloaded once, not generated."
   },
   {
+   "id": "mvc_trailer_mkv",
+   "title": "MVC 1080p24 in MKV (mkvmerge, 40 s)",
+   "path": "3d/mvc_trailer_40s.mkv",
+   "group": "3d-mvc",
+   "expect": {
+    "layout": "MVC",
+    "projection": "FLAT",
+    "stereo": "MULTIVIEW",
+    "audio": "STEREO",
+    "hdr": "SDR",
+    "source": "metadata"
+   },
+   "origin": "generated",
+   "notes": "P4.3: mkvmerge -o 3d/mvc_trailer_40s.mkv --split parts:00:00:00-00:00:40 ext/ffmpeg_Trailer_3D_MVC.mts (mkvmerge 104). One V_MPEG4/ISO/AVC track (CodecPrivate SPS + 2 PPS) with NAL 15 / 20 in the blocks like MakeMKV, but mkvmerge framing: each block = second view of the previous picture + base view of this one (ARCHITECTURE-render-mvstereo.md MV2). AC-3 5.1. ~190 MB, 37 Mbps."
+  },
+  {
    "id": "3d_sisvel_tile",
    "title": "Sisvel 3D tile-format TS",
    "path": "ext/ffmpeg_3D_Sisvel3DTile.ts",

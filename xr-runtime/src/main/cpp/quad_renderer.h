@@ -63,7 +63,13 @@ struct QuadDesc {
     // Both {0, 0, 1, 1} = mono (unchanged behaviour). Layer path: one layer per eye (eyeVisibility LEFT / RIGHT), each
     // with its own swapchain; projection path: each eye samples its region.
     float eyeSrcRect[2][4] = {{0, 0, 1, 1}, {0, 0, 1, 1}};
+    // P4.3 frame-sequential stereo (MV-HEVC / MVC rewritten to alternating eye frames): 0 off, 1 on, 2 on with the
+    // tagged eyes swapped. Each eye's layer is copied only from frames tagged with that eye (ExternalTexture::eye).
+    int32_t frameSequential = 0;
+    // Texture eye tag shown by the layer with eyeVisibility LEFT (0) or RIGHT (1).
+    int32_t taggedEyeFor(int32_t layerEye) const { return frameSequential == 2 ? 1 - layerEye : layerEye; }
     bool stereo() const {
+        if (frameSequential != 0) return true;
         for (int i = 0; i < 4; ++i) {
             if (eyeSrcRect[0][i] != eyeSrcRect[1][i]) return true;
         }
@@ -87,6 +93,10 @@ struct ExternalTexture {
     int64_t timestampNs = 0;
     bool hasFrame = false;
     uint64_t frameCounter = 0;  // incremented per frame released for display; the layer path copies once per new value
+    // P4.3: eye tag of the frame now in the texture (-1 untagged, 0 left, 1 right) and per-eye frame counters (a tagged
+    // frame bumps its eye, an untagged one both); frame-sequential quads copy each eye from its own frames.
+    int32_t eye = -1;
+    uint64_t eyeFrame[2] = {0, 0};
     float color[kColorParamCount] = {};  // P2.2, see kColorParamCount
     uint64_t colorGeneration = 0;        // incremented when color changes (forces a re-copy of a paused frame)
 };

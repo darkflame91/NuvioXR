@@ -36,7 +36,7 @@ class StereoMathTest {
 
     @Test
     fun `swap eyes exchanges the regions (RL and BT order)`() {
-        for (packing in StereoPacking.entries.filter { it != StereoPacking.MONO }) {
+        for (packing in StereoPacking.entries.filter { it != StereoPacking.MONO && it != StereoPacking.FRAME_SEQUENTIAL }) {
             val (l, r) = rects(packing)
             assertEquals(r to l, rects(packing, swap = true), packing.name)
         }
@@ -44,7 +44,7 @@ class StereoMathTest {
 
     @Test
     fun `eye rects never overlap and cover the frame`() {
-        for (packing in StereoPacking.entries.filter { it != StereoPacking.MONO }) {
+        for (packing in StereoPacking.entries.filter { it != StereoPacking.MONO && it != StereoPacking.FRAME_SEQUENTIAL }) {
             val (l, r) = rects(packing)
             assertEquals(0.5f, l.width * l.height, packing.name)
             assertEquals(0.5f, r.width * r.height, packing.name)
@@ -106,5 +106,16 @@ class StereoMathTest {
         assertEquals(StereoPacking.MONO, StereoPacking.parse(" 2D "))
         assertNull(StereoPacking.parse("mv_hevc"))
         assertNull(StereoPacking.parse(null))
+    }
+
+    @Test
+    fun frameSequentialShowsTheWholeFrameToEachEye() {
+        val layout = StereoLayout(StereoPacking.FRAME_SEQUENTIAL)
+        assertTrue(layout.stereo)
+        assertEquals(UvRect.FULL to UvRect.FULL, StereoMath.eyeRects(layout))
+        assertEquals(UvRect.FULL to UvRect.FULL, StereoMath.eyeRects(layout.copy(swapEyes = true)))
+        assertEquals(16f / 9f, StereoMath.eyeAspect(16f / 9f, StereoPacking.FRAME_SEQUENTIAL), 1e-6f)
+        assertEquals(StereoPacking.FRAME_SEQUENTIAL, StereoPacking.parse("mv"))
+        assertEquals(StereoPacking.FRAME_SEQUENTIAL, StereoPacking.parse("frame_sequential"))
     }
 }

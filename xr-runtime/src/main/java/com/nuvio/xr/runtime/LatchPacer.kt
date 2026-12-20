@@ -61,13 +61,24 @@ class LatchPacer(@Volatile var pacing: Pacing = Pacing.IMMEDIATE) {
     @Volatile var drained = 0L
         private set
 
-    /** Buffers to acquire now given [pending] queued ones (0 while a frame is held). */
-    fun buffersToAcquire(pending: Int): Int {
+    /**
+     * Buffers to acquire now given [pending] queued ones (0 while a frame is held). [paired] (P4.3 frame-sequential
+     * eye pairs, two buffers per video frame): twice the backlog limit, and an even number of buffers is skipped so
+     * the pairs stay aligned.
+     */
+    fun buffersToAcquire(pending: Int, paired: Boolean = false): Int {
         if (pending <= 0 || held != null) return 0
         if (pacing == Pacing.IMMEDIATE) return pending
-        val n = if (pending > MAX_BACKLOG) pending - MAX_BACKLOG + 1 else 1
+        val limit = if (paired) 2 * MAX_BACKLOG else MAX_BACKLOG
+        var n = if (pending > limit) pending - limit + 1 else 1
+        if (paired && n > 1 && n % 2 == 0) n -= 1
         skipped += n - 1
         return n
+    }
+
+    /** P4.3: a buffer was acquired and shown (second eye of a pair) or dropped outside [onAcquired]; it counts as seen. */
+    fun onSeen(timestampNs: Long) {
+        lastTimestampNs = timestampNs
     }
 
     /** After acquiring [framesConsumed] buffers, the newest with [timestampNs]. */

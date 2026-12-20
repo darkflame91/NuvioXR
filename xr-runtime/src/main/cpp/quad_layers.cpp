@@ -204,7 +204,8 @@ XrResult QuadLayers::Copy(Layer& layer, const QuadDesc& quad, const ExternalText
 
 QuadLayers::Prepared QuadLayers::PrepareLayer(Layer& layer, const QuadDesc& quad, const ExternalTexture* texture,
                                               const float srcRect[4], int32_t contentWidth, int32_t contentHeight,
-                                              bool edgeAa, bool diagnostics, BorderedLayer& fit, XrResult& error) {
+                                              bool edgeAa, bool diagnostics, BorderedLayer& fit, XrResult& error,
+                                              int32_t layerEye) {
     const float aspect = quad.height > 0.0f ? quad.width / quad.height : 0.0f;
     fit = FitBorderedLayer(contentWidth, contentHeight, aspect, config_.maxWidth, config_.maxHeight,
                            edgeAa ? kEdgeBorderPx : 0);
@@ -224,13 +225,21 @@ QuadLayers::Prepared QuadLayers::PrepareLayer(Layer& layer, const QuadDesc& quad
     }
 
     const bool hasFrame = texture != nullptr && texture->hasFrame;
-    const uint64_t frame = texture != nullptr ? texture->frameCounter : 0;
+    uint64_t frame = texture != nullptr ? texture->frameCounter : 0;
+    bool mayCopy = true;
+    if (layerEye >= 0 && texture != nullptr) {
+        // P4.3 frame-sequential: this layer follows its own eye's frames; it may only copy while the texture holds a
+        // frame of that eye (or an untagged one), else it keeps its image (a first image is taken from any frame).
+        const int32_t tagged = quad.taggedEyeFor(layerEye);
+        frame = texture->eyeFrame[tagged];
+        mayCopy = texture->eye < 0 || texture->eye == tagged || !layer.hasImage;
+    }
     const uint64_t colorGeneration = texture != nullptr ? texture->colorGeneration : 0;
     const bool changed = !layer.hasImage || layer.content != quad.content || layer.textureId != quad.textureId ||
                          layer.sourceHadFrame != hasFrame || layer.sourceFrame != frame ||
                          layer.sourceColorGeneration != colorGeneration || !SameColor(layer.color, quad.color) ||
                          layer.textureAlpha != quad.textureAlpha || !SameRect(layer.srcRect, srcRect);
-    if (changed) {
+    if (changed && mayCopy) {
         XrResult r = Copy(layer, quad, texture, srcRect);
         if (XR_FAILED(r)) {
             error = r;
@@ -325,6 +334,35 @@ const XrCompositionLayerBaseHeader* QuadLayers::BuildLayer(size_t slot, const La
                     : reinterpret_cast<const XrCompositionLayerBaseHeader*>(&q);
 }
 
+XrResult QuadLayers::FlushEye(const std::vector<QuadDesc>& quads, const std::map<int32_t, ExternalTexture>& textures,
+                              int32_t textureId) {
+    auto texIt = textures.find(textureId);
+    if (texIt == textures.end()) return XR_SUCCESS;
+    const ExternalTexture& texture = texIt->second;
+    if (texture.eye < 0) return XR_SUCCESS;
+    const bool edgeAa = edgeAa_.load();
+    for (const QuadDesc& quad : quads) {
+        if (quad.frameSequential == 0 || !quad.visible || quad.content != QuadContent::kExternalTexture ||
+            quad.textureId != textureId) {
+            continue;
+        }
+        // The layer (LEFT = layers_, RIGHT = rightLayers_) that shows the eye the texture holds now.
+        const int32_t layerEye = quad.taggedEyeFor(texture.eye);
+        Layer& layer = layerEye == 0 ? layers_[quad.id] : rightLayers_[quad.id];
+        layer.id = quad.id;
+        layer.stats.id = quad.id;
+        const float* rect = quad.eyeSrcRect[layerEye];
+        const LayerSize size = EyeContentSize(quad.contentWidth, quad.contentHeight, rect[2], rect[3]);
+        BorderedLayer fit;
+        XrResult error = XR_SUCCESS;
+        if (PrepareLayer(layer, quad, &texture, rect, size.width, size.height, edgeAa, /*diagnostics=*/false, fit,
+                         error, layerEye) == Prepared::kError) {
+            return error;
+        }
+    }
+    return XR_SUCCESS;
+}
+
 XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<int32_t, ExternalTexture>& textures,
                             const XrView& eye, int32_t eyeWidthPx, uint32_t maxQuadLayers,
                             std::vector<const XrCompositionLayerBaseHeader*>& out,
@@ -398,8 +436,9 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
         BorderedLayer fit;
         const float* leftRect = quad.eyeSrcRect[0];
         const LayerSize leftSize = EyeContentSize(quad.contentWidth, quad.contentHeight, leftRect[2], leftRect[3]);
+        const int32_t leftEye = quad.frameSequential != 0 ? 0 : -1;
         Prepared prepared = PrepareLayer(layer, quad, texture, leftRect, leftSize.width, leftSize.height, edgeAa,
-                                         /*diagnostics=*/true, fit, error);
+                                         /*diagnostics=*/true, fit, error, leftEye);
         if (prepared == Prepared::kError) return error;
         if (prepared == Prepared::kFallback) {
             projectionQuads.push_back(quad);
@@ -416,7 +455,8 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
             const LayerSize rightSize =
                     EyeContentSize(quad.contentWidth, quad.contentHeight, rightRect[2], rightRect[3]);
             prepared = PrepareLayer(r, quad, texture, rightRect, rightSize.width, rightSize.height, edgeAa,
-                                    /*diagnostics=*/false, rightFit, error);
+                                    /*diagnostics=*/false, rightFit, error,
+                                    quad.frameSequential != 0 ? 1 : -1);
             if (prepared == Prepared::kError) return error;
             if (prepared == Prepared::kFallback) {
                 projectionQuads.push_back(quad);  // the projection path samples each eye's region itself

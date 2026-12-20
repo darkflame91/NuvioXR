@@ -137,6 +137,8 @@ class CatalogDetectionTest(private val row: Row) {
         Row("mvc_ssif_small", StreamMetadata(codecMarkers = setOf(CodecMarker.MVC_SSIF, CodecMarker.MVC_PID_1012)), "ffmpeg_3D_small-00000.ssif", MVC, FLAT, METADATA),
         Row("mvc_mts_999", StreamMetadata(codecMarkers = setOf(CodecMarker.MVC_PID_1012, CodecMarker.MVC_NAL20)), "ffmpeg_3D_999.MTS", MVC, FLAT, METADATA),
         Row("mvc_trailer_mts", StreamMetadata(codecMarkers = setOf(CodecMarker.MVC_PID_1012, CodecMarker.MVC_NAL20)), "ffmpeg_Trailer_3D_MVC.mts", MVC, FLAT, METADATA),
+        // P4.3: the xr extractor marks the rewritten MKV MVC track (MvStereoInfo -> MVC_NAL20).
+        Row("mvc_trailer_mkv", StreamMetadata(width = 1920, height = 1080, codecMarkers = setOf(CodecMarker.MVC_NAL20)), "mvc_trailer_40s.mkv", MVC, FLAT, METADATA),
         Row("3d_sisvel_tile", StreamMetadata(width = 1920, height = 1080), "ffmpeg_3D_Sisvel3DTile.ts", MONO, FLAT, DEFAULT),
         Row("3d_lg_cinema", StreamMetadata(width = 1920, height = 1080), "ffmpeg_3D_lg_cinema_3d_world_2-DWEU.m2ts", MONO, FLAT, DEFAULT),
         Row("vr_erp360_mono_nometa", StreamMetadata(width = 3840, height = 1920), "clip11_3840x1920_nometa.mkv", MONO, FLAT, DEFAULT),

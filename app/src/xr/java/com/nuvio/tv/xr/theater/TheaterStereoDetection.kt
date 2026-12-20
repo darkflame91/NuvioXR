@@ -76,7 +76,9 @@ class TheaterStereoDetection(
         val result = runCatching { FormatDetector.detect(input) }
             .onFailure { XrLog.w(COMPONENT, "detection failed; staying 2D", throwable = it) }
             .getOrNull() ?: return
-        val mapped = StereoLayoutMapping.toRuntime(result)
+        // P4.3: MV-HEVC / MVC play in stereo only when the track was rewritten (else the base view in 2D).
+        val currentFormat = if (exo != null) format ?: exo.videoFormat else null
+        val mapped = StereoLayoutMapping.toRuntime(result, frameSequential = com.nuvio.tv.xr.mvstereo.MvStereoInfo.from(currentFormat) != null)
         if (result != lastResult) {
             lastResult = result
             XrLog.i(COMPONENT, "stereo format", "layout" to result.layout, "projection" to result.projection,

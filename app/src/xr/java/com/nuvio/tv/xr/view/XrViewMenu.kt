@@ -173,6 +173,7 @@ private fun packingLabel(p: StereoPacking): String = stringResource(
         StereoPacking.SBS_FULL -> R.string.xr_view_stereo_sbs_full
         StereoPacking.TB_HALF -> R.string.xr_view_stereo_tb_half
         StereoPacking.TB_FULL -> R.string.xr_view_stereo_tb_full
+        StereoPacking.FRAME_SEQUENTIAL -> R.string.xr_view_stereo_multiview
     },
 )
 

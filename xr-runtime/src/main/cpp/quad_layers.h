@@ -99,6 +99,12 @@ public:
                     const XrView& eye, int32_t eyeWidthPx, uint32_t maxQuadLayers,
                     std::vector<const XrCompositionLayerBaseHeader*>& out, std::vector<QuadDesc>& projectionQuads);
 
+    // P4.3 frame-sequential stereo: before a second buffer of the same texture is latched in this frame, copy the eye
+    // the texture holds now (ExternalTexture::eye) into that eye's swapchain of every visible frame-sequential quad
+    // showing textureId (creating the swapchain if needed). Update then copies the other eye from the second buffer.
+    XrResult FlushEye(const std::vector<QuadDesc>& quads, const std::map<int32_t, ExternalTexture>& textures,
+                      int32_t textureId);
+
     // Thread-safe snapshot of the current layers.
     std::vector<LayerStats> Stats() const;
     // Logs one line per layer (texel ratio, copies).
@@ -140,9 +146,11 @@ private:
     // Outcome of preparing one eye's (or the mono) layer of a quad.
     enum class Prepared { kOk, kFallback, kError };
     // Sizes / (re)creates the swapchain and copies changed content (source region srcRect); fills the layer's fit.
+    // layerEye (P4.3): -1 = copy from every new frame (mono / frame-packed); 0 / 1 = the LEFT / RIGHT layer of a
+    // frame-sequential quad, copied only from frames tagged with its eye (QuadDesc::taggedEyeFor).
     Prepared PrepareLayer(Layer& layer, const QuadDesc& quad, const ExternalTexture* texture, const float srcRect[4],
                           int32_t contentWidth, int32_t contentHeight, bool edgeAa, bool diagnostics,
-                          BorderedLayer& fit, XrResult& error);
+                          BorderedLayer& fit, XrResult& error, int32_t layerEye = -1);
     // Fills slot `slot` of the frame's struct storage for `layer` and returns the header to submit.
     const XrCompositionLayerBaseHeader* BuildLayer(size_t slot, const Layer& layer, const QuadDesc& quad,
                                                    const BorderedLayer& fit, XrEyeVisibility eye,

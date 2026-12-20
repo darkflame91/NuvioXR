@@ -106,6 +106,29 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
     /** Set when the colour inputs changed; the session pushes new uniforms on the render thread. */
     @Volatile internal var colorDirty = true
 
+    /**
+     * P4.3 (ARCHITECTURE-render-mvstereo.md MV3/MV4): eye tags of frame-sequential stereo video (MV-HEVC / MVC
+     * rewritten to alternating eye frames), written by the player glue right before each frame is released.
+     */
+    val eyeTags = EyeTagRing()
+
+    /**
+     * P4.3, any thread: true while the quad showing this texture is `StereoPacking.FRAME_SEQUENTIAL`. Tagged buffers
+     * are then latched as left / right pairs (both eyes updated in the same display frame); false: right-tagged buffers
+     * are dropped, so a mono (or frame-packed) quad shows the left view only. Untagged buffers are not affected.
+     */
+    @Volatile var stereoFrames: Boolean = false
+
+    /** P4.3 counters: second eyes shown in the same display frame as their first eye; first eyes whose partner was not
+     * the other eye; right-tagged buffers dropped in mono. */
+    @Volatile var pairsShown: Long = 0
+        private set
+    @Volatile var unpairedFrames: Long = 0
+        private set
+    @Volatile var rightEyeDropped: Long = 0
+        private set
+    private var heldEye = EyeTagRing.NONE
+
     /** Latch counters for probes: shown, latched, duplicates, skipped, holds, max hold. */
     fun latchStats(): Map<String, Any?> = linkedMapOf(
         "pacing" to pacer.pacing.name,
@@ -116,6 +139,9 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
         "heldFrames" to pacer.holds,
         "maxHoldMs" to "%.1f".format(pacer.maxHoldNs / 1e6),
         "drainedBuffers" to pacer.drained,
+        "eyePairs" to pairsShown,
+        "unpairedEyeFrames" to unpairedFrames,
+        "rightEyeDropped" to rightEyeDropped,
         "dataSpace" to "0x%08x".format(dataSpace),
         "color" to effectiveColor.describe(),
     )
@@ -135,20 +161,91 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
 
     /**
      * Render thread, once per display frame: shows a held frame that became due, or latches queued buffers per
-     * [pacing]. [apply] hands a frame to native code for display; returns that frame as a [Latch], or null.
+     * [pacing]. [apply] hands a frame to native code for display (eye tag: [EyeTagRing.NONE] for untagged buffers);
+     * returns that frame as a [Latch], or null. With [stereoFrames] the other eye of a tagged frame is latched in the
+     * same display frame: [flushEye] first copies the shown eye into its swapchain (native), then the next buffer is
+     * acquired.
      */
     internal fun latch(
         displayNs: Long,
         periodNs: Long,
-        apply: (transform: FloatArray, timestampNs: Long) -> Unit,
+        flushEye: () -> Unit = {},
+        apply: (transform: FloatArray, timestampNs: Long, eye: Int) -> Unit,
     ): Latch? {
         if (released) return null
         val now = System.nanoTime()
         pacer.takeDueHeld(displayNs, periodNs, now)?.let { held ->
-            return show(held.timestampNs, held.latchNs, held.framesConsumed, displayNs, true, apply)
+            val eye = heldEye
+            heldEye = EyeTagRing.NONE
+            val latch = show(held.timestampNs, held.latchNs, held.framesConsumed, displayNs, true, eye, apply)
+            completePair(eye, displayNs, periodNs, now, flushEye, apply)
+            return latch
         }
-        val count = pacer.buffersToAcquire(pending.get())
+        val paired = stereoFrames && eyeTags.hasTags
+        val count = pacer.buffersToAcquire(pending.get(), paired)
         if (count <= 0) return null
+        var timestamp = acquire(count) ?: return null
+        var eye = if (eyeTags.hasTags) eyeTags.eyeOf(timestamp) else EyeTagRing.NONE
+        if (eye == EyeTagRing.RIGHT && !stereoFrames) {
+            // Mono view of frame-sequential stereo: the left view only (the right one would alternate with it).
+            rightEyeDropped++
+            pacer.onSeen(timestamp)
+            if (pending.get() <= 0) return null
+            timestamp = acquire(1) ?: return null
+            eye = eyeTags.eyeOf(timestamp)
+            if (eye == EyeTagRing.RIGHT) {
+                rightEyeDropped++
+                pacer.onSeen(timestamp)
+                return null
+            }
+        }
+        return when (pacer.onAcquired(timestamp, count, displayNs, periodNs, now)) {
+            LatchPacer.Decision.SHOW -> show(timestamp, now, count, displayNs, false, eye, apply).also {
+                completePair(eye, displayNs, periodNs, now, flushEye, apply)
+            }
+            LatchPacer.Decision.HOLD -> {
+                heldEye = eye
+                null
+            }
+            LatchPacer.Decision.DUPLICATE -> null
+        }
+    }
+
+    /** P4.3: the eye of the base view, which leads every pair; set from the stream's metadata (MV3). Any thread. */
+    @Volatile var pairLeadEye: Int = EyeTagRing.LEFT
+
+    /** P4.3: after showing a frame of [firstEye], latches the other eye's frame in the same display frame if queued. */
+    private fun completePair(
+        firstEye: Int,
+        displayNs: Long,
+        periodNs: Long,
+        now: Long,
+        flushEye: () -> Unit,
+        apply: (transform: FloatArray, timestampNs: Long, eye: Int) -> Unit,
+    ) {
+        if (!stereoFrames || firstEye == EyeTagRing.NONE || pending.get() <= 0) return
+        // A frame of the second view shows alone: the next display frame then starts with the base view (M1).
+        if (!EyePairing.mayComplete(firstEye, pairLeadEye)) return
+        flushEye()
+        val timestamp = acquire(1) ?: return
+        val eye = eyeTags.eyeOf(timestamp)
+        if (eye != EyeTagRing.NONE && eye != firstEye) {
+            pacer.onSeen(timestamp)
+            show(timestamp, now, 1, displayNs, false, eye, apply)
+            pairsShown++
+            return
+        }
+        // Same eye again (its partner was dropped upstream) or untagged: a new frame under the normal rules.
+        unpairedFrames++
+        when (pacer.onAcquired(timestamp, 1, displayNs, periodNs, now)) {
+            LatchPacer.Decision.SHOW -> show(timestamp, now, 1, displayNs, false, eye, apply)
+            LatchPacer.Decision.HOLD -> heldEye = eye
+            LatchPacer.Decision.DUPLICATE -> Unit
+        }
+    }
+
+    /** Acquires [count] queued buffers (the newest stays in the texture); its timestamp, or null on failure. */
+    private fun acquire(count: Int): Long? {
         try {
             repeat(count) { surfaceTexture.updateTexImage() }
         } catch (error: RuntimeException) {
@@ -158,12 +255,8 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
         pending.updateAndGet { (it - count).coerceAtLeast(0) }
         framesLatched += count
         surfaceTexture.getTransformMatrix(transform)
-        val timestamp = surfaceTexture.timestamp
         readDataSpace()
-        return when (pacer.onAcquired(timestamp, count, displayNs, periodNs, now)) {
-            LatchPacer.Decision.SHOW -> show(timestamp, now, count, displayNs, false, apply)
-            LatchPacer.Decision.HOLD, LatchPacer.Decision.DUPLICATE -> null
-        }
+        return surfaceTexture.timestamp
     }
 
     /**
@@ -182,6 +275,7 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
         }
         pending.updateAndGet { (it - count).coerceAtLeast(0) }
         framesLatched += count
+        heldEye = EyeTagRing.NONE
         pacer.onDrained(surfaceTexture.timestamp, count)
         readDataSpace()
         return count
@@ -193,9 +287,10 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
         framesConsumed: Int,
         displayNs: Long,
         held: Boolean,
-        apply: (transform: FloatArray, timestampNs: Long) -> Unit,
+        eye: Int,
+        apply: (transform: FloatArray, timestampNs: Long, eye: Int) -> Unit,
     ): Latch {
-        apply(transform, timestampNs)
+        apply(transform, timestampNs, eye)
         framesShown++
         return Latch(id, timestampNs, lastArrivalNs, latchNs, displayNs, framesConsumed, held)
     }

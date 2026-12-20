@@ -21,6 +21,7 @@ import com.nuvio.tv.ui.screens.player.NuvioMpvSurfaceView
 import com.nuvio.tv.ui.screens.player.PlayerViewModel
 import com.nuvio.tv.xr.player.PlayerSessionBroker
 import com.nuvio.tv.xr.video.Media3VideoColor
+import com.nuvio.xr.runtime.EyeTagRing
 import com.nuvio.xr.runtime.LatchPacer
 import com.nuvio.xr.runtime.RefreshRateMatcher
 import com.nuvio.xr.runtime.XrExternalTexture
@@ -81,8 +82,23 @@ class TheaterVideo(
     private val reassert = Runnable { reassertTexture() }
     private val retrySuppressed = Runnable { reassertTexture() }
 
-    private val metadata = VideoFrameMetadataListener { _, _, format, _ ->
-        refresh.onContentFps(format.frameRate.takeIf { it > 0f })
+    private var mvFrames = 0L
+
+    private val metadata = VideoFrameMetadataListener { presentationTimeUs, releaseTimeNs, format, _ ->
+        // P4.3: a rewritten MV-HEVC / MVC track alternates eye frames; tag each by its time's parity (MV3) and match
+        // the display to the input rate, not the doubled one.
+        val mv = com.nuvio.tv.xr.mvstereo.MvStereoInfo.from(format)
+        if (mv != null) {
+            texture?.pairLeadEye = if (mv.baseIsLeft) EyeTagRing.LEFT else EyeTagRing.RIGHT
+            texture?.eyeTags?.put(releaseTimeNs, com.nuvio.tv.xr.mvstereo.MvStereoTiming.eyeOf(presentationTimeUs))
+            refresh.onContentFps(mv.inputFrameRate.takeIf { it > 0f } ?: format.frameRate.takeIf { it > 0f }?.div(2f))
+            // Eye pairing counters for device checks (MV7); counters are written by the render thread (stats only).
+            if (++mvFrames % MV_STATS_EVERY == 0L) {
+                texture?.let { XrLog.i(COMPONENT, "mvstereo eye stats", "eyeFrames" to mvFrames, "codec" to mv.codec, "latch" to it.latchStats()) }
+            }
+        } else {
+            refresh.onContentFps(format.frameRate.takeIf { it > 0f })
+        }
         val tex = texture ?: return@VideoFrameMetadataListener
         val color = Media3VideoColor.from(format)
         if (color != null && color != tex.videoColor) tex.videoColor = color
@@ -358,5 +374,6 @@ class TheaterVideo(
         const val MPV_WAIT_MS = 100L
         const val MPV_MAX_WAITS = 50
         const val MPV_FPS_DELAY_MS = 1_500L
+        const val MV_STATS_EVERY = 480L
     }
 }

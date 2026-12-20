@@ -8,16 +8,26 @@ import com.nuvio.xr.runtime.math.StereoPacking
  * `com.nuvio.xr.runtime.math.StereoLayout` (packing + swapEyes, ARCHITECTURE-render-stereo.md §3.11). Pure; JVM-tested.
  *
  * - Frame-packed layouts map one to one; `eyeOrder == RIGHT_FIRST` becomes `swapEyes`.
- * - Anything the flat screen cannot draw as stereo maps to MONO (the 2D picture): MV-HEVC / MVC until Phase 4 (the
- *   player shows the base view), and every VR projection until Phase 5 (a fisheye or equirect frame split like a
- *   flat SBS frame would be wrong, so the packing of a VR projection is ignored here).
+ * - Anything the flat screen cannot draw as stereo maps to MONO (the 2D picture): MV-HEVC / MVC unless the playing
+ *   track was rewritten to alternating eye frames ([frameSequential], P4.3: then FRAME_SEQUENTIAL, eyes from the
+ *   per-frame tags, so the detected eye order is not applied), and every VR projection until Phase 5 (a fisheye or
+ *   equirect frame split like a flat SBS frame would be wrong, so the packing of a VR projection is ignored here).
  */
 object StereoLayoutMapping {
 
-    fun toRuntime(format: DetectedFormat): RuntimeLayout = toRuntime(format.layout, format.projection, format.eyeOrder)
+    fun toRuntime(format: DetectedFormat, frameSequential: Boolean = false): RuntimeLayout =
+        toRuntime(format.layout, format.projection, format.eyeOrder, frameSequential)
 
-    fun toRuntime(layout: StereoLayout, projection: Projection, eyeOrder: EyeOrder = EyeOrder.LEFT_FIRST): RuntimeLayout {
+    fun toRuntime(
+        layout: StereoLayout,
+        projection: Projection,
+        eyeOrder: EyeOrder = EyeOrder.LEFT_FIRST,
+        frameSequential: Boolean = false,
+    ): RuntimeLayout {
         if (projection.isVr) return RuntimeLayout.MONO
+        if ((layout == StereoLayout.MV_HEVC || layout == StereoLayout.MVC) && frameSequential) {
+            return RuntimeLayout(StereoPacking.FRAME_SEQUENTIAL)
+        }
         val packing = when (layout) {
             StereoLayout.SBS_HALF -> StereoPacking.SBS_HALF
             StereoLayout.SBS_FULL -> StereoPacking.SBS_FULL

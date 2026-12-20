@@ -45,6 +45,19 @@ class StereoLayoutMappingTest {
     }
 
     @Test
+    fun rewrittenMultiviewIsFrameSequentialWithoutDetectedSwap() {
+        val fs = RuntimeLayout(StereoPacking.FRAME_SEQUENTIAL)
+        for (layout in listOf(StereoLayout.MV_HEVC, StereoLayout.MVC)) {
+            assertEquals(fs, StereoLayoutMapping.toRuntime(layout, Projection.FLAT, EyeOrder.LEFT_FIRST, frameSequential = true))
+            assertEquals(fs, StereoLayoutMapping.toRuntime(layout, Projection.FLAT, EyeOrder.RIGHT_FIRST, frameSequential = true))
+            assertEquals(RuntimeLayout.MONO, StereoLayoutMapping.toRuntime(layout, Projection.FLAT, frameSequential = false))
+        }
+        // Only multiview layouts use it; frame-packed ones keep their packing.
+        assertEquals(RuntimeLayout(StereoPacking.SBS_HALF),
+            StereoLayoutMapping.toRuntime(StereoLayout.SBS_HALF, Projection.FLAT, frameSequential = true))
+    }
+
+    @Test
     fun vrProjectionsAreMonoUntilPhase5() {
         for (p in Projection.values().filter { it.isVr }) {
             assertEquals(RuntimeLayout.MONO, map(StereoLayout.SBS_FULL, p), p.name)

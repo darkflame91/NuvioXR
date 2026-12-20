@@ -907,13 +907,27 @@ void XrSessionRunner::CreateExternalTexture(int32_t id) {
     });
 }
 
-void XrSessionRunner::SetExternalTextureFrame(int32_t id, const float transform[16], int64_t timestampNs) {
+void XrSessionRunner::SetExternalTextureFrame(int32_t id, const float transform[16], int64_t timestampNs,
+                                              int32_t eye) {
     auto it = textures_.find(id);
     if (it == textures_.end()) return;
     std::memcpy(it->second.transform, transform, sizeof(it->second.transform));
     it->second.timestampNs = timestampNs;
     it->second.hasFrame = true;
     it->second.frameCounter++;
+    it->second.eye = (eye == 0 || eye == 1) ? eye : -1;
+    if (it->second.eye >= 0) {
+        it->second.eyeFrame[it->second.eye]++;
+    } else {
+        it->second.eyeFrame[0]++;
+        it->second.eyeFrame[1]++;
+    }
+}
+
+void XrSessionRunner::FlushExternalTextureEye(int32_t id) {
+    if (GetRenderPath() != RenderPath::kCompositorLayers || !layers_.ready() || !sessionRunning_) return;
+    const XrResult r = layers_.FlushEye(scene_.Snapshot(/*includeHidden=*/false), textures_, id);
+    if (XR_FAILED(r)) XR_LOGW("frame-sequential eye flush failed: %s", ResultName(r));
 }
 
 void XrSessionRunner::DeleteExternalTexture(int32_t id) {

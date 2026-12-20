@@ -102,6 +102,12 @@ data class XrQuad(
             pose.orientation.x, pose.orientation.y, pose.orientation.z, pose.orientation.w,
             width, height, color.r, color.g, color.b, color.a, curveRadius, if (textureAlpha) 1f else 0f,
             left.u0, left.v0, left.width, left.height, right.u0, right.v0, right.width, right.height,
+            // P4.3: float 23 = frame-sequential eyes (0 off, 1 on, 2 on with swapped eyes), native QuadDesc::frameSequential.
+            when {
+                stereo.packing != com.nuvio.xr.runtime.math.StereoPacking.FRAME_SEQUENTIAL -> 0f
+                stereo.swapEyes -> 2f
+                else -> 1f
+            },
         )
     }
 }
