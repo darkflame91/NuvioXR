@@ -164,6 +164,9 @@ public:
     // P2.2, render thread only (from OnFrame): colour parameters of texture id (ExternalTexture::color); a change
     // bumps its colorGeneration so a paused frame is re-copied with the new settings.
     void SetExternalTextureColor(int32_t id, const float color[kColorParamCount]);
+    // P3.5, any thread: nearness map of texture id (8-bit, width x height, row 0 = picture bottom) for QuadDesc::synth;
+    // empty = remove. Uploaded on the render thread (GL_R8, linear, clamp); bumps ExternalTexture::depthGeneration.
+    void SetExternalTextureDepth(int32_t id, int32_t width, int32_t height, std::vector<uint8_t> nearness);
     // P2.2 YUV diagnostic samples (QuadLayers::YuvSamples). Any thread.
     std::vector<float> YuvSamples(int32_t textureId) const { return layers_.YuvSamples(textureId); }
     // P2.2: source colour space for xrSetColorSpaceFB (XrColorSpaceFB value; -1 = runtime default, the default).

@@ -58,6 +58,12 @@ data class XrQuad(
      * the quad by [StereoMath.eyeAspect].
      */
     val stereo: StereoLayout = StereoLayout.MONO,
+    /**
+     * P3.5 2D to 3D from estimated depth (ARCHITECTURE-render-zipdepth.md ZD-4): null = off. Only for MONO content (the
+     * native side ignores it for frame-sequential quads); the eyes are synthesised from the texture's depth map
+     * ([XrImmersiveSession.setTextureDepth]) on the layer path.
+     */
+    val synthStereo: com.nuvio.xr.runtime.depth.SynthStereo? = null,
 ) {
     enum class Content(val nativeValue: Int) { CHECKER(0), EXTERNAL_TEXTURE(1), SOLID(2) }
 
@@ -108,6 +114,9 @@ data class XrQuad(
                 stereo.swapEyes -> 2f
                 else -> 1f
             },
+            // P3.5: floats 24..25 = synthesised stereo (P/2 in eye widths, 0 = off; convergence), QuadDesc::synthShift.
+            if (stereo.packing == com.nuvio.xr.runtime.math.StereoPacking.MONO) synthStereo?.halfShift ?: 0f else 0f,
+            synthStereo?.convergence ?: 0.5f,
         )
     }
 }

@@ -58,6 +58,8 @@ data class XrViewSettings(
     val swapEyes: Boolean = false,
     val subtitleDepthM: Float = DEFAULT_SUBTITLE_DEPTH_M,
     val environment: XrEnvironmentMode = XrEnvironmentMode.BLACK,
+    /** P3.5: render 2D content in 3D from estimated depth (ARCHITECTURE-render-zipdepth.md). Default off. */
+    val depth3d: Boolean = false,
 ) {
     /** Ranges of [ScreenRigSettings.clamped]; non-finite values fall back to the defaults. Subtitle depth: see [maxSubtitleDepthM]. */
     fun clamped(): XrViewSettings {
@@ -110,6 +112,8 @@ data class XrEffectiveView(
     val stereoSource: XrStereoSource,
     val subtitleDepthM: Float,
     val environment: XrEnvironmentMode,
+    /** P3.5: the profile's 2D-to-3D toggle; the theater applies it only while [stereo] is MONO. */
+    val depth3d: Boolean = false,
 )
 
 object XrViewResolver {
@@ -128,7 +132,7 @@ object XrViewResolver {
     ): XrEffectiveView {
         val d = defaults.clamped()
         val (stereo, source) = stereoFor(d, title, detected, debug)
-        return XrEffectiveView(d.toRig(yawDeg), stereo, source, d.subtitleDepthM, d.environment)
+        return XrEffectiveView(d.toRig(yawDeg), stereo, source, d.subtitleDepthM, d.environment, d.depth3d)
     }
 
     fun stereoFor(

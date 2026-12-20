@@ -135,6 +135,9 @@ private:
         float color[4] = {1, 1, 1, 1};
         bool textureAlpha = false;  // P2.4
         float srcRect[4] = {0, 0, 1, 1};  // P3.1 source region of the released image
+        float synthShift = 0.0f;            // P3.5 signed eye shift of the released image (0 = plain copy)
+        float synthConvergence = 0.0f;
+        uint64_t sourceDepthGeneration = 0;  // P3.5 ExternalTexture::depthGeneration of the released image
         // Swapchain creation failed for this size: do not retry every frame (shown in the projection layer instead).
         bool failed = false;
         LayerStats stats;
@@ -142,7 +145,8 @@ private:
 
     bool CreateSwapchain(Layer& layer, int32_t width, int32_t height, int32_t border);
     void DestroySwapchain(Layer& layer);
-    XrResult Copy(Layer& layer, const QuadDesc& quad, const ExternalTexture* texture, const float srcRect[4]);
+    XrResult Copy(Layer& layer, const QuadDesc& quad, const ExternalTexture* texture, const float srcRect[4],
+                  int32_t synthEye = -1);
     // Outcome of preparing one eye's (or the mono) layer of a quad.
     enum class Prepared { kOk, kFallback, kError };
     // Sizes / (re)creates the swapchain and copies changed content (source region srcRect); fills the layer's fit.
@@ -150,7 +154,7 @@ private:
     // frame-sequential quad, copied only from frames tagged with its eye (QuadDesc::taggedEyeFor).
     Prepared PrepareLayer(Layer& layer, const QuadDesc& quad, const ExternalTexture* texture, const float srcRect[4],
                           int32_t contentWidth, int32_t contentHeight, bool edgeAa, bool diagnostics,
-                          BorderedLayer& fit, XrResult& error, int32_t layerEye = -1);
+                          BorderedLayer& fit, XrResult& error, int32_t layerEye = -1, int32_t synthEye = -1);
     // Fills slot `slot` of the frame's struct storage for `layer` and returns the header to submit.
     const XrCompositionLayerBaseHeader* BuildLayer(size_t slot, const Layer& layer, const QuadDesc& quad,
                                                    const BorderedLayer& fit, XrEyeVisibility eye,

@@ -144,7 +144,7 @@ uint32_t QuadLayers::SettingsFlags(LayerFilter filter) const {
 }
 
 XrResult QuadLayers::Copy(Layer& layer, const QuadDesc& quad, const ExternalTexture* texture,
-                          const float srcRect[4]) {
+                          const float srcRect[4], int32_t synthEye) {
     uint32_t index = 0;
     XrSwapchainImageAcquireInfo acquireInfo{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
     XrResult r = xrAcquireSwapchainImage(layer.swapchain, &acquireInfo, &index);
@@ -179,7 +179,7 @@ XrResult QuadLayers::Copy(Layer& layer, const QuadDesc& quad, const ExternalText
     glClear(GL_COLOR_BUFFER_BIT);
     // The content fills the inner rectangle at integer texel offsets (1:1 with the source, no resampling shift).
     glViewport(layer.border, layer.border, layer.width - 2 * layer.border, layer.height - 2 * layer.border);
-    copy_.DrawFullscreen(quad, texture, srcRect);
+    copy_.DrawFullscreen(quad, texture, srcRect, synthEye);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     if (layer.mipLevels > 1) {
@@ -205,7 +205,7 @@ XrResult QuadLayers::Copy(Layer& layer, const QuadDesc& quad, const ExternalText
 QuadLayers::Prepared QuadLayers::PrepareLayer(Layer& layer, const QuadDesc& quad, const ExternalTexture* texture,
                                               const float srcRect[4], int32_t contentWidth, int32_t contentHeight,
                                               bool edgeAa, bool diagnostics, BorderedLayer& fit, XrResult& error,
-                                              int32_t layerEye) {
+                                              int32_t layerEye, int32_t synthEye) {
     const float aspect = quad.height > 0.0f ? quad.width / quad.height : 0.0f;
     fit = FitBorderedLayer(contentWidth, contentHeight, aspect, config_.maxWidth, config_.maxHeight,
                            edgeAa ? kEdgeBorderPx : 0);
@@ -235,12 +235,19 @@ QuadLayers::Prepared QuadLayers::PrepareLayer(Layer& layer, const QuadDesc& quad
         mayCopy = texture->eye < 0 || texture->eye == tagged || !layer.hasImage;
     }
     const uint64_t colorGeneration = texture != nullptr ? texture->colorGeneration : 0;
+    // P3.5: a synthesised eye (ZD-5) re-copies when its shift, the convergence or the depth map changes (paused frame).
+    const bool synth = synthEye >= 0 && quad.synth() && texture != nullptr && texture->depthName != 0;
+    const float synthShift = synth ? (synthEye == 0 ? -quad.synthShift : quad.synthShift) : 0.0f;
+    const float synthConvergence = synth ? quad.synthConvergence : 0.0f;
+    const uint64_t depthGeneration = synth ? texture->depthGeneration : 0;
     const bool changed = !layer.hasImage || layer.content != quad.content || layer.textureId != quad.textureId ||
                          layer.sourceHadFrame != hasFrame || layer.sourceFrame != frame ||
                          layer.sourceColorGeneration != colorGeneration || !SameColor(layer.color, quad.color) ||
-                         layer.textureAlpha != quad.textureAlpha || !SameRect(layer.srcRect, srcRect);
+                         layer.textureAlpha != quad.textureAlpha || !SameRect(layer.srcRect, srcRect) ||
+                         layer.synthShift != synthShift || layer.synthConvergence != synthConvergence ||
+                         layer.sourceDepthGeneration != depthGeneration;
     if (changed && mayCopy) {
-        XrResult r = Copy(layer, quad, texture, srcRect);
+        XrResult r = Copy(layer, quad, texture, srcRect, synth ? synthEye : -1);
         if (XR_FAILED(r)) {
             error = r;
             return Prepared::kError;
@@ -255,6 +262,9 @@ QuadLayers::Prepared QuadLayers::PrepareLayer(Layer& layer, const QuadDesc& quad
         std::memcpy(layer.color, quad.color, sizeof(layer.color));
         layer.textureAlpha = quad.textureAlpha;
         std::memcpy(layer.srcRect, srcRect, sizeof(layer.srcRect));
+        layer.synthShift = synthShift;
+        layer.synthConvergence = synthConvergence;
+        layer.sourceDepthGeneration = depthGeneration;
     }
     return Prepared::kOk;
 }
@@ -438,7 +448,7 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
         const LayerSize leftSize = EyeContentSize(quad.contentWidth, quad.contentHeight, leftRect[2], leftRect[3]);
         const int32_t leftEye = quad.frameSequential != 0 ? 0 : -1;
         Prepared prepared = PrepareLayer(layer, quad, texture, leftRect, leftSize.width, leftSize.height, edgeAa,
-                                         /*diagnostics=*/true, fit, error, leftEye);
+                                         /*diagnostics=*/true, fit, error, leftEye, quad.synth() ? 0 : -1);
         if (prepared == Prepared::kError) return error;
         if (prepared == Prepared::kFallback) {
             projectionQuads.push_back(quad);
@@ -456,7 +466,7 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
                     EyeContentSize(quad.contentWidth, quad.contentHeight, rightRect[2], rightRect[3]);
             prepared = PrepareLayer(r, quad, texture, rightRect, rightSize.width, rightSize.height, edgeAa,
                                     /*diagnostics=*/false, rightFit, error,
-                                    quad.frameSequential != 0 ? 1 : -1);
+                                    quad.frameSequential != 0 ? 1 : -1, quad.synth() ? 1 : -1);
             if (prepared == Prepared::kError) return error;
             if (prepared == Prepared::kFallback) {
                 projectionQuads.push_back(quad);  // the projection path samples each eye's region itself

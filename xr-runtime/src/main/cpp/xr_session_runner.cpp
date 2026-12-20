@@ -612,6 +612,39 @@ void XrSessionRunner::SetExternalTextureColor(int32_t id, const float color[kCol
     it->second.colorGeneration++;
 }
 
+void XrSessionRunner::SetExternalTextureDepth(int32_t id, int32_t width, int32_t height,
+                                              std::vector<uint8_t> nearness) {
+    Post([this, id, width, height, data = std::move(nearness)]() {
+        auto it = textures_.find(id);
+        if (it == textures_.end()) return;
+        ExternalTexture& texture = it->second;
+        const bool remove = width <= 0 || height <= 0 || data.size() < static_cast<size_t>(width) * height;
+        if (remove) {
+            if (texture.depthName != 0) {
+                glDeleteTextures(1, &texture.depthName);
+                Resources().glTextures--;
+                texture.depthName = 0;
+                texture.depthGeneration++;
+            }
+            return;
+        }
+        if (texture.depthName == 0) {
+            glGenTextures(1, &texture.depthName);
+            Resources().glTextures++;
+        }
+        glBindTexture(GL_TEXTURE_2D, texture.depthName);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, width, height, 0, GL_RED, GL_UNSIGNED_BYTE, data.data());
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        texture.depthGeneration++;
+    });
+}
+
 bool XrSessionRunner::SelectSwapchainFormat() {
     uint32_t formatCount = 0;
     XR_CHECK(xrEnumerateSwapchainFormats(session_, 0, &formatCount, nullptr));
@@ -935,6 +968,10 @@ void XrSessionRunner::DeleteExternalTexture(int32_t id) {
     if (it == textures_.end()) return;
     if (it->second.name != 0) {
         glDeleteTextures(1, &it->second.name);
+        Resources().glTextures--;
+    }
+    if (it->second.depthName != 0) {  // P3.5
+        glDeleteTextures(1, &it->second.depthName);
         Resources().glTextures--;
     }
     textures_.erase(it);
@@ -1402,6 +1439,10 @@ void XrSessionRunner::Teardown() {
     for (auto& entry : textures_) {
         if (entry.second.name != 0) {
             glDeleteTextures(1, &entry.second.name);
+            Resources().glTextures--;
+        }
+        if (entry.second.depthName != 0) {  // P3.5
+            glDeleteTextures(1, &entry.second.depthName);
             Resources().glTextures--;
         }
     }

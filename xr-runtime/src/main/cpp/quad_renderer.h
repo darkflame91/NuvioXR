@@ -66,10 +66,17 @@ struct QuadDesc {
     // P4.3 frame-sequential stereo (MV-HEVC / MVC rewritten to alternating eye frames): 0 off, 1 on, 2 on with the
     // tagged eyes swapped. Each eye's layer is copied only from frames tagged with that eye (ExternalTexture::eye).
     int32_t frameSequential = 0;
+    // P3.5 2D to 3D from estimated depth (ARCHITECTURE-render-zipdepth.md ZD-4/ZD-5): half the comfort parallax P/2 in
+    // units of the eye image width (0 = off) and the convergence nearness c (depth on the screen plane). On (> 0) with a
+    // depth map on the texture (ExternalTexture::depthName): the layer path copies two synthesised eye views (LEFT /
+    // RIGHT swapchains, both from the whole frame). Never combined with frameSequential.
+    float synthShift = 0.0f;
+    float synthConvergence = 0.5f;
+    bool synth() const { return synthShift > 0.0f && frameSequential == 0; }
     // Texture eye tag shown by the layer with eyeVisibility LEFT (0) or RIGHT (1).
     int32_t taggedEyeFor(int32_t layerEye) const { return frameSequential == 2 ? 1 - layerEye : layerEye; }
     bool stereo() const {
-        if (frameSequential != 0) return true;
+        if (frameSequential != 0 || synth()) return true;
         for (int i = 0; i < 4; ++i) {
             if (eyeSrcRect[0][i] != eyeSrcRect[1][i]) return true;
         }
@@ -99,6 +106,9 @@ struct ExternalTexture {
     uint64_t eyeFrame[2] = {0, 0};
     float color[kColorParamCount] = {};  // P2.2, see kColorParamCount
     uint64_t colorGeneration = 0;        // incremented when color changes (forces a re-copy of a paused frame)
+    // P3.5: GL_R8 nearness map (0 far .. 1 near, row 0 = picture bottom) for QuadDesc::synth; 0 = none.
+    GLuint depthName = 0;
+    uint64_t depthGeneration = 0;  // incremented per upload (forces a re-copy of a paused frame)
 };
 
 // Thread-safe quad registry: Kotlin (any thread) updates it, the render thread snapshots it once per frame.
@@ -138,7 +148,9 @@ public:
     // Copy pass: fills the whole current viewport with the quad's content (pose and size ignored). srcUvRect
     // (u0, v0, uScale, vScale, in content UV space before the SurfaceTexture transform) selects the source region:
     // {0, 0, 1, 1} = whole frame; stereo layouts (Phase 3) copy one region per eye.
-    void DrawFullscreen(const QuadDesc& quad, const ExternalTexture* externalTexture, const float srcUvRect[4]);
+    // synthEye (P3.5): 0 / 1 = synthesise that eye's view from the texture's depth map (QuadDesc::synth), -1 = plain.
+    void DrawFullscreen(const QuadDesc& quad, const ExternalTexture* externalTexture, const float srcUvRect[4],
+                        int synthEye = -1);
     // P2.2 YUV diagnostic: fills the viewport with the raw sample (implicit R'G'B', or the Y'CbCr codes through
     // GL_EXT_YUV_target), no colour processing. Single-view renderers only.
     void DrawRaw(const ExternalTexture& externalTexture, bool yuvTarget);
@@ -160,12 +172,15 @@ private:
         GLint yuvMatrix = -1;
         GLint curve = -1;
         GLint texAlpha = -1;
+        GLint synth = -1;     // P3.5 uSynth
+        GLint synthDir = -1;  // P3.5 uSynthDir
+        GLint depth = -1;     // P3.5 uDepth
     };
     bool Build(Program& p, const char* fragmentSource);
     // mvp: mvpCount column-major 4x4 matrices (1, or 2 for multiview); srcUvRect: mvpCount source rects (4 floats each).
     // curveAngle: central angle (rad) of a curved quad drawn with the curve mesh, 0 = flat 4-vertex quad.
     void DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad, const ExternalTexture* externalTexture,
-                  const float* srcUvRect, bool blendAllowed, float curveAngle = 0.0f);
+                  const float* srcUvRect, bool blendAllowed, float curveAngle = 0.0f, int synthEye = -1);
 
     static constexpr int kCurveSegments = 64;
     bool linearOutput_ = true;

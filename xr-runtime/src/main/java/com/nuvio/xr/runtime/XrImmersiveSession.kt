@@ -341,6 +341,20 @@ class XrImmersiveSession(private val listener: Listener) {
      * render thread at the next frame callback (or at session end, whichever comes first). The producer must have
      * detached; quads still pointing at it show the "no frame" dark grey until they are changed or removed.
      */
+    /**
+     * P3.5 2D to 3D: sets (or with null removes) the nearness map of [texture] used by quads with [XrQuad.synthStereo]
+     * (`depth.DepthMap`: 0 far … 255 near, row 0 = top; flipped here to the GL bottom-up order). Any thread.
+     */
+    fun setTextureDepth(texture: XrExternalTexture, map: com.nuvio.xr.runtime.depth.DepthMap?) {
+        withHandle {
+            if (map == null) {
+                XrNative.nativeSetExternalTextureDepth(it, texture.id, 0, 0, null)
+            } else {
+                XrNative.nativeSetExternalTextureDepth(it, texture.id, map.width, map.height, map.bottomUpBytes())
+            }
+        }
+    }
+
     fun releaseExternalTexture(texture: XrExternalTexture) {
         if (textures.containsKey(texture.id)) texturesToDelete.add(texture.id)
     }

@@ -40,6 +40,7 @@ object XrViewSettingsCodec {
     val KEY_SWAP_EYES = booleanPreferencesKey("view.swapEyes")
     val KEY_SUBTITLE_DEPTH = floatPreferencesKey("view.subtitleDepthM")
     val KEY_ENVIRONMENT = stringPreferencesKey("view.environment")
+    val KEY_DEPTH3D = booleanPreferencesKey("view.depth3d")  // P3.5
     val KEY_TITLE_OVERRIDES = stringPreferencesKey("title.overrides")
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -56,6 +57,7 @@ object XrViewSettingsCodec {
             swapEyes = prefs[KEY_SWAP_EYES] ?: d.swapEyes,
             subtitleDepthM = prefs[KEY_SUBTITLE_DEPTH] ?: d.subtitleDepthM,
             environment = XrEnvironmentMode.parse(prefs[KEY_ENVIRONMENT]) ?: d.environment,
+            depth3d = prefs[KEY_DEPTH3D] ?: d.depth3d,
         ).clamped()
     }
 
@@ -72,6 +74,7 @@ object XrViewSettingsCodec {
         prefs[KEY_SWAP_EYES] = s.swapEyes
         prefs[KEY_SUBTITLE_DEPTH] = s.subtitleDepthM
         prefs[KEY_ENVIRONMENT] = s.environment.name
+        prefs[KEY_DEPTH3D] = s.depth3d
     }
 
     fun readTitleOverride(prefs: Preferences, key: String): XrTitleOverride =

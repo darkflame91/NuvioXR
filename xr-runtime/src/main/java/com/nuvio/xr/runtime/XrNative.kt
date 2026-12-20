@@ -44,6 +44,9 @@ internal object XrNative {
     @JvmStatic external fun nativeSetExternalTextureColor(handle: Long, id: Int, params: FloatArray)
 
     /** P2.2 YUV diagnostic samples (6 floats per point), empty if none yet. */
+    /** P3.5: nearness map (width × height bytes, row 0 = picture bottom) of texture [id]; null = remove. Any thread. */
+    @JvmStatic external fun nativeSetExternalTextureDepth(handle: Long, id: Int, width: Int, height: Int, nearness: ByteArray?)
+
     @JvmStatic external fun nativeGetYuvSamples(handle: Long, id: Int): FloatArray?
 
     /** P2.2 XR_FB_color_space source colour space (XrColorSpaceFB value, -1 = runtime default). */

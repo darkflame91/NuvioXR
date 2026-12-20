@@ -123,6 +123,17 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                         onDec = { XrViewMenuActions.toggleSwap(settings) },
                         onInc = { XrViewMenuActions.toggleSwap(settings) },
                     )
+                    // P3.5: profile default (all titles); applied only while the title plays as 2D.
+                    StepRow(
+                        label = stringResource(R.string.xr_view_depth3d),
+                        value = stringResource(if (state.defaults.depth3d) R.string.xr_view_on else R.string.xr_view_off),
+                        decIcon = Icons.Default.ChevronLeft,
+                        incIcon = Icons.Default.ChevronRight,
+                        canDec = true,
+                        canInc = true,
+                        onDec = { XrViewMenuActions.toggleDepth3d(settings) },
+                        onInc = { XrViewMenuActions.toggleDepth3d(settings) },
+                    )
                     // Only "Black" until P2.8 applies passthrough (the stored value is never offered here yet).
                     StepRow(
                         label = stringResource(R.string.xr_view_environment),

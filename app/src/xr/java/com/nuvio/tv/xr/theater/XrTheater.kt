@@ -141,6 +141,11 @@ class XrTheater(
 
     private var loggedStereo: StereoLayout? = null
 
+    /** P3.5: the view setting `depth3d` (2D to 3D from estimated depth); applied only while the screen is MONO. */
+    private var depth3d = false
+    /** P3.5: the texture that currently carries a depth map (null = none set). */
+    private var depthTexture: XrExternalTexture? = null
+
     /** The panel (null until its texture is ready); P2.5 injects pointer events here. */
     var panel: XrPanel? = null
         private set
@@ -194,7 +199,10 @@ class XrTheater(
         if (closed) return
         val rigChanged = view.rig.clamped() != rig.settings
         if (rigChanged) rig = ScreenRig(view.rig)
+        val depthChanged = view.depth3d != depth3d
+        depth3d = view.depth3d
         stereoLayout = view.stereo
+        if (depthChanged && !rigChanged) updateScreenQuad()
         if (rigChanged) {
             updateScreenQuad()
             updatePanelLayer()
@@ -219,10 +227,24 @@ class XrTheater(
                 "forced" to (TheaterStereoOverride.layout != null), "video" to "${videoWidthPx}x$videoHeightPx",
                 "eyeAspect" to aspect)
         }
+        // P3.5: 2D to 3D only for MONO screens with the toggle on; the depth map lives on the video texture.
+        val synth = TheaterDepth3d.synthFor(depth3d, stereo, rig.settings)
+        updateDepthMap(if (synth != null) videoTexture else null)
         session.setQuad(
             XrQuad(SCREEN_QUAD, Pose.IDENTITY, 1f, 1f, XrQuad.Content.EXTERNAL_TEXTURE, videoTextureId, zOrder = SCREEN_Z,
-                contentWidthPx = videoWidthPx, contentHeightPx = videoHeightPx, stereo = stereo).onSurface(rig.surface(rect)),
+                contentWidthPx = videoWidthPx, contentHeightPx = videoHeightPx, stereo = stereo,
+                synthStereo = synth).onSurface(rig.surface(rect)),
         )
+    }
+
+    /** P3.5: sets the depth map on [target] (removing it from a previous texture), or removes it (null). */
+    private fun updateDepthMap(target: XrExternalTexture?) {
+        val current = depthTexture
+        if (current === target) return
+        if (current != null) session.setTextureDepth(current, null)
+        if (target != null) session.setTextureDepth(target, TheaterDepth3d.fallbackMap)
+        depthTexture = target
+        XrLog.i(COMPONENT, "depth3d", "on" to (target != null), "source" to "prior")
     }
 
     private fun onTextureReady(tex: XrExternalTexture, layout: PanelLayout) {

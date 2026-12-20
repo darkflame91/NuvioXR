@@ -1,4 +1,5 @@
 // JNI bridge for com.nuvio.xr.runtime.XrNative.
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <mutex>
@@ -442,6 +443,14 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetQuad(JNIEnv* 
         env->GetFloatArrayRegion(params, 23, 1, &fs);
         quad.frameSequential = fs > 1.5f ? 2 : (fs > 0.5f ? 1 : 0);
     }
+    // P3.5: optional floats 24..25 = synthesised stereo (P/2 in eye widths, 0 = off; convergence nearness).
+    if (env->GetArrayLength(params) >= 26) {
+        float synth[2] = {0.0f, 0.5f};
+        env->GetFloatArrayRegion(params, 24, 2, synth);
+        const bool valid = std::isfinite(synth[0]) && synth[0] > 0.0f && synth[0] <= 0.05f && std::isfinite(synth[1]);
+        quad.synthShift = valid ? synth[0] : 0.0f;
+        quad.synthConvergence = valid ? std::min(1.0f, std::max(0.0f, synth[1])) : 0.5f;
+    }
     quad.content = static_cast<nuvioxr::QuadContent>(content);
     quad.textureId = textureId;
     quad.zOrder = zOrder;
@@ -493,6 +502,25 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetExternalTextu
     float values[nuvioxr::kColorParamCount];
     env->GetFloatArrayRegion(params, 0, nuvioxr::kColorParamCount, values);
     session->runner->SetExternalTextureColor(id, values);
+}
+
+// P3.5, any thread: nearness map (width x height bytes, row 0 = picture bottom) of texture id; null / 0 size = remove.
+JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetExternalTextureDepth(JNIEnv* env, jclass,
+                                                                                        jlong handle, jint id,
+                                                                                        jint width, jint height,
+                                                                                        jbyteArray nearness) {
+    NativeSession* session = FromHandle(handle);
+    if (session == nullptr) return;
+    std::vector<uint8_t> data;
+    if (nearness != nullptr && width > 0 && height > 0 && width <= 4096 && height <= 4096 &&
+        env->GetArrayLength(nearness) >= width * height) {
+        data.resize(static_cast<size_t>(width) * height);
+        env->GetByteArrayRegion(nearness, 0, width * height, reinterpret_cast<jbyte*>(data.data()));
+    } else {
+        width = 0;
+        height = 0;
+    }
+    session->runner->SetExternalTextureDepth(id, width, height, std::move(data));
 }
 
 // P2.2 YUV diagnostic samples of a texture (QuadLayers::YuvSamples layout); empty array if none yet.

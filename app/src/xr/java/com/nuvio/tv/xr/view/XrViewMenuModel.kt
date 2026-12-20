@@ -188,6 +188,11 @@ object XrViewMenuActions {
         settings.setTitleStereoMode(XrViewMenuModel.nextStereo(rows.stereoMode, up))
     }
 
+    /** P3.5: the profile-wide 2D-to-3D toggle (default off). */
+    fun toggleDepth3d(settings: TheaterViewSettings) {
+        settings.updateDefaults { it.copy(depth3d = !it.depth3d) }
+    }
+
     fun toggleSwap(settings: TheaterViewSettings) {
         val rows = XrViewMenuModel.titleRows(settings.state.value)
         settings.setTitleSwapEyes(!rows.swapEyes)
