@@ -9,6 +9,13 @@ import com.nuvio.tv.data.local.InternalPlayerEngine
 import com.nuvio.tv.ui.navigation.Screen
 import com.nuvio.tv.xr.DebugLaunchRequests
 import com.nuvio.tv.xr.DebugPlayerLaunch
+import com.nuvio.tv.xr.player.PlayerSessionBroker
+import com.nuvio.tv.xr.player.XrPlayerControlsLink
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Log tag shared by all NuvioXR debug code (`device.sh logcat` filters on it). */
 internal const val XR_TAG = "NuvioXR"
@@ -50,7 +57,7 @@ sealed interface XrLaunchParseResult {
 data class XrLaunchPlan(
     val route: String,
     val engine: InternalPlayerEngine?,
-    /** Things that are accepted but not acted on yet (immersive mode, layout/projection overrides, start offset). */
+    /** Things that are accepted but not acted on yet (layout/projection overrides, start offset). */
     val notes: List<String>
 )
 
@@ -128,7 +135,7 @@ fun fileNameOf(url: String): String {
 
 /**
  * The intent-extras to player-route mapping: opens `Screen.Player` with the raw URL, from the beginning (no resume),
- * so the stock 2D player handles it. [launchStartedAtMs] is passed in (the route normally defaults it to the clock).
+ * so the stock 2D player handles it (`mode=immersive` then hands off to the VR theater, [enterTheaterWhenReady]). [launchStartedAtMs] is passed in (the route normally defaults it to the clock).
  */
 fun XrLaunchRequest.toPlan(launchStartedAtMs: Long): XrLaunchPlan {
     val route = Screen.Player.createRoute(
@@ -140,7 +147,6 @@ fun XrLaunchRequest.toPlan(launchStartedAtMs: Long): XrLaunchPlan {
         launchStartedAtMs = launchStartedAtMs
     )
     val notes = buildList {
-        if (mode == XrLaunchMode.IMMERSIVE) add("mode=immersive requested: the immersive player does not exist yet, playing in the 2D player")
         layout?.let { add("layout override '$it' ignored (not implemented yet)") }
         projection?.let { add("projection override '$it' ignored (not implemented yet)") }
         startMs?.let { add("startMs=$it ignored (the player route has no start offset yet)") }
@@ -154,6 +160,33 @@ fun XrLaunchRequest.toPlan(launchStartedAtMs: Long): XrLaunchPlan {
     return XrLaunchPlan(route, playerEngine, notes)
 }
 
+private val immersiveScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+/**
+ * HF3: `mode=immersive` = "Watch in VR" on the freshly opened player: once the new 2D player (a PlayerViewModel other
+ * than [previous]) is attached and has started playing (or failed), asks [PlayerSessionBroker] for the theater, the
+ * same call as the 2D window's VR toggle. Gives up after 30 s (logged).
+ */
+private fun enterTheaterWhenReady(context: Context, previous: Any?) {
+    val appContext = context.applicationContext
+    immersiveScope.launch {
+        var waitedMs = 0L
+        while (waitedMs < 30_000L) {
+            val vm = XrPlayerControlsLink.current?.viewModel
+            val ui = vm?.uiState?.value
+            if (vm != null && vm !== previous && ui != null && (ui.error != null || (ui.isPlaying && !ui.isBuffering))) {
+                delay(500) // let the window's lifecycle settle (H4 gate) before the handoff
+                val accepted = PlayerSessionBroker.requestImmersive(appContext)
+                Log.i(XR_TAG, "Test launch: immersive requested after ${waitedMs}ms accepted=$accepted state=${PlayerSessionBroker.state}")
+                return@launch
+            }
+            delay(250)
+            waitedMs += 250
+        }
+        Log.w(XR_TAG, "Test launch: immersive requested but no playing 2D player within 30 s; staying in the window")
+    }
+}
+
 /** Hands a request to MainActivity (hook H10) and brings it to the front. Safe to call from any activity. */
 fun launchXrPlayback(context: Context, request: XrLaunchRequest, warnings: List<String> = emptyList()) {
     val plan = request.toPlan(SystemClock.elapsedRealtime())
@@ -163,7 +196,9 @@ fun launchXrPlayback(context: Context, request: XrLaunchRequest, warnings: List<
             "layout=${request.layout} projection=${request.projection} headers=${request.headers.keys} startMs=${request.startMs}"
     )
     (warnings + plan.notes).forEach { Log.w(XR_TAG, "Test launch: $it") }
+    val previousPlayer = XrPlayerControlsLink.current?.viewModel
     DebugLaunchRequests.submit(context, DebugPlayerLaunch(route = plan.route, engine = plan.engine))
+    if (request.mode == XrLaunchMode.IMMERSIVE) enterTheaterWhenReady(context, previousPlayer)
     context.startActivity(
         Intent(context, MainActivity::class.java).addFlags(
             Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP

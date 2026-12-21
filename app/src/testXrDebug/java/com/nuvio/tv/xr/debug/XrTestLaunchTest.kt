@@ -104,11 +104,11 @@ class XrTestLaunchTest {
     }
 
     @Test
-    fun `immersive and overrides are passed through as notes only`() {
+    fun `overrides are passed through as notes only (immersive is acted on by the launcher)`() {
         val plan = valid(
             "url" to "http://h/x.mp4", "mode" to "immersive", "layout" to "SBS_HALF", "projection" to "ERP_180", "startMs" to "10"
         ).request.toPlan(1L)
-        assertEquals(4, plan.notes.size)
+        assertEquals(3, plan.notes.size)
         assertTrue(plan.route.startsWith("player/"))
     }
 

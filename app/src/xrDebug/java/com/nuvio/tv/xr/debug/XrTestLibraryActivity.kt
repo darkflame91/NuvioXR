@@ -46,7 +46,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * Debug-only "XR Test Library": lists the items of the local test-media server (`xr-scripts/serve_test_media.py`,
- * reached through `adb reverse tcp:8765 tcp:8765`) and plays the tapped one like [XrTestLaunchActivity] does.
+ * reached through `adb reverse tcp:8765 tcp:8765`) and plays the tapped one like [XrTestLaunchActivity] does: the app's normal player route (same PlayerViewModel), then, in "VR theater" mode, the normal Watch-in-VR handoff.
  * Pointer and D-pad friendly (plain Material 3 components). No launcher icon (the app's own launcher stays the default); started by adb or `xr-scripts/device.sh library`.
  */
 class XrTestLibraryActivity : ComponentActivity() {
@@ -111,8 +111,8 @@ private fun TestLibraryScreen() {
             FilterChip(selected = engine == XrLaunchEngine.EXO, onClick = { engine = XrLaunchEngine.EXO }, label = { Text("ExoPlayer") })
             FilterChip(selected = engine == XrLaunchEngine.MPV, onClick = { engine = XrLaunchEngine.MPV }, label = { Text("mpv") })
             Text("  Mode:")
-            FilterChip(selected = !immersive, onClick = { immersive = false }, label = { Text("2D") })
-            FilterChip(selected = immersive, onClick = { immersive = true }, label = { Text("Immersive (not yet)") })
+            FilterChip(selected = !immersive, onClick = { immersive = false }, label = { Text("2D window") })
+            FilterChip(selected = immersive, onClick = { immersive = true }, label = { Text("VR theater") })
         }
 
         when (val s = state) {
