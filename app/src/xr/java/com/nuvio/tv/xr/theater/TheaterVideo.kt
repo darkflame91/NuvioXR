@@ -102,6 +102,11 @@ class TheaterVideo(
             if (++mvFrames % MV_STATS_EVERY == 0L) {
                 texture?.let { XrLog.i(COMPONENT, "mvstereo eye stats", "eyeFrames" to mvFrames, "codec" to mv.codec, "latch" to it.latchStats()) }
             }
+        } else if (com.nuvio.tv.xr.mvstereo.NativeFrameSequential.active && format.frameRate > 0f) {
+            // HF9: the file itself alternates eye frames; tag by frame-index parity, display at the film rate.
+            texture?.pairLeadEye = EyeTagRing.LEFT
+            texture?.eyeTags?.put(releaseTimeNs, com.nuvio.tv.xr.mvstereo.NativeFrameSequential.eyeOf(presentationTimeUs, format.frameRate))
+            refresh.onContentFps(format.frameRate / 2f)
         } else {
             refresh.onContentFps(format.frameRate.takeIf { it > 0f })
         }
