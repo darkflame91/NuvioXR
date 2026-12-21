@@ -215,6 +215,7 @@ class TheaterVideo(
 
     private fun bindExo(player: ExoPlayer, tex: XrExternalTexture) {
         exo = player
+        com.nuvio.tv.xr.mvstereo.MvStereoWindowFilter.theaterBound = true  // HF8: both views go to the theater
         outputGuard.reset()
         assFrameListener = XrAssLink.handler(player)?.let(XrAssLink::frameListener)
         runCatching {
@@ -260,6 +261,7 @@ class TheaterVideo(
     private fun unbindExo(restoreWindow: Boolean) {
         val player = exo ?: return
         exo = null
+        com.nuvio.tv.xr.mvstereo.MvStereoWindowFilter.theaterBound = false  // HF8: the 2D window shows the base view
         main.removeCallbacks(reassert)
         main.removeCallbacks(retrySuppressed)
         val tex = texture

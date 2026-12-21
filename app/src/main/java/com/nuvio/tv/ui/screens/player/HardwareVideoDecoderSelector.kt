@@ -198,6 +198,32 @@ internal class HardwareFirstVideoRenderer(
     ): List<MediaCodecInfo> =
         hardwareFirstVideoDecoders(format, super.getDecoderInfos(mediaCodecSelector, format, requiresSecureDecoder))
 
+    // NuvioXR H28: the xr build skips the second view of frame-sequential stereo in the 2D window; no-op elsewhere.
+    override fun processOutputBuffer(
+        positionUs: Long,
+        elapsedRealtimeUs: Long,
+        codec: MediaCodecAdapter?,
+        buffer: java.nio.ByteBuffer?,
+        bufferIndex: Int,
+        bufferFlags: Int,
+        sampleCount: Int,
+        bufferPresentationTimeUs: Long,
+        isDecodeOnlyBuffer: Boolean,
+        isLastBuffer: Boolean,
+        format: Format,
+    ): Boolean {
+        if (codec != null && !isLastBuffer &&
+            com.nuvio.tv.xr.player.XrMediaHooks.skipsOutputFrame(format, bufferPresentationTimeUs)
+        ) {
+            skipOutputBuffer(codec, bufferIndex, bufferPresentationTimeUs)
+            return true
+        }
+        return super.processOutputBuffer(
+            positionUs, elapsedRealtimeUs, codec, buffer, bufferIndex, bufferFlags, sampleCount,
+            bufferPresentationTimeUs, isDecodeOnlyBuffer, isLastBuffer, format,
+        )
+    }
+
     override fun onEnabled(joining: Boolean, mayRenderStartOfStream: Boolean) {
         super.onEnabled(joining, mayRenderStartOfStream)
         // Check after super.onEnabled(), which releases a retained codec when tunneling changes.

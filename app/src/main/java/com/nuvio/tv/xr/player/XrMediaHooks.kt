@@ -1,5 +1,6 @@
 package com.nuvio.tv.xr.player
 
+import androidx.media3.common.Format
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.extractor.ExtractorsFactory
 import com.nuvio.tv.BuildConfig
@@ -26,5 +27,22 @@ object XrMediaHooks {
         if (!BuildConfig.IS_XR_BUILD) return factory
         val wrapper = extractorsWrapper ?: return factory
         return runCatching { wrapper(factory) }.getOrDefault(factory)
+    }
+
+    /**
+     * HF8 (hook H28, BL17): set once by the xr flavor; true for a decoded frame the video renderer skips instead of
+     * rendering (the second view of a rewritten MV-HEVC / MVC track while the 2D window shows it). Null elsewhere.
+     */
+    @Volatile
+    var outputFrameFilter: ((Format, Long) -> Boolean)? = null
+        set(value) {
+            if (BuildConfig.IS_XR_BUILD) field = value
+        }
+
+    @JvmStatic
+    fun skipsOutputFrame(format: Format?, presentationTimeUs: Long): Boolean {
+        if (!BuildConfig.IS_XR_BUILD || format == null) return false
+        val filter = outputFrameFilter ?: return false
+        return runCatching { filter(format, presentationTimeUs) }.getOrDefault(false)
     }
 }

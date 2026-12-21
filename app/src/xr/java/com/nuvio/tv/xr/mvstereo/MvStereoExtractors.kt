@@ -102,6 +102,7 @@ internal class MvStereoExtractor(private val delegate: Extractor) : RewrappableE
 class MvStereoHooksInstaller : ContentProvider() {
     override fun onCreate(): Boolean {
         XrMediaHooks.extractorsWrapper = MvStereoExtractors::wrapFactory
+        XrMediaHooks.outputFrameFilter = MvStereoWindowFilter::skips
         return true
     }
 
