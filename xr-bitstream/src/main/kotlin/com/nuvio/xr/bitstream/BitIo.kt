@@ -193,11 +193,21 @@ class BitReader(private val data: ByteArray, startBit: Int = 0, bitLength: Int =
         return stop >= 0 && position < stop
     }
 
-    /** Reads rbsp_trailing_bits() and checks that nothing follows them (strict: a parse that ends early is malformed). */
+    /**
+     * Reads rbsp_trailing_bits() and checks that nothing but zero bytes follows them (strict: a parse that ends early is
+     * malformed). Zero bytes are tolerated: they are Annex B trailing_zero_8bits that some muxers leave inside a NAL unit
+     * of an hvcC / lhvC record (HF5: a 4K DV MV-HEVC MP4 whose VPS ends in one 0x00 byte).
+     */
     fun readRbspTrailingBits() {
         if (readBit() != 1) malformed("rbsp_stop_one_bit is 0 at bit ${position - 1}")
         while (!byteAligned) if (readBit() != 0) malformed("rbsp_alignment_zero_bit is 1 at bit ${position - 1}")
-        if (position != end) malformed("${(end - position) / 8} bytes after rbsp_trailing_bits()")
+        val from = position ushr 3
+        val to = end ushr 3
+        if ((from until to).any { data[it].toInt() != 0 }) {
+            val tail = (from until minOf(to, from + 8)).joinToString(" ") { "%02x".format(data[it].toInt() and 0xFF) }
+            malformed("${to - from} bytes after rbsp_trailing_bits() ($tail)")
+        }
+        position = end
     }
 }
 

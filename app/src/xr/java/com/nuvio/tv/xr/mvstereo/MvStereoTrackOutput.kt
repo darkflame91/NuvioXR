@@ -234,7 +234,11 @@ internal class MvStereoTrackOutput(private val downstream: TrackOutput, private 
             val info = MvStereoInfo(c, fps.coerceAtLeast(0f), baseIsLeft)
             downstream.format(MvStereoInfo.rewrittenFormat(format, info, csd))
             XrLog.i(COMPONENT, "rewritten format", "codec" to c, "track" to trackId, "baseIsLeft" to baseIsLeft,
-                "views" to (hevc?.views ?: mvc?.views), "level" to outputLevel(c), "fps" to fps)
+                "views" to (hevc?.views ?: mvc?.views), "level" to outputLevel(c), "fps" to fps,
+                // HF5: decoder load (MV-HEVC decodes base + copy + second view per access unit); Quest 2's
+                // c2.qti.hevc.decoder reports 64 fps at 4096x2304, so 4K MV-HEVC may drop frames.
+                "size" to "${format.width}x${format.height}",
+                "decodedPicturesPerS" to (fps * (if (c == MvCodec.MV_HEVC) 3 else 2)).takeIf { it > 0f })
         }
         val (baseTime, secondTime) = MvStereoTiming.times(timeUs, baseIsLeft, MvStereoTiming.secondViewOffsetUs(fps))
         val nonKey = flags and C.BUFFER_FLAG_KEY_FRAME.inv() and C.BUFFER_FLAG_LAST_SAMPLE.inv()

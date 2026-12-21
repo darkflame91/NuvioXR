@@ -33,6 +33,10 @@
     <string translatable="false" name="xr_view_stereo_tb_half">Half TB</string>
     <string translatable="false" name="xr_view_stereo_tb_full">Full TB</string>
     <string translatable="false" name="xr_view_stereo_multiview">3D (MV-HEVC / MVC)</string>
+    <string translatable="false" name="xr_view_stereo_mv_3d">%1$s 3D</string>
+    <string translatable="false" name="xr_view_stereo_mv_base_view">2D, %1$s base view</string>
+    <string translatable="false" name="xr_view_stereo_codec_mv_hevc">MV-HEVC</string>
+    <string translatable="false" name="xr_view_stereo_codec_mvc">MVC</string>
     <string translatable="false" name="xr_view_on">On</string>
     <string translatable="false" name="xr_view_off">Off</string>
     <string translatable="false" name="xr_view_env_black">Black</string>

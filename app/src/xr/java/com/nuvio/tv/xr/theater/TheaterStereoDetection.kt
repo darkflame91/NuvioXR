@@ -27,7 +27,8 @@ import com.nuvio.xr.runtime.math.StereoLayout
  */
 class TheaterStereoDetection(
     private val onTitle: (String?) -> Unit = {},
-    private val onLayout: (StereoLayout) -> Unit,
+    /** The mapped runtime layout and the detected stream layout (HF5: the menu names MV-HEVC / MVC). */
+    private val onLayout: (StereoLayout, com.nuvio.tv.xr.detect.StereoLayout) -> Unit,
 ) {
     private var viewModel: PlayerViewModel? = null
     private var lastInput: DetectionInput? = null
@@ -89,7 +90,7 @@ class TheaterStereoDetection(
                 "stereoMode" to input.metadata?.stereoMode, "file" to input.names.firstOrNull()?.text,
                 "hints" to result.hints.takeIf { it.isNotEmpty() }, "conflicts" to result.conflicts.takeIf { it.isNotEmpty() })
         }
-        onLayout(mapped)
+        onLayout(mapped, result.layout)
     }
 
     private companion object {

@@ -104,7 +104,7 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                     StepRow(
                         label = stringResource(R.string.xr_view_stereo),
                         note = sourceNote(rows.stereoFromTitle),
-                        value = stereoLabel(rows.stereoMode, rows.detected),
+                        value = stereoLabel(rows.stereoMode, rows.detected, rows.detectedFormat),
                         decIcon = Icons.Default.ChevronLeft,
                         incIcon = Icons.Default.ChevronRight,
                         canDec = rows.enabled,
@@ -214,10 +214,21 @@ private fun packingLabel(p: StereoPacking): String = stringResource(
 )
 
 @Composable
-private fun stereoLabel(mode: XrStereoMode, detected: StereoPacking?): String {
+private fun stereoLabel(mode: XrStereoMode, detected: StereoPacking?, format: com.nuvio.tv.xr.detect.StereoLayout?): String {
     val packing = mode.packing
     if (packing != null) return packingLabel(packing)
-    val detectedText = detected?.let { packingLabel(it) } ?: stringResource(R.string.xr_view_stereo_detecting)
+    // HF5: name the MV codec: "MV-HEVC 3D" / "MVC 3D" when rewritten, "2D, MVC base view" when the rewrite is off.
+    val codec = when (format) {
+        com.nuvio.tv.xr.detect.StereoLayout.MV_HEVC -> stringResource(R.string.xr_view_stereo_codec_mv_hevc)
+        com.nuvio.tv.xr.detect.StereoLayout.MVC -> stringResource(R.string.xr_view_stereo_codec_mvc)
+        else -> null
+    }
+    val detectedText = when {
+        detected == null -> stringResource(R.string.xr_view_stereo_detecting)
+        codec != null && detected == StereoPacking.FRAME_SEQUENTIAL -> stringResource(R.string.xr_view_stereo_mv_3d, codec)
+        codec != null && detected == StereoPacking.MONO -> stringResource(R.string.xr_view_stereo_mv_base_view, codec)
+        else -> packingLabel(detected)
+    }
     return stringResource(R.string.xr_view_stereo_auto, detectedText)
 }
 

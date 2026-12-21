@@ -91,7 +91,9 @@ class BitIoTest {
         r2.readBits(2)
         assertTrue(r2.moreRbspData())
         assertFailsWith<BitstreamException> { BitReader(bits("1010 0001")).apply { readBits(3) }.readRbspTrailingBits() } // stop bit then a 1
-        assertFailsWith<BitstreamException> { BitReader(bits("1011 0000 0000 0000")).apply { readBits(3) }.readRbspTrailingBits() } // extra byte
+        assertFailsWith<BitstreamException> { BitReader(bits("1011 0000 0000 0001")).apply { readBits(3) }.readRbspTrailingBits() } // extra non-zero byte
+        // HF5: trailing zero bytes (Annex B trailing_zero_8bits left in an hvcC NAL unit) are accepted and consumed.
+        BitReader(bits("1011 0000 0000 0000 0000 0000")).apply { readBits(3); readRbspTrailingBits(); assertEquals(24, position) }
         assertEquals("11000000", written { writeBits(1, 1); writeRbspTrailingBits() })
         assertTrue(BitWriter().apply { writeBits(5, 3); writeRbspTrailingBits() }.byteAligned)
     }

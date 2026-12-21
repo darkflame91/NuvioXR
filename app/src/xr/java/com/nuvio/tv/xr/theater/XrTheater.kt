@@ -113,7 +113,7 @@ class XrTheater(
     private var videoHeightPx = 1080
 
     /** P3.2b: format detection of the playing stream; its result goes to [stereoLayout]. */
-    private val detection = TheaterStereoDetection(onTitle = { viewSettings.onTitle(it) }) { viewSettings.onDetected(it) }
+    private val detection = TheaterStereoDetection(onTitle = { viewSettings.onTitle(it) }) { layout, format -> viewSettings.onDetected(layout, format) }
 
     /** P2.6b: the video output; its texture is requested now so it is ready when the broker attaches (item 4). */
     private val video = TheaterVideo(

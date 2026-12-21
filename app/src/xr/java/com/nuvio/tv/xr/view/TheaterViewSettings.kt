@@ -50,6 +50,8 @@ class TheaterViewSettings(
         val titleKey: String? = null,
         val titleOverride: XrTitleOverride = XrTitleOverride.NONE,
         val detected: StereoLayout? = null,
+        /** HF5: the detected stream layout behind [detected] (MV_HEVC / MVC name the menu's Auto label), null = unknown. */
+        val detectedFormat: com.nuvio.tv.xr.detect.StereoLayout? = null,
         val recenterYawDeg: Float = 0f,
         val effective: XrEffectiveView = XrViewResolver.resolve(XrViewSettings.DEFAULT),
     )
@@ -83,7 +85,8 @@ class TheaterViewSettings(
     // --- theater inputs ---
 
     /** P3.2b detection result (MONO when undetermined). */
-    fun onDetected(layout: StereoLayout) = update { it.copy(detected = layout) }
+    fun onDetected(layout: StereoLayout, format: com.nuvio.tv.xr.detect.StereoLayout? = null) =
+        update { it.copy(detected = layout, detectedFormat = format) }
 
     /** The playing stream's [XrTitleKey] (null = unknown); a change loads that title's override. */
     fun onTitle(key: String?) {

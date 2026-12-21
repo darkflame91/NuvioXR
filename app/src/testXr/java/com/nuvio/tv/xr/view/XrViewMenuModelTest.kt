@@ -108,4 +108,15 @@ class XrViewMenuModelTest {
         assertFalse(t.swapEyes)
         assertFalse(XrViewMenuModel.titleRows(base.copy(titleKey = null)).enabled, "no title: rows disabled")
     }
+
+    @Test
+    fun titleRowsCarryTheDetectedMvCodec() {
+        // HF5: the Auto label names MV-HEVC / MVC ("Auto (MVC 3D)"), so the rows pass the detected stream layout on.
+        val s = TheaterViewSettings.State(titleKey = "t", detected = StereoLayout(StereoPacking.FRAME_SEQUENTIAL),
+            detectedFormat = com.nuvio.tv.xr.detect.StereoLayout.MVC)
+        val r = XrViewMenuModel.titleRows(s)
+        assertEquals(StereoPacking.FRAME_SEQUENTIAL, r.detected)
+        assertEquals(com.nuvio.tv.xr.detect.StereoLayout.MVC, r.detectedFormat)
+        assertNull(XrViewMenuModel.titleRows(TheaterViewSettings.State()).detectedFormat)
+    }
 }

@@ -148,6 +148,8 @@ object XrViewMenuModel {
         val swapFromTitle: Boolean,
         /** The detected layout shown next to "Auto" (null = not detected yet). */
         val detected: StereoPacking?,
+        /** HF5: the detected stream layout (MV_HEVC / MVC give the Auto label its codec), null = unknown. */
+        val detectedFormat: com.nuvio.tv.xr.detect.StereoLayout? = null,
         /** False while the stream is not identified: the title rows and actions do nothing ([TheaterViewSettings]). */
         val enabled: Boolean,
         /** True when this title has its own choice ("reset this title" / "use for all titles" do something). */
@@ -162,6 +164,7 @@ object XrViewMenuModel {
             swapEyes = o.swapEyes ?: state.defaults.swapEyes,
             swapFromTitle = o.swapEyes != null,
             detected = state.detected?.packing,
+            detectedFormat = state.detectedFormat,
             enabled = state.titleKey != null,
             hasOverride = !o.isEmpty,
         )
