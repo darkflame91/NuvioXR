@@ -282,6 +282,13 @@ bool QuadRenderer::Build(Program& p, const char* fragmentSource) {
     p.synth = glGetUniformLocation(p.program, "uSynth");
     p.synthDir = glGetUniformLocation(p.program, "uSynthDir");
     p.depth = glGetUniformLocation(p.program, "uDepth");
+    if (p.depth >= 0) {
+        // Samplers default to unit 0, where uTex (samplerExternalOES) lives: two sampler types on one unit make every
+        // draw fail with GL_INVALID_OPERATION (nothing copied, a black theater). Pin uDepth to unit 1 for good.
+        glUseProgram(p.program);
+        glUniform1i(p.depth, 1);
+        glUseProgram(0);
+    }
     return true;
 }
 
