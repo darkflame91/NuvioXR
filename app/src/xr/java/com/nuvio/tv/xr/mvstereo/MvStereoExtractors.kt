@@ -64,7 +64,16 @@ internal class MvStereoExtractor(private val delegate: Extractor) : RewrappableE
     override fun sniff(input: ExtractorInput): Boolean = delegate.sniff(input)
     override fun getSniffFailureDetails(): List<SniffFailure> = delegate.getSniffFailureDetails()
     override fun init(output: ExtractorOutput) = delegate.init(Output(output))
-    override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int = delegate.read(input, seekPosition)
+    override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int = delegate.read(patching(input), seekPosition)
+
+    private var patchingInput: StriPatchingExtractorInput? = null
+
+    /** The same wrapper for the same input, so the delegate sees a stable [ExtractorInput] across calls. */
+    private fun patching(input: ExtractorInput): ExtractorInput {
+        val cached = patchingInput
+        if (cached != null && cached.wrapped === input) return cached
+        return StriPatchingExtractorInput(input).also { patchingInput = it }
+    }
 
     override fun seek(position: Long, timeUs: Long) {
         tracks.values.forEach { it.onSeek() }
