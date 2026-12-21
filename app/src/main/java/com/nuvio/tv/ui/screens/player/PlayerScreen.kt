@@ -1335,6 +1335,7 @@ fun PlayerScreen(
             )
         }
 
+        com.nuvio.tv.xr.player.XrPlayerControlsLink.PublishOverlay(viewModel, "pause") { // NuvioXR H27
         PauseOverlay(
             visible = uiState.showPauseOverlay && uiState.error == null &&
                 !uiState.showLoadingOverlay && !postPlayRecommendationState.isVisible,
@@ -1354,7 +1355,9 @@ fun PlayerScreen(
                 .zIndex(2.5f)
                 .then(playerControlsDim)
         )
+        } // NuvioXR H27
 
+        com.nuvio.tv.xr.player.XrPlayerControlsLink.PublishOverlay(viewModel, "streamInfo") { // NuvioXR H27
         StreamInfoOverlay(
             visible = uiState.showStreamInfoOverlay && uiState.error == null &&
                 !uiState.showLoadingOverlay && !postPlayRecommendationState.isVisible,
@@ -1368,6 +1371,7 @@ fun PlayerScreen(
                 .zIndex(2.6f)
                 .then(playerControlsDim)
         )
+        } // NuvioXR H27
 
         if (uiState.playerStatsHudEnabled && uiState.playerStatsHudButtonAvailable && uiState.error == null) {
             PlayerDebugStatsOverlay(
@@ -2042,6 +2046,7 @@ fun PlayerScreen(
         }
 
         // Audio track dialog
+        com.nuvio.tv.xr.player.XrPlayerControlsLink.PublishOverlay(viewModel, "audio") { // NuvioXR H27
         AudioSelectionOverlay(
             visible = uiState.showAudioOverlay,
             tracks = uiState.serverAudioTracks.ifEmpty { uiState.audioTracks },
@@ -2070,7 +2075,9 @@ fun PlayerScreen(
                 .zIndex(2.6f)
                 .then(playerControlsDim)
         )
+        } // NuvioXR H27
 
+        com.nuvio.tv.xr.player.XrPlayerControlsLink.PublishOverlay(viewModel, "subtitles") { // NuvioXR H27
         SubtitleSelectionOverlay(
             visible = uiState.showSubtitleOverlay,
             internalTracks = uiState.serverSubtitleTracks.ifEmpty { uiState.subtitleTracks },
@@ -2100,6 +2107,7 @@ fun PlayerScreen(
                 .zIndex(2.6f)
                 .then(playerControlsDim)
         )
+        } // NuvioXR H27
 
         var lastSubtitleSyncPanel by remember { mutableStateOf<SubtitleSyncPanelState?>(null) }
         uiState.subtitleSyncPanel?.let { lastSubtitleSyncPanel = it }

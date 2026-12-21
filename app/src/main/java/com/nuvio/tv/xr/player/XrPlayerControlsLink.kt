@@ -8,6 +8,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.currentCompositionLocalContext
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -68,6 +69,10 @@ object XrPlayerControlsLink {
 
     internal fun detach(viewModel: PlayerViewModel) {
         if (current?.viewModel === viewModel) current = null
+        if (overlayOwner === viewModel) {
+            overlays.clear()
+            overlayOwner = null
+        }
         PlayerSessionBroker.onPlayerDetached(viewModel)
     }
 
@@ -97,6 +102,36 @@ object XrPlayerControlsLink {
         SideEffect { publishControls(viewModel, content, locals, heightDp) }
     }
 
+    /**
+     * HF4: upstream overlays that `PlayerScreen` composes beside the controls (audio and subtitle selection, stream
+     * info, pause), published by hook H27 like H7b publishes the controls; the panel composes them over the controls
+     * ([XrPlayerControlsSlot.PanelContent]). Each takes its own `visible` and fades itself. Main thread.
+     */
+    val overlays = mutableStateMapOf<String, @Composable () -> Unit>()
+    private var overlayOwner: PlayerViewModel? = null
+
+    /**
+     * Hook H27 (two lines in `PlayerScreen` around an overlay call, e.g. `AudioSelectionOverlay(...)`). Composes
+     * [content] in place exactly as before; in xr it also publishes it under [key] for the panel.
+     */
+    @Composable
+    fun PublishOverlay(viewModel: PlayerViewModel, key: String, content: @Composable () -> Unit) {
+        content()
+        if (!XrFeaturePolicy.isXr) return
+        SideEffect {
+            if (overlayOwner !== viewModel) {
+                overlays.clear()
+                overlayOwner = viewModel
+            }
+            if (overlays[key] !== content) overlays[key] = content
+        }
+    }
+
+    /** Whether one of the published overlays ([overlays]) is open (upstream's own `visible` conditions, minus post-play). */
+    fun overlayVisible(s: PlayerUiState): Boolean =
+        s.error == null && !s.showLoadingOverlay &&
+            (s.showAudioOverlay || s.showSubtitleOverlay || s.showStreamInfoOverlay || s.showPauseOverlay)
+
     /** Latest `handleBackPress` of the composed 2D `PlayerScreen` (hook H22); main thread. */
     private var backHandler: (() -> Unit)? = null
 
@@ -123,16 +158,30 @@ object XrPlayerControlsLink {
      */
     fun onBack(): Boolean {
         val handler = backHandler ?: return false
+        // HF4: with nothing left to close, upstream's back would exit the player (popping it while MainActivity is
+        // stopped). The theater goes back to the 2D player instead, like the panel toggle (user 2026-12-21).
+        if (current?.viewModel?.uiState?.value?.let(::backLeavesPlayer) == true) return false
         handler()
         return true
     }
+
+    /**
+     * True when upstream's `handleBackPress` would reach its final `exitPlayer()`: no error, post-play, overlay,
+     * panel, dialog or controls to close first (state-backed branches only; check at every upstream merge).
+     */
+    fun backLeavesPlayer(s: PlayerUiState): Boolean =
+        s.error == null && !s.playbackEnded && s.postPlayMode == null && !s.showControls &&
+            !s.showAudioOverlay && !s.showSubtitleOverlay && !s.showStreamInfoOverlay && !s.showPauseOverlay &&
+            !s.showMoreDialog && !s.showSubtitleTimingDialog && !s.showSubtitleDelayOverlay &&
+            !s.showSubtitleStylePanel && !s.showPartyPanel && !s.showSourcesPanel && !s.showChaptersPanel &&
+            !s.showEpisodesPanel
 
     /**
      * Theater keys: whether the controls (or the P3.3b HMD menu, [XrHmdMenu]) are showing now (the panel composes
      * nothing while they are hidden).
      */
     fun controlsShowing(): Boolean =
-        XrHmdMenu.isOpen || current?.viewModel?.uiState?.value?.let(::controlsVisible) == true
+        XrHmdMenu.isOpen || current?.viewModel?.uiState?.value?.let { controlsVisible(it) || overlayVisible(it) } == true
 
     /** Theater keys: show the controls (or restart their hide timer) as pointer activity does (P1.3 bridge). */
     fun showControls() = com.nuvio.tv.xr.pointer.XrPlayerPointerBridge.onPointerActivity()

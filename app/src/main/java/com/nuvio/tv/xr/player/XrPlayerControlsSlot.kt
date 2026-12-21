@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.currentCompositionLocalContext
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -118,7 +119,8 @@ object XrPlayerControlsSlot {
         val uiState by source.viewModel.uiState.collectAsState()
         val menuOpen = menu != null && XrHmdMenu.isOpen
         val controlsShown = XrPlayerControlsLink.controlsVisible(uiState) && !menuOpen
-        val visible = controlsShown || menuOpen
+        val overlayShown = XrPlayerControlsLink.overlayVisible(uiState) && !menuOpen
+        val visible = controlsShown || menuOpen || overlayShown
         LaunchedEffect(visible) { reportVisible(visible) }
         val own = currentCompositionLocalContext
         CompositionLocalProvider(source.locals ?: own) {
@@ -130,6 +132,12 @@ object XrPlayerControlsSlot {
                         exit = fadeOut(animationSpec = tween(FADE_MS)),
                     ) {
                         Box(modifier = Modifier.fillMaxSize()) { controls() }
+                    }
+                    // HF4 (hook H27): audio / subtitle selection and stream info; each fades on its own `visible`.
+                    if (!menuOpen) {
+                        XrPlayerControlsLink.overlays.entries.sortedBy { it.key }.forEach { (name, overlay) ->
+                            key(name) { Box(modifier = Modifier.fillMaxSize()) { overlay() } }
+                        }
                     }
                     menu?.invoke()
                 }
