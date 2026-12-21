@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import androidx.media3.ui.SubtitleView
 
 /**
  * P2.7 (ARCHITECTURE-render-subtitles.md SU-4): draws the 2D window's Media3 `SubtitleView` ([source]) into the
@@ -43,6 +44,31 @@ internal class SubtitleMirrorView(context: Context) : View(context) {
             pending = true
             invalidate()
         }
+
+    /**
+     * HF6: gives the source's text the same share of the frame height as on a 1080p TV. [stamp] changes whenever
+     * upstream re-applies its own (sp based) subtitle style, which resets the text size; [sizePercent] is the user's
+     * size setting. Call before [poll], once per frame (cheap: acts only on a change).
+     */
+    fun syncTextSize(sizePercent: Int, baseSp: Float, stamp: Any?) {
+        val sv = source as? SubtitleView ?: return
+        val h = sv.height
+        if (h <= 0) return
+        if (appliedView === sv && appliedStamp === stamp && appliedHeight == h && appliedPercent == sizePercent) return
+        appliedView = sv
+        appliedStamp = stamp
+        appliedHeight = h
+        appliedPercent = sizePercent
+        sv.setFixedTextSize(
+            android.util.TypedValue.COMPLEX_UNIT_PX,
+            TheaterSubtitlePlacement.tvTextSizePx(baseSp, sizePercent, h),
+        )
+    }
+
+    private var appliedView: View? = null
+    private var appliedStamp: Any? = null
+    private var appliedHeight = 0
+    private var appliedPercent = -1
 
     /** Once per frame: redraw when the source changed. */
     fun poll() {

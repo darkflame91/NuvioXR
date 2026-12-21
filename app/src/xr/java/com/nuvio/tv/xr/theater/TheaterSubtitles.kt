@@ -3,6 +3,7 @@ package com.nuvio.tv.xr.theater
 import android.view.Choreographer
 import android.view.WindowManager
 import android.widget.FrameLayout
+import com.nuvio.tv.R
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -10,8 +11,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
@@ -163,7 +162,8 @@ internal class TheaterSubtitles(
     private fun applyActive() {
         val view = compose ?: return
         if (active && !closed) {
-            view.setContent { StyledLayer() }
+            val heightPx = layout?.heightPx ?: 0
+            view.setContent { StyledLayer(heightPx) }
             if (!ticking) {
                 ticking = true
                 Choreographer.getInstance().postFrameCallback(tick)
@@ -186,7 +186,11 @@ internal class TheaterSubtitles(
         val ui = vm?.uiState?.value
         val player = vm?.exoPlayer
         mirror?.let { m ->
-            m.source = vm?.controller?.exoPlayerView?.subtitleView
+            val pv = vm?.controller?.exoPlayerView
+            m.source = pv?.subtitleView
+            // Upstream re-applies its style (new tag instance) on style / track changes; keep the TV-relative size.
+            if (ui != null) m.syncTextSize(ui.effectiveSubtitleStyle.size, SUBTITLE_BASE_TEXT_SP,
+                pv?.getTag(R.id.player_view_subtitle_style_tag))
             m.poll()
         }
         ass?.update(player, wanted = ui != null && wantsAssOverlay(ui))
@@ -269,11 +273,12 @@ internal class TheaterSubtitles(
 
 /** Upstream's styled subtitle overlay on the session's styled cue flow (same size formula as 2D's fallback). */
 @Composable
-private fun StyledLayer() {
+private fun StyledLayer(heightPx: Int) {
     val vm = XrPlayerControlsLink.current?.viewModel ?: return
     val ui by vm.uiState.collectAsState()
     val cues by vm.controller.styledSubtitles.cues.collectAsState()
     val style = ui.effectiveSubtitleStyle
-    val textSizePx = with(LocalDensity.current) { (SUBTITLE_BASE_TEXT_SP * style.size / 100f).sp.toPx() }
+    // HF6: same share of the frame height as on a 1080p TV (the panel is as tall as the 2D window, ~1536 dp).
+    val textSizePx = TheaterSubtitlePlacement.tvTextSizePx(SUBTITLE_BASE_TEXT_SP, style.size, heightPx)
     StyledSubtitleOverlay(cues = cues, style = style, textSizePx = textSizePx, liftPx = 0f, modifier = Modifier.fillMaxSize())
 }

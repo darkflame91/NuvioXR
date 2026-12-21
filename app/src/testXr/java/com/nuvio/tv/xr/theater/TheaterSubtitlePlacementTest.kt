@@ -93,4 +93,15 @@ class TheaterSubtitlePlacementTest {
         assertNull(TheaterSubtitlePlacement.assStorageSize(1920, 1080, StereoPacking.FRAME_SEQUENTIAL, 16f / 9f))
         assertNull(TheaterSubtitlePlacement.assStorageSize(0, 1080, StereoPacking.SBS_FULL, 16f / 9f))
     }
+
+    @Test
+    fun tvTextSizeIsTheSameShareOfFrameHeightAsOnA1080pTv() {
+        // 24 sp at 100 % on a 540 dp (1080 px at 2x) TV = 48 px of 1080 = 4.44 %.
+        assertEquals(48f, TheaterSubtitlePlacement.tvTextSizePx(24f, 100, 1080), 1e-3f)
+        // A 3072 px tall panel (1536 dp at 2x) gets the same share, and 150 % is a relative multiplier.
+        assertEquals(24f * 3072 / 540f, TheaterSubtitlePlacement.tvTextSizePx(24f, 100, 3072), 1e-3f)
+        assertEquals(1.5f * TheaterSubtitlePlacement.tvTextSizePx(24f, 100, 3072),
+            TheaterSubtitlePlacement.tvTextSizePx(24f, 150, 3072), 1e-3f)
+        assertEquals(0f, TheaterSubtitlePlacement.tvTextSizePx(24f, 100, 0), 0f)
+    }
 }

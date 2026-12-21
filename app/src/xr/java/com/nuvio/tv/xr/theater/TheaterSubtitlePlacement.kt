@@ -31,6 +31,22 @@ internal object TheaterSubtitlePlacement {
         return Fit(s, (dstW - srcW * s) / 2f, (dstH - srcH * s) / 2f)
     }
 
+    /**
+     * A 1080p TV shows the 2D UI at 320 dpi, i.e. 540 dp of height; the 2D window the theater mirrors is far taller
+     * in dp (about 1536), so text sized in sp came out ~2.8x too small relative to the picture (HF6).
+     */
+    const val TV_REFERENCE_HEIGHT_DP = 540f
+
+    /**
+     * Pixel size of native subtitle text so it covers the same fraction of the frame height as on a 1080p TV:
+     * `baseSp * sizePercent / 100` sp on a [TV_REFERENCE_HEIGHT_DP] dp tall screen. [frameHeightPx] is the height of
+     * the view the text is drawn in. The user's size setting stays a relative multiplier.
+     */
+    fun tvTextSizePx(baseSp: Float, sizePercent: Int, frameHeightPx: Int): Float {
+        if (frameHeightPx <= 0) return 0f
+        return baseSp * (sizePercent / 100f) * frameHeightPx / TV_REFERENCE_HEIGHT_DP
+    }
+
     /** The displayed video rect (screen UV, v down) in panel pixels. */
     fun videoRectPx(rect: UvRect, panelW: Int, panelH: Int): PxRect =
         PxRect(rect.u0 * panelW, rect.v0 * panelH, rect.u1 * panelW, rect.v1 * panelH)
