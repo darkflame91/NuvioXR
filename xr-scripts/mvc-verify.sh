@@ -4,13 +4,15 @@
 # non-base view as separate YUV files), rewrite it, decode the output with FFmpeg (rawvideo, output order), split its
 # frames into even / odd (base / second view) and compare per-frame MD5s with JM's two views.
 #
-# Usage: xr-scripts/mvc-verify.sh [--no-build] [--keep] [--jm-output] [stream ...]
+# Usage: xr-scripts/mvc-verify.sh [--no-build] [--keep] [--jm-output] [--starts <n>] [stream ...]
 #   stream       an MVC Annex B file (both views), base.h264+dependent.h264 (two Annex B streams), or an .m2ts / .mts /
 #                .ssif / .ts file (the CLI pairs the base PID, stream_type 0x1B, and the MVC PID, 0x20, by DTS)
 #   default      every *.264 under ${MVC_CONFORMANCE:-~/NuvioXR-test-media/media/ext/mvc}
 #   --no-build   use the existing CLI build (xr-bitstream/build/install/xr-bitstream)
 #   --keep       keep the work directory (printed)
 #   --jm-output  also decode the rewritten stream with JM (to tell FFmpeg output-order issues from decode mismatches)
+#   --starts <n> also start the rewrite at every later access unit it can start at (IDR or open-GOP anchor, as after a
+#                seek; at most n starts per stream, spread evenly) and compare with the end of the full rewrite's output
 # Needs: FFmpeg, and the JM decoder (ldecod with MVC_EXTENSION_ENABLE, JM 18.6+) in $LDECOD. JM is not in the repo; build
 # it in a scratch folder: git clone --depth 1 https://vcgit.hhi.fraunhofer.de/jvet/JM.git && cmake -S JM -B build
 #   -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS="-w -fcommon -std=gnu89" && cmake --build build --target ldecod
@@ -26,12 +28,14 @@ LDECOD="${LDECOD:-}"
 BUILD=1
 KEEP=0
 JMOUT=0
+STARTS=0
 STREAMS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-build) BUILD=0 ;;
     --keep) KEEP=1 ;;
     --jm-output) JMOUT=1 ;;
+    --starts) STARTS="$2"; shift ;;
     *) STREAMS+=("$1") ;;
   esac
   shift
@@ -60,6 +64,34 @@ EOF
 jm() { # in out-prefix : JM two-view decode, YUV 4:2:0 files out-prefix_ViewId<id>.yuv
   (cd "$WORK" && "$LDECOD" -p InputFile="$1" -p OutputFile="$2.yuv" -p DecodeAllLayers=1 -p WriteUV=1 -p FileFormat=0 \
     -p RefOffset=0 -p POCScale=2 >"$2.jm.log" 2>&1) || true
+}
+
+# Compares starts at later access units with the tail of the full rewrite ($d/out0.md5, $d/out1.md5).
+starts() { # d base fs dep...
+  local d="$1" base="$2" fs="$3"; shift 3
+  local n=0 runs=0 ok=0 open=0 lead=0 total step rc st sk
+  total=$(grep -o ' accessUnits=[0-9]*' "$d/rewrite.log" | cut -d= -f2)
+  step=$(( total / STARTS )); [ $step -ge 1 ] || step=1
+  n=1
+  while [ $n -lt "$total" ]; do
+    set +e; "$BIN" mvc "$@" --start-au $n "$base" "$d/st.264" >"$d/st.log" 2>&1; set -e
+    st="$(grep '^stats' "$d/st.log" || true)"
+    sk=$(echo "$st" | grep -o 'skippedBeforeStart=[0-9]*' | cut -d= -f2)
+    [ -s "$d/st.264" ] || break
+    ffmpeg -v error -y -strict 1 -i "$d/st.264" -fps_mode passthrough -f rawvideo -pix_fmt yuv420p "$d/st.yuv" 2>"$d/st.ff.log"
+    python3 -I "$SPLIT" "$d/st.yuv" $fs 2 0 >"$d/st0.md5"; python3 -I "$SPLIT" "$d/st.yuv" $fs 2 1 >"$d/st1.md5"
+    local c l want
+    c=$(wc -l <"$d/st0.md5" | tr -d ' ')
+    l=$(echo "$st" | grep -o 'droppedLeading=[0-9]*' | cut -d= -f2)
+    want=$(( $(wc -l <"$d/out0.md5") - n - sk - l ))
+    runs=$((runs + 1)); lead=$((lead + l))
+    if echo "$st" | grep -q 'nonIdrStarts=1'; then open=$((open + 1)); fi
+    if [ "$c" = "$want" ] && [ "$c" -gt 0 ] && tail -n "$c" "$d/out0.md5" | cmp -s - "$d/st0.md5" && tail -n "$c" "$d/out1.md5" | cmp -s - "$d/st1.md5" &&
+      echo "$st" | grep -q 'missingReferenceSlices=0'; then ok=$((ok + 1))
+    else echo "  start at access unit $((n + sk)): MISMATCH ($c frames, expected $want; $st)"; FAIL=1; fi
+    if [ $step -gt $((sk + 1)) ]; then n=$((n + step)); else n=$((n + sk + 1)); fi
+  done
+  echo "  starts: $ok/$runs bit-exact ($open at a non-IDR anchor, $lead leading pictures dropped)"
 }
 
 FAIL=0
@@ -103,5 +135,6 @@ for s in "${STREAMS[@]}"; do
     extra="; JM on output: view0 $j0/$n0, view1 $j1/$n1"
   fi
   echo "$name: $status view0 $m0/$n0 (out $o0), view1 $m1/$n1 (out $o1)$extra; $risk"
+  if [ "$STARTS" -gt 0 ]; then starts "$d" "$base" "$fs" ${dep[@]+"${dep[@]}"}; fi
 done
 exit $FAIL

@@ -157,6 +157,48 @@ class MvcRewriterTest {
         assertTrue(NalFraming.splitAnnexB(NalFraming.joinAnnexB(out.flatten())).size == out.flatten().size)
     }
 
+    /** One non-IDR access unit: slice type [type] in the base view, P in the second view, both with [marking]. */
+    private fun openGopAu(type: Int, frameNum: Int, lsb: Int, anchor: Boolean, marking: DecRefPicMarking = DecRefPicMarking()): List<ByteArray> = listOf(
+        slice(H264NalHeader(2, H264NalType.SLICE), H264SliceHeader(0, type, 0, frameNum = frameNum, picOrderCntLsb = lsb, decRefPicMarking = marking),
+            H264SliceContext(sps, pps0, 1, 2, false)),
+        slice(H264NalHeader(2, H264NalType.SLICE_EXT, ext(true, anchor)),
+            H264SliceHeader(0, 5, 1, frameNum = frameNum, picOrderCntLsb = lsb, decRefPicMarking = marking), H264SliceContext(subset.sps, pps1, 20, 2, false)),
+    )
+
+    @Test
+    fun startsAtANonIdrAnchor() {
+        val sets = stream()[0].take(4)
+        val rw = MvcRewriter()
+        rw.acceptParameterSets(sets).getOrThrow()
+        // Not a start: a P picture, an I picture without the anchor flag, and one without its second view.
+        assertEquals(0, rw.rewrite(openGopAu(5, 4, 20, true)).getOrThrow().size)
+        assertEquals(0, rw.rewrite(openGopAu(7, 5, 24, false)).getOrThrow().size)
+        assertEquals(0, rw.rewrite(openGopAu(7, 5, 24, true).take(1)).getOrThrow().size)
+        assertEquals(3, rw.stats.skippedBeforeStart)
+        val first = rw.rewrite(openGopAu(7, 6, 40, true)).getOrThrow()
+        // A leading reference picture (POC 36) is dropped; the next one removes a picture from before the start (MMCO 1).
+        assertEquals(0, rw.rewrite(openGopAu(5, 7, 36, false)).getOrThrow().size)
+        val next = rw.rewrite(openGopAu(5, 8, 48, false, DecRefPicMarking(mmcos = listOf(Mmco(1, 0), Mmco(1, 4))))).getOrThrow()
+        assertEquals(1, rw.stats.droppedLeading)
+        assertEquals(1, rw.stats.nonIdrStarts)
+        val outSps = rw.outputSets!!.sps
+        val slices = (first + next).map { au ->
+            val u = H264NalUnit.parse(au.last())
+            H264Slice.parse(u) { id -> H264SliceContext(outSps, if (id == 0) pps0 else pps1, u.type, u.header.nalRefIdc, u.type == 5) }
+        }
+        // The base anchor becomes an IDR picture with POC 0; the leading picture leaves no gap in frame_num.
+        assertEquals(listOf(5, 1, 1, 1), slices.map { it.nal.type })
+        assertEquals(listOf(0, 1, 2, 3), slices.map { it.header.frameNum })
+        assertEquals(listOf(0, 1, 16, 17), slices.map { it.header.picOrderCntLsb })
+        // The dropped picture heads the MVC lists of the next one: the start picture stands in, as PicNum 0 and 1.
+        assertEquals(2, rw.stats.missingReferenceSlices)
+        assertEquals(listOf(RefPicListMod(0, 1)), slices[2].header.modL0)
+        assertEquals(listOf(RefPicListMod(0, 1)), slices[3].header.modL0)
+        // From an IDR on, a missing reference is an error again.
+        rw.rewrite(stream()[0]).getOrThrow()
+        assertIs<ParseResult.Malformed>(rw.rewrite(openGopAu(5, 1, 4, false, DecRefPicMarking(mmcos = listOf(Mmco(1, 2))))))
+    }
+
     @Test
     fun unsupportedStreams() {
         // An access unit without the second view.

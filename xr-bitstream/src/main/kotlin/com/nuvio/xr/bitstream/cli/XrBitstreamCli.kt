@@ -13,7 +13,7 @@ import java.io.File
 import kotlin.system.exitProcess
 
 private const val USAGE = """usage: xr-bitstream mvhevc [--fps <rate>] [--no-copies] [--info] <input.mov|.mp4|.hevc> [<output.hevc>]
-       xr-bitstream mvc [--fps <rate>] [--dep <dependent.h264>] [--input-out <mvc.264>] [--info] <input.264|.m2ts|.mts|.ssif> [<output.264>]
+       xr-bitstream mvc [--fps <rate>] [--dep <dependent.h264>] [--input-out <mvc.264>] [--start-au <n>] [--info] <input.264|.m2ts|.mts|.ssif> [<output.264>]
 
 Rewrites a two-view MV-HEVC stream (MP4 / MOV hvc1 + lhvC track, or an Annex B elementary stream) into a
 single-layer HEVC Annex B stream at twice the output picture rate: base view at POC 4k, a non-output copy of it
@@ -27,6 +27,7 @@ non-base view stream, e.g. Blu-ray PIDs 0x1011 / 0x1012 extracted with ffmpeg) i
 the picture rate: base view at POC 2k, second view at POC 2k + 1 (notes:ARCHITECTURE-bitstream-mvc).
 --dep        separate non-base view stream, paired with the base stream access unit by access unit
 --input-out  also write the input MVC access units (both views, one Annex B stream; e.g. for a reference decoder)
+--start-au   skip the first n access units (their parameter sets are kept), as after a seek
 Transport streams (.m2ts / .mts / .ssif / .ts): base view stream_type 0x1B and MVC dependent view 0x20 paired by DTS.
 
 Exit status: 0 rewritten, 2 unsupported stream (play the base view in 2D), 3 malformed stream, 1 usage or I/O error."""
@@ -71,6 +72,7 @@ object XrBitstreamCli {
         var info = false
         var dep: String? = null
         var inputOut: String? = null
+        var startAu = 0
         val files = ArrayList<String>()
         var i = 1
         while (i < args.size) {
@@ -78,6 +80,7 @@ object XrBitstreamCli {
                 "--fps" -> fps = args.getOrNull(++i)?.toDoubleOrNull() ?: return usage()
                 "--dep" -> dep = args.getOrNull(++i) ?: return usage()
                 "--input-out" -> inputOut = args.getOrNull(++i) ?: return usage()
+                "--start-au" -> startAu = args.getOrNull(++i)?.toIntOrNull()?.takeIf { it >= 0 } ?: return usage()
                 "--info" -> info = true
                 else -> if (a.startsWith("--")) return usage() else files += a
             }
@@ -85,7 +88,7 @@ object XrBitstreamCli {
         }
         if (files.isEmpty() || files.size > 2 || (!info && files.size != 2)) return usage()
         return try {
-            mvc(File(files[0]), dep?.let(::File), files.getOrNull(1)?.takeIf { !info }?.let(::File), fps, inputOut?.let(::File))
+            mvc(File(files[0]), dep?.let(::File), files.getOrNull(1)?.takeIf { !info }?.let(::File), fps, inputOut?.let(::File), startAu)
         } catch (e: BitstreamException) {
             System.err.println("MALFORMED: ${e.message}")
             3
@@ -95,7 +98,7 @@ object XrBitstreamCli {
         }
     }
 
-    private fun mvc(input: File, dep: File?, output: File?, fps: Double?, inputOut: File?): Int {
+    private fun mvc(input: File, dep: File?, output: File?, fps: Double?, inputOut: File?, startAu: Int): Int {
         val accessUnits: List<List<ByteArray>> = if (input.extension.lowercase() in setOf("m2ts", "mts", "ssif", "ts")) {
             // Transport stream: pair the base view PES (stream_type 0x1B) and the dependent view PES (0x20) by DTS.
             val ts = MpegTs.read(input)
@@ -122,10 +125,13 @@ object XrBitstreamCli {
         inputOut?.outputStream()?.buffered()?.use { o -> for (au in accessUnits) o.write(NalFraming.joinAnnexB(au)) }
         val rw = MvcRewriter(MvcRewriter.Options(frameRate = fps))
         val sink = output?.let { BufferedOutputStream(it.outputStream(), 1 shl 20) }
-        var result: ParseResult<*> = ParseResult.Ok(Unit)
+        var result: ParseResult<*> = rw.acceptParameterSets(
+            accessUnits.take(startAu).flatten().filter { it.isNotEmpty() && (it[0].toInt() and 0x1F) in setOf(7, 8, 15) },
+        )
         var written = 0
         try {
             for ((n, au) in accessUnits.withIndex()) {
+                if (n < startAu) continue
                 result = rw.rewrite(au)
                 val r = result
                 if (r !is ParseResult.Ok) {

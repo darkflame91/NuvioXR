@@ -14,7 +14,14 @@ data class MvcViews(val baseViewId: Int, val secondViewId: Int)
 /** Counters of the MVC rewrite, plus the pictures whose decode may differ from MVC (ARCHITECTURE-bitstream-mvc.md M4). */
 class MvcRewriteStats {
     var accessUnits = 0
-    var skippedBeforeIdr = 0
+    /** Access units before the first one the rewrite can start at (IDR, or a non-IDR anchor access unit). */
+    var skippedBeforeStart = 0
+    /** 1 when the output starts at a non-IDR anchor access unit (open GOP, e.g. after a Blu-ray seek). */
+    var nonIdrStarts = 0
+    /** Leading access units dropped after such a start: they precede it in output order and may refer to earlier pictures. */
+    var droppedLeading = 0
+    /** Slices after such a start whose reference lists name a picture that was never decoded (another one stands in). */
+    var missingReferenceSlices = 0
     var outputPictures = 0
     /** Base pictures with nal_ref_idc 0 in the input made reference pictures because the second view predicts from them. */
     var interViewOnlyBasePictures = 0
@@ -30,7 +37,8 @@ class MvcRewriteStats {
     val riskSlices: Int get() = colZeroRiskSlices + temporalDirectRiskSlices + implicitWeightRiskSlices
 
     override fun toString(): String =
-        "accessUnits=$accessUnits skippedBeforeIdr=$skippedBeforeIdr outputPictures=$outputPictures " +
+        "accessUnits=$accessUnits skippedBeforeStart=$skippedBeforeStart nonIdrStarts=$nonIdrStarts droppedLeading=$droppedLeading " +
+            "missingReferenceSlices=$missingReferenceSlices outputPictures=$outputPictures " +
             "interViewOnlyBasePictures=$interViewOnlyBasePictures interViewSlices=$interViewSlices explicitListSlices=$explicitListSlices " +
             "colZeroRiskSlices=$colZeroRiskSlices temporalDirectRiskSlices=$temporalDirectRiskSlices implicitWeightRiskSlices=$implicitWeightRiskSlices"
 }
@@ -42,6 +50,8 @@ class MvcRewriteStats {
  * alternate base / second view. Both views share one DPB and one frame_num sequence: every slice gets the frame_num
  * and POC of the combined stream, an explicit reference list that reproduces the MVC list (incl. the inter-view
  * picture, G.8.2), and explicit MMCO marking that reproduces each view's own marking (G.8.3). Slice data is copied.
+ * The output starts at an IDR access unit or at a non-IDR anchor access unit ([canStartAt]), whose base view becomes an
+ * IDR picture; the leading pictures after it are dropped.
  * Design and limits: notes:ARCHITECTURE-bitstream-mvc.
  */
 class MvcRewriter(private val options: Options = Options()) {
@@ -63,6 +73,8 @@ class MvcRewriter(private val options: Options = Options()) {
     }
 
     private class Pic(val view: Int, val frameNum: Int, val poc: Int, val isRef: Boolean, val idr: Boolean) {
+        /** False for a picture the output doesn't hold: before a non-IDR start, or a dropped leading picture. */
+        var available = true
         var outRef = false
         var outAbs = 0L
         var outFrameNum = 0
@@ -96,10 +108,15 @@ class MvcRewriter(private val options: Options = Options()) {
     private val base = ViewState()
     private val second = ViewState()
     private val outRefs = ArrayList<Pic>()
+    private var outStarted = false
     private var outLastRefAbs = 0L
     private var outPrevPocMsb = 0
     private var outPrevPocLsb = 0
     private var started = false
+    /** After a non-IDR start, until the next IDR: the start's POC. Earlier pictures are dropped, references may be missing. */
+    private var openStartPoc: Int? = null
+    /** POC of the last output IDR in the input (0 unless the output started at a non-IDR picture). */
+    private var pocOrigin = 0
     private var setsEmitted = false
     private var failure: ParseResult<Nothing>? = null
 
@@ -110,7 +127,8 @@ class MvcRewriter(private val options: Options = Options()) {
 
     /**
      * Rewrites one MVC access unit (all NAL units of both views, decoding order) into output access units (each a list
-     * of NAL units without start codes): normally two, base then second view; none before the first IDR access unit.
+     * of NAL units without start codes): normally two, base then second view; none before the first access unit it can
+     * start at, and none for the leading pictures of a non-IDR start.
      * The first non-Ok result is sticky.
      */
     fun rewrite(accessUnit: List<ByteArray>): ParseResult<List<List<ByteArray>>> = guarded { rewriteAu(accessUnit) }
@@ -182,11 +200,12 @@ class MvcRewriter(private val options: Options = Options()) {
         }
         if (baseNals.isEmpty()) malformed("access unit without a base-view picture")
         val idrAu = baseNals[0].type == H264NalType.IDR
-        if (!started && !idrAu) {
-            stats.skippedBeforeIdr++
+        val openStart = !started && !idrAu
+        if (openStart && !canStartAt(baseNals, secondNals)) {
+            stats.skippedBeforeStart++
             return emptyList()
         }
-        if (idrAu) activate(baseNals[0], secondNals.firstOrNull())
+        if (idrAu || openStart) activate(baseNals[0], secondNals.firstOrNull())
         val o = outputSets ?: malformed("no parameter sets")
         val viewIds = secondNals.map { it.header.mvc!!.viewId }.toSet()
         if (viewIds.isEmpty()) unsupported("access unit without the second view")
@@ -203,9 +222,26 @@ class MvcRewriter(private val options: Options = Options()) {
         checkPicture(sp)
         if (bp.first.nal.type == H264NalType.IDR != !secondExt.nonIdrFlag) malformed("base IDR and non_idr_flag of the second view disagree")
 
-        val bPic = decodePicture(bp, base)
-        val sPic = decodePicture(sp, second)
+        val bPic = decodePicture(bp, base, openStart)
+        val sPic = decodePicture(sp, second, openStart)
         if (bPic.poc != sPic.poc) malformed("views of one access unit with different POC (${bPic.poc} / ${sPic.poc})")
+        if (idrAu) {
+            openStartPoc = null
+            pocOrigin = 0
+        } else if (openStart) {
+            stats.nonIdrStarts++
+            openStartPoc = bPic.poc
+            pocOrigin = bPic.poc
+        }
+        if (openStartPoc?.let { bPic.poc < it } == true) {
+            // A leading picture. It stays in its view's reference set (later lists count it), but is not output.
+            stats.droppedLeading++
+            for ((slices, pic, view) in listOf(Triple(bp, bPic, base), Triple(sp, sPic, second))) {
+                pic.available = false
+                markOriginal(slices, pic, view)
+            }
+            return emptyList()
+        }
 
         // Original MVC reference lists (before any marking of this access unit).
         val bLists = bp.slices.map { originalLists(it, bPic, base, bp.sps, null, bp.ext) }
@@ -249,6 +285,20 @@ class MvcRewriter(private val options: Options = Options()) {
         return listOf(outBase, secondAu)
     }
 
+    /**
+     * Whether the output can start at this non-IDR access unit: an anchor access unit (G.3: no picture that follows it in
+     * output order refers to one that precedes it in decoding order) with an intra base picture and known parameter sets.
+     */
+    private fun canStartAt(baseNals: List<H264NalUnit>, secondNals: List<H264NalUnit>): Boolean {
+        val second = secondNals.firstOrNull() ?: return false
+        return second.header.mvc!!.anchorPicFlag && baseNals.all { it.header.nalRefIdc != 0 && isIntra(it) } &&
+            ppsById[slicePpsId(baseNals[0])]?.let { it.spsId in spsById } == true &&
+            ppsById[slicePpsId(second)]?.let { it.spsId in subsetById } == true
+    }
+
+    private fun isIntra(u: H264NalUnit): Boolean =
+        com.nuvio.xr.bitstream.BitReader(u.rbsp).run { readUe(); readUe() } % 5 == H264SliceType.I
+
     /** pic_parameter_set_id of a PPS NAL unit (its first ue(v)). */
     private fun ppsIdOf(u: H264NalUnit): Int = com.nuvio.xr.bitstream.BitReader(u.rbsp).readUe()
 
@@ -266,11 +316,11 @@ class MvcRewriter(private val options: Options = Options()) {
         H264SliceContext(sps, pps, u.type, u.header.nalRefIdc, idr)
     }
 
-    /** At an IDR access unit: the SPS / subset SPS pair in use; builds the output SPS when it changes. */
+    /** At an IDR access unit or a non-IDR start: the SPS / subset SPS pair in use; builds the output SPS when it changes. */
     private fun activate(firstBase: H264NalUnit, firstSecond: H264NalUnit?) {
         val bPps = ppsById[slicePpsId(firstBase)] ?: malformed("base slice refers to a missing PPS")
         val b = spsById[bPps.spsId] ?: malformed("missing SPS ${bPps.spsId}")
-        if (firstSecond == null) unsupported("IDR access unit without the second view")
+        if (firstSecond == null) unsupported("first access unit without the second view")
         val sPps = ppsById[slicePpsId(firstSecond)] ?: malformed("second-view slice refers to a missing PPS")
         val s = subsetById[sPps.spsId] ?: malformed("missing subset SPS ${sPps.spsId}")
         val cur = outputSets
@@ -294,13 +344,20 @@ class MvcRewriter(private val options: Options = Options()) {
 
     // ---- decoding-process emulation (per view, H.264 8.2.1, G.8.1, G.8.3) ---------------------------------------------
 
-    private fun decodePicture(p: PicSlices, vs: ViewState): Pic {
+    /** [start]: nothing before this non-IDR picture is known; its frame_num and POC LSBs become the origin. */
+    private fun decodePicture(p: PicSlices, vs: ViewState, start: Boolean): Pic {
         val h = p.first.header
         val sps = p.sps
         val idr = p.first.context.idrPicFlag
         val isRef = p.nalRefIdc != 0
         val maxFn = sps.maxFrameNum
-        if (!idr) {
+        if (start) {
+            vs.prevRefFrameNum = h.frameNum
+            vs.prevFrameNum = h.frameNum
+            vs.prevFrameNumOffset = 0
+            vs.prevPocMsb = 0
+            vs.prevPocLsb = h.picOrderCntLsb
+        } else if (!idr) {
             if (!vs.started) malformed("view ${p.view} starts without an IDR picture")
             if (h.frameNum != vs.prevRefFrameNum && h.frameNum != (vs.prevRefFrameNum + 1) % maxFn) unsupported("gaps in frame_num (view ${p.view})")
         } else if (h.frameNum != 0) malformed("IDR picture with frame_num ${h.frameNum}")
@@ -373,8 +430,8 @@ class MvcRewriter(private val options: Options = Options()) {
             for (op in m.mmcos) when (op.op) {
                 1 -> {
                     val pn = pic.frameNum - (op.differenceOfPicNumsMinus1 + 1)
-                    val r = vs.refs.firstOrNull { picNum(it, pic, sps) == pn } ?: malformed("MMCO 1 for a missing picture (PicNum $pn)")
-                    vs.refs.remove(r)
+                    val r = vs.refs.firstOrNull { picNum(it, pic, sps) == pn }
+                    if (r != null) vs.refs.remove(r) else if (openStartPoc == null) malformed("MMCO 1 for a missing picture (PicNum $pn)")
                 }
                 else -> unsupported("long-term reference pictures (memory_management_control_operation ${op.op})")
             }
@@ -455,7 +512,7 @@ class MvcRewriter(private val options: Options = Options()) {
                 val noWrap = if (m.idc == 0) (if (pred - d < 0) pred - d + maxPicNum else pred - d) else (if (pred + d >= maxPicNum) pred + d - maxPicNum else pred + d)
                 pred = noWrap
                 val pn = if (noWrap > curr) noWrap - maxPicNum else noWrap
-                place(vs.refs.firstOrNull { picNum(it, pic, sps) == pn } ?: malformed("list modification to a missing picture (PicNum $pn)"))
+                place(vs.refs.firstOrNull { picNum(it, pic, sps) == pn } ?: missingPicture(pic, pn))
             }
             2 -> unsupported("long-term reference pictures (modification_of_pic_nums_idc 2)")
             4, 5 -> {
@@ -472,15 +529,24 @@ class MvcRewriter(private val options: Options = Options()) {
         return lst.subList(0, n).toList()
     }
 
+    /** The target of a list modification that isn't there: a picture from before a non-IDR start, else a broken stream. */
+    private fun missingPicture(cur: Pic, picNum: Int): Pic {
+        if (openStartPoc == null) malformed("list modification to a missing picture (PicNum $picNum)")
+        return Pic(cur.view, picNum, cur.poc, isRef = true, idr = false).apply { available = false }
+    }
+
     // ---- output ---------------------------------------------------------------------------------------------------
 
     private fun writePicture(p: PicSlices, pic: Pic, lists: List<Pair<List<Pic?>, List<Pic?>>>, desired: List<Pic>, o: OutputSets): List<ByteArray> {
         val maxFn = o.sps.maxFrameNum
-        val outIdr = pic.idr && pic.view == 0
+        val outIdr = pic.view == 0 && (pic.idr || !outStarted)
         pic.outAbs = if (outIdr) 0L else outLastRefAbs + 1
         pic.outFrameNum = (pic.outAbs % maxFn).toInt()
-        pic.outPoc = 2 * pic.poc + pic.view
-        if (outIdr) outRefs.clear()
+        pic.outPoc = 2 * (pic.poc - pocOrigin) + pic.view
+        if (outIdr) {
+            outRefs.clear()
+            outStarted = true
+        }
         for (r in outRefs) if (pic.outAbs - r.outAbs >= maxFn) unsupported("frame_num range: a reference ${pic.outAbs - r.outAbs} pictures back (MaxFrameNum $maxFn)")
         // POC: type 0 in the output; check that a decoder derives the intended value (8.2.1.1).
         val maxLsb = o.sps.maxPicOrderCntLsb
@@ -506,7 +572,9 @@ class MvcRewriter(private val options: Options = Options()) {
         val out = ArrayList<ByteArray>()
         for ((i, s) in p.slices.withIndex()) {
             val h = s.header
-            val (t0, t1) = lists[i]
+            val missing = lists[i].let { (a, b) -> (a + b).any { it != null && !it.available } }
+            if (missing) stats.missingReferenceSlices++
+            val (t0, t1) = if (missing) decodable(lists[i].first, pic) to decodable(lists[i].second, pic) else lists[i]
             if (pic.view == 1 && (t0 + t1).any { it != null && it.view == 0 }) stats.interViewSlices++
             for (r in t0 + t1) if (r != null && r !in outRefs) malformed("reference picture not in the output DPB")
             val (i0, i1) = outInitLists(pic, t0.size, t1.size, h.isB)
@@ -537,6 +605,13 @@ class MvcRewriter(private val options: Options = Options()) {
             outPrevPocLsb = lsb
         }
         return out
+    }
+
+    /** [list] with every picture the output doesn't hold replaced by a decodable one (slices should not use those entries). */
+    private fun decodable(list: List<Pic?>, cur: Pic): List<Pic?> {
+        if (list.none { it != null && !it.available }) return list
+        val standIn = list.firstOrNull { it != null && it.available } ?: outRefs.lastOrNull { it.view == cur.view } ?: outRefs.lastOrNull()
+        return list.map { if (it == null || it.available) it else standIn }
     }
 
     private fun outPicNum(r: Pic, cur: Pic): Int = cur.outFrameNum - (cur.outAbs - r.outAbs).toInt()
