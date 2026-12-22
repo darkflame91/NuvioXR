@@ -92,6 +92,10 @@ constexpr int kColorParamCount = 24;
 constexpr int kColorYuvIndex = 3;
 constexpr int kColorVideoIndex = 11;
 
+// HF12: ExternalTexture::eye while the texture holds a frame-sequential frame that is not shown yet (Kotlin twin:
+// XrExternalTexture.EYE_HELD).
+constexpr int32_t kEyeHeld = 2;
+
 // A GL_TEXTURE_EXTERNAL_OES texture backing a Kotlin SurfaceTexture. Only touched on the render thread.
 struct ExternalTexture {
     int32_t id = 0;
@@ -102,6 +106,7 @@ struct ExternalTexture {
     uint64_t frameCounter = 0;  // incremented per frame released for display; the layer path copies once per new value
     // P4.3: eye tag of the frame now in the texture (-1 untagged, 0 left, 1 right) and per-eye frame counters (a tagged
     // frame bumps its eye, an untagged one both); frame-sequential quads copy each eye from its own frames.
+    // kEyeHeld (HF12): the texture holds a frame that is not shown yet; no eye may copy it (counters unchanged).
     int32_t eye = -1;
     uint64_t eyeFrame[2] = {0, 0};
     float color[kColorParamCount] = {};  // P2.2, see kColorParamCount

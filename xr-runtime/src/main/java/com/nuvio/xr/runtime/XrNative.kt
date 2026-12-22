@@ -46,6 +46,9 @@ internal object XrNative {
     /** P3.5: nearness map (width × height bytes, row 0 = picture bottom) of texture [id]; null = remove. Any thread. */
     @JvmStatic external fun nativeSetExternalTextureDepth(handle: Long, id: Int, width: Int, height: Int, nearness: ByteArray?)
 
+    /** HF10: see [XrRuntime.keepQueuedFrames]. */
+    @JvmStatic external fun nativeSetDequeueTimeout(surface: android.view.Surface, timeoutNs: Long): Boolean
+
     /** P2.2 YUV diagnostic samples (6 floats per point), empty if none yet. */
     @JvmStatic external fun nativeGetYuvSamples(handle: Long, id: Int): FloatArray?
 

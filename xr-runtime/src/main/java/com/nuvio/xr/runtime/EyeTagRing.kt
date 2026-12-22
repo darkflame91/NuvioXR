@@ -9,6 +9,7 @@ package com.nuvio.xr.runtime
 class EyeTagRing(private val capacity: Int = DEFAULT_CAPACITY) {
     private val times = LongArray(capacity)
     private val eyes = IntArray(capacity) { NONE }
+    private val pairs = LongArray(capacity) { NO_PAIR }
     private var next = 0
     private var size = 0
 
@@ -16,11 +17,15 @@ class EyeTagRing(private val capacity: Int = DEFAULT_CAPACITY) {
     @Volatile var hasTags: Boolean = false
         private set
 
+    /** One released frame: the [pair] (source picture, [EyePairTagger]) is the same for both of its eyes. */
+    data class Tag(val timestampNs: Long, val eye: Int, val pair: Long)
+
     /** Remembers that the buffer with [timestampNs] shows [eye] ([LEFT] or [RIGHT]; anything else is ignored). */
     @Synchronized
-    fun put(timestampNs: Long, eye: Int) {
+    fun put(timestampNs: Long, eye: Int, pair: Long = NO_PAIR) {
         if (eye != LEFT && eye != RIGHT) return
         times[next] = timestampNs
+        pairs[next] = pair
         eyes[next] = eye
         next = (next + 1) % capacity
         if (size < capacity) size++
@@ -29,13 +34,30 @@ class EyeTagRing(private val capacity: Int = DEFAULT_CAPACITY) {
 
     /** The eye of the buffer with [timestampNs] (newest match first), or [NONE] when it was not tagged. */
     @Synchronized
-    fun eyeOf(timestampNs: Long): Int {
+    fun eyeOf(timestampNs: Long): Int = indexOf(timestampNs).let { if (it >= 0) eyes[it] else NONE }
+
+    /** The tag of the buffer with [timestampNs] (newest match first), or null when it was not tagged. */
+    @Synchronized
+    fun tagOf(timestampNs: Long): Tag? = indexOf(timestampNs).let { if (it >= 0) tagAt(it) else null }
+
+    /** The tag of the frame released right after the one with [timestampNs]; null if unknown or none yet. */
+    @Synchronized
+    fun tagAfter(timestampNs: Long): Tag? {
+        val i = indexOf(timestampNs)
+        if (i < 0) return null
+        val after = (i + 1) % capacity
+        return if (after == next) null else tagAt(after)
+    }
+
+    private fun tagAt(i: Int) = Tag(times[i], eyes[i], pairs[i])
+
+    private fun indexOf(timestampNs: Long): Int {
         var i = next
         repeat(size) {
             i = (i - 1 + capacity) % capacity
-            if (times[i] == timestampNs) return eyes[i]
+            if (times[i] == timestampNs) return i
         }
-        return NONE
+        return -1
     }
 
     @Synchronized
@@ -49,6 +71,7 @@ class EyeTagRing(private val capacity: Int = DEFAULT_CAPACITY) {
         const val NONE = -1
         const val LEFT = 0
         const val RIGHT = 1
+        const val NO_PAIR = -1L
         const val DEFAULT_CAPACITY = 64
     }
 }

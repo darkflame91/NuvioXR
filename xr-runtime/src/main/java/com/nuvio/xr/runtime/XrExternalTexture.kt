@@ -119,15 +119,16 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
      */
     @Volatile var stereoFrames: Boolean = false
 
-    /** P4.3 counters: second eyes shown in the same display frame as their first eye; first eyes whose partner was not
-     * the other eye; right-tagged buffers dropped in mono. */
-    @Volatile var pairsShown: Long = 0
-        private set
-    @Volatile var unpairedFrames: Long = 0
-        private set
+    /** P4.3: right-tagged buffers dropped in mono. */
     @Volatile var rightEyeDropped: Long = 0
         private set
     private var heldEye = EyeTagRing.NONE
+
+    /** HF12: which source picture each eye shows per display frame (evidence for [latchStats]). */
+    private val eyeTrace = EyePairTrace()
+    private val port = PairPort()
+    private val pairs = EyePairSequencer(port)
+    private var pairing = false
 
     /** Latch counters for probes: shown, latched, duplicates, skipped, holds, max hold. */
     fun latchStats(): Map<String, Any?> = linkedMapOf(
@@ -139,8 +140,8 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
         "heldFrames" to pacer.holds,
         "maxHoldMs" to "%.1f".format(pacer.maxHoldNs / 1e6),
         "drainedBuffers" to pacer.drained,
-        "eyePairs" to pairsShown,
-        "unpairedEyeFrames" to unpairedFrames,
+        "eyeSeq" to "pairs=${pairs.pairs} orphans=${pairs.orphans} solos=${pairs.solos} skipped=${pairs.skipped}",
+        "eyeTrace" to eyeTrace.summary(),
         "rightEyeDropped" to rightEyeDropped,
         "dataSpace" to "0x%08x".format(dataSpace),
         "color" to effectiveColor.describe(),
@@ -162,9 +163,9 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
     /**
      * Render thread, once per display frame: shows a held frame that became due, or latches queued buffers per
      * [pacing]. [apply] hands a frame to native code for display (eye tag: [EyeTagRing.NONE] for untagged buffers);
-     * returns that frame as a [Latch], or null. With [stereoFrames] the other eye of a tagged frame is latched in the
-     * same display frame: [flushEye] first copies the shown eye into its swapchain (native), then the next buffer is
-     * acquired.
+     * returns that frame as a [Latch], or null. With [stereoFrames] and tagged frames [EyePairSequencer] decides instead:
+     * both eyes of a source picture are shown in the same display frame ([flushEye] copies the first one into its
+     * swapchain before the second buffer is acquired).
      */
     internal fun latch(
         displayNs: Long,
@@ -173,16 +174,41 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
         apply: (transform: FloatArray, timestampNs: Long, eye: Int) -> Unit,
     ): Latch? {
         if (released) return null
+        val latch = latchFrame(displayNs, periodNs, flushEye, apply)
+        if (stereoFrames && eyeTags.hasTags) eyeTrace.endFrame()
+        return latch
+    }
+
+    private fun latchFrame(
+        displayNs: Long,
+        periodNs: Long,
+        flushEye: () -> Unit,
+        apply: (transform: FloatArray, timestampNs: Long, eye: Int) -> Unit,
+    ): Latch? {
         val now = System.nanoTime()
+        if (stereoFrames && eyeTags.hasTags) {
+            if (!pairing) {
+                pacer.reset()
+                heldEye = EyeTagRing.NONE
+                pairing = true
+            }
+            port.apply = apply
+            port.flushEye = flushEye
+            port.displayNs = displayNs
+            port.latch = null
+            pairs.step(displayNs, periodNs, now, pairLeadEye)
+            return port.latch
+        }
+        if (pairing) {
+            pairing = false
+            pairs.reset()
+        }
         pacer.takeDueHeld(displayNs, periodNs, now)?.let { held ->
             val eye = heldEye
             heldEye = EyeTagRing.NONE
-            val latch = show(held.timestampNs, held.latchNs, held.framesConsumed, displayNs, true, eye, apply)
-            completePair(eye, displayNs, periodNs, now, flushEye, apply)
-            return latch
+            return show(held.timestampNs, held.latchNs, held.framesConsumed, displayNs, true, eye, apply)
         }
-        val paired = stereoFrames && eyeTags.hasTags
-        val count = pacer.buffersToAcquire(pending.get(), paired)
+        val count = pacer.buffersToAcquire(pending.get())
         if (count <= 0) return null
         var timestamp = acquire(count) ?: return null
         var eye = if (eyeTags.hasTags) eyeTags.eyeOf(timestamp) else EyeTagRing.NONE
@@ -200,9 +226,7 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
             }
         }
         return when (pacer.onAcquired(timestamp, count, displayNs, periodNs, now)) {
-            LatchPacer.Decision.SHOW -> show(timestamp, now, count, displayNs, false, eye, apply).also {
-                completePair(eye, displayNs, periodNs, now, flushEye, apply)
-            }
+            LatchPacer.Decision.SHOW -> show(timestamp, now, count, displayNs, false, eye, apply)
             LatchPacer.Decision.HOLD -> {
                 heldEye = eye
                 null
@@ -214,33 +238,22 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
     /** P4.3: the eye of the base view, which leads every pair; set from the stream's metadata (MV3). Any thread. */
     @Volatile var pairLeadEye: Int = EyeTagRing.LEFT
 
-    /** P4.3: after showing a frame of [firstEye], latches the other eye's frame in the same display frame if queued. */
-    private fun completePair(
-        firstEye: Int,
-        displayNs: Long,
-        periodNs: Long,
-        now: Long,
-        flushEye: () -> Unit,
-        apply: (transform: FloatArray, timestampNs: Long, eye: Int) -> Unit,
-    ) {
-        if (!stereoFrames || firstEye == EyeTagRing.NONE || pending.get() <= 0) return
-        // A frame of the second view shows alone: the next display frame then starts with the base view (M1).
-        if (!EyePairing.mayComplete(firstEye, pairLeadEye)) return
-        flushEye()
-        val timestamp = acquire(1) ?: return
-        val eye = eyeTags.eyeOf(timestamp)
-        if (eye != EyeTagRing.NONE && eye != firstEye) {
-            pacer.onSeen(timestamp)
-            show(timestamp, now, 1, displayNs, false, eye, apply)
-            pairsShown++
-            return
-        }
-        // Same eye again (its partner was dropped upstream) or untagged: a new frame under the normal rules.
-        unpairedFrames++
-        when (pacer.onAcquired(timestamp, 1, displayNs, periodNs, now)) {
-            LatchPacer.Decision.SHOW -> show(timestamp, now, 1, displayNs, false, eye, apply)
-            LatchPacer.Decision.HOLD -> heldEye = eye
-            LatchPacer.Decision.DUPLICATE -> Unit
+    /** HF12: [EyePairSequencer]'s view of this texture; the per-frame arguments are set before each step. */
+    private inner class PairPort : EyePairSequencer.Port {
+        var apply: (transform: FloatArray, timestampNs: Long, eye: Int) -> Unit = { _, _, _ -> }
+        var flushEye: () -> Unit = {}
+        var displayNs = 0L
+        var latch: Latch? = null
+
+        override fun queued(): Int = pending.get()
+        override fun acquire(): Long? = this@XrExternalTexture.acquire(1)?.also(pacer::onSeen)
+        override fun tagOf(timestampNs: Long) = eyeTags.tagOf(timestampNs)
+        override fun tagAfter(timestampNs: Long) = eyeTags.tagAfter(timestampNs)
+        override fun hide() = apply(transform, surfaceTexture.timestamp, EYE_HELD)
+        override fun flush() = flushEye()
+        override fun show(timestampNs: Long, eye: Int, pair: Long, acquiredNs: Long) {
+            val shown = show(timestampNs, acquiredNs, 1, displayNs, false, eye, apply)
+            if (latch == null) latch = shown
         }
     }
 
@@ -276,6 +289,7 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
         pending.updateAndGet { (it - count).coerceAtLeast(0) }
         framesLatched += count
         heldEye = EyeTagRing.NONE
+        pairs.reset()
         pacer.onDrained(surfaceTexture.timestamp, count)
         readDataSpace()
         return count
@@ -292,6 +306,7 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
     ): Latch {
         apply(transform, timestampNs, eye)
         framesShown++
+        if (stereoFrames && eyeTags.hasTags) eyeTrace.onShown(eye, eyeTags.tagOf(timestampNs)?.pair ?: EyeTagRing.NO_PAIR)
         return Latch(id, timestampNs, lastArrivalNs, latchNs, displayNs, framesConsumed, held)
     }
 
@@ -320,6 +335,9 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
     }
 
     private companion object {
+        /** Native eye tag: the texture holds a frame that is not shown yet (kEyeHeld in quad_renderer.h). */
+        const val EYE_HELD = 2
+
         /** Frame-available callbacks on their own thread: precise arrival times, independent of a busy main thread. */
         val frameHandler: Handler by lazy {
             val thread = HandlerThread("NuvioXR-tex").apply { start() }

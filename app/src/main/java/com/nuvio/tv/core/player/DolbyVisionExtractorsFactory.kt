@@ -386,6 +386,7 @@ private class NativeOptimizedVideoTrackOutput(
     private var melSamplesSeen = 0
     private var profile: Int? = null
     private var codecs: String? = null
+    private var keepDvRpu = false // NuvioXR H30
     private var nalLengthFieldLength = 4
 
     fun onSeek() {
@@ -480,7 +481,8 @@ private class NativeOptimizedVideoTrackOutput(
         converting = config.active && config.shouldConvert(profile)
         nalLengthFieldLength = parseNalLengthFieldLength(format)
 
-        val strippedCodecs = if (stripDvRpu) stripDvCodecString(format.codecs) else null
+        keepDvRpu = com.nuvio.tv.xr.player.XrMediaHooks.keepsDvRpu(format.codecs) // NuvioXR H30
+        val strippedCodecs = if (stripDvRpu && !keepDvRpu) stripDvCodecString(format.codecs) else null
         val codecsToUse = strippedCodecs ?: if (converting) rewriteDvCodecString(format.codecs) else format.codecs
 
         var outFormat = format
@@ -653,7 +655,7 @@ private class NativeOptimizedVideoTrackOutput(
             convertDovi = rewriteSamples,
             doviMode = mode,
             doviProfile = profile ?: -1,
-            stripDoviRpu = stripDvRpu,
+            stripDoviRpu = stripDvRpu && !keepDvRpu,
             stripHdr10Plus = stripHdr10PlusSei,
             zeroDoviLevel5 = shouldZeroL5
         )

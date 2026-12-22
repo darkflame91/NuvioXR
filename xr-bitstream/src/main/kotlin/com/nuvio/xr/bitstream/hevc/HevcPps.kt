@@ -67,11 +67,18 @@ data class HevcPps(
     val pocResetInfoPresent: Boolean = false,
     val extensionData: BitString? = null,
 ) {
+    /** What followed the parsed syntax instead of a clean end (HF10, diagnostics only), or null. */
+    var tailNote: String? = null
+        internal set
+
     fun toRbsp(): ByteArray = SyntaxWriter().also { syntax(it, this, nuhLayerId) }.writer.toByteArray()
 
     companion object {
         fun parse(rbsp: ByteArray, nuhLayerId: Int): ParseResult<HevcPps> =
-            ParseResult.catching { syntax(SyntaxReader(BitReader(rbsp)), null, nuhLayerId) }
+            ParseResult.catching {
+            val io = SyntaxReader(BitReader(rbsp), lenientTail = true)
+            syntax(io, null, nuhLayerId).also { it.tailNote = io.tailNote }
+        }
 
         fun syntax(io: SyntaxIo, v: HevcPps?, nuhLayerId: Int): HevcPps {
             val c = v ?: HevcPps(nuhLayerId = nuhLayerId)

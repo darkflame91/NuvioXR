@@ -196,7 +196,7 @@ class BitReader(private val data: ByteArray, startBit: Int = 0, bitLength: Int =
     /**
      * Reads rbsp_trailing_bits() and checks that nothing but zero bytes follows them (strict: a parse that ends early is
      * malformed). Zero bytes are tolerated: they are Annex B trailing_zero_8bits that some muxers leave inside a NAL unit
-     * of an hvcC / lhvC record (HF5: a 4K DV MV-HEVC MP4 whose VPS ends in one 0x00 byte).
+     * of an hvcC / lhvC record.
      */
     fun readRbspTrailingBits() {
         if (readBit() != 1) malformed("rbsp_stop_one_bit is 0 at bit ${position - 1}")
@@ -208,6 +208,20 @@ class BitReader(private val data: ByteArray, startBit: Int = 0, bitLength: Int =
             malformed("${to - from} bytes after rbsp_trailing_bits() ($tail)")
         }
         position = end
+    }
+
+    /**
+     * [readRbspTrailingBits] for HEVC parameter sets (HF10): data after a complete parse is skipped, as decoders do, and
+     * described in the result (null when the end was clean). The user's 4K DV MV-HEVC MP4 has a parameter set with one
+     * more 0x80 byte after its rbsp_trailing_bits(); being strict there cost the whole 3D picture. A wrong parse is still
+     * caught later: slice headers must end in byte_alignment(), and the views' SPS fields are compared.
+     */
+    fun skipRbspTrailingBits(): String? = try {
+        readRbspTrailingBits()
+        null
+    } catch (e: BitstreamException) {
+        position = end
+        e.message
     }
 }
 

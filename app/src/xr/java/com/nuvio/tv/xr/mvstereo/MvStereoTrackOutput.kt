@@ -58,7 +58,8 @@ internal class MvStereoTrackOutput(private val downstream: TrackOutput, private 
 
     override fun durationUs(durationUs: Long) = downstream.durationUs(durationUs)
 
-    override fun format(format: Format) {
+    override fun format(sourceFormat: Format) {
+        val format = com.nuvio.tv.xr.dovi.DoviFormats.normalise(sourceFormat)  // HF10: DV without a DV decoder
         val previous = inputFormat
         inputFormat = format
         when (mode) {
@@ -71,7 +72,7 @@ internal class MvStereoTrackOutput(private val downstream: TrackOutput, private 
                 }
             }
             Mode.PROBE_AVC -> if (format.sampleMimeType != MimeTypes.VIDEO_H264) passThroughFrom(format)
-            Mode.UNDECIDED -> when (format.sampleMimeType) {
+            Mode.UNDECIDED -> when (format.sampleMimeType.also { MvStereoStatus.fallbackReason = null }) {
                 MimeTypes.VIDEO_MV_HEVC -> if (!start(MvCodec.MV_HEVC)) passThroughFrom(format)
                 MimeTypes.VIDEO_H264 -> mode = Mode.PROBE_AVC  // format held until the first sample says MVC or not
                 else -> passThroughFrom(format)
@@ -180,12 +181,19 @@ internal class MvStereoTrackOutput(private val downstream: TrackOutput, private 
         codec = c
         val fed = create(c)
         if (fed !is ParseResult.Ok) {
-            XrLog.w(COMPONENT, "not rewritten: parameter sets", "codec" to c, "track" to trackId, "result" to fed)
+            MvStereoStatus.fallbackReason = fed.toString()
+            XrLog.w(COMPONENT, "not rewritten: parameter sets", "codec" to c, "track" to trackId, "result" to fed,
+                "sets" to describeSets(inputFormat))
             return false
         }
         mode = Mode.REWRITE
+        MvStereoStatus.fallbackReason = null
         XrLog.i(COMPONENT, "rewriting stereo track", "codec" to c, "track" to trackId,
-            "fps" to inputFormat?.frameRate, "size" to "${inputFormat?.width}x${inputFormat?.height}")
+            "fps" to inputFormat?.frameRate, "size" to "${inputFormat?.width}x${inputFormat?.height}",
+            "matrixCoeffs" to hevc?.matrixCoeffs)
+        hevc?.parameterSetNotes?.takeIf { it.isNotEmpty() }?.let {
+            XrLog.w(COMPONENT, "parameter sets with extra data (skipped)", "notes" to it, "sets" to describeSets(inputFormat))
+        }
         return true
     }
 
@@ -258,6 +266,7 @@ internal class MvStereoTrackOutput(private val downstream: TrackOutput, private 
 
     /** Switches to the original stream for good; [pending] (sample, time, flags) is written through unchanged. */
     private fun fallback(reason: String, pending: Triple<ByteArray, Long, Int>?) {
+        MvStereoStatus.fallbackReason = reason
         XrLog.w(COMPONENT, "stereo rewrite off, 2D base view", "codec" to codec, "track" to trackId, "reason" to reason,
             "accessUnits" to accessUnits)
         val buffered = buffer.copyOf(bufferLength)
@@ -344,6 +353,13 @@ internal class MvStereoTrackOutput(private val downstream: TrackOutput, private 
 
         /** Media3 init data (each array Annex B, start-code prefixed NAL units) split into NAL units. */
         fun initNals(format: Format): List<ByteArray> = format.initializationData.flatMap { NalFraming.splitAnnexB(it) }
+
+        /** The parameter sets in hex, for the log of a stream the parser stumbles over (HF10). */
+        fun describeSets(format: Format?): String = format?.let(::initNals).orEmpty().joinToString(" | ") { nal ->
+            nal.take(MAX_SET_BYTES).joinToString("") { "%02x".format(it.toInt() and 0xFF) } + if (nal.size > MAX_SET_BYTES) "+${nal.size - MAX_SET_BYTES}" else ""
+        }
+
+        private const val MAX_SET_BYTES = 200
 
         private fun hevcType(nal: ByteArray): Int = (nal[0].toInt() shr 1) and 0x3f
 

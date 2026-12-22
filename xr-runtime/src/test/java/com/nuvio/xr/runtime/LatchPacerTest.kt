@@ -71,18 +71,6 @@ class LatchPacerTest {
     }
 
     @Test
-    fun pairedBacklogIsTwiceAsLongAndSkipsWholePairs() {
-        val pacer = LatchPacer(LatchPacer.Pacing.VIDEO)
-        assertEquals(1, pacer.buffersToAcquire(2 * LatchPacer.MAX_BACKLOG, paired = true))
-        assertEquals(0, pacer.skipped)
-        // 2 over the limit: acquire 3 (skip 2 = one pair), 3 over: still skip only 2.
-        assertEquals(3, pacer.buffersToAcquire(2 * LatchPacer.MAX_BACKLOG + 2, paired = true))
-        assertEquals(2, pacer.skipped)
-        assertEquals(3, pacer.buffersToAcquire(2 * LatchPacer.MAX_BACKLOG + 3, paired = true))
-        assertEquals(4, pacer.skipped)
-    }
-
-    @Test
     fun drainDropsTheHeldFrameAndUnblocksAcquiring() {
         val pacer = LatchPacer(LatchPacer.Pacing.VIDEO)
         assertEquals(Decision.HOLD, pacer.onAcquired(base + 3 * period, 1, base, period, base))

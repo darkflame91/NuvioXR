@@ -951,6 +951,10 @@ void XrSessionRunner::SetExternalTextureFrame(int32_t id, const float transform[
                                               int32_t eye) {
     auto it = textures_.find(id);
     if (it == textures_.end()) return;
+    if (eye == kEyeHeld) {  // HF12: acquired, not shown yet (the frame-sequential layers keep their images)
+        it->second.eye = kEyeHeld;
+        return;
+    }
     std::memcpy(it->second.transform, transform, sizeof(it->second.transform));
     it->second.timestampNs = timestampNs;
     it->second.hasFrame = true;

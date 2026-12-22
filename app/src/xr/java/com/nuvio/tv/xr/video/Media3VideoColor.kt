@@ -12,6 +12,8 @@ import com.nuvio.xr.runtime.color.XrVideoColor
  * matching Media3's own assumption for streams without colour info; HDR transfers default to BT.2020.
  */
 object Media3VideoColor {
+    /** HF10: frames the player side already converted to SDR BT.709 (Dolby Vision profiles 5 and 20). */
+    val CONVERTED_SDR = XrVideoColor(source = XrVideoColor.Source.PLAYER)
 
     fun from(format: Format?): XrVideoColor? = format?.colorInfo?.let(::from)
 

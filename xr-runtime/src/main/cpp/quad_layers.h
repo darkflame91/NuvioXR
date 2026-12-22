@@ -1,8 +1,8 @@
 // P2.0 compositor-layer path: every content quad of the scene (video, UI panel, test pattern) is shown as its own
 // OpenXR XrCompositionLayerQuad instead of being drawn into the projection layer.
 //
-// Per quad: one swapchain (the session's colour format, sRGB on Quest; full mip chain; size = content resolution,
-// see FitLayerSize), filled by a copy pass through our shader (QuadRenderer::DrawFullscreen, highp UVs) only when the
+// Per quad: one swapchain (the session's colour format, sRGB on Quest; size = content resolution,
+// see FitLayerSize; mips see LayerMipLevels), filled by a copy pass through our shader (QuadRenderer::DrawFullscreen, highp UVs) only when the
 // content changed (a new SurfaceTexture frame was latched, or the quad's content/colour changed), then glGenerateMipmap.
 // Frames without a new source frame re-submit the swapchain's last released image (no acquire, no GPU work).
 // P2.0a edge anti-aliasing: each swapchain has a transparent border (kEdgeBorderPx texels per side, layer_math.h), the

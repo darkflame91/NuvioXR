@@ -51,7 +51,7 @@ class LayerMathTest {
 
     @Test
     fun `border keeps the content size and enlarges the layer`() {
-        val b = LayerMath.fitBorderedLayer(1920, 1080, 16f / 9f, 4096, 4096, LayerMath.EDGE_BORDER_PX)
+        val b = LayerMath.fitBorderedLayer(1920, 1080, 16f / 9f, 4096, 4096, 4)
         assertEquals(LayerMath.Size(1920, 1080), b.inner)
         assertEquals(LayerMath.Size(1928, 1088), b.total)
         assertEquals(4, b.border)
@@ -100,10 +100,19 @@ class LayerMathTest {
         assertEquals(3, LayerMath.transparentMipLevels(4))  // mips 0, 1, 2 (4:1 minification)
         assertEquals(3, LayerMath.transparentMipLevels(7))
         assertEquals(4, LayerMath.transparentMipLevels(8))
-        // The default covers the 3-6x video minification measured on Quest 2 up to ~4:1.
-        assertTrue(LayerMath.transparentMipLevels(LayerMath.EDGE_BORDER_PX) >= 3)
-        // The mip chain still spans the whole bordered swapchain.
-        assertEquals(12, LayerMath.mipLevels(3848, 2168))
+        // Mips for the 3-6x video minification measured on Quest 2 at 2-3 m, with room for a smaller or farther screen.
+        assertEquals(5, LayerMath.transparentMipLevels(LayerMath.EDGE_BORDER_PX))
+    }
+
+    @Test
+    fun `no mip level of a bordered layer has picture colour in its outermost texel`() {
+        val border = LayerMath.EDGE_BORDER_PX
+        for ((w, h) in listOf(1920 to 1080, 960 to 1080, 1920 to 540, 3840 to 2160, 1280 to 720, 40 to 20)) {
+            val levels = LayerMath.layerMipLevels(w + 2 * border, h + 2 * border, border)
+            assertTrue(1 shl (levels - 1) <= border, "${w}x$h: $levels levels")
+        }
+        assertEquals(5, LayerMath.layerMipLevels(1952, 1112, border))
+        assertEquals(11, LayerMath.layerMipLevels(1920, 1080, 0))  // no border (A/B switch): the full chain
     }
 
     @Test

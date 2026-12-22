@@ -21,6 +21,7 @@ import com.nuvio.tv.ui.screens.player.NuvioMpvSurfaceView
 import com.nuvio.tv.ui.screens.player.PlayerViewModel
 import com.nuvio.tv.xr.player.PlayerSessionBroker
 import com.nuvio.tv.xr.video.Media3VideoColor
+import com.nuvio.xr.runtime.EyePairTagger
 import com.nuvio.xr.runtime.EyeTagRing
 import com.nuvio.xr.runtime.LatchPacer
 import com.nuvio.xr.runtime.RefreshRateMatcher
@@ -84,6 +85,9 @@ class TheaterVideo(
 
     private var mvFrames = 0L
 
+    /** HF12: numbers the source pictures so the texture only shows left and right frames of the same one together. */
+    private val eyePairs = EyePairTagger()
+
     /** P2.7: libass's own frame-metadata listener (one slot per player), forwarded while attached and restored. */
     @Volatile private var assFrameListener: VideoFrameMetadataListener? = null
 
@@ -95,24 +99,33 @@ class TheaterVideo(
         // the display to the input rate, not the doubled one.
         val mv = com.nuvio.tv.xr.mvstereo.MvStereoInfo.from(format)
         if (mv != null) {
-            texture?.pairLeadEye = if (mv.baseIsLeft) EyeTagRing.LEFT else EyeTagRing.RIGHT
-            texture?.eyeTags?.put(releaseTimeNs, com.nuvio.tv.xr.mvstereo.MvStereoTiming.eyeOf(presentationTimeUs))
-            refresh.onContentFps(mv.inputFrameRate.takeIf { it > 0f } ?: format.frameRate.takeIf { it > 0f }?.div(2f))
-            // Eye pairing counters for device checks (MV7); counters are written by the render thread (stats only).
-            if (++mvFrames % MV_STATS_EVERY == 0L) {
-                texture?.let { XrLog.i(COMPONENT, "mvstereo eye stats", "eyeFrames" to mvFrames, "codec" to mv.codec, "latch" to it.latchStats()) }
-            }
+            val pairFps = mv.inputFrameRate.takeIf { it > 0f } ?: format.frameRate.takeIf { it > 0f }?.div(2f)
+            tagEye(presentationTimeUs, releaseTimeNs, com.nuvio.tv.xr.mvstereo.MvStereoTiming.eyeOf(presentationTimeUs),
+                if (mv.baseIsLeft) EyeTagRing.LEFT else EyeTagRing.RIGHT, pairFps, mv.codec.toString())
         } else if (com.nuvio.tv.xr.mvstereo.NativeFrameSequential.active && format.frameRate > 0f) {
             // HF9: the file itself alternates eye frames; tag by frame-index parity, display at the film rate.
-            texture?.pairLeadEye = EyeTagRing.LEFT
-            texture?.eyeTags?.put(releaseTimeNs, com.nuvio.tv.xr.mvstereo.NativeFrameSequential.eyeOf(presentationTimeUs, format.frameRate))
-            refresh.onContentFps(format.frameRate / 2f)
+            tagEye(presentationTimeUs, releaseTimeNs,
+                com.nuvio.tv.xr.mvstereo.NativeFrameSequential.eyeOf(presentationTimeUs, format.frameRate),
+                EyeTagRing.LEFT, format.frameRate / 2f, "native")
         } else {
             refresh.onContentFps(format.frameRate.takeIf { it > 0f })
         }
         val tex = texture ?: return@VideoFrameMetadataListener
-        val color = Media3VideoColor.from(format)
+        // HF10: the Dolby Vision stage already drew SDR; the format still says PQ.
+        val color = if (com.nuvio.tv.xr.dovi.DoviVideoStage.converting) Media3VideoColor.CONVERTED_SDR else Media3VideoColor.from(format)
         if (color != null && color != tex.videoColor) tex.videoColor = color
+    }
+
+    /** Playback thread, right before the frame is released: its eye and source picture, for the render thread. */
+    private fun tagEye(presentationTimeUs: Long, releaseTimeNs: Long, eye: Int, leadEye: Int, pairFps: Float?, source: String) {
+        refresh.onContentFps(pairFps)
+        val tex = texture ?: return
+        tex.pairLeadEye = leadEye
+        tex.eyeTags.put(releaseTimeNs, eye, eyePairs.pairOf(presentationTimeUs, eye, leadEye, pairFps ?: 0f))
+        // Eye pairing evidence for device checks (MV7); the counters are written by the render thread.
+        if (++mvFrames % MV_STATS_EVERY == 0L) {
+            XrLog.i(COMPONENT, "mvstereo eye stats", "eyeFrames" to mvFrames, "codec" to source, "latch" to tex.latchStats())
+        }
     }
 
     private val analytics = object : AnalyticsListener {
@@ -224,6 +237,7 @@ class TheaterVideo(
         outputGuard.reset()
         assFrameListener = XrAssLink.handler(player)?.let(XrAssLink::frameListener)
         runCatching {
+            tex.surfaceTexture.setDefaultBufferSize(GL_W, GL_H)  // HF10: only used by GL producers (DoviGlStage)
             player.setVideoFrameMetadataListener(metadata)
             player.addAnalyticsListener(analytics)
             player.setVideoSurface(tex.surface)
@@ -388,6 +402,8 @@ class TheaterVideo(
         const val COMPONENT = "theater"
         const val DEFAULT_W = 1920
         const val DEFAULT_H = 1080
+        const val GL_W = 2560
+        const val GL_H = 1440
         const val MPV_WAIT_MS = 100L
         const val MPV_MAX_WAITS = 50
         const val MPV_FPS_DELAY_MS = 1_500L

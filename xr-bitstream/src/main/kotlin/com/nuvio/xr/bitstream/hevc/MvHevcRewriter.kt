@@ -73,6 +73,8 @@ class MvHevcRewriteStats {
  *   copy) picture is a RASL / RADL picture when its base picture is one, else a trailing picture; TSA / STSA become
  *   TRAIL (their sub-layer switching constraints no longer hold); a base sub-layer non-reference picture used for
  *   inter-layer prediction becomes the reference type.
+ * - **Dolby Vision RPU** (NAL type 62, HF10): kept at the end of both output pictures (each view's own one, else the
+ *   base view's), so the player can undo the IPT-PQ-c2 colour of profile 20 for each eye.
  * - **Other NAL units:** base-layer AUD, SEI (without buffering period, picture timing, decoding unit, active
  *   parameter set and scalable nesting messages), EOS / EOB are kept; NAL units of the second layer other than its
  *   slices are dropped (its parameter sets are merged into the output sets).
@@ -156,6 +158,16 @@ class MvHevcRewriter(private val options: Options = Options()) {
     /** The current output parameter sets (null before the first access unit). */
     val outputSets: OutputSets? get() = out
 
+    /** Parameter sets whose data did not end cleanly (HF10, for logs); empty for a normal stream. */
+    val parameterSetNotes: List<String>
+        get() = sets.vps.values.mapNotNull { v -> v.tailNote?.let { "VPS ${v.vpsId}: $it" } } +
+            sets.sps.values.mapNotNull { s -> s.tailNote?.let { "SPS ${s.spsId}: $it" } } +
+            sets.pps.values.mapNotNull { p -> p.tailNote?.let { "PPS ${p.ppsId}: $it" } }
+
+    /** VUI matrix_coeffs of the base SPS (15 = IPT-PQ-c2, Dolby Vision without a compatible base layer), null when absent. */
+    val matrixCoeffs: Int?
+        get() = sets.sps.values.firstOrNull { it.nuhLayerId == 0 }?.vui?.takeIf { it.colourDescriptionPresent }?.matrixCoeffs
+
     /** The view mapping (null before the first access unit). */
     val views: MvHevcViews? get() = out?.views?.copy(leftViewId = leftRight?.first, rightViewId = leftRight?.second)
 
@@ -230,6 +242,8 @@ class MvHevcRewriter(private val options: Options = Options()) {
         val end = ArrayList<ByteArray>()
         val base = ArrayList<Slice>()
         val second = ArrayList<Slice>()
+        var baseRpu: ByteArray? = null
+        var secondRpu: ByteArray? = null
         var inBandSets = false
         for (bytes in nals) {
             val nal = HevcNalUnit.parse(bytes)
@@ -261,6 +275,11 @@ class MvHevcRewriter(private val options: Options = Options()) {
                     }
                 }
                 (h.type == HevcNalType.EOS || h.type == HevcNalType.EOB) && h.layerId == 0 -> end += bytes
+                h.type == HevcNalType.DOVI_RPU -> {
+                    val rpu = if (h.layerId == 0) bytes else HevcNalHeader(h.type, 0, h.temporalIdPlus1).toBytes() + bytes.copyOfRange(HevcNalHeader.SIZE, bytes.size)
+                    // One per picture: the second view's comes with nuh_layer_id > 0 or as the second RPU after its slices.
+                    if (h.layerId == 0 && baseRpu == null) baseRpu = rpu else secondRpu = rpu
+                }
                 else -> stats.droppedNalUnits++
             }
         }
@@ -339,6 +358,7 @@ class MvHevcRewriter(private val options: Options = Options()) {
         auB += prefix
         for (s in base) auB += s.seg.toNal(o::context, rewriteBase(s, outRpsB, k), newBNal)
         auB += suffix
+        (baseRpu ?: secondRpu)?.let { auB += it }
         val result = arrayListOf<List<ByteArray>>(auB)
         if (outRpsC != null) {
             // The copy has the base picture's NAL type class (leading pictures stay leading), always a reference picture.
@@ -349,6 +369,7 @@ class MvHevcRewriter(private val options: Options = Options()) {
         }
         val auE = ArrayList<ByteArray>()
         for (s in second) auE += s.seg.toNal(o::context, rewriteSecond(s, outRpsE, rpsE, ilpUsed, o, if (copy) copyLsb else null), newENal)
+        (secondRpu ?: baseRpu)?.let { auE += it }
         auE += end
         result += auE
         stats.outputPictures += 2

@@ -31,6 +31,8 @@ object HevcNalType {
     const val FD = 38
     const val SEI_PREFIX = 39
     const val SEI_SUFFIX = 40
+    /** UNSPEC62: a Dolby Vision RPU. */
+    const val DOVI_RPU = 62
 
     fun isVcl(type: Int) = type in 0..31
     /** Slice segment NAL units this library parses (0..9 and 16..21; the reserved VCL types are rejected). */

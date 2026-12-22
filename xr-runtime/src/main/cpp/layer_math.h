@@ -67,17 +67,25 @@ inline LayerSize EyeContentSize(int32_t contentWidth, int32_t contentHeight, flo
 // P2.0a edge anti-aliasing: every layer swapchain gets a transparent (RGBA 0, premultiplied) border of this many texels
 // on each side; the content is copied into the inner rectangle and the quad layer is enlarged by the same amount so the
 // visible content keeps its exact size. The compositor then filters the quad edge (blend by texture alpha) instead of
-// rasterising it hard. 4 texels: the outermost texel of mip level k covers 2^k texels, so the border stays fully
-// transparent through mip 2 (4:1 minification, above the ~3-6x video minification measured on Quest 2 at 2-3 m; the
-// compositor reads about log2(minification) levels), and from mip 3 on that texel is partly transparent, which still
-// fades the edge by coverage. Costs 8 texels of 1920 (0.4 %). Kotlin twin: LayerMath.EDGE_BORDER_PX.
-constexpr int32_t kEdgeBorderPx = 4;
+// rasterising it hard. The outermost texel of mip level k covers 2^k texels, so a 16 texel border is fully transparent
+// through mip 4 (16:1 minification), and LayerMipLevels ends the chain there. HF12: with 4 texels and a full chain,
+// Quest's compositor sampled a coarse, partly opaque level along the outermost pixels of the layer: a thin broken line
+// around the picture, just outside it, that crawled with every head movement. Costs 32 texels of 1920 (1.7 %).
+// Kotlin twin: LayerMath.EDGE_BORDER_PX.
+constexpr int32_t kEdgeBorderPx = 16;
 
 // Number of mip levels (from level 0) whose outermost texel is fully inside a border of borderPx texels.
 inline int32_t TransparentMipLevels(int32_t borderPx) {
     int32_t levels = 0;
     while (borderPx > 0 && (borderPx >> levels) >= 1) ++levels;
     return levels;
+}
+
+// Mip levels of a layer swapchain: the full chain, or with a border only the levels whose outermost texel is fully
+// transparent (HF12), so no level can put picture colour on the layer's rim. Kotlin twin: LayerMath.layerMipLevels.
+inline int32_t LayerMipLevels(int32_t width, int32_t height, int32_t borderPx) {
+    const int32_t full = MipLevels(width, height);
+    return borderPx > 0 ? std::min(full, TransparentMipLevels(borderPx)) : full;
 }
 
 // Layout of a layer swapchain with a transparent border (see kEdgeBorderPx). inner = content region in texels, total =

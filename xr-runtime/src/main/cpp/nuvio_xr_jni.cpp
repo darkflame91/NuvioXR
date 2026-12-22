@@ -1,4 +1,7 @@
 // JNI bridge for com.nuvio.xr.runtime.XrNative.
+#include <android/native_window_jni.h>
+#include <dlfcn.h>
+
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -544,6 +547,23 @@ JNIEXPORT jlong JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeTakeDepthCaptur
     if (seq == 0 || static_cast<size_t>(env->GetArrayLength(out)) != data.size()) return 0;
     env->SetByteArrayRegion(out, 0, static_cast<jsize>(data.size()), reinterpret_cast<const jbyte*>(data.data()));
     return static_cast<jlong>(seq);
+}
+
+// HF10: how long a producer of `surface` waits for a free buffer. In an app-owned SurfaceTexture queue a new frame
+// replaces one still waiting (legacy buffer drop) unless this is positive; < 0 restores that. The function is exported by
+// libnativewindow.so (API 30+) but not in the NDK headers, so it is looked up. False when missing or refused.
+JNIEXPORT jboolean JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetDequeueTimeout(JNIEnv* env, jclass, jobject surface,
+                                                                                       jlong timeoutNs) {
+    using SetTimeout = int32_t (*)(ANativeWindow*, int64_t);
+    static const auto setTimeout = [] {
+        void* lib = dlopen("libnativewindow.so", RTLD_NOW);
+        return lib != nullptr ? reinterpret_cast<SetTimeout>(dlsym(lib, "ANativeWindow_setDequeueTimeout")) : nullptr;
+    }();
+    ANativeWindow* window = setTimeout != nullptr ? ANativeWindow_fromSurface(env, surface) : nullptr;
+    if (window == nullptr) return JNI_FALSE;
+    const int32_t status = setTimeout(window, timeoutNs);
+    ANativeWindow_release(window);
+    return status == 0 ? JNI_TRUE : JNI_FALSE;
 }
 
 // P2.2 YUV diagnostic samples of a texture (QuadLayers::YuvSamples layout); empty array if none yet.

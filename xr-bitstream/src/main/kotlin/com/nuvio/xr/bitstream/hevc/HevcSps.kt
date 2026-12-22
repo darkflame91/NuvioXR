@@ -199,6 +199,10 @@ data class HevcSps(
     /** sps_max_sub_layers_minus1 used for parsing (inferred from the VPS for a multi-layer SPS). */
     val effectiveMaxSubLayersMinus1: Int = maxSubLayersMinus1Coded,
 ) {
+    /** What followed the parsed syntax instead of a clean end (HF10, diagnostics only), or null. */
+    var tailNote: String? = null
+        internal set
+
     val multiLayerExtSps: Boolean get() = nuhLayerId != 0 && maxSubLayersMinus1Coded == 7
     val numShortTermRefPicSets: Int get() = shortTermRefPicSets.size
     val numLongTermRefPicsSps: Int get() = ltRefPicPocLsbSps.size
@@ -249,7 +253,10 @@ data class HevcSps(
     companion object {
         /** [vpsLookup] is needed only for a multi-layer SPS that carries VUI HRD parameters. */
         fun parse(rbsp: ByteArray, nuhLayerId: Int, vpsLookup: (Int) -> HevcVps? = { null }): ParseResult<HevcSps> =
-            ParseResult.catching { syntax(SyntaxReader(BitReader(rbsp)), null, nuhLayerId, vpsLookup) }
+            ParseResult.catching {
+            val io = SyntaxReader(BitReader(rbsp), lenientTail = true)
+            syntax(io, null, nuhLayerId, vpsLookup).also { it.tailNote = io.tailNote }
+        }
 
         fun syntax(io: SyntaxIo, v: HevcSps?, nuhLayerId: Int, vpsLookup: (Int) -> HevcVps?): HevcSps {
             val c = v ?: HevcSps(nuhLayerId = nuhLayerId)

@@ -42,4 +42,18 @@ class EyeTagRingTest {
         assertFalse(ring.hasTags)
         assertEquals(EyeTagRing.NONE, ring.eyeOf(5))
     }
+
+    @Test
+    fun tagsCarryTheSourcePictureAndTheReleaseOrder() {
+        val ring = EyeTagRing(3)
+        ring.put(10, EyeTagRing.LEFT, 7)
+        ring.put(20, EyeTagRing.RIGHT, 7)
+        ring.put(30, EyeTagRing.LEFT, 8)
+        assertEquals(EyeTagRing.Tag(20, EyeTagRing.RIGHT, 7), ring.tagAfter(10))
+        assertEquals(null, ring.tagAfter(30))
+        ring.put(40, EyeTagRing.RIGHT, 8)  // wraps: 10 is gone
+        assertEquals(null, ring.tagOf(10))
+        assertEquals(EyeTagRing.Tag(40, EyeTagRing.RIGHT, 8), ring.tagAfter(30))
+        assertEquals(null, ring.tagAfter(40))
+    }
 }

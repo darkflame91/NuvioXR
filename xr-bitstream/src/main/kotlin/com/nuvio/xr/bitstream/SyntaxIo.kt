@@ -44,7 +44,11 @@ abstract class SyntaxIo {
     }
 }
 
-class SyntaxReader(val reader: BitReader) : SyntaxIo() {
+class SyntaxReader(val reader: BitReader, private val lenientTail: Boolean = false) : SyntaxIo() {
+    /** With lenientTail: what followed the syntax instead of a clean rbsp_trailing_bits(), or null. */
+    var tailNote: String? = null
+        private set
+
     override val reading get() = true
     override val position get() = reader.position
     override val byteAligned get() = reader.byteAligned
@@ -63,7 +67,9 @@ class SyntaxReader(val reader: BitReader) : SyntaxIo() {
         return reader.readBitString(stop - reader.position)
     }
 
-    override fun rbspTrailingBits() = reader.readRbspTrailingBits()
+    override fun rbspTrailingBits() {
+        if (lenientTail) tailNote = reader.skipRbspTrailingBits() else reader.readRbspTrailingBits()
+    }
 
     override fun byteAlignment() {
         if (reader.readBit() != 1) malformed("alignment_bit_equal_to_one is 0 at bit ${reader.position - 1}")

@@ -10,6 +10,11 @@ import kotlin.math.roundToLong
 /** P4.3: the stereo bitstream a rewritten video track came from. */
 enum class MvCodec { MV_HEVC, MVC }
 
+/** HF10: why the last MV-HEVC / MVC track plays as 2D (null: it is in 3D, or there was none); for logs and the view menu. */
+object MvStereoStatus {
+    @Volatile var fallbackReason: String? = null
+}
+
 /**
  * P4.3 marker (BL13; ARCHITECTURE-render-mvstereo.md MV2): carried in `Format.metadata` of a video track that
  * [MvStereoTrackOutput] rewrote to alternating eye frames. Media3 has no field for MVC or a rewritten MV-HEVC stream, so

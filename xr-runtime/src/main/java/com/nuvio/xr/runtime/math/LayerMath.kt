@@ -52,17 +52,23 @@ object LayerMath {
     /**
      * P2.0a edge anti-aliasing: transparent (RGBA 0, premultiplied) border in texels on each side of a layer swapchain.
      * The content goes into the inner rectangle and the quad layer grows by the same amount, so the compositor filters
-     * the quad edge. 4 texels keep the outermost texel of mip level k fully transparent through mip 2 (4:1
-     * minification, above the 3-6x video minification measured on Quest 2); beyond that the edge texel is partly
-     * transparent, which still fades the edge by coverage. Costs 8 texels of 1920 (0.4 %).
+     * the quad edge. 16 texels keep the outermost texel fully transparent through mip 4 (16:1 minification), where
+     * [layerMipLevels] ends the chain. HF12: with 4 texels and a full chain the compositor drew a thin broken line
+     * around the picture (a coarse, partly opaque level on the layer's rim). Costs 32 texels of 1920 (1.7 %).
      */
-    const val EDGE_BORDER_PX = 4
+    const val EDGE_BORDER_PX = 16
 
     /** Mip levels (from level 0) whose outermost texel lies fully inside a border of [borderPx] texels. */
     fun transparentMipLevels(borderPx: Int): Int {
         var levels = 0
         while (borderPx > 0 && (borderPx shr levels) >= 1) levels++
         return levels
+    }
+
+    /** Mip levels of a layer swapchain: with a border only those whose outermost texel is fully transparent (HF12). */
+    fun layerMipLevels(width: Int, height: Int, borderPx: Int): Int {
+        val full = mipLevels(width, height)
+        return if (borderPx > 0) min(full, transparentMipLevels(borderPx)) else full
     }
 
     /**

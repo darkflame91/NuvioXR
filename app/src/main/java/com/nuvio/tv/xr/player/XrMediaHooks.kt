@@ -45,4 +45,37 @@ object XrMediaHooks {
         val filter = outputFrameFilter ?: return false
         return runCatching { filter(format, presentationTimeUs) }.getOrDefault(false)
     }
+
+    /** HF10 (hook H29): makes the [XrVideoStage] of a new video renderer; set once by the xr flavor, null elsewhere. */
+    @Volatile
+    var videoStageFactory: (() -> XrVideoStage)? = null
+        set(value) {
+            if (BuildConfig.IS_XR_BUILD) field = value
+        }
+
+    @JvmStatic
+    fun newVideoStage(): XrVideoStage? =
+        if (!BuildConfig.IS_XR_BUILD) null else videoStageFactory?.let { runCatching(it).getOrNull() }
+
+    private val iptProfile = Regex("(?i)(dvhe|dvh1)\\.(05|20)\\..*")
+
+    /**
+     * HF10 (hook H30): Dolby Vision profiles 5 and 20 keep their RPU NAL units although the xr build strips Dolby Vision
+     * otherwise: their picture is IPT-PQ-c2, so without the RPU there are no right colours ([XrVideoStage] uses it).
+     */
+    @JvmStatic
+    fun keepsDvRpu(codecs: String?): Boolean =
+        BuildConfig.IS_XR_BUILD && codecs != null && iptProfile.matches(codecs.trim())
+
+    /**
+     * HF12 (hook H33): the video decoder's configuration in the xr build. The theater shows video through a
+     * SurfaceTexture; by default MediaCodec lets a new frame replace one still waiting in its queue, which loses single
+     * eyes of frame-sequential stereo. `allow-frame-drop` = 0 makes every released frame arrive (Media3 does the same
+     * for its own video sink); it has no effect on a SurfaceView.
+     */
+    @JvmStatic
+    fun configureVideoCodec(mediaFormat: android.media.MediaFormat) {
+        if (!BuildConfig.IS_XR_BUILD || android.os.Build.VERSION.SDK_INT < 29) return
+        mediaFormat.setInteger("allow-frame-drop", 0)
+    }
 }

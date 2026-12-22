@@ -55,6 +55,15 @@ object XrRuntime {
     /** True once `libnuvio_xr.so` (and with it `libopenxr_loader.so`) is loaded. */
     val isNativeLoaded: Boolean get() = nativeState == true
 
+    /**
+     * HF10: makes every frame a GL producer queues on [surface] (of an [XrExternalTexture]) arrive: the producer waits up to
+     * a second for a free buffer instead of replacing a frame that still waits, which would lose single eyes of
+     * frame-sequential stereo. MediaCodec has `allow-frame-drop` for the same (hook H33). [keep] false restores the default.
+     * False when the device cannot do it.
+     */
+    fun keepQueuedFrames(surface: android.view.Surface, keep: Boolean): Boolean =
+        loadNative() && runCatching { XrNative.nativeSetDequeueTimeout(surface, if (keep) 1_000_000_000L else -1L) }.getOrDefault(false)
+
     /** Loads the native libraries once. Returns false (and logs why) if they are missing for this ABI. */
     @Synchronized
     fun loadNative(): Boolean {

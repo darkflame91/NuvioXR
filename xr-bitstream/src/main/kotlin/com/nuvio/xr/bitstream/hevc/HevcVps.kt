@@ -57,10 +57,17 @@ data class HevcVps(
     fun toRbsp(): ByteArray = SyntaxWriter().also { syntax(it, this) }.writer.toByteArray()
 
     /** The same VPS without the multi-layer extension (vps_extension_flag = 0). */
+    /** What followed the parsed syntax instead of a clean end (HF10, diagnostics only), or null. */
+    var tailNote: String? = null
+        internal set
+
     fun withoutExtension(): HevcVps = copy(extensionFlag = false, extensionBits = null, extension = null, extensionIssue = null)
 
     companion object {
-        fun parse(rbsp: ByteArray): ParseResult<HevcVps> = ParseResult.catching { syntax(SyntaxReader(BitReader(rbsp)), null) }
+        fun parse(rbsp: ByteArray): ParseResult<HevcVps> = ParseResult.catching {
+            val io = SyntaxReader(BitReader(rbsp), lenientTail = true)
+            syntax(io, null).also { it.tailNote = io.tailNote ?: it.extension?.tailNote }
+        }
 
         fun syntax(io: SyntaxIo, v: HevcVps?): HevcVps {
             val c = v ?: HevcVps()
@@ -221,6 +228,10 @@ data class VpsExtension(
     /** vps_extension2_flag (only known when vps_vui() is absent). */
     val extension2Flag: Boolean?,
 ) {
+    /** What followed the parsed syntax instead of a clean end (HF10, diagnostics only), or null. */
+    var tailNote: String? = null
+        internal set
+
     val maxLayersMinus1: Int get() = layerIdInNuh.size - 1
 
     /** LayerIdxInVps[nuhLayerId], or -1 when the layer is not in the VPS. */
@@ -447,19 +458,20 @@ data class VpsExtension(
             val nonVui = r.readBitString(nonVuiLen * 8)
             val vuiPresent = r.readFlag()
             var ext2: Boolean? = null
+            var tail: String? = null
             if (!vuiPresent) {
                 ext2 = r.readFlag()
-                // Strict end check: only extension data (when vps_extension2_flag) may follow, then rbsp_trailing_bits().
+                // End check: only extension data (when vps_extension2_flag) may follow, then rbsp_trailing_bits() (noted, HF10).
                 if (ext2) { while (r.moreRbspData()) r.readBit() }
                 val save = r.position
-                r.readRbspTrailingBits()
+                tail = r.skipRbspTrailingBits()
                 r.seek(save)
             }
             return VpsExtension(
                 ptls, splitting, mask, dimLenMinus1, layerIdInNuh, scalabilityId, viewIdLen, viewIdVal, direct, dep, subLayersMax,
                 maxTid, defaultRefLayersActive, numPtlMinus1, numAddOlss, defaultOutputLayerIdc, olss, reps, repIdxPresent, repIdx,
                 maxOneActive, pocLsbAligned, pocLsbNotPresent, depTypeLenMinus2, allLayers, allType, depType, nonVui, vuiPresent, ext2,
-            )
+            ).also { it.tailNote = tail }
         }
 
         /** A PTL with profilePresentFlag = 0 takes the profile of the previous one (F.7.4.3.1.1). */

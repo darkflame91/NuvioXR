@@ -224,6 +224,47 @@ internal class HardwareFirstVideoRenderer(
         )
     }
 
+    // NuvioXR H33: the xr build lets no released frame be replaced in the SurfaceTexture queue; no-op elsewhere.
+    override fun getMediaCodecConfiguration(
+        codecInfo: MediaCodecInfo,
+        format: Format,
+        crypto: android.media.MediaCrypto?,
+        codecOperatingRate: Float,
+    ): MediaCodecAdapter.Configuration =
+        super.getMediaCodecConfiguration(codecInfo, format, crypto, codecOperatingRate)
+            .also { com.nuvio.tv.xr.player.XrMediaHooks.configureVideoCodec(it.mediaFormat) }
+            .let { xrStageConfiguration(it) }
+
+    // NuvioXR H29: the xr build can put a picture stage between decoder and surface (Dolby Vision to SDR); null elsewhere.
+    private val xrStage = com.nuvio.tv.xr.player.XrMediaHooks.newVideoStage()
+
+    private fun xrStageConfiguration(c: MediaCodecAdapter.Configuration): MediaCodecAdapter.Configuration {
+        val stage = xrStage ?: return c
+        stage.onConfigure(c.mediaFormat, c.format)
+        val input = stage.codecSurface ?: return c
+        stage.setOutput(surface)
+        return MediaCodecAdapter.Configuration.createForVideoDecoding(c.codecInfo, c.mediaFormat, c.format, input, c.crypto)
+    }
+
+    override fun onQueueInputBuffer(buffer: androidx.media3.decoder.DecoderInputBuffer) {
+        codec?.let { xrStage?.onQueueInput(it, buffer, surface) }
+        super.onQueueInputBuffer(buffer)
+    }
+
+    override fun setOutputSurfaceV23(codec: MediaCodecAdapter, surface: android.view.Surface) {
+        if (xrStage?.codecSurface == null) return super.setOutputSurfaceV23(codec, surface)
+        xrStage.setOutput(surface.takeIf { it === this.surface })
+    }
+
+    override fun detachOutputSurfaceV35(codec: MediaCodecAdapter) {
+        if (xrStage?.codecSurface == null) super.detachOutputSurfaceV35(codec) else xrStage.setOutput(null)
+    }
+
+    override fun renderOutputBufferV21(codec: MediaCodecAdapter, index: Int, presentationTimeUs: Long, releaseTimeNs: Long) {
+        xrStage?.onRelease(presentationTimeUs + outputStreamOffsetUs, releaseTimeNs)
+        super.renderOutputBufferV21(codec, index, presentationTimeUs, releaseTimeNs)
+    }
+
     override fun onEnabled(joining: Boolean, mayRenderStartOfStream: Boolean) {
         super.onEnabled(joining, mayRenderStartOfStream)
         // Check after super.onEnabled(), which releases a retained codec when tunneling changes.
@@ -255,6 +296,7 @@ internal class HardwareFirstVideoRenderer(
             super.onReset()
         } finally {
             startupGate.onReset()
+            xrStage?.release() // NuvioXR H29
         }
     }
 

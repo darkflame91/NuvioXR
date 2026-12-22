@@ -220,6 +220,31 @@ class MvHevcRewriterTest {
         assertContentEquals(r.rw.outputSets!!.nalUnits[1], back.arrays[1].nalUnits.single())
     }
 
+    /** HF10: the user's 4K DV MV-HEVC MP4 has 0x80 after a parameter set's own trailing bits; it cost the whole 3D picture. */
+    @Test fun parameterSetsWithASecondTrailingByteAreAccepted() {
+        val s = fixture(0)
+        val clean = rewrite(s)
+        val r = rewrite(s.configNals.map { if (HevcNalHeader.parse(it).type in 32..34) it + 0x80.toByte() else it }, accessUnits(s))
+        assertTrue(r.rw.parameterSetNotes.isNotEmpty())
+        assertTrue(clean.rw.parameterSetNotes.isEmpty(), clean.rw.parameterSetNotes.toString())
+        assertEquals(clean.output.flatten().flatten().map { it.toList() }, r.output.flatten().flatten().map { it.toList() })
+    }
+
+    /** HF10: each output picture carries a Dolby Vision RPU of its own (the copy picture none). */
+    @Test fun dolbyVisionRpuGoesToBothViews() {
+        val s = fixture(0)
+        fun rpu(tag: Int, layer: Int = 0) = byteArrayOf(0x7C, ((layer shl 3) or 1).toByte(), 0x19, tag.toByte(), 0x80.toByte())
+        fun last(aus: List<List<ByteArray>>) = aus.map { au -> au.filter { HevcNalHeader.parse(it).type == HevcNalType.DOVI_RPU }.map { it[3].toInt() } }
+        val aus = accessUnits(s)
+        val one = rewrite(s.configNals, aus.map { it + rpu(1) }).output[0]
+        assertEquals(listOf(listOf(1), emptyList(), listOf(1)), last(one))
+        for (layer in 0..1) {
+            val two = rewrite(s.configNals, aus.map { it + rpu(1) + rpu(2, layer) }).output[0]
+            assertEquals(listOf(listOf(1), emptyList(), listOf(2)), last(two))
+            assertTrue(two.flatten().all { HevcNalHeader.parse(it).layerId == 0 })
+        }
+    }
+
     // ---- Unsupported input ----
 
     @Test fun accessUnitWithoutSecondViewIsUnsupportedAndSticky() {

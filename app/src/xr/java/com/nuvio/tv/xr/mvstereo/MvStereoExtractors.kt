@@ -103,6 +103,7 @@ class MvStereoHooksInstaller : ContentProvider() {
     override fun onCreate(): Boolean {
         XrMediaHooks.extractorsWrapper = MvStereoExtractors::wrapFactory
         XrMediaHooks.outputFrameFilter = MvStereoWindowFilter::skips
+        XrMediaHooks.videoStageFactory = { com.nuvio.tv.xr.dovi.DoviVideoStage() }  // HF10
         return true
     }
 

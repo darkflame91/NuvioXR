@@ -71,7 +71,7 @@ void QuadLayers::DestroyLayers() {
 
 bool QuadLayers::CreateSwapchain(Layer& layer, int32_t width, int32_t height, int32_t border) {
     DestroySwapchain(layer);
-    const int32_t mips = MipLevels(width, height);
+    const int32_t mips = LayerMipLevels(width, height, border);
     XrSwapchainCreateInfo info{XR_TYPE_SWAPCHAIN_CREATE_INFO};
     info.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
     info.format = config_.format;
@@ -114,10 +114,8 @@ bool QuadLayers::CreateSwapchain(Layer& layer, int32_t width, int32_t height, in
     layer.mipLevels = mips;
     layer.border = border;
     layer.hasImage = false;
-    XR_LOGI("layer %d: swapchain %dx%d, %d mips, %u images, format 0x%llx, edge border %d px (transparent through "
-            "mip %d)",
-            layer.id, width, height, mips, count, static_cast<unsigned long long>(config_.format), border,
-            TransparentMipLevels(border) - 1);
+    XR_LOGI("layer %d: swapchain %dx%d, %d mips, %u images, format 0x%llx, edge border %d px",
+            layer.id, width, height, mips, count, static_cast<unsigned long long>(config_.format), border);
     return true;
 }
 
@@ -350,7 +348,7 @@ XrResult QuadLayers::FlushEye(const std::vector<QuadDesc>& quads, const std::map
     auto texIt = textures.find(textureId);
     if (texIt == textures.end()) return XR_SUCCESS;
     const ExternalTexture& texture = texIt->second;
-    if (texture.eye < 0) return XR_SUCCESS;
+    if (texture.eye < 0 || texture.eye == kEyeHeld) return XR_SUCCESS;
     const bool edgeAa = edgeAa_.load();
     for (const QuadDesc& quad : quads) {
         if (quad.frameSequential == 0 || !quad.visible || quad.content != QuadContent::kExternalTexture ||
