@@ -25,14 +25,15 @@
     <string translatable="false" name="xr_view_depth3d_model_int8">int8 (6.4 MB)</string>
     <string translatable="false" name="xr_view_depth3d_strength">2D to 3D depth</string>
     <string translatable="false" name="xr_view_environment">Environment</string>
-    <string translatable="false" name="xr_view_stereo_auto">Auto (%1$s)</string>
+    <string translatable="false" name="xr_view_stereo_auto">Auto\n%1$s</string>
     <string translatable="false" name="xr_view_stereo_detecting">detecting</string>
     <string translatable="false" name="xr_view_stereo_mono">2D</string>
     <string translatable="false" name="xr_view_stereo_sbs_half">Half SBS</string>
     <string translatable="false" name="xr_view_stereo_sbs_full">Full SBS</string>
     <string translatable="false" name="xr_view_stereo_tb_half">Half TB</string>
     <string translatable="false" name="xr_view_stereo_tb_full">Full TB</string>
-    <string translatable="false" name="xr_view_stereo_multiview">3D (MV-HEVC / MVC)</string>
+    <string translatable="false" name="xr_view_stereo_frame_sequential">Frame-sequential 3D</string>
+    <string translatable="false" name="xr_view_stereo_depth3d">2D to 3D</string>
     <string translatable="false" name="xr_view_stereo_mv_3d">%1$s 3D</string>
     <string translatable="false" name="xr_view_stereo_mv_base_view">2D, %1$s base view</string>
     <string translatable="false" name="xr_view_stereo_codec_mv_hevc">MV-HEVC</string>
@@ -47,4 +48,9 @@
     <string translatable="false" name="xr_view_use_for_all">Use for all titles</string>
     <string translatable="false" name="xr_view_previous">Previous</string>
     <string translatable="false" name="xr_view_next">Next</string>
+    <!-- P4.5b: disc images that cannot be played (src/xr XrDisc) -->
+    <string translatable="false" name="xr_iso_error_no_ranges">This disc image can\'t be played from this source: its server doesn\'t support seeking inside the file (range requests).</string>
+    <string translatable="false" name="xr_iso_error_not_bluray">This disc image isn\'t a Blu-ray with a playable film. DVD images aren\'t supported.</string>
+    <string translatable="false" name="xr_iso_error_encrypted">This Blu-ray image is encrypted (AACS). Only decrypted disc images can be played.</string>
+    <string translatable="false" name="xr_iso_error_unreadable">This disc image is damaged, incomplete or in an unsupported format.</string>
 </resources>

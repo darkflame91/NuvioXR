@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
 import androidx.tv.material3.Card
@@ -41,8 +43,10 @@ import com.nuvio.tv.R
 import com.nuvio.tv.ui.screens.player.PlayerOverlayScaffold
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.xr.player.XrHmdMenu
-import com.nuvio.xr.runtime.math.StereoPacking
 import kotlinx.coroutines.delay
+
+/** The stereo row's value is wider than the other rows': its type names are long and its label short (HF13). */
+private val STEREO_VALUE_WIDTH = 190.dp
 
 /**
  * P3.3b: the HMD view-settings menu (R8; ARCHITECTURE.md §9 "Menu (P3.3b)"; D75, D76). Composed by
@@ -99,12 +103,13 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                         )
                     }
                 }
-                Column(modifier = Modifier.width(400.dp)) {
+                Column(modifier = Modifier.width(420.dp)) {
                     SectionHeader(stringResource(R.string.xr_view_section_title))
                     StepRow(
                         label = stringResource(R.string.xr_view_stereo),
                         note = sourceNote(rows.stereoFromTitle),
-                        value = stereoLabel(rows.stereoMode, rows.detected, rows.detectedFormat),
+                        value = stereoLabel(rows.stereoMode, rows.rendered),
+                        valueWidth = STEREO_VALUE_WIDTH,
                         decIcon = Icons.Default.ChevronLeft,
                         incIcon = Icons.Default.ChevronRight,
                         canDec = rows.enabled,
@@ -201,35 +206,28 @@ private fun XrViewControl.labelRes(): Int = when (this) {
 private fun sourceNote(fromTitle: Boolean): String =
     stringResource(if (fromTitle) R.string.xr_view_from_title else R.string.xr_view_from_default)
 
+/** HF13: the mode's name; "Auto" goes on its own line above what Auto renders, so long names are never cut. */
 @Composable
-private fun packingLabel(p: StereoPacking): String = stringResource(
-    when (p) {
-        StereoPacking.MONO -> R.string.xr_view_stereo_mono
-        StereoPacking.SBS_HALF -> R.string.xr_view_stereo_sbs_half
-        StereoPacking.SBS_FULL -> R.string.xr_view_stereo_sbs_full
-        StereoPacking.TB_HALF -> R.string.xr_view_stereo_tb_half
-        StereoPacking.TB_FULL -> R.string.xr_view_stereo_tb_full
-        StereoPacking.FRAME_SEQUENTIAL -> R.string.xr_view_stereo_multiview
-    },
-)
-
-@Composable
-private fun stereoLabel(mode: XrStereoMode, detected: StereoPacking?, format: com.nuvio.tv.xr.detect.StereoLayout?): String {
-    val packing = mode.packing
-    if (packing != null) return packingLabel(packing)
-    // HF5: name the MV codec: "MV-HEVC 3D" / "MVC 3D" when rewritten, "2D, MVC base view" when the rewrite is off.
-    val codec = when (format) {
-        com.nuvio.tv.xr.detect.StereoLayout.MV_HEVC -> stringResource(R.string.xr_view_stereo_codec_mv_hevc)
-        com.nuvio.tv.xr.detect.StereoLayout.MVC -> stringResource(R.string.xr_view_stereo_codec_mvc)
-        else -> null
+private fun stereoLabel(mode: XrStereoMode, rendered: XrRenderedType): String {
+    val text = when (rendered) {
+        XrRenderedType.DETECTING -> stringResource(R.string.xr_view_stereo_detecting)
+        XrRenderedType.MONO -> stringResource(R.string.xr_view_stereo_mono)
+        XrRenderedType.DEPTH_3D -> stringResource(R.string.xr_view_stereo_depth3d)
+        XrRenderedType.SBS_HALF -> stringResource(R.string.xr_view_stereo_sbs_half)
+        XrRenderedType.SBS_FULL -> stringResource(R.string.xr_view_stereo_sbs_full)
+        XrRenderedType.TB_HALF -> stringResource(R.string.xr_view_stereo_tb_half)
+        XrRenderedType.TB_FULL -> stringResource(R.string.xr_view_stereo_tb_full)
+        XrRenderedType.FRAME_SEQUENTIAL_3D -> stringResource(R.string.xr_view_stereo_frame_sequential)
+        XrRenderedType.MVC_3D ->
+            stringResource(R.string.xr_view_stereo_mv_3d, stringResource(R.string.xr_view_stereo_codec_mvc))
+        XrRenderedType.MV_HEVC_3D ->
+            stringResource(R.string.xr_view_stereo_mv_3d, stringResource(R.string.xr_view_stereo_codec_mv_hevc))
+        XrRenderedType.MVC_BASE_VIEW ->
+            stringResource(R.string.xr_view_stereo_mv_base_view, stringResource(R.string.xr_view_stereo_codec_mvc))
+        XrRenderedType.MV_HEVC_BASE_VIEW ->
+            stringResource(R.string.xr_view_stereo_mv_base_view, stringResource(R.string.xr_view_stereo_codec_mv_hevc))
     }
-    val detectedText = when {
-        detected == null -> stringResource(R.string.xr_view_stereo_detecting)
-        codec != null && detected == StereoPacking.FRAME_SEQUENTIAL -> stringResource(R.string.xr_view_stereo_mv_3d, codec)
-        codec != null && detected == StereoPacking.MONO -> stringResource(R.string.xr_view_stereo_mv_base_view, codec)
-        else -> packingLabel(detected)
-    }
-    return stringResource(R.string.xr_view_stereo_auto, detectedText)
+    return if (mode == XrStereoMode.AUTO) stringResource(R.string.xr_view_stereo_auto, text) else text
 }
 
 @Composable
@@ -254,9 +252,10 @@ private fun StepRow(
     onInc: () -> Unit,
     note: String? = null,
     firstFocus: FocusRequester? = null,
+    valueWidth: Dp = 150.dp,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().height(46.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -270,8 +269,7 @@ private fun StepRow(
             style = MaterialTheme.typography.titleMedium,
             color = Color.White,
             textAlign = TextAlign.End,
-            maxLines = 1,
-            modifier = Modifier.width(150.dp).padding(end = 12.dp),
+            modifier = Modifier.width(valueWidth).padding(end = 12.dp),
         )
         StepCard(decIcon, stringResource(R.string.cd_decrease), canDec, onDec, if (canDec) firstFocus else null)
         Spacer(modifier = Modifier.width(6.dp))

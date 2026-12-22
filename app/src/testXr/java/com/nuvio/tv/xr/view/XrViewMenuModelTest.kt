@@ -1,6 +1,7 @@
 package com.nuvio.tv.xr.view
 
 import com.nuvio.xr.runtime.math.StereoLayout
+import com.nuvio.tv.xr.detect.StereoLayout as DetectedLayout
 import com.nuvio.xr.runtime.math.StereoPacking
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -99,7 +100,6 @@ class XrViewMenuModelTest {
         assertEquals(XrStereoMode.AUTO, r.stereoMode)
         assertFalse(r.stereoFromTitle)
         assertTrue(r.swapEyes)
-        assertEquals(StereoPacking.SBS_HALF, r.detected)
         assertTrue(r.enabled)
         assertFalse(r.hasOverride)
         val t = XrViewMenuModel.titleRows(base.copy(titleOverride = XrTitleOverride(XrStereoMode.MONO, swapEyes = false)))
@@ -109,14 +109,52 @@ class XrViewMenuModelTest {
         assertFalse(XrViewMenuModel.titleRows(base.copy(titleKey = null)).enabled, "no title: rows disabled")
     }
 
+    /** The menu's state as [TheaterViewSettings] builds it: the effective view is the resolver's. */
+    private fun rendered(
+        detected: StereoPacking?,
+        format: DetectedLayout? = null,
+        defaults: XrViewSettings = XrViewSettings.DEFAULT,
+        title: XrTitleOverride = XrTitleOverride.NONE,
+        debug: StereoLayout? = null,
+    ): XrRenderedType {
+        val layout = detected?.let { StereoLayout(it) }
+        return XrViewMenuModel.renderedType(
+            TheaterViewSettings.State(
+                defaults = defaults, titleKey = "k", titleOverride = title, detected = layout, detectedFormat = format,
+                effective = XrViewResolver.resolve(defaults, title, layout, debug),
+            ),
+        )
+    }
+
     @Test
-    fun titleRowsCarryTheDetectedMvCodec() {
-        // HF5: the Auto label names MV-HEVC / MVC ("Auto (MVC 3D)"), so the rows pass the detected stream layout on.
-        val s = TheaterViewSettings.State(titleKey = "t", detected = StereoLayout(StereoPacking.FRAME_SEQUENTIAL),
-            detectedFormat = com.nuvio.tv.xr.detect.StereoLayout.MVC)
-        val r = XrViewMenuModel.titleRows(s)
-        assertEquals(StereoPacking.FRAME_SEQUENTIAL, r.detected)
-        assertEquals(com.nuvio.tv.xr.detect.StereoLayout.MVC, r.detectedFormat)
-        assertNull(XrViewMenuModel.titleRows(TheaterViewSettings.State()).detectedFormat)
+    fun autoNamesEveryRenderedMode() {
+        assertEquals(XrRenderedType.DETECTING, rendered(null))
+        assertEquals(XrRenderedType.MONO, rendered(StereoPacking.MONO, DetectedLayout.MONO))
+        assertEquals(XrRenderedType.SBS_HALF, rendered(StereoPacking.SBS_HALF, DetectedLayout.SBS_HALF))
+        assertEquals(XrRenderedType.SBS_FULL, rendered(StereoPacking.SBS_FULL, DetectedLayout.SBS_FULL))
+        assertEquals(XrRenderedType.TB_HALF, rendered(StereoPacking.TB_HALF, DetectedLayout.TB_HALF))
+        assertEquals(XrRenderedType.TB_FULL, rendered(StereoPacking.TB_FULL, DetectedLayout.TB_FULL))
+        assertEquals(XrRenderedType.MVC_3D, rendered(StereoPacking.FRAME_SEQUENTIAL, DetectedLayout.MVC))
+        assertEquals(XrRenderedType.MV_HEVC_3D, rendered(StereoPacking.FRAME_SEQUENTIAL, DetectedLayout.MV_HEVC))
+        // HF9: a mono file with a "3D" name at twice the film rate.
+        assertEquals(XrRenderedType.FRAME_SEQUENTIAL_3D, rendered(StereoPacking.FRAME_SEQUENTIAL, DetectedLayout.MONO))
+        assertEquals(XrRenderedType.MVC_BASE_VIEW, rendered(StereoPacking.MONO, DetectedLayout.MVC))
+        assertEquals(XrRenderedType.MV_HEVC_BASE_VIEW, rendered(StereoPacking.MONO, DetectedLayout.MV_HEVC))
+    }
+
+    @Test
+    fun theRenderedModeWinsOverDetection() {
+        val on = XrViewSettings.DEFAULT.copy(depth3d = true)
+        assertEquals(XrRenderedType.DEPTH_3D, rendered(StereoPacking.MONO, DetectedLayout.MONO, on))
+        assertEquals(XrRenderedType.DEPTH_3D, rendered(StereoPacking.MONO, DetectedLayout.MVC, on))
+        assertEquals(XrRenderedType.DEPTH_3D,
+            rendered(StereoPacking.SBS_HALF, defaults = on, title = XrTitleOverride(stereoMode = XrStereoMode.MONO)))
+        assertEquals(XrRenderedType.SBS_HALF, rendered(StereoPacking.SBS_HALF, defaults = on), "real 3D wins")
+        assertEquals(XrRenderedType.TB_FULL,
+            rendered(StereoPacking.MONO, title = XrTitleOverride(stereoMode = XrStereoMode.TB_FULL)))
+        assertEquals(XrRenderedType.MONO, rendered(StereoPacking.FRAME_SEQUENTIAL, DetectedLayout.MVC,
+            title = XrTitleOverride(stereoMode = XrStereoMode.MONO)), "forced 2D")
+        assertEquals(XrRenderedType.SBS_FULL,
+            rendered(StereoPacking.MONO, debug = StereoLayout(StereoPacking.SBS_FULL)), "debug override")
     }
 }

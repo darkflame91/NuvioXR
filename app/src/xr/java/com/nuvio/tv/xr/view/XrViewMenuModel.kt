@@ -1,5 +1,6 @@
 package com.nuvio.tv.xr.view
 
+import com.nuvio.tv.xr.detect.StereoLayout as DetectedLayout
 import com.nuvio.xr.runtime.math.StereoPacking
 import java.util.Locale
 import kotlin.math.ceil
@@ -113,7 +114,41 @@ enum class XrViewControl(val step: Float, val min: Float) {
     }
 }
 
+/** HF13: what the theater renders now; the stereo row names it. */
+enum class XrRenderedType {
+    DETECTING, MONO, DEPTH_3D, SBS_HALF, SBS_FULL, TB_HALF, TB_FULL,
+    MVC_3D, MV_HEVC_3D, FRAME_SEQUENTIAL_3D, MVC_BASE_VIEW, MV_HEVC_BASE_VIEW,
+}
+
 object XrViewMenuModel {
+
+    /**
+     * HF13: taken from the renderer's effective mode ([XrEffectiveView]: override, title, profile, detection, debug),
+     * never from the container alone. The detected format only names the multiview codec.
+     */
+    fun renderedType(state: TheaterViewSettings.State): XrRenderedType {
+        val auto = (state.titleOverride.stereoMode ?: state.defaults.stereoMode) == XrStereoMode.AUTO
+        val format = state.detectedFormat
+        return when (state.effective.stereo.packing) {
+            StereoPacking.SBS_HALF -> XrRenderedType.SBS_HALF
+            StereoPacking.SBS_FULL -> XrRenderedType.SBS_FULL
+            StereoPacking.TB_HALF -> XrRenderedType.TB_HALF
+            StereoPacking.TB_FULL -> XrRenderedType.TB_FULL
+            // Not a rewritten MV track: the file itself alternates the eyes (HF9, NativeFrameSequential).
+            StereoPacking.FRAME_SEQUENTIAL -> when (format) {
+                DetectedLayout.MVC -> XrRenderedType.MVC_3D
+                DetectedLayout.MV_HEVC -> XrRenderedType.MV_HEVC_3D
+                else -> XrRenderedType.FRAME_SEQUENTIAL_3D
+            }
+            StereoPacking.MONO -> when {
+                state.effective.depth3d -> XrRenderedType.DEPTH_3D
+                auto && state.detected == null -> XrRenderedType.DETECTING
+                auto && format == DetectedLayout.MVC -> XrRenderedType.MVC_BASE_VIEW
+                auto && format == DetectedLayout.MV_HEVC -> XrRenderedType.MV_HEVC_BASE_VIEW
+                else -> XrRenderedType.MONO
+            }
+        }
+    }
 
     /** Order of the stereo row (the arrows cycle and wrap). */
     val STEREO_MODES: List<XrStereoMode> = listOf(
@@ -146,10 +181,8 @@ object XrViewMenuModel {
         val stereoFromTitle: Boolean,
         val swapEyes: Boolean,
         val swapFromTitle: Boolean,
-        /** The detected layout shown next to "Auto" (null = not detected yet). */
-        val detected: StereoPacking?,
-        /** HF5: the detected stream layout (MV_HEVC / MVC give the Auto label its codec), null = unknown. */
-        val detectedFormat: com.nuvio.tv.xr.detect.StereoLayout? = null,
+        /** HF13: what is on screen now ([renderedType]). */
+        val rendered: XrRenderedType,
         /** False while the stream is not identified: the title rows and actions do nothing ([TheaterViewSettings]). */
         val enabled: Boolean,
         /** True when this title has its own choice ("reset this title" / "use for all titles" do something). */
@@ -163,8 +196,7 @@ object XrViewMenuModel {
             stereoFromTitle = o.stereoMode != null,
             swapEyes = o.swapEyes ?: state.defaults.swapEyes,
             swapFromTitle = o.swapEyes != null,
-            detected = state.detected?.packing,
-            detectedFormat = state.detectedFormat,
+            rendered = renderedType(state),
             enabled = state.titleKey != null,
             hasOverride = !o.isEmpty,
         )
