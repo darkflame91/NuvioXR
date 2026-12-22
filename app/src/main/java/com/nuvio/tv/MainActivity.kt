@@ -1121,7 +1121,7 @@ open class MainActivity : ComponentActivity() {
                     val debugLaunch by com.nuvio.tv.xr.DebugLaunchRequests.pending.collectAsState()
                     LaunchedEffect(navController, debugLaunch) {
                         val request = debugLaunch ?: return@LaunchedEffect
-                        com.nuvio.tv.xr.DebugLaunchRequests.consume(request)
+                        if (!com.nuvio.tv.xr.DebugLaunchRequests.consume(request, this@MainActivity)) return@LaunchedEffect
                         navController.navigate(request.route) { popUpTo(Screen.Player.route) { inclusive = true } }
                     }
 

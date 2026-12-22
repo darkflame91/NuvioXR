@@ -1,7 +1,10 @@
 package com.nuvio.tv.xr.player
 
+import android.app.Activity
+import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
@@ -16,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.lang.ref.WeakReference
 
 /**
  * The VR ↔ window player handoff of NuvioXR (task P2.6a; ARCHITECTURE-handoff.md §2.1, D7, D68, D69). Executes the effects of
@@ -43,6 +47,9 @@ object PlayerSessionBroker {
     private val timers = HashMap<PlayerHandoff.Timer, Runnable>()
     private var appContext: Context? = null
     private var monitor: Job? = null
+
+    /** The activity whose window showed the player when the handoff started (HF14). */
+    private var window: WeakReference<Activity>? = null
 
     /** Set by the theater (P2.6b) while it can show video; null in P2.6a (the screen stays the placeholder). */
     var video: ImmersiveVideo? = null
@@ -80,6 +87,7 @@ object PlayerSessionBroker {
     fun requestImmersive(context: Context): Boolean {
         if (!XrFeaturePolicy.isXr) return false
         appContext = context.applicationContext
+        window = context.findActivity()?.let { WeakReference(it) }
         val effects = machine.requestImmersive()
         if (effects.isEmpty()) Log.i(TAG, "handoff: VR request ignored in ${machine.state} (handoff active or theater still closing)")
         execute(effects)
@@ -137,6 +145,12 @@ object PlayerSessionBroker {
                     Log.i(TAG, "handoff: lifecycle ${effect.event} fallback (no kept body, ${machine.state})")
                     if (effect.event == Lifecycle.Event.ON_PAUSE) vm.pauseForLifecycle() else vm.resumeForLifecycle()
                 }
+                is PlayerHandoff.Effect.SessionPlayerChanged -> {
+                    Log.i(TAG, "handoff: the theater follows a new player (${machine.state})")
+                    monitor?.cancel()
+                    monitor = null
+                    updateMonitor()
+                }
                 is PlayerHandoff.Effect.Arm -> arm(effect.timer, effect.delayMs)
                 is PlayerHandoff.Effect.Cancel -> timers.remove(effect.timer)?.let(main::removeCallbacks)
                 is PlayerHandoff.Effect.Snapshot -> snapshot(effect.label, effect.player as? PlayerViewModel)
@@ -169,12 +183,42 @@ object PlayerSessionBroker {
             .onFailure { Log.w(TAG, "handoff: cannot close the immersive activity", it) }
     }
 
-    /** Brings the 2D window back to front, as probe e did (task of MainActivity, singleTop: no new instance). */
+    /**
+     * Brings the 2D window back to front. HF14: the launcher icon opens an icon alias activity (`launcher.AppIcon*`,
+     * a `MainActivity` subclass), so starting `MainActivity` put a second window with a fresh Home on top of the player.
+     * The player's own activity is started again (singleTop: it gets a new intent, no new instance) when it is its
+     * task's root; Android ignores singleTop for any other activity of the task, so then the task is moved to front.
+     */
     private fun showWindow() {
         val context = appContext ?: return
+        val host = (machine.sessionPlayer as? PlayerViewModel)?.controller?.exoPlayerView?.context?.findActivity()
+            ?: window?.get()
+        if (host != null && !host.isFinishing && !host.isDestroyed) {
+            val shown = runCatching {
+                if (host.isTaskRoot) {
+                    context.startActivity(Intent(context, host.javaClass)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                } else {
+                    val tasks = context.getSystemService(ActivityManager::class.java).appTasks
+                    @Suppress("DEPRECATION")
+                    tasks.first { it.taskInfo.id == host.taskId }.moveToFront()
+                }
+            }.onFailure { Log.w(TAG, "handoff: cannot bring ${host.javaClass.simpleName} back", it) }.isSuccess
+            Log.i(TAG, "handoff: window ${host.javaClass.simpleName} root=${host.isTaskRoot} shown=$shown")
+            if (shown) return
+        }
         runCatching {
             context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }.onFailure { Log.w(TAG, "handoff: cannot bring the window back", it) }
+    }
+
+    private fun Context.findActivity(): Activity? {
+        var c: Context? = this
+        while (c is ContextWrapper) {
+            if (c is Activity) return c
+            c = c.baseContext
+        }
+        return null
     }
 
     private fun arm(timer: PlayerHandoff.Timer, delayMs: Long) {

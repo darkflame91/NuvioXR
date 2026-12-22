@@ -1,5 +1,6 @@
 package com.nuvio.tv.xr
 
+import android.app.Activity
 import android.content.Context
 import android.util.Log
 import com.nuvio.tv.data.local.InternalPlayerEngine
@@ -26,7 +27,9 @@ data class DebugPlayerLaunch(
     /** A fully built `Screen.Player` route. */
     val route: String,
     /** Player engine to select before playback (persisted in the active profile's player settings), or null to keep it. */
-    val engine: InternalPlayerEngine? = null
+    val engine: InternalPlayerEngine? = null,
+    /** Class name of the window activity that should open it, or null for any (several windows can be composed). */
+    val window: String? = null
 )
 
 object DebugLaunchRequests {
@@ -53,10 +56,9 @@ object DebugLaunchRequests {
         }
     }
 
-    /** Clears [request] if it is still the pending one. */
-    fun consume(request: DebugPlayerLaunch) {
-        _pending.compareAndSet(request, null)
-    }
+    /** True for the one [window] that should open [request]; clears it. */
+    fun consume(request: DebugPlayerLaunch, window: Activity): Boolean =
+        (request.window == null || request.window == window.javaClass.name) && _pending.compareAndSet(request, null)
 
     @EntryPoint
     @InstallIn(SingletonComponent::class)

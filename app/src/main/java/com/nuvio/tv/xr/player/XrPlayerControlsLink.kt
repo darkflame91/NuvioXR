@@ -63,7 +63,11 @@ object XrPlayerControlsLink {
     var exitHandler: (() -> Unit)? = null
 
     internal fun attach(viewModel: PlayerViewModel) {
-        if (current?.viewModel !== viewModel) current = Source(viewModel, null, null, 0)
+        if (current?.viewModel !== viewModel) {
+            current = Source(viewModel, null, null, 0)
+            overlays.clear()
+            overlayOwner = null
+        }
         PlayerSessionBroker.onPlayerAttached(viewModel)
     }
 
@@ -82,12 +86,20 @@ object XrPlayerControlsLink {
         locals: CompositionLocalContext,
         windowHeightDp: Int,
     ) {
+        if (isStale(viewModel)) return
         val s = current
         if (s != null && s.viewModel === viewModel && s.controls === controls && s.locals == locals &&
             s.windowHeightDp == windowHeightDp
         ) return
         current = Source(viewModel, controls, locals, windowHeightDp)
     }
+
+    /**
+     * HF14: another player attached after [viewModel]. An older `PlayerScreen` can still be composed (its window is
+     * stopped, or it is leaving) and recompose; it must not take the theater's controls and subtitles back.
+     */
+    private fun isStale(viewModel: PlayerViewModel): Boolean =
+        current?.viewModel.let { it != null && it !== viewModel }
 
     /**
      * Hook H7b (two lines in `PlayerScreen`, around the `PlayerControlsOverlay(...)` call). Composes [content] in place
@@ -119,6 +131,7 @@ object XrPlayerControlsLink {
         content()
         if (!XrFeaturePolicy.isXr) return
         SideEffect {
+            if (isStale(viewModel)) return@SideEffect
             if (overlayOwner !== viewModel) {
                 overlays.clear()
                 overlayOwner = viewModel

@@ -28,6 +28,9 @@ class PlayerHandoffTest {
 
     private fun window(event: Event, key: Any = vm) = runBodies(m.onWindowEvent(key, event) { ran += event })
 
+    /** The window came back and Quest's stop/start bounce is over (HF14). */
+    private fun settle() = runBodies(m.onTimeout(Timer.SETTLE))
+
     private fun immersive(event: Event, instance: Any = activity) = runBodies(m.onImmersiveEvent(instance, event))
 
     private fun List<Effect>.fallbacks() = filterIsInstance<Effect.Fallback>().map { it.event }
@@ -97,11 +100,60 @@ class PlayerHandoffTest {
         immersive(Event.ON_STOP)
         immersive(Event.ON_DESTROY)
         window(Event.ON_START)
-        val back = window(Event.ON_RESUME)
+        assertTrue(window(Event.ON_RESUME).has(Effect.Arm(Timer.SETTLE, PlayerHandoff.SETTLE_MS)))
+        assertEquals(State.LEAVING, m.state)
+        val back = settle()
         assertEquals(State.WINDOW, m.state)
         assertEquals(Reason.WINDOW_RESUMED, m.lastReason)
         assertTrue(back.has(Effect.Cancel(Timer.LEAVE)) && back.has(Effect.Snapshot("window", vm)))
         assertEquals(emptyList(), ran, "position and play state are kept: upstream never paused or released")
+    }
+
+    @Test
+    fun `Quest stopping and restarting the window right after it came back does not pause playback`() {
+        // HF14 device run: the window resumed, then got ON_PAUSE ~0.2 s later while the theater closed.
+        enterImmersive()
+        m.requestWindow()
+        window(Event.ON_START)
+        window(Event.ON_RESUME)
+        window(Event.ON_PAUSE)
+        window(Event.ON_STOP)
+        settle()
+        assertEquals(State.LEAVING, m.state, "still bouncing")
+        window(Event.ON_START)
+        assertTrue(window(Event.ON_RESUME).has(Effect.Arm(Timer.SETTLE, PlayerHandoff.SETTLE_MS)))
+        settle()
+        assertEquals(State.WINDOW, m.state)
+        assertEquals(emptyList(), ran)
+        // From here on the window pauses as upstream does.
+        window(Event.ON_PAUSE)
+        assertEquals(listOf(Event.ON_PAUSE), ran)
+    }
+
+    @Test
+    fun `a window that goes away for good after coming back pauses on the leave timeout`() {
+        enterImmersive()
+        m.requestWindow()
+        window(Event.ON_START)
+        window(Event.ON_RESUME)
+        window(Event.ON_PAUSE)
+        window(Event.ON_STOP)
+        settle()
+        runBodies(m.onTimeout(Timer.LEAVE))
+        assertEquals(State.WINDOW, m.state)
+        assertEquals(listOf(Event.ON_PAUSE, Event.ON_STOP), ran)
+    }
+
+    @Test
+    fun `a VR request while the window settles starts the next handoff`() {
+        enterImmersive()
+        m.requestWindow()
+        window(Event.ON_START)
+        window(Event.ON_RESUME)
+        immersive(Event.ON_DESTROY)
+        assertTrue(m.requestImmersive().has(Effect.StartImmersive))
+        assertEquals(State.ENTERING, m.state)
+        assertEquals(emptyList(), ran)
     }
 
     @Test
@@ -120,6 +172,7 @@ class PlayerHandoffTest {
             m.requestWindow()
             window(Event.ON_START)
             window(Event.ON_RESUME)
+            settle()
             // The old theater finishes after the window is back.
             immersive(Event.ON_PAUSE, a)
             immersive(Event.ON_STOP, a)
@@ -146,6 +199,7 @@ class PlayerHandoffTest {
         window(Event.ON_PAUSE)
         assertEquals(emptyList(), ran, "the window counts as resumed while it is brought back")
         window(Event.ON_RESUME)
+        settle()
         assertEquals(State.WINDOW, m.state)
         assertEquals(Reason.WINDOW_RESUMED, m.lastReason)
         immersive(Event.ON_PAUSE)
@@ -304,6 +358,7 @@ class PlayerHandoffTest {
         assertTrue(m.onImmersiveCreated(activity).has(Effect.CloseImmersive), "a late theater is closed")
         assertTrue(m.onImmersiveReady().has(Effect.CloseImmersive), "and closed again once it has an exit handler")
         window(Event.ON_RESUME)
+        settle()
         assertEquals(State.WINDOW, m.state)
         assertEquals(emptyList(), ran)
     }
@@ -332,6 +387,7 @@ class PlayerHandoffTest {
         window(Event.ON_STOP)
         window(Event.ON_START)
         window(Event.ON_RESUME)
+        settle()
         assertEquals(State.WINDOW, m.state)
         assertEquals(emptyList(), ran)
     }
@@ -432,6 +488,35 @@ class PlayerHandoffTest {
     }
 
     @Test
+    fun `a player opened while immersive takes over the theater and the old one pauses`() {
+        enterImmersive()
+        val next = Any()
+        val out = m.onPlayerAttached(next)
+        val moves = out.filterNot { it is Effect.Snapshot }
+        assertEquals(
+            listOf(Effect.DetachVideo(vm), Effect.Fallback(Event.ON_PAUSE, vm), Effect.SessionPlayerChanged(next), Effect.AttachVideo(next)),
+            moves,
+        )
+        assertEquals(State.IMMERSIVE, m.state)
+        // The old screen goes away later: nothing happens to the theater.
+        assertTrue(m.onPlayerDetached(vm).isEmpty())
+        assertEquals(State.IMMERSIVE, m.state)
+        // Quest home pauses the new player; leaving gives its video back.
+        assertEquals(listOf(Event.ON_PAUSE), immersive(Event.ON_PAUSE).fallbacks())
+        assertTrue(m.requestWindow().has(Effect.DetachVideo(next)))
+    }
+
+    @Test
+    fun `a player opened while entering gets the video when the theater shows`() {
+        openWindow()
+        m.requestImmersive()
+        val next = Any()
+        assertFalse(m.onPlayerAttached(next).any { it is Effect.AttachVideo || it is Effect.DetachVideo })
+        m.onImmersiveCreated(activity)
+        assertTrue(m.onImmersiveReady().has(Effect.AttachVideo(next)))
+    }
+
+    @Test
     fun `a player recreated while leaving ends the handoff with its own resume`() {
         enterImmersive()
         m.onPlayerDetached(vm)
@@ -472,6 +557,7 @@ class PlayerHandoffTest {
         enterImmersive()
         m.requestWindow()
         window(Event.ON_RESUME)
+        settle()
         assertEquals(State.WINDOW, m.state)
         immersive(Event.ON_DESTROY, activity)
         val next = Any()
@@ -542,6 +628,7 @@ class PlayerHandoffTest {
         val cancel = m.requestWindow()
         assertTrue(cancel.has(Effect.Arm(Timer.CLOSE, PlayerHandoff.ENTER_TIMEOUT_MS)), "$cancel")
         window(Event.ON_RESUME)
+        settle()
         assertEquals(State.WINDOW, m.state)
 
         val late = m.onImmersiveCreated(activity)
@@ -578,6 +665,7 @@ class PlayerHandoffTest {
         m.requestWindow()
         window(Event.ON_START)
         window(Event.ON_RESUME)
+        settle()
         assertEquals(State.WINDOW, m.state)
         assertTrue(m.requestImmersive().isEmpty(), "D57: an ENTER intent into a dying theater is dropped")
         assertEquals(State.WINDOW, m.state)

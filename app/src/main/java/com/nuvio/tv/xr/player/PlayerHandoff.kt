@@ -20,6 +20,7 @@ import com.nuvio.tv.ui.screens.player.PostPlayMode
 class PlayerHandoff(
     private val enterTimeoutMs: Long = ENTER_TIMEOUT_MS,
     private val leaveTimeoutMs: Long = LEAVE_TIMEOUT_MS,
+    private val settleMs: Long = SETTLE_MS,
 ) {
     enum class State { WINDOW, ENTERING, IMMERSIVE, LEAVING }
 
@@ -46,7 +47,7 @@ class PlayerHandoff(
         LEAVE_TIMEOUT,
     }
 
-    enum class Timer { ENTER, LEAVE, CLOSE }
+    enum class Timer { ENTER, LEAVE, CLOSE, SETTLE }
 
     sealed interface Effect {
         data class Transition(val from: State, val to: State, val reason: Reason) : Effect
@@ -54,7 +55,7 @@ class PlayerHandoff(
         data object StartImmersive : Effect
         /** Close the theater (its exit handler, else `ACTION_EXIT_IMMERSIVE`). */
         data object CloseImmersive : Effect
-        /** Bring `MainActivity` (the 2D window) to front. */
+        /** Bring the 2D window that runs the app back to front. */
         data object ShowWindow : Effect
         /** P2.6b: move [player]'s video output onto the theater screen (the key is carried: the machine has moved on by execution). */
         data class AttachVideo(val player: Any?) : Effect
@@ -69,6 +70,8 @@ class PlayerHandoff(
          * no fallback).
          */
         data class Fallback(val event: Lifecycle.Event, val player: Any?) : Effect
+        /** HF14: [player] opened while the handoff ran and is the session player now: watch it instead of the old one. */
+        data class SessionPlayerChanged(val player: Any) : Effect
         data class Arm(val timer: Timer, val delayMs: Long) : Effect
         data class Cancel(val timer: Timer) : Effect
         /** Log the session player's position and play state (device-check evidence; ARCHITECTURE-handoff.md §2.1). */
@@ -82,7 +85,10 @@ class PlayerHandoff(
     var player: Any? = null
         private set
 
-    /** The player the current handoff was started with (its lifecycle bodies are kept); null in WINDOW. */
+    /**
+     * The player of the current handoff (its lifecycle bodies are kept): the one it was started with, or a newer one
+     * that attached meanwhile ([onPlayerAttached]); null in WINDOW.
+     */
     var sessionPlayer: Any? = null
         private set
 
@@ -114,6 +120,12 @@ class PlayerHandoff(
     /** LEAVING began with the merged lifecycle at STARTED or above: the window then counts as RESUMED (no pause/stop). */
     private var leavingForcesResumed = false
 
+    /**
+     * LEAVING, the window resumed once ([Timer.SETTLE] runs). HF14: closing the theater makes Quest stop and restart the
+     * window it just resumed (~1 s); ending the handoff at the first ON_RESUME let that ON_PAUSE pause playback.
+     */
+    private var settling = false
+
     /** A theater that may still come (or is closing) was told to close after the handoff left: do not adopt it. */
     private var closePending = false
 
@@ -127,8 +139,10 @@ class PlayerHandoff(
     /** VR/window toggle in the window. No effects = refused or already entering / immersive. */
     fun requestImmersive(): List<Effect> {
         // A theater activity that has not reported ON_DESTROY would drop the ENTER intent (D57).
-        if (state != State.WINDOW || immersiveInstance != null) return emptyList()
+        if (immersiveInstance != null) return emptyList()
         val out = ArrayList<Effect>()
+        if (settling && window == Lifecycle.State.RESUMED) toWindow(Reason.WINDOW_RESUMED, out)
+        if (state != State.WINDOW) return emptyList()
         begin(Reason.REQUESTED, out)
         out += Effect.Arm(Timer.ENTER, enterTimeoutMs)
         deliver(out)
@@ -157,7 +171,21 @@ class PlayerHandoff(
         player = key
         window = Lifecycle.State.INITIALIZED
         bodies.clear()
-        return emptyList()
+        if (state != State.ENTERING && state != State.IMMERSIVE) return emptyList()
+        // HF14: another player opened behind the theater (next episode as a new screen). Quest has stopped the window, so
+        // the old screen is not disposed yet and its player would go on: pause it and give the theater to the new one.
+        val old = sessionPlayer
+        val out = ArrayList<Effect>()
+        if (videoAttached && old != null) out += Effect.DetachVideo(old)
+        if (old != null) out += Effect.Fallback(Lifecycle.Event.ON_PAUSE, old)
+        sessionPlayer = key
+        out += Effect.SessionPlayerChanged(key)
+        if (state == State.IMMERSIVE) {
+            videoAttached = true
+            out += Effect.AttachVideo(key)
+        }
+        out += Effect.Snapshot("new player", key)
+        return out
     }
 
     fun onPlayerDetached(key: Any): List<Effect> {
@@ -183,6 +211,13 @@ class PlayerHandoff(
         if (event in GATED) bodies[event] = body
         if (state == State.LEAVING && event == Lifecycle.Event.ON_RESUME) {
             val out = ArrayList<Effect>()
+            if (key === sessionPlayer && leavingForcesResumed) {
+                if (!settling) {
+                    settling = true
+                    out += Effect.Arm(Timer.SETTLE, settleMs)
+                }
+                return out
+            }
             // A player attached during LEAVING (2D side recreated) runs its own resume; the session player's
             // lifecycle never dropped (the window counted as resumed), so nothing to run for it.
             if (key !== sessionPlayer) out += Effect.Run(event, body)
@@ -281,6 +316,11 @@ class PlayerHandoff(
     fun onTimeout(timer: Timer): List<Effect> = when {
         timer == Timer.ENTER && state == State.ENTERING && !immersiveCreated -> leave(Reason.ENTER_FAILED)
         timer == Timer.LEAVE && state == State.LEAVING -> ArrayList<Effect>().also { toWindow(Reason.LEAVE_TIMEOUT, it) }
+        // Still bouncing: the next ON_RESUME settles again, or the leave timeout ends it.
+        timer == Timer.SETTLE && state == State.LEAVING -> ArrayList<Effect>().also {
+            settling = false
+            if (window == Lifecycle.State.RESUMED) toWindow(Reason.WINDOW_RESUMED, it)
+        }
         timer == Timer.CLOSE -> emptyList<Effect>().also { closePending = false }
         else -> emptyList()
     }
@@ -354,6 +394,10 @@ class PlayerHandoff(
         val from = state
         transition(State.WINDOW, reason, out)
         out += Effect.Cancel(if (from == State.ENTERING) Timer.ENTER else Timer.LEAVE)
+        if (settling) {
+            settling = false
+            out += Effect.Cancel(Timer.SETTLE)
+        }
         if (videoAttached) {
             videoAttached = false
             out += Effect.DetachVideo(sessionPlayer)
@@ -420,6 +464,7 @@ class PlayerHandoff(
     companion object {
         const val ENTER_TIMEOUT_MS = 10_000L
         const val LEAVE_TIMEOUT_MS = 5_000L
+        const val SETTLE_MS = 2_000L
         private const val LEVEL_STARTED = 1
         private const val LEVEL_RESUMED = 2
         private val GATED = setOf(

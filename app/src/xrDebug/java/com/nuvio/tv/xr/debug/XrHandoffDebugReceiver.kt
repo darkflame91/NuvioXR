@@ -1,5 +1,6 @@
 package com.nuvio.tv.xr.debug
 
+import android.app.ActivityManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -76,7 +77,7 @@ class XrHandoffDebugReceiver : BroadcastReceiver() {
         handleSubtitles(intent)
         intent.getStringExtra("playUrl")?.let { url ->
             val plan = XrLaunchRequest(url = url, title = fileNameOf(url)).toPlan(SystemClock.elapsedRealtime())
-            DebugLaunchRequests.submit(context, DebugPlayerLaunch(route = plan.route))
+            DebugLaunchRequests.submit(context, DebugPlayerLaunch(route = plan.route, window = topWindow(context)))
         }
         val to = intent.getStringExtra("to") ?: return
         val accepted = when (to) {
@@ -114,6 +115,11 @@ class XrHandoffDebugReceiver : BroadcastReceiver() {
             if (!on) backgroundBefore = null
         }
     }
+
+    /** The activity class on top of the app's 2D window task. */
+    private fun topWindow(context: Context): String? =
+        context.getSystemService(ActivityManager::class.java).appTasks.mapNotNull { it.taskInfo?.topActivity?.className }
+            .firstOrNull { it != XrPlayerControlsLink.IMMERSIVE_ACTIVITY }
 
     private companion object {
         const val STYLED_BACKGROUND = 0xC0204080.toInt()
