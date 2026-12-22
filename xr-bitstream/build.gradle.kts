@@ -26,6 +26,9 @@ kotlin {
     }
 }
 
+// Test helpers that the app's xr unit tests use too (app/xr.gradle).
+sourceSets.test { kotlin.srcDir("src/testShared/kotlin") }
+
 dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation(kotlin("test"))

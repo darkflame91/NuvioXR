@@ -49,6 +49,8 @@ android {
 // directories later follow automatically. src/full/AndroidManifest.xml is added per variant below.
 android.sourceSets.getByName(xrFlavor).java.srcDir("src/full/java")
 android.sourceSets.getByName("test${xrFlavor.capitalize()}").java.srcDir("src/testFull/java")
+// UDF image builder for the disc image tests (P4.5b).
+android.sourceSets.getByName("test${xrFlavor.capitalize()}").java.srcDir("../xr-bitstream/src/testShared/kotlin")
 
 // Every full-only dependency also applies to xr (and testFull* to testXr*).
 ["Implementation", "Api", "CompileOnly", "RuntimeOnly"].each { suffix ->

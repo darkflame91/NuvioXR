@@ -60,6 +60,12 @@
             android:authorities="${applicationId}.xr.mvstereo"
             android:exported="false" />
 
+        <!-- P4.5b: registers Blu-ray disc images with hooks H35 to H37 at process start (not exported). -->
+        <provider
+            android:name="com.nuvio.tv.xr.disc.XrDiscHooksInstaller"
+            android:authorities="${applicationId}.xr.disc"
+            android:exported="false" />
+
         <!-- F3: boot / INITIALIZE_PROGRAMS receiver that schedules the TV channel refresh (exported). -->
         <receiver
             android:name=".core.sync.androidtv.TvChannelBootReceiver"

@@ -210,7 +210,7 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
                             sanitizedHeaders,
                             useLongReadTimeout = isLoopbackUrl(url)
                         )
-                    ),
+                    ).let(com.nuvio.tv.xr.player.XrDiscHooks::wrapClipDataSource), // NuvioXR H37
                     subtitleConfigurations = subtitleConfigurations,
                     url = url
                 ),
@@ -1104,6 +1104,7 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
             url: String,
             headers: Map<String, String> = emptyMap()
         ): BlurayPlaylistResolver.RemoteLayout? = withContext(Dispatchers.IO) {
+            com.nuvio.tv.xr.player.XrDiscHooks.afterParsingError(url, headers) ?: // NuvioXR H36
             BlurayPlaylistResolver.probeHttp(url, sanitizeHeaders(headers), PlayerPlaybackNetworking.playbackHttpClient)
         }
 

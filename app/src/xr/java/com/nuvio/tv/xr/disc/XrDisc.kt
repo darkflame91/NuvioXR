@@ -1,0 +1,136 @@
+package com.nuvio.tv.xr.disc
+
+import android.content.Context
+import android.net.Uri
+import android.util.Log
+import androidx.annotation.StringRes
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DefaultDataSource
+import com.nuvio.tv.R
+import com.nuvio.tv.ui.screens.player.BlurayPlaylistResolver.RemoteLayout
+import com.nuvio.tv.ui.screens.player.PlayerMediaSourceFactory
+import com.nuvio.tv.ui.screens.player.PlayerPlaybackNetworking
+import com.nuvio.tv.xr.player.XrDiscHooks
+import com.nuvio.xr.bitstream.disc.BlockCache
+import com.nuvio.xr.bitstream.disc.UdfException
+import com.nuvio.xr.bitstream.disc.UdfFile
+import com.nuvio.xr.bitstream.disc.UdfImage
+import java.io.EOFException
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** An opened disc image. [file] serves any path on the disc, so also `BDMV/STREAM/SSIF` for 3D (P4.5d). */
+@UnstableApi
+internal class IsoDisc(val id: String, val imageUrl: String, val cache: BlockCache, private val image: UdfImage) {
+    private val files = HashMap<String, UdfFile>()
+
+    fun file(path: String): UdfFile? {
+        synchronized(files) { files[path] }?.let { return it }
+        return image.file(path)?.also { synchronized(files) { files[path] = it } }
+    }
+}
+
+/**
+ * Blu-ray disc images for the player (P4.5b, hooks H35 to H37, notes:ARCHITECTURE-iso I7). Keeps the few discs
+ * opened last, so that a retry or a source rebuilt for the same stream reads nothing again.
+ */
+@UnstableApi
+internal class XrDisc(private val context: Context) : XrDiscHooks.DiscImages {
+    private class Opened(val disc: IsoDisc, val layout: RemoteLayout.Playlist)
+
+    private val nextId = AtomicInteger()
+    private val opened = object : LinkedHashMap<String, Opened>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Opened>) = size > MAX_OPEN_DISCS
+    }
+
+    fun disc(id: String): IsoDisc? = synchronized(opened) { opened.values.firstOrNull { it.disc.id == id } }?.disc
+
+    override fun isImageName(name: String): Boolean = isDiscImageName(name)
+
+    override suspend fun probe(url: String, headers: Map<String, String>): RemoteLayout? =
+        withTimeoutOrNull(PROBE_TIMEOUT_MS) { runInterruptible(Dispatchers.IO) { open(url, headers) } }
+
+    override fun belongsTo(layout: RemoteLayout, url: String): Boolean? {
+        val first = (layout as? RemoteLayout.Playlist)?.segmentUrls?.firstOrNull() ?: return null
+        if (!first.startsWith("$SCHEME://")) return null
+        // A refusal has no disc: asked again on the next start, the server may answer differently.
+        return disc(Uri.parse(first).host.orEmpty())?.imageUrl == url
+    }
+
+    override fun wrap(upstream: DataSource.Factory): DataSource.Factory =
+        DataSource.Factory { IsoFileDataSource(upstream, ::disc, ::refusalMessage) }
+
+    /** Blocking. Null when there is no disc image at [url]; network errors are thrown. */
+    private fun open(url: String, headers: Map<String, String>): RemoteLayout.Playlist? {
+        val cleanHeaders = PlayerMediaSourceFactory.sanitizeHeaders(headers)
+        val key = "$url\n${cleanHeaders.toSortedMap()}"
+        synchronized(opened) { opened[key] }?.let { return it.layout }
+
+        val startedAt = android.os.SystemClock.elapsedRealtime()
+        val http = PlayerPlaybackNetworking.createHttpDataSourceFactory(cleanHeaders, useLongReadTimeout = PlayerMediaSourceFactory.isLoopbackUrl(url))
+        val opener = ImageRangeOpener(Uri.parse(url), DefaultDataSource.Factory(context, http))
+        val cache = BlockCache(opener)
+        return try {
+            var kind = UdfImage.Kind.NONE
+            val isImage = cache.readHead(HEAD_BYTES) { head -> UdfImage.recognize(head).also { kind = it } != UdfImage.Kind.NONE }
+            if (!isImage) {
+                Log.i(TAG, "no disc image (requests=${opener.requests})")
+                return null
+            }
+            if (!opener.supportsRanges) throw IsoRefusedException(IsoRefusal.NO_RANGES, "The server ignores range requests")
+            if (kind != UdfImage.Kind.UDF) throw IsoRefusedException(IsoRefusal.NOT_BLURAY, "ISO 9660 only")
+            val image = UdfImage.open(cache)
+            val title = IsoTitleFinder.find(image, cache, opener)
+            val disc = IsoDisc("d${nextId.incrementAndGet()}", url, cache, image)
+            val layout = RemoteLayout.Playlist(
+                name = title.playlist,
+                segmentUrls = title.clips.map { "$SCHEME://${disc.id}/BDMV/STREAM/${Uri.encode(it.fileName)}" },
+                durationsMs = title.clips.map { it.durationMs }
+            )
+            synchronized(opened) { opened[key] = Opened(disc, layout) }
+            Log.i(
+                TAG,
+                "opened ${disc.id}: size=${opener.imageSize} title=${title.playlist} clips=${title.clips.size} " +
+                    "extents=${disc.file("BDMV/STREAM/${title.clips.first().fileName}")?.extents?.size} " +
+                    "durationMs=${layout.durationsMs.sum()} requests=${opener.requests} ms=${android.os.SystemClock.elapsedRealtime() - startedAt}"
+            )
+            layout
+        } catch (e: IsoRefusedException) {
+            refused(e.refusal, e)
+        } catch (e: UdfException) {
+            refused(IsoRefusal.UNREADABLE, e)
+        } catch (e: EOFException) {
+            refused(IsoRefusal.UNREADABLE, e)
+        }
+    }
+
+    /** A title that fails when it is opened: the reason then takes the player's own way to the user, or to the next source. */
+    private fun refused(refusal: IsoRefusal, cause: Exception): RemoteLayout.Playlist {
+        Log.w(TAG, "refused: $refusal: ${cause.message}")
+        return RemoteLayout.Playlist(name = refusal.name, segmentUrls = listOf("$SCHEME://$REFUSED_HOST/${refusal.name}"))
+    }
+
+    private fun refusalMessage(refusal: IsoRefusal): String = context.getString(messageOf(refusal))
+
+    @StringRes
+    private fun messageOf(refusal: IsoRefusal): Int = when (refusal) {
+        IsoRefusal.NO_RANGES -> R.string.xr_iso_error_no_ranges
+        IsoRefusal.NOT_BLURAY -> R.string.xr_iso_error_not_bluray
+        IsoRefusal.ENCRYPTED -> R.string.xr_iso_error_encrypted
+        IsoRefusal.UNREADABLE -> R.string.xr_iso_error_unreadable
+    }
+
+    companion object {
+        const val TAG = "XrDisc"
+        const val SCHEME = "nuvioiso"
+        const val REFUSED_HOST = "refused"
+        private const val MAX_OPEN_DISCS = 3
+        private const val PROBE_TIMEOUT_MS = 45_000L
+
+        /** On a Blu-ray the volume structures and most or all of the directories lie in the first megabyte. */
+        private const val HEAD_BYTES = 1 shl 20
+    }
+}

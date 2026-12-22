@@ -1,0 +1,118 @@
+package com.nuvio.tv.xr.disc
+
+import com.nuvio.tv.ui.screens.player.BlurayPlaylistResolver
+import com.nuvio.tv.ui.screens.player.BlurayPlaylistResolver.ParsedMpls
+import com.nuvio.xr.bitstream.disc.BdavScrambling
+import com.nuvio.xr.bitstream.disc.BlockCache
+import com.nuvio.xr.bitstream.disc.UdfEntry
+import com.nuvio.xr.bitstream.disc.UdfException
+import com.nuvio.xr.bitstream.disc.UdfFile
+import com.nuvio.xr.bitstream.disc.UdfFileStream
+import com.nuvio.xr.bitstream.disc.UdfImage
+import com.nuvio.xr.bitstream.disc.RangeOpener
+
+/** ".iso" at the end of a name in the text: a path, a query value or a header can hold it. */
+internal fun isDiscImageName(text: String): Boolean = IMAGE_NAME.containsMatchIn(text)
+
+private val IMAGE_NAME = Regex("\\.iso(?![\\p{L}\\p{N}._-])", RegexOption.IGNORE_CASE)
+
+/** Why a disc image is not played. */
+internal enum class IsoRefusal { NO_RANGES, NOT_BLURAY, ENCRYPTED, UNREADABLE }
+
+internal class IsoRefusedException(val refusal: IsoRefusal, message: String) : java.io.IOException(message)
+
+/** The title to play: its playlist, and the clips of it that the disc has, with the time each is shown. */
+internal class IsoTitle(val playlist: String, val clips: List<Clip>) {
+    class Clip(val fileName: String, val durationMs: Long)
+}
+
+/**
+ * Finds the main title of a Blu-ray image (P4.5b, notes:ARCHITECTURE-iso I7). Upstream's playlist code picks it,
+ * as for a Blu-ray folder. No Android types, so it is unit-tested on the JVM.
+ */
+internal object IsoTitleFinder {
+    private const val MAX_PLAYLISTS = 2_000
+    private const val MAX_PLAYLIST_BYTES = 1 shl 20
+    private const val MAX_CLIP_INFO_BYTES = 1L shl 20
+
+    /** Enough of a clip for the encryption check and for the player to find its tracks. */
+    private const val CLIP_HEAD_BYTES = 1L shl 20
+
+    /** Playlists and clip information up to this size are fetched together: they lie next to each other on most discs. */
+    private const val SMALL_FILES_BYTES = 4L shl 20
+
+    fun find(image: UdfImage, cache: BlockCache, opener: RangeOpener): IsoTitle {
+        val playlistFiles = image.list("BDMV/PLAYLIST").orEmpty().filesWith(".mpls").take(MAX_PLAYLISTS)
+        val streams = image.list("BDMV/STREAM").orEmpty().filesWith(".m2ts").associateBy { it.clipId() }
+        if (playlistFiles.isEmpty() || streams.isEmpty()) throw IsoRefusedException(IsoRefusal.NOT_BLURAY, "No BDMV playlists or streams")
+
+        val clipInfo = image.list("BDMV/CLIPINF").orEmpty().filesWith(".clpi").associateBy { it.clipId() }
+        val playlists = readPlaylists(image, cache, playlistFiles, clipInfo.values)
+        // Discs with decoy playlists name clips that are not there; a complete playlist wins over any of those.
+        val main = BlurayPlaylistResolver.selectMainPlaylist(playlists.filter { list -> list.clipIds.all { it in streams } })
+            ?: BlurayPlaylistResolver.selectMainPlaylist(playlists.filter { list -> list.clipIds.any { it in streams } })
+            ?: throw IsoRefusedException(IsoRefusal.NOT_BLURAY, "None of ${playlistFiles.size} playlists is a title")
+
+        val clips = main.clipIds.mapIndexedNotNull { index, id -> streams[id]?.let { IsoTitle.Clip(it.name, main.itemDurationMs(index)) to it } }
+        checkReadable(image, cache, opener, clips.map { it.second }.distinct())
+        // The player asks for each clip's information as it reaches the clip: with it here, that takes no request.
+        prefetch(cache, main.clipIds.distinct().mapNotNull { clipInfo[it] }.mapNotNull { image.fileOrNull(it) }, MAX_CLIP_INFO_BYTES)
+        return IsoTitle(main.name, clips.map { it.first })
+    }
+
+    private fun readPlaylists(image: UdfImage, cache: BlockCache, entries: List<UdfEntry>, clipInfo: Collection<UdfEntry>): List<ParsedMpls> {
+        val files = entries.mapNotNull { entry -> image.fileOrNull(entry)?.takeIf { it.length in 1..MAX_PLAYLIST_BYTES } }
+            .sortedBy { it.extents.firstOrNull()?.imageOffset ?: 0L }
+        val related = clipInfo.take(MAX_PLAYLISTS).mapNotNull { image.fileOrNull(it) }
+        if ((files + related).sumOf { it.length } <= SMALL_FILES_BYTES) prefetch(cache, files + related, MAX_CLIP_INFO_BYTES)
+
+        val parsed = ArrayList<ParsedMpls>()
+        var next = 0
+        while (next < files.size) {
+            // In portions that fit in the cache together: a disc can carry a thousand playlists.
+            var bytes = 0L
+            val portion = files.drop(next).takeWhile { file -> (bytes == 0L || bytes + file.length <= cache.prefetchLimit).also { bytes += file.length } }
+            prefetch(cache, portion, MAX_PLAYLIST_BYTES.toLong())
+            for (file in portion) {
+                val data = image.readBytes(file, MAX_PLAYLIST_BYTES)
+                // Upstream's parser trusts its offsets in a few places; a broken playlist is skipped, not fatal.
+                runCatching { BlurayPlaylistResolver.parseMpls(file.name, data) }.getOrNull()?.let(parsed::add)
+            }
+            next += portion.size
+        }
+        return parsed
+    }
+
+    /** Refuses a title that is still encrypted: checks its first clip, which plays first, and its longest one. */
+    private fun checkReadable(image: UdfImage, cache: BlockCache, opener: RangeOpener, clips: List<UdfEntry>) {
+        val files = clips.map(image::file)
+        for (file in listOfNotNull(files.firstOrNull(), files.maxByOrNull { it.length }).distinct()) {
+            // Reads through the cache first, so the start of the first clip is already there when the player opens it.
+            file.extents.firstOrNull()?.takeIf { it.imageOffset >= 0 }?.let { cache.prefetch(listOf(it.imageOffset to minOf(it.length, CLIP_HEAD_BYTES))) }
+            val head = ByteArray(minOf(file.length, BdavScrambling.CHECK_BYTES.toLong()).toInt())
+            UdfFileStream(file, cache, opener, 0L, head.size.toLong()).use { stream ->
+                var done = 0
+                while (done < head.size) done += stream.read(head, done, head.size - done).also { if (it < 0) return@use }
+            }
+            when (BdavScrambling.check(head)) {
+                BdavScrambling.State.CLEAR -> Unit
+                BdavScrambling.State.ENCRYPTED -> throw IsoRefusedException(IsoRefusal.ENCRYPTED, "${file.name} is encrypted")
+                BdavScrambling.State.NOT_BDAV -> throw IsoRefusedException(IsoRefusal.UNREADABLE, "${file.name} is not a Blu-ray clip")
+            }
+        }
+    }
+
+    private fun prefetch(cache: BlockCache, files: List<UdfFile>, maxPerFile: Long) = cache.prefetch(
+        files.filter { it.length <= maxPerFile }.flatMap { file -> file.extents.filter { it.imageOffset >= 0 }.map { it.imageOffset to it.length } }
+    )
+
+    /** One damaged small file does not take the disc down; a clip of the title that is damaged does. */
+    private fun UdfImage.fileOrNull(entry: UdfEntry): UdfFile? = try {
+        file(entry)
+    } catch (_: UdfException) {
+        null
+    }
+
+    private fun List<UdfEntry>.filesWith(extension: String) = filter { !it.isDirectory && it.name.endsWith(extension, ignoreCase = true) }
+    private fun UdfEntry.clipId() = name.substringBeforeLast('.')
+}
