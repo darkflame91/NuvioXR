@@ -3,12 +3,15 @@ package com.nuvio.tv.xr.theater
 import android.view.Choreographer
 import android.view.WindowManager
 import android.widget.FrameLayout
-import com.nuvio.tv.R
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.setViewTreeLifecycleOwner
@@ -19,6 +22,7 @@ import com.nuvio.tv.ui.screens.player.PlayerUiState
 import com.nuvio.tv.ui.screens.player.PlayerViewModel
 import com.nuvio.tv.ui.screens.player.SUBTITLE_BASE_TEXT_SP
 import com.nuvio.tv.ui.screens.player.StyledSubtitleOverlay
+import com.nuvio.tv.ui.screens.player.PlayerSubtitleUtils
 import com.nuvio.tv.ui.screens.player.isSidecarAddonSubtitleActive
 import com.nuvio.tv.ui.screens.player.usesStyledRenderer
 import com.nuvio.tv.xr.player.XrPlayerControlsLink
@@ -43,22 +47,28 @@ import com.nuvio.xr.runtime.panel.XrPanel
  * Panel content (bottom to top):
  * 1. libass OVERLAY mode: [TheaterAssOverlay] (upstream's `AssSubtitleSurfaceView` on the same handler, positioned on
  *    the displayed video rect). VIDEO_EFFECT mode needs nothing: libass draws into the video frames.
- * 2. Native Media3 cues: [SubtitleMirrorView] draws the 2D window's `SubtitleView` (text with the user's caption
- *    style, sidecar cues, bitmap cues).
+ * 2. Native Media3 cues: [TheaterCueView], the theater's own `SubtitleView`, fed by [TheaterCueFeed] from the player
+ *    and the sidecar list (HF15). Nothing is read from the 2D window's views except their size.
  * 3. Styled renderer cues: upstream's [StyledSubtitleOverlay] composed again on the controller's styled cue flow.
  *
- * A per-frame tick (Choreographer, only while [setActive]) follows the current player, polls the mirror, keeps the
- * libass takeover and the layer visibility. Main thread only. No upstream change (reads upstream internals of the
+ * All three follow [sessionViewModel], the player whose video is on the screen. A per-frame tick (Choreographer, only
+ * while [setActive]) follows its current ExoPlayer, polls the cues, keeps the libass takeover and the layer visibility.
+ * Main thread only. No upstream change (reads upstream internals of the
  * same module, listed in UPSTREAM_HOOKS.md "Upstream inputs reused in place").
  */
 internal class TheaterSubtitles(
     private val activity: ComponentActivity,
     private val session: XrImmersiveSession,
+    /** The player whose video the theater shows (null = none yet). */
+    private val sessionViewModel: () -> PlayerViewModel?,
 ) {
     private var layout: PanelLayout? = null
     private var texture: XrExternalTexture? = null
     private var panel: XrPanel? = null
-    private var mirror: SubtitleMirrorView? = null
+    private var cueView: TheaterCueView? = null
+    private val feed = TheaterCueFeed()
+    private var viewModel by mutableStateOf<PlayerViewModel?>(null)
+    private var liftPx by mutableFloatStateOf(0f)
     private var compose: ComposeView? = null
     private var ass: TheaterAssOverlay? = null
     private var surface: RigSurface? = null
@@ -146,15 +156,15 @@ internal class TheaterSubtitles(
             setViewTreeSavedStateRegistryOwner(activity)
         }
         val assContainer = FrameLayout(ctx)
-        val mirrorView = SubtitleMirrorView(ctx)
+        val cues = TheaterCueView(ctx)
         val composeView = ComposeView(ctx)
         val match = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         root.addView(assContainer, match)
-        root.addView(mirrorView, FrameLayout.LayoutParams(match))
+        root.addView(cues, FrameLayout.LayoutParams(match))
         root.addView(composeView, FrameLayout.LayoutParams(match))
-        mirror = mirrorView
+        cueView = cues
         compose = composeView
-        ass = TheaterAssOverlay(assContainer) { XrPlayerControlsLink.current?.viewModel?.controller?.exoPlayerView }
+        ass = TheaterAssOverlay(assContainer) { viewModel?.controller?.exoPlayerView }
         applyAssGeometry()
         p.show(root)
         p.setProducerAttached(producerAttached)
@@ -166,7 +176,7 @@ internal class TheaterSubtitles(
         val view = compose ?: return
         if (active && !closed) {
             val heightPx = layout?.heightPx ?: 0
-            view.setContent { StyledLayer(heightPx) }
+            view.setContent { viewModel?.let { StyledLayer(it, heightPx, liftPx) } }
             if (!ticking) {
                 ticking = true
                 Choreographer.getInstance().postFrameCallback(tick)
@@ -177,7 +187,8 @@ internal class TheaterSubtitles(
                 Choreographer.getInstance().removeFrameCallback(tick)
             }
             view.disposeComposition()
-            mirror?.source = null
+            feed.release()
+            cueView?.show(emptyList())
             ass?.release()
             pushLayer()
         }
@@ -185,32 +196,56 @@ internal class TheaterSubtitles(
 
     private fun onTick() {
         if (!ticking || closed) return
-        val vm = XrPlayerControlsLink.current?.viewModel
+        val vm = sessionViewModel()
+        if (vm !== viewModel) viewModel = vm
         val ui = vm?.uiState?.value
         val player = vm?.exoPlayer
-        mirror?.let { m ->
-            val pv = vm?.controller?.exoPlayerView
-            m.source = pv?.subtitleView
-            m.ensureLaidOut()
-            // Upstream re-applies its style (new tag instance) on style / track changes; keep the TV-relative size.
-            if (ui != null) m.syncTextSize(ui.effectiveSubtitleStyle.size, SUBTITLE_BASE_TEXT_SP,
-                pv?.getTag(R.id.player_view_subtitle_style_tag))
-            m.poll()
+        val l = layout
+        val v = cueView
+        if (v != null && l != null) {
+            val polled = feed.poll(vm?.controller, player, SystemClock.elapsedRealtime())
+            // 2D hides subtitles while its post-play recommendation shows.
+            val cues = if (vm?.postPlayRecommendationUiState?.value?.isVisible == true) emptyList() else polled
+            if (vm != null && ui != null) {
+                val lift = if (XrPlayerControlsLink.controlsVisible(ui)) CONTROLS_LIFT_DP * l.densityDpi / 160f else 0f
+                if (lift != liftPx) liftPx = lift
+                val window = vm.controller.exoPlayerView?.subtitleView
+                val video = TheaterSubtitlePlacement.videoRectPx(videoRect, l.widthPx, l.heightPx)
+                val rect = TheaterSubtitlePlacement.cueRectPx(window?.width ?: 0, window?.height ?: 0, l.widthPx, l.heightPx,
+                    video, bitmap = cues.any { it.bitmap != null })
+                v.configure(rect, ui.effectiveSubtitleStyle,
+                    PlayerSubtitleUtils.isAssOrSsaSelected(player?.currentTracks, vm.controller.activeSidecarSubtitleKey), lift)
+            }
+            if (v.show(cues) && cues.isNotEmpty()) watchdog.onCue(texture?.framesShown ?: 0L, SystemClock.elapsedRealtime())
         }
         ass?.update(player, wanted = ui != null && wantsAssOverlay(ui))
         pushLayer()
+        checkPanel()
         if (vm != null && ui != null) logSource(vm, ui)
         Choreographer.getInstance().postFrameCallback(tick)
     }
 
+    private val watchdog = PanelFrameWatchdog()
+
+    /** HF15: a cue was set but the panel brought no new frame to the texture: re-attach its output and say so. */
+    private fun checkPanel() {
+        val tex = texture ?: return
+        if (!layerVisible || !watchdog.stalled(tex.framesShown, SystemClock.elapsedRealtime())) return
+        XrLog.w(COMPONENT, "no panel frame after a cue; re-attaching the panel", "framesShown" to tex.framesShown,
+            "stalls" to watchdog.stalls)
+        panel?.setProducerAttached(false)
+        panel?.setProducerAttached(true)
+    }
+
     private var loggedSource: String? = null
-    private var loggedCues = false
+    private var nextSummaryMs = 0L
 
     /**
-     * HF11: one line when the subtitle source changes and one at its first cue, with what decides whether it
-     * shows: the path that draws it, that path's cue count, the mirror's state and the layer's visibility.
+     * One line when the subtitle source changes and one a minute: the path that draws it, cues set, panel frames shown
+     * and the hidden 2D window's state, so a session log shows where subtitles stop. No subtitle text.
      */
     private fun logSource(vm: PlayerViewModel, ui: PlayerUiState) {
+        val now = SystemClock.elapsedRealtime()
         val addon = ui.selectedAddonSubtitle
         val track = ui.subtitleTracks.firstOrNull { it.index == ui.selectedSubtitleTrackIndex }
         val source = when {
@@ -219,19 +254,17 @@ internal class TheaterSubtitles(
             track != null -> "embedded ${track.codec} ${track.language}"
             else -> "none"
         }
-        val cue = vm.controller.subtitleCueTracker.state.value
-        val changed = source != loggedSource
-        if (!changed && (loggedCues || !cue.visible)) return
-        val m = mirror ?: return
-        if (cue.visible && !m.settledSinceCue(cue.version, layerVisible)) return
+        if (source == loggedSource && now < nextSummaryMs) return
         loggedSource = source
-        loggedCues = cue.visible
+        nextSummaryMs = now + SUMMARY_MS
         val pv = vm.controller.exoPlayerView
-        XrLog.i(COMPONENT, "subtitle source", "source" to source, "tracks" to ui.subtitleTracks.size,
-            "addonSubs" to ui.addonSubtitles.size, "cueShown" to cue.visible, "bitmapCue" to cue.hasBitmap,
-            "nativeCues" to (vm.exoPlayer?.currentCues?.cues?.size ?: 0), "styledCues" to vm.controller.styledSubtitles.cues.value.blocks.size,
-            "styled" to ui.effectiveSubtitleStyle.usesStyledRenderer, "mirror" to m.describe(), "viewPlayerCurrent" to (pv != null && pv.player === vm.exoPlayer),
-            "libassOverlay" to (ass?.active == true), "layerVisible" to layerVisible, "packing" to packing)
+        XrLog.i(COMPONENT, "subtitle source", "source" to source, "positionMs" to vm.exoPlayer?.currentPosition,
+            "tracks" to ui.subtitleTracks.size, "addonSubs" to ui.addonSubtitles.size, "cueVersion" to vm.controller.subtitleCueTracker.state.value.version,
+            "cueChanges" to cueView?.changes, "cuesNow" to cueView?.cueCount, "styled" to ui.effectiveSubtitleStyle.usesStyledRenderer,
+            "styledNow" to vm.controller.styledSubtitles.cues.value.blocks.size, "libassOverlay" to (ass?.active == true),
+            "layerVisible" to layerVisible, "panelFrames" to texture?.framesShown, "stalls" to watchdog.stalls, "packing" to packing,
+            "window" to (pv?.context as? ComponentActivity)?.lifecycle?.currentState, "windowView" to "${pv?.subtitleView?.width}x${pv?.subtitleView?.height}",
+            "windowPlayerCurrent" to (pv != null && pv.player === vm.exoPlayer), "controlsPlayerCurrent" to (XrPlayerControlsLink.current?.viewModel === vm))
     }
 
     private fun applyAssGeometry() {
@@ -260,7 +293,8 @@ internal class TheaterSubtitles(
 
     private fun subtitlesOn(): Boolean {
         if (ass?.active == true) return true
-        val vm = XrPlayerControlsLink.current?.viewModel ?: return false
+        if ((cueView?.cueCount ?: 0) > 0) return true
+        val vm = viewModel ?: return false
         val ui = vm.uiState.value
         if (ui.selectedSubtitleTrackIndex >= 0 || ui.selectedAddonSubtitle != null) return true
         return vm.controller.subtitleCueTracker.state.value.visible
@@ -278,8 +312,8 @@ internal class TheaterSubtitles(
         ass = null
         compose?.disposeComposition()
         compose = null
-        mirror?.release()
-        mirror = null
+        feed.release()
+        cueView = null
         panel?.let { p ->
             p.texture.onFrameAvailable = null
             p.release()
@@ -300,6 +334,9 @@ internal class TheaterSubtitles(
          * ordered by [SUBTITLE_Z]. Subtitle depth / float-forward is BL21.
          */
         const val SUBTITLE_SURFACE_RAISE_M = 0.002f
+        /** Bottom part of the panel covered by the title, seek bar and buttons while the controls show. */
+        private const val CONTROLS_LIFT_DP = 170f
+        private const val SUMMARY_MS = 60_000L
 
         /** Mirrors upstream's 2D condition for the libass overlay (`ExoPlayerSurface` → `syncLibassOverlay`). */
         fun wantsAssOverlay(ui: PlayerUiState): Boolean =
@@ -307,14 +344,44 @@ internal class TheaterSubtitles(
     }
 }
 
+/** HF15: notices a cue that never reached the panel's texture. Pure; times in ms. */
+internal class PanelFrameWatchdog(private val waitMs: Long = 1_000L, private val retryMs: Long = 5_000L) {
+    private var framesAtCue = 0L
+    private var cueAtMs = -1L
+    private var lastStallMs = Long.MIN_VALUE / 2
+    var stalls = 0
+        private set
+
+    fun onCue(framesShown: Long, nowMs: Long) {
+        framesAtCue = framesShown
+        cueAtMs = nowMs
+    }
+
+    /** True once per cue when no frame was shown within [waitMs] of it, at most every [retryMs]. */
+    fun stalled(framesShown: Long, nowMs: Long): Boolean {
+        if (cueAtMs < 0) return false
+        if (framesShown > framesAtCue) {
+            cueAtMs = -1L
+            return false
+        }
+        if (nowMs - cueAtMs < waitMs) return false
+        cueAtMs = -1L
+        if (nowMs - lastStallMs < retryMs) return false
+        lastStallMs = nowMs
+        stalls++
+        return true
+    }
+}
+
 /** Upstream's styled subtitle overlay on the session's styled cue flow (same size formula as 2D's fallback). */
 @Composable
-private fun StyledLayer(heightPx: Int) {
-    val vm = XrPlayerControlsLink.current?.viewModel ?: return
+private fun StyledLayer(vm: PlayerViewModel, heightPx: Int, liftPx: Float) {
     val ui by vm.uiState.collectAsState()
     val cues by vm.controller.styledSubtitles.cues.collectAsState()
+    val postPlay by vm.postPlayRecommendationUiState.collectAsState()
+    if (postPlay.isVisible) return
     val style = ui.effectiveSubtitleStyle
     // HF6: same share of the frame height as on a 1080p TV (the panel is as tall as the 2D window, ~1536 dp).
     val textSizePx = TheaterSubtitlePlacement.tvTextSizePx(SUBTITLE_BASE_TEXT_SP, style.size, heightPx)
-    StyledSubtitleOverlay(cues = cues, style = style, textSizePx = textSizePx, liftPx = 0f, modifier = Modifier.fillMaxSize())
+    StyledSubtitleOverlay(cues = cues, style = style, textSizePx = textSizePx, liftPx = liftPx, modifier = Modifier.fillMaxSize())
 }

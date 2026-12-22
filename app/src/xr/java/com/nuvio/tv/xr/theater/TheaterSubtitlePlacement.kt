@@ -32,7 +32,22 @@ internal object TheaterSubtitlePlacement {
     }
 
     /**
-     * A 1080p TV shows the 2D UI at 320 dpi, i.e. 540 dp of height; the 2D window the theater mirrors is far taller
+     * Where native cues are laid out in the subtitle panel. Upstream already converted bitmap cues to fractions of the
+     * 2D window's subtitle view ([windowW] × [windowH]), so they need a frame of that shape, fit-centred; with no laid
+     * out view there is no conversion and they are fractions of the picture ([video]). Text without a view to follow
+     * uses the whole panel.
+     */
+    fun cueRectPx(windowW: Int, windowH: Int, panelW: Int, panelH: Int, video: PxRect, bitmap: Boolean): PxRect {
+        val f = fit(windowW, windowH, panelW, panelH)
+        return when {
+            f != null -> PxRect(f.dx, f.dy, f.dx + windowW * f.scale, f.dy + windowH * f.scale)
+            bitmap && video.right > video.left && video.bottom > video.top -> video
+            else -> PxRect(0f, 0f, panelW.toFloat(), panelH.toFloat())
+        }
+    }
+
+    /**
+     * A 1080p TV shows the 2D UI at 320 dpi, i.e. 540 dp of height; the 2D window (and the panel) is far taller
      * in dp (about 1536), so text sized in sp came out ~2.8x too small relative to the picture (HF6).
      */
     const val TV_REFERENCE_HEIGHT_DP = 540f

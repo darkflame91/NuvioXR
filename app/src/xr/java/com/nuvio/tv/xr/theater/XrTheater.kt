@@ -91,8 +91,11 @@ class XrTheater(
     private var panelLayerVisible = false
     private val input = XrTheaterInput(session, onBack = { onBack() })
 
+    /** HF15: subtitles follow the player whose video is on the screen. */
+    private fun shownPlayer() = video.sessionViewModel ?: XrPlayerControlsLink.current?.viewModel
+
     /** P2.7: the subtitle layer on the screen (ARCHITECTURE-render-subtitles.md). */
-    private val subtitles = TheaterSubtitles(activity, session)
+    private val subtitles = TheaterSubtitles(activity, session) { shownPlayer() }
 
     /** P3.3a: effective view settings; the P3.3b menu reaches it through [TheaterViewSettings.current]. */
     private val viewSettings = TheaterViewSettings(

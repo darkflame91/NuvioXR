@@ -72,6 +72,8 @@ class TheaterVideo(
     private var closed = false
     private var texture: XrExternalTexture? = null
     private var viewModel: PlayerViewModel? = null
+    /** The attached player (HF15: the theater's subtitles follow it). */
+    val sessionViewModel: PlayerViewModel? get() = viewModel
     private var watch: Job? = null
     private var exo: ExoPlayer? = null
     private var mpv: NuvioMpvSurfaceView? = null
