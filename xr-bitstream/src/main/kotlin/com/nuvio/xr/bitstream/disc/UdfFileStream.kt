@@ -10,7 +10,8 @@ import java.io.InputStream
  *
  * A film on a disc is one run of the image, or many runs with something else between them: on a 3D disc the two views
  * alternate every few megabytes. One request covers as many runs as it can: a gap of at most [maxGap] bytes is read and
- * thrown away, which is quicker than a new request. No request is made for bytes that [cache] holds.
+ * thrown away, or kept in [skipped] when that wants it, which is quicker than a new request. No request is made for
+ * bytes that [cache] holds.
  */
 class UdfFileStream(
     private val file: UdfFile,
@@ -19,6 +20,7 @@ class UdfFileStream(
     private var position: Long,
     length: Long,
     private val maxGap: Long = 8L shl 20,
+    private val skipped: SkippedData? = null,
 ) : Closeable {
     private val end: Long
     private var extent = 0
@@ -69,8 +71,13 @@ class UdfFileStream(
         }
         val read = input.read(buffer, offset, minOf(count.toLong(), requestEnd - requestPosition).toInt())
         if (read < 0) throw EOFException("The image ended early at $requestPosition")
-        requestPosition += read
+        moveTo(requestPosition + read)
         return read
+    }
+
+    private fun moveTo(imageOffset: Long) {
+        requestPosition = imageOffset
+        skipped?.reading(this, imageOffset, requestEnd)
     }
 
     /** The open request, moved on to [imageOffset], or null when it cannot reach it. */
@@ -81,11 +88,23 @@ class UdfFileStream(
             close()
             return null
         }
-        val scratch = if (gap > 0) ByteArray(minOf(gap, SKIP_BUFFER_BYTES).toInt()) else return input
+        if (gap == 0L) return input
+        val keep = skipped?.takeIf { it.wanted }
+        var piece = ByteArray(minOf(gap, SKIP_BUFFER_BYTES).toInt())
         while (requestPosition < imageOffset) {
-            val read = input.read(scratch, 0, minOf(imageOffset - requestPosition, SKIP_BUFFER_BYTES).toInt())
-            if (read < 0) throw EOFException("The image ended early at $requestPosition")
-            requestPosition += read
+            val size = minOf(imageOffset - requestPosition, SKIP_BUFFER_BYTES).toInt()
+            if (piece.size != size) piece = ByteArray(size)
+            var done = 0
+            while (done < size) {
+                val read = input.read(piece, done, size - done)
+                if (read < 0) throw EOFException("The image ended early at ${requestPosition + done}")
+                done += read
+            }
+            if (keep != null) {
+                keep.put(requestPosition, piece)
+                piece = ByteArray(size)
+            }
+            moveTo(requestPosition + size)
         }
         return input
     }
@@ -105,14 +124,15 @@ class UdfFileStream(
         }
         val input = opener.open(imageOffset, until - imageOffset)
         request = input
-        requestPosition = imageOffset
         requestEnd = until
+        moveTo(imageOffset)
         return input
     }
 
     override fun close() {
         val input = request
         request = null
+        skipped?.stopped(this)
         input?.close()
     }
 

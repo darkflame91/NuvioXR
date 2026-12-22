@@ -4,6 +4,8 @@ import com.nuvio.tv.ui.screens.player.BlurayPlaylistResolver
 import com.nuvio.tv.ui.screens.player.BlurayPlaylistResolver.ParsedMpls
 import com.nuvio.xr.bitstream.disc.BdavScrambling
 import com.nuvio.xr.bitstream.disc.BlockCache
+import com.nuvio.xr.bitstream.disc.DependentViewDemuxer
+import com.nuvio.xr.bitstream.disc.StereoPlaylist
 import com.nuvio.xr.bitstream.disc.UdfEntry
 import com.nuvio.xr.bitstream.disc.UdfException
 import com.nuvio.xr.bitstream.disc.UdfFile
@@ -22,8 +24,9 @@ internal enum class IsoRefusal { NO_RANGES, NOT_BLURAY, ENCRYPTED, UNREADABLE }
 internal class IsoRefusedException(val refusal: IsoRefusal, message: String) : java.io.IOException(message)
 
 /** The title to play: its playlist, and the clips of it that the disc has, with the time each is shown. */
-internal class IsoTitle(val playlist: String, val clips: List<Clip>) {
-    class Clip(val fileName: String, val durationMs: Long)
+internal class IsoTitle(val playlist: String, val clips: List<Clip>, val baseIsRight: Boolean = false) {
+    /** [dependent]: the clip with the second view of a 3D title, null for 2D. */
+    class Clip(val fileName: String, val durationMs: Long, val dependent: String? = null)
 }
 
 /**
@@ -38,6 +41,9 @@ internal object IsoTitleFinder {
     /** Enough of a clip for the encryption check and for the player to find its tracks. */
     private const val CLIP_HEAD_BYTES = 1L shl 20
 
+    /** The program map comes every tenth of a second. */
+    private const val STREAM_TYPE_BYTES = 256 * 1024
+
     /** Playlists and clip information up to this size are fetched together: they lie next to each other on most discs. */
     private const val SMALL_FILES_BYTES = 4L shl 20
 
@@ -47,20 +53,66 @@ internal object IsoTitleFinder {
         if (playlistFiles.isEmpty() || streams.isEmpty()) throw IsoRefusedException(IsoRefusal.NOT_BLURAY, "No BDMV playlists or streams")
 
         val clipInfo = image.list("BDMV/CLIPINF").orEmpty().filesWith(".clpi").associateBy { it.clipId() }
-        val playlists = readPlaylists(image, cache, playlistFiles, clipInfo.values)
+        val stereo = HashMap<String, StereoPlaylist>()
+        val playlists = readPlaylists(image, cache, playlistFiles, clipInfo.values) { name, data -> stereo[name] = StereoPlaylist.parse(data) }
         // Discs with decoy playlists name clips that are not there; a complete playlist wins over any of those.
-        val main = BlurayPlaylistResolver.selectMainPlaylist(playlists.filter { list -> list.clipIds.all { it in streams } })
+        val complete = playlists.filter { list -> list.clipIds.all { it in streams } }
+        val main = selectMain(complete) { list -> list.dependentShare { stereo[list.name]?.dependentClips?.get(it)?.takeIf(streams::containsKey) } }
             ?: BlurayPlaylistResolver.selectMainPlaylist(playlists.filter { list -> list.clipIds.any { it in streams } })
             ?: throw IsoRefusedException(IsoRefusal.NOT_BLURAY, "None of ${playlistFiles.size} playlists is a title")
 
-        val clips = main.clipIds.mapIndexedNotNull { index, id -> streams[id]?.let { IsoTitle.Clip(it.name, main.itemDurationMs(index)) to it } }
-        checkReadable(image, cache, opener, clips.map { it.second }.distinct())
+        val present = main.clipIds.withIndex().mapNotNull { (index, id) -> streams[id]?.let { index to it } }
+        checkReadable(image, cache, opener, present.map { it.second }.distinct())
+        val named = stereo[main.name]?.dependentClips.orEmpty().filterValues { it in streams }
+        val used = playlists.flatMapTo(HashSet()) { it.clipIds }
+        val clips = present.map { (index, entry) ->
+            val dependent = if (named.isNotEmpty()) named[index] else guessDependent(image, cache, entry, streams, used)
+            IsoTitle.Clip(entry.name, main.itemDurationMs(index), dependent?.let { streams.getValue(it).name })
+        }
         // The player asks for each clip's information as it reaches the clip: with it here, that takes no request.
-        prefetch(cache, main.clipIds.distinct().mapNotNull { clipInfo[it] }.mapNotNull { image.fileOrNull(it) }, MAX_CLIP_INFO_BYTES)
-        return IsoTitle(main.name, clips.map { it.first })
+        val clipIds = main.clipIds + clips.mapNotNull { it.dependent?.substringBeforeLast('.') }
+        prefetch(cache, clipIds.distinct().mapNotNull { clipInfo[it] }.mapNotNull { image.fileOrNull(it) }, MAX_CLIP_INFO_BYTES)
+        return IsoTitle(main.name, clips, baseIsRight = stereo[main.name]?.baseIsRight == true)
     }
 
-    private fun readPlaylists(image: UdfImage, cache: BlockCache, entries: List<UdfEntry>, clipInfo: Collection<UdfEntry>): List<ParsedMpls> {
+    /**
+     * The longest playlist, unless one that is about as long is in 3D for at least half of its time: discs can carry
+     * the film twice. A short 3D extra doesn't win over a film in 2D.
+     */
+    private fun selectMain(playlists: List<ParsedMpls>, stereoShare: (ParsedMpls) -> Double): ParsedMpls? {
+        val longest = BlurayPlaylistResolver.selectMainPlaylist(playlists) ?: return null
+        val stereo = BlurayPlaylistResolver.selectMainPlaylist(playlists.filter { stereoShare(it) >= 0.5 }) ?: return longest
+        return if (stereo.durationMs >= longest.durationMs * 0.8) stereo else longest
+    }
+
+    private fun ParsedMpls.dependentShare(dependent: (Int) -> String?): Double {
+        val total = clipIds.indices.sumOf { itemDurationMs(it) }
+        return if (total <= 0) 0.0 else clipIds.indices.filter { dependent(it) != null }.sumOf { itemDurationMs(it) }.toDouble() / total
+    }
+
+    /**
+     * The second view when the playlist doesn't name it, as authoring tools and copied folders can leave it: the clip
+     * numbered next, if no playlist plays it, it is smaller than the base view, and it holds nothing but a second view.
+     * Only a disc with such a clip costs the read that finds out.
+     */
+    private fun guessDependent(image: UdfImage, cache: BlockCache, base: UdfEntry, streams: Map<String, UdfEntry>, used: Set<String>): String? {
+        val id = base.clipId().toIntOrNull()?.let { "%05d".format(it + 1) } ?: return null
+        val entry = streams[id]?.takeIf { id !in used } ?: return null
+        val file = image.fileOrNull(entry) ?: return null
+        val baseLength = image.fileOrNull(base)?.length ?: return null
+        if (file.length < baseLength / 20 || file.length > baseLength) return null
+        val head = try {
+            image.readBytes(file, STREAM_TYPE_BYTES)
+        } catch (_: java.io.EOFException) {
+            return null
+        }
+        val types = DependentViewDemuxer().apply { push(head, 0, head.size) }.streamTypes
+        return id.takeIf { DependentViewDemuxer.STREAM_TYPE_MVC in types && DependentViewDemuxer.STREAM_TYPE_AVC !in types }
+    }
+
+    private fun readPlaylists(
+        image: UdfImage, cache: BlockCache, entries: List<UdfEntry>, clipInfo: Collection<UdfEntry>, onData: (String, ByteArray) -> Unit
+    ): List<ParsedMpls> {
         val files = entries.mapNotNull { entry -> image.fileOrNull(entry)?.takeIf { it.length in 1..MAX_PLAYLIST_BYTES } }
             .sortedBy { it.extents.firstOrNull()?.imageOffset ?: 0L }
         val related = clipInfo.take(MAX_PLAYLISTS).mapNotNull { image.fileOrNull(it) }
@@ -76,7 +128,7 @@ internal object IsoTitleFinder {
             for (file in portion) {
                 val data = image.readBytes(file, MAX_PLAYLIST_BYTES)
                 // Upstream's parser trusts its offsets in a few places; a broken playlist is skipped, not fatal.
-                runCatching { BlurayPlaylistResolver.parseMpls(file.name, data) }.getOrNull()?.let(parsed::add)
+                runCatching { BlurayPlaylistResolver.parseMpls(file.name, data) }.getOrNull()?.let { parsed += it; onData(it.name, data) }
             }
             next += portion.size
         }

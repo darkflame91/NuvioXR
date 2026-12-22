@@ -3,6 +3,7 @@ package com.nuvio.tv.xr.disc
 import com.nuvio.tv.ui.screens.player.BlurayPlaylistResolver.RemoteLayout
 import com.nuvio.tv.xr.player.XrDiscHooks
 import com.nuvio.xr.bitstream.disc.BlockCache
+import com.nuvio.xr.bitstream.disc.TestClip
 import com.nuvio.xr.bitstream.disc.TestUdfImage
 import com.nuvio.xr.bitstream.disc.UdfFileStream
 import com.nuvio.xr.bitstream.disc.UdfImage
@@ -73,6 +74,52 @@ class IsoTitleTest {
         assertEquals(3, opener.requests.size)
     }
 
+    private fun h264(type: Int, pid: Int, mb: Int) = TestClip.m2ts(pid, type, List(4) { TestClip.Unit(it * 3753L, ByteArray(50_000)) }).let { head ->
+        val junk = clip(mb * 1_920_000L)
+        TestUdfImage.Data(junk.length) { at, into -> junk.read(at, into); for (i in into.indices) if (at + i < head.size) into[i] = head[(at + i).toInt()] }
+    }
+
+    @Test
+    fun `a 3D playlist is preferred when it is the film, and names the second views`() {
+        val views = TestUdfImage()
+            .file("BDMV/PLAYLIST/00001.mpls", mpls("00001" to 100 * minute, "00003" to 21 * minute))
+            .file("BDMV/PLAYLIST/00002.mpls", TestClip.mpls(listOf("00001" to 100 * minute, "00003" to 20 * minute), mapOf(0 to "00002", 1 to "00004"), baseIsRight = true))
+        for (id in 1..4) views.file("BDMV/STREAM/0000$id.m2ts", h264(if (id % 2 == 1) 0x1B else 0x20, 0x1010 + 2 - id % 2, 20))
+        val title = find(views)
+        assertEquals("00002.mpls", title.playlist)
+        assertEquals(listOf("00002.m2ts", "00004.m2ts"), title.clips.map { it.dependent })
+        assertTrue(title.baseIsRight)
+
+        val extra = TestUdfImage()
+            .file("BDMV/PLAYLIST/00001.mpls", mpls("00001" to 100 * minute))
+            .file("BDMV/PLAYLIST/00002.mpls", TestClip.mpls(listOf("00003" to 5 * minute), mapOf(0 to "00004")))
+        for (id in listOf(1, 3, 4)) extra.file("BDMV/STREAM/0000$id.m2ts", h264(if (id % 2 == 1) 0x1B else 0x20, 0x1010 + 2 - id % 2, 20))
+        assertEquals(listOf<String?>(null), find(extra).also { assertEquals("00001.mpls", it.playlist) }.clips.map { it.dependent })
+    }
+
+    @Test
+    fun `finds the second view of a disc whose playlist does not name it`() {
+        fun disc(secondType: Int, secondMb: Int, listed: Boolean) = TestUdfImage(metadataPartition = false, revision = 0x0201)
+            .file("BDMV/STREAM/00001.m2ts", h264(secondType, 0x1012, secondMb))
+            .file("BDMV/STREAM/00000.m2ts", h264(0x1B, 0x1011, 20))
+            .file("BDMV/PLAYLIST/00000.mpls", if (listed) mpls("00000" to 90 * minute, "00001" to minute) else mpls("00000" to 90 * minute))
+        assertEquals("00001.m2ts", find(disc(0x20, 12, false)).clips.single().dependent)
+        assertNull(find(disc(0x1B, 12, false)).clips.single().dependent) // An extra.
+        assertNull(find(disc(0x20, 21, false)).clips.single().dependent)
+        assertTrue(find(disc(0x20, 12, true)).clips.all { it.dependent == null })
+    }
+
+    /** No CLIPINF, index.bdmv or BACKUP, one playlist, the film first on the disc and in pieces. */
+    @Test
+    fun `a minimal disc from an authoring tool plays`() {
+        val test = TestUdfImage(metadataPartition = false, revision = 0x0102, bridge = true)
+            .file("BDMV/STREAM/00000.m2ts", clip(8L shl 30), extentBlocks = 1000, gapBlocks = 3)
+            .file("BDMV/PLAYLIST/00000.mpls", mpls("00000" to 90 * minute))
+        val title = find(test)
+        assertEquals("00000.m2ts", title.clips.single().fileName)
+        assertNull(title.clips.single().dependent)
+    }
+
     @Test
     fun `encrypted discs and discs without films are refused`() {
         assertEquals(IsoRefusal.ENCRYPTED, assertFailsWith<IsoRefusedException> { find(disc(encrypted = true)) }.refusal)
@@ -106,6 +153,7 @@ class IsoTitleTest {
         override suspend fun probe(url: String, headers: Map<String, String>) = title.also { probed += url }
         override fun belongsTo(layout: RemoteLayout, url: String) = if (layout === title) url == "http://h/1" else null
         override fun wrap(upstream: androidx.media3.datasource.DataSource.Factory) = upstream
+        override fun clipStereo(uri: android.net.Uri, sources: androidx.media3.datasource.DataSource.Factory) = error("not here")
     }
 
     @After

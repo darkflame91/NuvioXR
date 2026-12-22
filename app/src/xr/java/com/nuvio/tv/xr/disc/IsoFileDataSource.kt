@@ -132,7 +132,7 @@ internal class IsoFileDataSource(
         if (dataSpec.position > file.length) throw DataSourceException(PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE)
         val opener = ImageRangeOpener(Uri.parse(disc.imageUrl), upstream, listeners)
         val length = if (dataSpec.length == C.LENGTH_UNSET.toLong()) Long.MAX_VALUE else dataSpec.length
-        val opened = UdfFileStream(file, disc.cache, opener, dataSpec.position, length)
+        val opened = UdfFileStream(file, disc.cache, opener, dataSpec.position, length, skipped = disc.stereo(path)?.skipped)
         stream = opened
         openedUri = uri
         return opened.remaining

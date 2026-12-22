@@ -210,6 +210,8 @@ class UdfImage private constructor(private val reader: ImageReader) {
                     metadata += maps.size to at
                     physical(logical.u16(at + 38))
                 }
+                // Rewritable media: a plain partition with a list of replaced packets, which an image file doesn't need.
+                type == 2 && length == 64 && logical.hasIdentifier(at + 4, "*UDF Sparable Partition") -> physical(logical.u16(at + 38))
                 else -> Partition.Unsupported("partition map type $type")
             }
             at += length

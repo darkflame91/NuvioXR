@@ -13,6 +13,7 @@ import com.nuvio.tv.ui.screens.player.PlayerMediaSourceFactory
 import com.nuvio.tv.ui.screens.player.PlayerPlaybackNetworking
 import com.nuvio.tv.xr.player.XrDiscHooks
 import com.nuvio.xr.bitstream.disc.BlockCache
+import com.nuvio.xr.bitstream.disc.SkippedData
 import com.nuvio.xr.bitstream.disc.UdfException
 import com.nuvio.xr.bitstream.disc.UdfFile
 import com.nuvio.xr.bitstream.disc.UdfImage
@@ -22,10 +23,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** An opened disc image. [file] serves any path on the disc, so also `BDMV/STREAM/SSIF` for 3D (P4.5d). */
+/** The second view of a 3D title's clip (P4.5d). [skipped] is where the base view's reader leaves what it passes of it. */
+internal class StereoClip(val dependentPath: String, val baseIsRight: Boolean, val durationMs: Long) {
+    val skipped = SkippedData()
+}
+
+/** An opened disc image. [file] serves any path on the disc. */
 @UnstableApi
-internal class IsoDisc(val id: String, val imageUrl: String, val cache: BlockCache, private val image: UdfImage) {
+internal class IsoDisc(val id: String, val imageUrl: String, val cache: BlockCache, private val image: UdfImage, private val stereo: Map<String, StereoClip> = emptyMap()) {
     private val files = HashMap<String, UdfFile>()
+
+    /** For the path of a base view clip in 3D. */
+    fun stereo(path: String): StereoClip? = stereo[path.trimStart('/')]
 
     fun file(path: String): UdfFile? {
         synchronized(files) { files[path] }?.let { return it }
@@ -60,6 +69,15 @@ internal class XrDisc(private val context: Context) : XrDiscHooks.DiscImages {
         return disc(Uri.parse(first).host.orEmpty())?.imageUrl == url
     }
 
+    override fun clipStereo(uri: Uri, sources: DataSource.Factory): XrDiscHooks.ClipStereo {
+        val disc = if (uri.scheme == SCHEME) disc(uri.host.orEmpty()) else null
+        val clip = disc?.stereo(uri.path.orEmpty()) ?: return ClipStereo(null)
+        return ClipStereo(runCatching { SeparateView.open(uri, disc, clip, sources) }.getOrElse { e ->
+            Log.w(TAG, "no second view for ${uri.lastPathSegment}: $e")
+            null
+        })
+    }
+
     override fun wrap(upstream: DataSource.Factory): DataSource.Factory =
         DataSource.Factory { IsoFileDataSource(upstream, ::disc, ::refusalMessage) }
 
@@ -84,17 +102,21 @@ internal class XrDisc(private val context: Context) : XrDiscHooks.DiscImages {
             if (kind != UdfImage.Kind.UDF) throw IsoRefusedException(IsoRefusal.NOT_BLURAY, "ISO 9660 only")
             val image = UdfImage.open(cache)
             val title = IsoTitleFinder.find(image, cache, opener)
-            val disc = IsoDisc("d${nextId.incrementAndGet()}", url, cache, image)
+            val stereo = title.clips.mapNotNull { clip ->
+                clip.dependent?.let { "$STREAMS/${clip.fileName}" to StereoClip("$STREAMS/$it", title.baseIsRight, clip.durationMs) }
+            }.toMap()
+            val disc = IsoDisc("d${nextId.incrementAndGet()}", url, cache, image, stereo)
             val layout = RemoteLayout.Playlist(
                 name = title.playlist,
-                segmentUrls = title.clips.map { "$SCHEME://${disc.id}/BDMV/STREAM/${Uri.encode(it.fileName)}" },
+                segmentUrls = title.clips.map { "$SCHEME://${disc.id}/$STREAMS/${Uri.encode(it.fileName)}" },
                 durationsMs = title.clips.map { it.durationMs }
             )
             synchronized(opened) { opened[key] = Opened(disc, layout) }
             Log.i(
                 TAG,
                 "opened ${disc.id}: size=${opener.imageSize} title=${title.playlist} clips=${title.clips.size} " +
-                    "extents=${disc.file("BDMV/STREAM/${title.clips.first().fileName}")?.extents?.size} " +
+                    "stereo=${title.clips.count { it.dependent != null }}${if (title.baseIsRight) " (base view right)" else ""} " +
+                    "extents=${disc.file("$STREAMS/${title.clips.first().fileName}")?.extents?.size} " +
                     "durationMs=${layout.durationsMs.sum()} requests=${opener.requests} ms=${android.os.SystemClock.elapsedRealtime() - startedAt}"
             )
             layout
@@ -126,6 +148,7 @@ internal class XrDisc(private val context: Context) : XrDiscHooks.DiscImages {
     companion object {
         const val TAG = "XrDisc"
         const val SCHEME = "nuvioiso"
+        private const val STREAMS = "BDMV/STREAM"
         const val REFUSED_HOST = "refused"
         private const val MAX_OPEN_DISCS = 3
         private const val PROBE_TIMEOUT_MS = 45_000L

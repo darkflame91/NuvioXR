@@ -32,8 +32,56 @@ class UdfImageTest {
     @Test
     fun `reads a UDF 1_02 image without a metadata partition`() = check(UdfImage.open(disc(udf250 = false).build().reader()))
 
+    /** What authoring tools make: any revision, with a metadata partition from 2.50 on or without one, behind ISO 9660. */
+    @Test
+    fun `reads the volumes that authoring tools write`() {
+        fun fill(test: TestUdfImage) = test
+            .file("BDMV/index.bdmv", ByteArray(100) { it.toByte() }, inline = true)
+            .file("BDMV/STREAM/00800.m2ts", pattern(3_000_000), longDescriptors = false)
+            .file("BDMV/STREAM/SSIF/00800.ssif", pattern(1000, seed = 5))
+            .file("BDMV/PLAYLIST/00800.mpls", ByteArray(5000) { (it * 3).toByte() })
+            .build()
+        for (bridge in listOf(false, true)) {
+            for (revision in listOf(0x0102, 0x0150, 0x0200, 0x0201, 0x0250, 0x0260)) {
+                check(UdfImage.open(fill(TestUdfImage(metadataPartition = false, revision = revision, bridge = bridge)).reader()))
+            }
+            for (revision in listOf(0x0250, 0x0260)) for (mirror in listOf(true, false)) {
+                val test = fill2(TestUdfImage(revision = revision, metadataMirror = mirror, bridge = bridge))
+                check(UdfImage.open(test.reader()))
+                assertEquals(UdfImage.Kind.UDF, UdfImage.recognize(ByteArray(65536).also { test.read(0, it) }))
+                // Damage without a second copy is an error, not a crash.
+                if (!mirror) assertFailsWith<IOException> { UdfImage.open(test.apply { patch(metadataFileBlock) { it.fill(0) } }.reader()) }
+            }
+        }
+    }
+
+    private fun fill2(test: TestUdfImage) = test
+        .file("BDMV/STREAM/00800.m2ts", pattern(3_000_000), extentBlocks = 1465)
+        .file("BDMV/STREAM/SSIF/00800.ssif", pattern(1000, seed = 5))
+        .file("BDMV/PLAYLIST/00800.mpls", ByteArray(5000) { (it * 3).toByte() })
+        .file("BDMV/index.bdmv", ByteArray(100) { it.toByte() })
+        .build()
+
+    @Test
+    fun `opens a volume that only has its last anchor`() {
+        val test = disc().build().apply { patch(256) { it.fill(0) }; patch(blockCount - 257) { it.fill(0) } }
+        check(UdfImage.open(test.reader()))
+    }
+
+    @Test
+    fun `the interleaved file of a 3D clip is made of its two stream files`() {
+        val test = TestUdfImage().interleaved("BDMV/STREAM/1.m2ts", pattern(10 * 2048L * 30), 30, "BDMV/STREAM/2.m2ts", pattern(10 * 2048L * 20, 9), 20, "BDMV/STREAM/SSIF/1.ssif").build()
+        val image = UdfImage.open(test.reader())
+        val (base, dependent, both) = listOf("1.m2ts", "2.m2ts", "SSIF/1.ssif").map { image.file("BDMV/STREAM/$it")!! }
+        assertEquals(1, both.extents.size)
+        assertEquals(dependent.extents[0].imageOffset, both.extents[0].imageOffset)
+        assertEquals(dependent.extents[0].imageOffset + 20 * 2048, base.extents[0].imageOffset)
+        assertContentEquals(expected(10 * 2048 * 30), image.readBytes(base, 1 shl 24))
+        assertContentEquals(expected(10 * 2048 * 20, seed = 9), image.readBytes(dependent, 1 shl 24))
+    }
+
     private fun check(image: UdfImage) {
-        assertEquals(listOf("PLAYLIST", "STREAM", "index.bdmv"), assertNotNull(image.list("BDMV")).map { it.name })
+        assertEquals(listOf("PLAYLIST", "STREAM", "index.bdmv"), assertNotNull(image.list("BDMV")).map { it.name }.sorted())
         assertContentEquals(ByteArray(5000) { (it * 3).toByte() }, image.bytes("/bdmv/playlist/00800.MPLS"))
         assertContentEquals(expected(3_000_000), image.bytes("BDMV/STREAM/00800.m2ts"))
         assertContentEquals(expected(1000, seed = 5), image.bytes("BDMV/STREAM/SSIF/00800.ssif"))
@@ -321,16 +369,34 @@ class UdfImageTest {
         println("requests: $requests")
     }
 
-    /** Not a test: packs a folder into a disc image for device runs and for macOS to mount (XR_ISO_SRC, XR_ISO_OUT). */
+    /**
+     * Not a test: packs a folder into a disc image for device runs and for macOS to mount (XR_ISO_SRC, XR_ISO_OUT).
+     * XR_ISO_3D: clips 1 and 2, 3 and 4 and so on are the views of a 3D disc, and lie interleaved.
+     */
     @Test
     fun `write an image on request`() {
         val source = java.io.File(System.getenv("XR_ISO_SRC") ?: return)
         val image = TestUdfImage()
-        source.walkTopDown().filter { it.isFile && !it.name.startsWith(".") }.sortedBy { it.path }.forEach { file ->
+        fun data(file: java.io.File): TestUdfImage.Data {
             val raf = java.io.RandomAccessFile(file, "r")
-            val data = TestUdfImage.Data(file.length()) { at, into -> raf.seek(at); raf.read(into) }
-            val interleaved = file.name.endsWith(".m2ts") && System.getenv("XR_ISO_INTERLEAVE") != null
-            image.file(file.relativeTo(source).path, data, extentBlocks = if (interleaved) 1024 else TestUdfImage.MAX_EXTENT_BLOCKS, gapBlocks = if (interleaved) 1536 else 0)
+            return TestUdfImage.Data(file.length()) { at, into -> raf.seek(at); raf.read(into) }
+        }
+        val files = source.walkTopDown().filter { it.isFile && !it.name.startsWith(".") }.associateBy { it.relativeTo(source).path }.toSortedMap()
+        val done = HashSet<String>()
+        for ((path, file) in files) {
+            val name = path.substringAfterLast('/')
+            val second = if (System.getenv("XR_ISO_3D") != null && name.endsWith(".m2ts")) path.replace(name, "%05d.m2ts".format(name.take(5).toInt() + 1)) else null
+            val dependent = second?.takeIf { it !in done && path !in done }?.let(files::get)
+            if (dependent != null) {
+                // Blocks of about 4 MB of the base view, and as many of the second.
+                val count = file.length() / (4 shl 20) + 1
+                fun blocks(length: Long) = (length + count * 2048 - 1) / (count * 2048)
+                image.interleaved(path, data(file), blocks(file.length()), second, data(dependent), blocks(dependent.length()), path.replace("STREAM/", "STREAM/SSIF/").replace(".m2ts", ".ssif"))
+                done += second
+            } else if (path !in done) {
+                image.file(path, data(file))
+            }
+            done += path
         }
         image.build().writeTo(java.io.File(System.getenv("XR_ISO_OUT")!!))
     }

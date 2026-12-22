@@ -408,17 +408,18 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
         // Called on the loading thread, once per clip, so the CLPI read stays off the main thread.
         override fun createExtractors(uri: Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> {
             val info = BlurayClipInfo.info(uri, clipInfoSource)
-            val extractor = createBdavTsExtractor()
-            return arrayOf(if (info.isEmpty) extractor else BlurayClipInfo.ClipInfoExtractor(extractor, info))
+            val stereo = com.nuvio.tv.xr.player.XrDiscHooks.clipStereo(uri, clipInfoSource) // NuvioXR H38
+            val extractor = createBdavTsExtractor(stereo) // NuvioXR H38
+            return arrayOf((if (info.isEmpty) extractor else BlurayClipInfo.ClipInfoExtractor(extractor, info)).let { stereo?.wrap(it) ?: it }) // NuvioXR H38
         }
     }
 
-    private fun createBdavTsExtractor(): Extractor {
+    private fun createBdavTsExtractor(stereo: com.nuvio.tv.xr.player.XrDiscHooks.ClipStereo? = null): Extractor { // NuvioXR H38
         // Blu-ray carries DTS and TrueHD on HDMV stream types; splice info sections crash SpliceInfoDecoder.
         // Blu-ray H.264 clips also commonly use Open-GOP non-IDR I-slices (with recovery_point SEI)
         // after frame 0; without FLAG_ALLOW_NON_IDR_KEYFRAMES, H264Reader emits no keyframes after t=0,
         // breaking in-buffer seeks, audio track switches, and post-seek video recovery.
-        val payloadReaders = BdavTsPayloadReaderFactory.withDefaults(BDAV_TS_PAYLOAD_READER_FLAGS)
+        val payloadReaders = BdavTsPayloadReaderFactory.withDefaults(BDAV_TS_PAYLOAD_READER_FLAGS).let { stereo?.payloadReaders(it) ?: it } // NuvioXR H38
         // Subtitle samples are parsed into cues here, except the disc's PGS: it reaches the text
         // renderer raw, so only the selected track is decoded.
         return TsExtractor(

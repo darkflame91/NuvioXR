@@ -5,7 +5,8 @@ import java.io.EOFException
 import java.io.InputStream
 
 /**
- * Builds UDF disc images for tests: 2.50 with a metadata partition as on a Blu-ray, or 1.02 without one. The image is a
+ * Builds UDF disc images for tests: 2.50 with a metadata partition as on a Blu-ray, 1.02 without one, or another
+ * [revision] as authoring tools write them. The image is a
  * sparse map of blocks, so files of many gigabytes cost nothing. macOS mounts the images [writeTo] writes, which checks
  * the builder against another UDF implementation.
  */
@@ -13,7 +14,18 @@ class TestUdfImage(
     private val metadataPartition: Boolean = true,
     /** Split the metadata file into pieces of this many blocks with holes between them. */
     private val metadataPieceBlocks: Int? = null,
+    /** From 2.00 on a volume is NSR03 with extended file entries, with or without a metadata partition. */
+    private val revision: Int = if (metadataPartition) 0x0250 else 0x0102,
+    /** Without one, as UDF 2.50 allows, the mirror's place is given as 0xFFFFFFFF or as that of the only file. */
+    private val metadataMirror: Boolean = true,
+    /** An ISO 9660 volume in front, as on images that carry both file systems. */
+    private val bridge: Boolean = false,
 ) {
+    private val nsr03 = revision >= 0x0200
+
+    /** Where the first anchor is; images of recordable media can have only the ones at the end. */
+    private val volumeAt = if (bridge) 96L else 32L
+
     /** File content: [read] fills a block of data at a position in the file. */
     class Data(val length: Long, val read: (position: Long, into: ByteArray) -> Unit)
 
@@ -54,6 +66,23 @@ class TestUdfImage(
         return this
     }
 
+    /**
+     * The two views of a 3D clip as on a disc: a block of [dependent], then one of [base], and so on, together the
+     * interleaved file [ssif]. Blocks are in units of 2048 bytes; both files need the same number of them.
+     */
+    fun interleaved(base: String, baseData: Data, baseBlocks: Long, dependent: String, dependentData: Data, dependentBlocks: Long, ssif: String?): TestUdfImage {
+        file(dependent, dependentData, dependentBlocks, baseBlocks)
+        file(base, baseData, baseBlocks, dependentBlocks)
+        pairs += Interleaved("/$base", "/$dependent", ssif?.let { "/$it" })
+        if (ssif != null) file(ssif, Data(baseData.length + dependentData.length) { _, _ -> error("The stream files hold the data") }, 1)
+        return this
+    }
+
+    private class Interleaved(val base: String, val dependent: String, val ssif: String?)
+    private val pairs = ArrayList<Interleaved>()
+    private val placed = HashMap<String, List<Pair<Long, Long>>>()
+    private val starts = HashMap<String, Long>()
+
     // --- Layout ---
 
     private val metadata = ArrayList<ByteArray>()
@@ -88,19 +117,20 @@ class TestUdfImage(
                 for (b in 0 until count) metadata.getOrNull(start + b)?.let { blocks[PARTITION_AT + places[i] + b] = it }
             }
             blocks[metadataFileBlock] = fileEntry(250, METADATA_BLOCKS * BLOCK.toLong(), extents, 0, 0)
-            blocks[metadataMirrorBlock] = fileEntry(251, METADATA_BLOCKS * BLOCK.toLong(), extents, 1, 0)
+            if (metadataMirror) blocks[metadataMirrorBlock] = fileEntry(251, METADATA_BLOCKS * BLOCK.toLong(), extents, 1, 0)
         } else {
             metadata.forEachIndexed { i, b -> blocks[PARTITION_AT + METADATA_AT + i.toLong()] = b }
         }
 
-        for ((i, id) in listOf("BEA01", if (metadataPartition) "NSR03" else "NSR02", "TEA01").withIndex()) {
-            blocks[16L + i] = ByteArray(BLOCK).also { b -> id.toByteArray().copyInto(b, 1); b[6] = 1 }
+        val iso9660 = if (bridge) listOf("CD001" to 1, "CD001" to 2, "CD001" to 255) else emptyList()
+        for ((i, id) in (iso9660 + listOf("BEA01" to 0, (if (nsr03) "NSR03" else "NSR02") to 0, "TEA01" to 0)).withIndex()) {
+            blocks[16L + i] = ByteArray(BLOCK).also { b -> b[0] = id.second.toByte(); id.first.toByteArray().copyInto(b, 1); b[6] = 1 }
         }
-        for (start in listOf(32L, 48L)) volumeDescriptors(start, partitionBlocks)
+        for (start in listOf(volumeAt, volumeAt + 16)) volumeDescriptors(start, partitionBlocks)
         blocks[64] = integrityDescriptor(partitionBlocks)
         blocks[65] = descriptor(8, 65, 496) {}
         for (at in listOf(256L, blockCount - 257, blockCount - 1)) blocks[at] = descriptor(2, at, 496) {
-            u32(16, 16L * BLOCK); u32(20, 32); u32(24, 16L * BLOCK); u32(28, 48)
+            u32(16, 16L * BLOCK); u32(20, volumeAt); u32(24, 16L * BLOCK); u32(28, volumeAt + 16)
         }
         return this
     }
@@ -142,6 +172,16 @@ class TestUdfImage(
         }
         val extents = ArrayList<Pair<Long, Long>>()
         var position = 0L
+        val pair = pairs.firstOrNull { path == it.base || path == it.dependent || path == it.ssif }
+        if (pair != null && path == pair.ssif) {
+            val views = placed.getValue(pair.dependent) zip placed.getValue(pair.base)
+            extents += views.flatMap { (d, b) -> listOf(d, b) }
+            position = file.data.length
+        }
+        // The other view's file already took the room for both.
+        val resume = nextData
+        starts[pair?.let { if (path == it.base) it.dependent else null } ?: ""]?.let { nextData = it }
+        starts[path] = nextData + file.extentBlocks
         dataBlocks[path] = PARTITION_AT + nextData
         while (position < file.data.length) {
             val length = minOf(file.extentBlocks * BLOCK, file.data.length - position)
@@ -154,8 +194,10 @@ class TestUdfImage(
             }
             position += length
         }
+        placed[path] = extents
+        nextData = maxOf(nextData, resume)
         val step = if (file.longDescriptors) 16 else 8
-        val perEntry = (BLOCK - (if (metadataPartition) 216 else 176)) / step - 1
+        val perEntry = (BLOCK - (if (nsr03) 216 else 176)) / step - 1
         val perContinuation = (BLOCK - 24) / step - 1
         // The last descriptor of a full block points to the next one.
         val rest = extents.drop(perEntry).chunked(perContinuation)
@@ -193,7 +235,7 @@ class TestUdfImage(
         type: Int, length: Long, extents: List<Pair<Long, Long>>, location: Long, unique: Long, long: Boolean = false,
         inline: ByteArray? = null, next: Long? = null, nextPartition: Int = 0,
     ): ByteArray {
-        val extended = metadataPartition
+        val extended = nsr03
         val header = if (extended) 216 else 176
         val tail = inline ?: descriptors(extents, long, next, nextPartition)
         return descriptor(if (extended) 266 else 261, location, header - 16 + tail.size) {
@@ -248,8 +290,9 @@ class TestUdfImage(
             identifier(272, "*NuvioXR test"); u32(432, 2L * BLOCK); u32(436, 64)
             u8(440, 1); u8(441, 6); u16(442, 1); u16(444, 0)
             if (metadataPartition) {
-                u8(446, 2); u8(447, 64); identifier(450, "*UDF Metadata Partition"); u16(450 + 24, 0x0250)
-                u16(482, 1); u16(484, 0); u32(486, 0); u32(490, 1); u32(494, 0xFFFFFFFF); u32(498, 32); u16(502, 1); u8(504, 0)
+                u8(446, 2); u8(447, 64); identifier(450, "*UDF Metadata Partition"); u16(450 + 24, revision)
+                u16(482, 1); u16(484, 0); u32(486, 0); u32(490, 1); u32(494, 0xFFFFFFFF); u32(498, 32); u16(502, 1); u8(504, if (metadataMirror) 1 else 0)
+                if (!metadataMirror) u32(490, 0xFFFFFFFF)
             }
         }
         blocks[at + 4] = descriptor(7, at + 4, 8) { u32(16, 4) }
@@ -257,7 +300,7 @@ class TestUdfImage(
     }
 
     private fun partitionDescriptor(at: Long, sequence: Long, start: Long, length: Long) = descriptor(5, at, 496) {
-        u32(16, sequence); u16(20, 1); u16(22, 0); identifier(24, if (metadataPartition) "+NSR03" else "+NSR02")
+        u32(16, sequence); u16(20, 1); u16(22, 0); identifier(24, if (nsr03) "+NSR03" else "+NSR02")
         u32(184, 1); u32(188, start); u32(192, length); identifier(196, "*NuvioXR test")
     }
 
@@ -267,7 +310,6 @@ class TestUdfImage(
         for (i in 0 until partitions) { u32(80 + i * 4, 0); u32(80 + (partitions + i) * 4, if (i == 0) partitionBlocks else METADATA_BLOCKS.toLong()) }
         val use = 80 + partitions * 8
         identifier(use, "*NuvioXR test"); u32(use + 32, 1000); u32(use + 36, 100)
-        val revision = if (metadataPartition) 0x0250 else 0x0102
         u16(use + 40, revision); u16(use + 42, revision); u16(use + 44, revision)
     }
 
@@ -281,12 +323,12 @@ class TestUdfImage(
         fun u64(at: Int, v: Long) { u32(at, v and 0xFFFFFFFF); u32(at + 4, v ushr 32) }
         fun longAd(at: Int, length: Long, block: Long, partition: Int) { u32(at, length); u32(at + 4, block); u16(at + 8, partition) }
         fun identifier(at: Int, id: String) = id.toByteArray().copyInto(bytes, at + 1).let {}
-        fun domain(at: Int) { identifier(at, "*OSTA UDF Compliant"); u16(at + 24, if (metadataPartition) 0x0250 else 0x0102) }
+        fun domain(at: Int) { identifier(at, "*OSTA UDF Compliant"); u16(at + 24, revision) }
         fun charset(at: Int) { "OSTA Compressed Unicode".toByteArray().copyInto(bytes, at + 1) }
         fun dstring(at: Int, size: Int, s: String) { bytes[at] = 8; s.toByteArray().copyInto(bytes, at + 1); bytes[at + size - 1] = (s.length + 1).toByte() }
         fun timestamp(at: Int) { u16(at, 0x1000); u16(at + 2, 2026); u8(at + 4, 1); u8(at + 5, 1) }
         fun tag(id: Int, location: Long, crcLength: Int) {
-            u16(0, id); u16(2, if (metadataPartition) 3 else 2); u16(6, 1); u16(10, crcLength); u32(12, location)
+            u16(0, id); u16(2, if (nsr03) 3 else 2); u16(6, 1); u16(10, crcLength); u32(12, location)
             var crc = 0
             for (i in 16 until 16 + crcLength) {
                 crc = crc xor ((bytes[i].toInt() and 0xFF) shl 8)
