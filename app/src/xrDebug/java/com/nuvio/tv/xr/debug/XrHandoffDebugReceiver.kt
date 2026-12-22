@@ -3,9 +3,15 @@ package com.nuvio.tv.xr.debug
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import android.util.Log
+import com.nuvio.tv.domain.model.Subtitle
+import com.nuvio.tv.ui.screens.player.PlayerEvent
+import com.nuvio.tv.xr.DebugLaunchRequests
+import com.nuvio.tv.xr.DebugPlayerLaunch
 import com.nuvio.tv.xr.player.PlayerSessionBroker
 import com.nuvio.tv.xr.player.XrHmdMenu
+import com.nuvio.tv.xr.player.XrPlayerControlsLink
 import com.nuvio.tv.xr.theater.TheaterStereoOverride
 import com.nuvio.tv.xr.view.TheaterViewSettings
 import com.nuvio.tv.xr.view.XrViewMenuActions
@@ -26,6 +32,13 @@ import com.nuvio.xr.runtime.math.StereoPacking
  * ([XrHmdMenu]); `--es view "<key>=<value>[,…]"` = the menu rows and actions on the live theater
  * ([XrViewMenuActions.runCommands]: `size|distance|curve|tilt|height|subdepth=+|-|<number>`,
  * `stereo=+|-|auto|mono|hsbs|…`, `swap=on|off|toggle`, `recenter`, `reset`, `default`, `factory`; separate commands with `,`, which the parser accepts with `;`; use `,` because `adb shell` splits on `;`). Logged as `[view] debug …`.
+ *
+ * HF11 (subtitles, same events as the player's subtitle menu, so an unattended run needs no addon account): `--es sub
+ * <url> [--es subLang en]` = pick that file as an addon subtitle; `--ei subTrack <index>` = embedded track (-1 = off);
+ * `--ez subMenu true|false` = open / close the subtitle menu; `--ez subStyled true|false` = a subtitle background
+ * colour (forces upstream's styled renderer) / back to the colour before it. `--es playUrl <url>` = play in the window that
+ * is already open. Use it with the app started from its launcher icon (`launcher.AppIconDefault`), like a user: Quest
+ * then stops that window behind the theater, which it does not do for one opened by `XrTestLaunchActivity`.
  */
 class XrHandoffDebugReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -60,6 +73,11 @@ class XrHandoffDebugReceiver : BroadcastReceiver() {
                 XrViewMenuActions.runCommands(settings, value).forEach { Log.i("NuvioXR", "[view] debug $it") }
             }
         }
+        handleSubtitles(intent)
+        intent.getStringExtra("playUrl")?.let { url ->
+            val plan = XrLaunchRequest(url = url, title = fileNameOf(url)).toPlan(SystemClock.elapsedRealtime())
+            DebugLaunchRequests.submit(context, DebugPlayerLaunch(route = plan.route))
+        }
         val to = intent.getStringExtra("to") ?: return
         val accepted = when (to) {
             "vr" -> PlayerSessionBroker.requestImmersive(context)
@@ -67,5 +85,38 @@ class XrHandoffDebugReceiver : BroadcastReceiver() {
             else -> false
         }
         Log.i("NuvioXR", "handoff debug request to=$to accepted=$accepted state=${PlayerSessionBroker.state}")
+    }
+
+    private fun handleSubtitles(intent: Intent) {
+        val vm = XrPlayerControlsLink.current?.viewModel
+        fun send(event: PlayerEvent, what: String) {
+            vm?.onEvent(event)
+            Log.i("NuvioXR", "[theater-subs] debug $what player=${vm != null}")
+        }
+        intent.getStringExtra("sub")?.let { url ->
+            val lang = intent.getStringExtra("subLang") ?: "en"
+            send(PlayerEvent.OnSelectAddonSubtitle(Subtitle("xr-debug-$url", url, lang, "XR debug", null)), "addon subtitle $url")
+        }
+        if (intent.hasExtra("subTrack")) {
+            val index = intent.getIntExtra("subTrack", -1)
+            send(if (index < 0) PlayerEvent.OnDisableSubtitles else PlayerEvent.OnSelectSubtitleTrack(index), "track $index")
+        }
+        if (intent.hasExtra("subMenu")) {
+            val open = intent.getBooleanExtra("subMenu", true)
+            send(if (open) PlayerEvent.OnShowSubtitleOverlay else PlayerEvent.OnDismissTransientOverlay, "menu $open")
+        }
+        if (intent.hasExtra("subStyled")) {
+            val on = intent.getBooleanExtra("subStyled", true)
+            val now = vm?.uiState?.value?.subtitleStyle?.backgroundColor
+            if (on && now != null && backgroundBefore == null) backgroundBefore = now
+            val color = if (on) STYLED_BACKGROUND else backgroundBefore
+            if (color != null) send(PlayerEvent.OnSetSubtitleBackgroundColor(color), "styled $on")
+            if (!on) backgroundBefore = null
+        }
+    }
+
+    private companion object {
+        const val STYLED_BACKGROUND = 0xC0204080.toInt()
+        var backgroundBefore: Int? = null
     }
 }

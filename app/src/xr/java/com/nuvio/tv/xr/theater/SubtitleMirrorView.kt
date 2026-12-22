@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import androidx.media3.ui.SubtitleView
+import com.nuvio.xr.runtime.XrLog
 
 /**
  * P2.7 (ARCHITECTURE-render-subtitles.md SU-4): draws the 2D window's Media3 `SubtitleView` ([source]) into the
@@ -70,6 +71,55 @@ internal class SubtitleMirrorView(context: Context) : View(context) {
     private var appliedHeight = 0
     private var appliedPercent = -1
 
+    private var draws = 0
+    private var drawFailed = false
+    private var cueVersion = -1L
+    private var drawsAtCue = 0
+    private var framesSinceCue = 0
+
+    /**
+     * HF11: a player opened while the theater is up (next episode, another title) gets its `SubtitleView` in a 2D
+     * window Quest has stopped, and a stopped window never lays out: the view keeps size 0x0 and has nothing to
+     * mirror. Give it the panel's size here. The window lays it out again itself when it comes back. Call before
+     * [syncTextSize], once per frame (acts only on a view without a size).
+     */
+    fun ensureLaidOut() {
+        val s = source ?: return
+        if ((s.width > 0 && s.height > 0) || width <= 0 || height <= 0) return
+        s.measure(
+            MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
+        )
+        s.layout(0, 0, width, height)
+        pending = true
+        XrLog.i("theater-subs", "laid out the subtitle view of a stopped window", "size" to "${s.width}x${s.height}")
+    }
+
+    /** Diagnostics: true once cue [version] was drawn with the layer up, or after ~0.5 s without (log that too). */
+    fun settledSinceCue(version: Long, layerVisible: Boolean): Boolean {
+        if (version != cueVersion) {
+            cueVersion = version
+            drawsAtCue = draws
+            framesSinceCue = 0
+        }
+        return (draws > drawsAtCue && layerVisible) || ++framesSinceCue > 30
+    }
+
+    /** Diagnostics: the mirrored view's state and whether the last drawing has a visible pixel (sampled; log only). */
+    fun describe(): String {
+        val s = source ?: return "no view"
+        return "${s.width}x${s.height} vis=${s.visibility == VISIBLE} draws=$draws pixels=${bitmap?.anyPixel() == true}"
+    }
+
+    private fun Bitmap.anyPixel(): Boolean {
+        val row = IntArray(width)
+        for (y in 0 until height step 4) {
+            getPixels(row, 0, width, 0, y, width, 1)
+            for (x in row.indices step 2) if (row[x] ushr 24 != 0) return true
+        }
+        return false
+    }
+
     /** Once per frame: redraw when the source changed. */
     fun poll() {
         val s = source ?: return
@@ -87,7 +137,11 @@ internal class SubtitleMirrorView(context: Context) : View(context) {
         val c = bitmapCanvas ?: return
         bmp.eraseColor(0)
         // Drawn even when hidden: drawing clears the dirty flags, so a hidden source does not redraw every frame.
-        runCatching { s.draw(c) }
+        runCatching { s.draw(c) }.onFailure {
+            if (!drawFailed) XrLog.e("theater-subs", "drawing the subtitle view failed", throwable = it)
+            drawFailed = true
+        }
+        draws++
         if (s.visibility != VISIBLE) return
         canvas.save()
         canvas.translate(fit.dx, fit.dy)

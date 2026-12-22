@@ -16,8 +16,11 @@ import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.nuvio.tv.data.local.LibassRenderMode
 import com.nuvio.tv.ui.screens.player.PlayerUiState
+import com.nuvio.tv.ui.screens.player.PlayerViewModel
 import com.nuvio.tv.ui.screens.player.SUBTITLE_BASE_TEXT_SP
 import com.nuvio.tv.ui.screens.player.StyledSubtitleOverlay
+import com.nuvio.tv.ui.screens.player.isSidecarAddonSubtitleActive
+import com.nuvio.tv.ui.screens.player.usesStyledRenderer
 import com.nuvio.tv.xr.player.XrPlayerControlsLink
 import com.nuvio.xr.runtime.XrExternalTexture
 import com.nuvio.xr.runtime.XrImmersiveSession
@@ -188,6 +191,7 @@ internal class TheaterSubtitles(
         mirror?.let { m ->
             val pv = vm?.controller?.exoPlayerView
             m.source = pv?.subtitleView
+            m.ensureLaidOut()
             // Upstream re-applies its style (new tag instance) on style / track changes; keep the TV-relative size.
             if (ui != null) m.syncTextSize(ui.effectiveSubtitleStyle.size, SUBTITLE_BASE_TEXT_SP,
                 pv?.getTag(R.id.player_view_subtitle_style_tag))
@@ -195,7 +199,39 @@ internal class TheaterSubtitles(
         }
         ass?.update(player, wanted = ui != null && wantsAssOverlay(ui))
         pushLayer()
+        if (vm != null && ui != null) logSource(vm, ui)
         Choreographer.getInstance().postFrameCallback(tick)
+    }
+
+    private var loggedSource: String? = null
+    private var loggedCues = false
+
+    /**
+     * HF11: one line when the subtitle source changes and one at its first cue, with what decides whether it
+     * shows: the path that draws it, that path's cue count, the mirror's state and the layer's visibility.
+     */
+    private fun logSource(vm: PlayerViewModel, ui: PlayerUiState) {
+        val addon = ui.selectedAddonSubtitle
+        val track = ui.subtitleTracks.firstOrNull { it.index == ui.selectedSubtitleTrackIndex }
+        val source = when {
+            addon != null && vm.controller.isSidecarAddonSubtitleActive() -> "addon sidecar ${addon.lang}"
+            addon != null -> "addon in media ${addon.lang}"
+            track != null -> "embedded ${track.codec} ${track.language}"
+            else -> "none"
+        }
+        val cue = vm.controller.subtitleCueTracker.state.value
+        val changed = source != loggedSource
+        if (!changed && (loggedCues || !cue.visible)) return
+        val m = mirror ?: return
+        if (cue.visible && !m.settledSinceCue(cue.version, layerVisible)) return
+        loggedSource = source
+        loggedCues = cue.visible
+        val pv = vm.controller.exoPlayerView
+        XrLog.i(COMPONENT, "subtitle source", "source" to source, "tracks" to ui.subtitleTracks.size,
+            "addonSubs" to ui.addonSubtitles.size, "cueShown" to cue.visible, "bitmapCue" to cue.hasBitmap,
+            "nativeCues" to (vm.exoPlayer?.currentCues?.cues?.size ?: 0), "styledCues" to vm.controller.styledSubtitles.cues.value.blocks.size,
+            "styled" to ui.effectiveSubtitleStyle.usesStyledRenderer, "mirror" to m.describe(), "viewPlayerCurrent" to (pv != null && pv.player === vm.exoPlayer),
+            "libassOverlay" to (ass?.active == true), "layerVisible" to layerVisible, "packing" to packing)
     }
 
     private fun applyAssGeometry() {

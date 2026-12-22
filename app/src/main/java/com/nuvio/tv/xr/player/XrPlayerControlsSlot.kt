@@ -32,6 +32,8 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.IconButton
 import androidx.tv.material3.IconButtonDefaults
 import com.nuvio.tv.R
+import com.nuvio.tv.ui.screens.player.PlayerUiState
+import com.nuvio.tv.ui.screens.player.fetchAddonSubtitles
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.xr.XrFeaturePolicy
 
@@ -122,6 +124,11 @@ object XrPlayerControlsSlot {
         val overlayShown = XrPlayerControlsLink.overlayVisible(uiState) && !menuOpen
         val visible = controlsShown || menuOpen || overlayShown
         LaunchedEffect(visible) { reportVisible(visible) }
+        // HF11: the subtitle button always shows on the panel (hook H31); with nothing to list, opening the menu asks
+        // the subtitle addons again (the startup request may have failed or found nothing yet).
+        LaunchedEffect(uiState.showSubtitleOverlay) {
+            if (shouldRefetchSubtitles(uiState)) source.viewModel.controller.fetchAddonSubtitles()
+        }
         val own = currentCompositionLocalContext
         CompositionLocalProvider(source.locals ?: own) {
             CompositionLocalProvider(own) {
@@ -144,4 +151,9 @@ object XrPlayerControlsSlot {
             }
         }
     }
+
+    /** HF11: the open subtitle menu has no track of any kind and no request is running. */
+    internal fun shouldRefetchSubtitles(s: PlayerUiState): Boolean =
+        s.showSubtitleOverlay && !s.isLoadingAddonSubtitles && s.subtitleTracks.isEmpty() &&
+            s.serverSubtitleTracks.isEmpty() && s.addonSubtitles.isEmpty()
 }

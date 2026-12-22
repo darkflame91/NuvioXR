@@ -3,6 +3,7 @@ package com.nuvio.tv.xr.player
 import com.nuvio.tv.ui.screens.player.NextEpisodeInfo
 import com.nuvio.tv.ui.screens.player.PlayerUiState
 import com.nuvio.tv.ui.screens.player.PostPlayMode
+import com.nuvio.tv.ui.screens.player.TrackInfo
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -52,5 +53,15 @@ class XrPlayerControlsLinkTest {
         assertTrue(XrPlayerControlsLink.controlsVisible(visible.copy(showMoreDialog = true)))
         assertTrue(XrPlayerControlsLink.controlsVisible(visible.copy(postPlayMode = PostPlayMode.AutoPlay(next))))
         assertFalse(XrPlayerControlsLink.controlsVisible(visible.copy(postPlayMode = PostPlayMode.StillWatching(next))))
+    }
+
+    @Test
+    fun `the empty subtitle menu asks the addons again, only when nothing is listed or loading`() {
+        val open = PlayerUiState(showSubtitleOverlay = true)
+        assertTrue(XrPlayerControlsSlot.shouldRefetchSubtitles(open))
+        assertFalse(XrPlayerControlsSlot.shouldRefetchSubtitles(PlayerUiState()))
+        assertFalse(XrPlayerControlsSlot.shouldRefetchSubtitles(open.copy(isLoadingAddonSubtitles = true)))
+        assertFalse(XrPlayerControlsSlot.shouldRefetchSubtitles(
+            open.copy(subtitleTracks = listOf(TrackInfo(index = 0, name = "English", language = "en")))))
     }
 }
