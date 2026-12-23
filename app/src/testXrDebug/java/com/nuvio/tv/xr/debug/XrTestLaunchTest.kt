@@ -129,4 +129,33 @@ class XrTestLaunchTest {
         assertEquals("MONO / FLAT / HDR10 (default)", b.format)
         assertEquals("SBS_HALF, LR", b.truth)
     }
+
+    // HF19: which window a test launch goes to.
+    private val isWindow: (String) -> Boolean = { it.startsWith("window.") }
+
+    @Test
+    fun `the library's own task comes first and gives its root window`() {
+        val tasks = listOf(
+            XrAppTask(taskId = 3, baseActivity = "window.Old", topActivity = "window.Old"),
+            XrAppTask(taskId = 7, baseActivity = "window.Icon", topActivity = "TestLibrary")
+        )
+        assertEquals("window.Icon", pickRunningWindow(tasks, 7, isWindow))
+    }
+
+    @Test
+    fun `a library in a task of its own finds the window of another task`() {
+        val tasks = listOf(
+            XrAppTask(taskId = 9, baseActivity = "TestLibrary", topActivity = "TestLibrary"),
+            XrAppTask(taskId = 5, baseActivity = "Theater", topActivity = "Theater"),
+            XrAppTask(taskId = 4, baseActivity = "window.Icon", topActivity = "window.Icon")
+        )
+        assertEquals("window.Icon", pickRunningWindow(tasks, 9, isWindow))
+        assertEquals("window.Icon", pickRunningWindow(tasks, null, isWindow))
+    }
+
+    @Test
+    fun `a window above a non-window root is used, and no window gives null`() {
+        assertEquals("window.Main", pickRunningWindow(listOf(XrAppTask(1, "TestLibrary", "window.Main")), 1, isWindow))
+        assertNull(pickRunningWindow(listOf(XrAppTask(1, "TestLibrary", "TestLibrary"), XrAppTask(2, null, null)), 1, isWindow))
+    }
 }

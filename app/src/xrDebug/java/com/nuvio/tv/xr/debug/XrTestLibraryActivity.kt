@@ -1,5 +1,6 @@
 package com.nuvio.tv.xr.debug
 
+import android.app.Activity
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -139,6 +140,7 @@ private fun TestLibraryScreen() {
                             engine = engine
                         )
                         launchXrPlayback(context, request)
+                        (context as? Activity)?.finish() // HF19: Back in the player must not return to a stale list
                     }
                 }
             }

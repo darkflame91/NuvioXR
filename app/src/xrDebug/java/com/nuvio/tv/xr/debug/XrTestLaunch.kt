@@ -1,5 +1,7 @@
 package com.nuvio.tv.xr.debug
 
+import android.app.Activity
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
@@ -187,7 +189,44 @@ private fun enterTheaterWhenReady(context: Context, previous: Any?) {
     }
 }
 
-/** Hands a request to MainActivity (hook H10) and brings it to the front. Safe to call from any activity. */
+/** One task of the app, as far as picking its window needs it. */
+data class XrAppTask(val taskId: Int, val baseActivity: String?, val topActivity: String?)
+
+/**
+ * HF19: the window activity (`MainActivity` or a launcher icon's `launcher.AppIcon*`) the app already runs, or null.
+ * The caller's own task comes first (the Test Library lies on the window the user opened it from), then the most recent;
+ * in a task its root, so that everything above it can be cleared.
+ */
+fun pickRunningWindow(tasks: List<XrAppTask>, callerTaskId: Int?, isWindow: (String) -> Boolean): String? =
+    tasks.sortedByDescending { it.taskId == callerTaskId }
+        .firstNotNullOfOrNull { task -> listOfNotNull(task.baseActivity, task.topActivity).firstOrNull(isWindow) }
+
+/**
+ * HF19: the intent that leaves exactly one app window in front. A running window gets it as a new intent, with
+ * everything above it (the Test Library, a second window) cleared; starting `MainActivity` instead put a fresh Home on
+ * top while the hidden icon window played. With no window, the launcher's own intent starts one, so that the icon later
+ * returns to it rather than adding another.
+ */
+private fun windowIntent(context: Context): Intent {
+    val tasks = context.getSystemService(ActivityManager::class.java).appTasks.mapNotNull { it.taskInfo }.map {
+        @Suppress("DEPRECATION")
+        XrAppTask(it.id, it.baseActivity?.className, it.topActivity?.className)
+    }
+    val running = pickRunningWindow(tasks, (context as? Activity)?.taskId) { name ->
+        runCatching { MainActivity::class.java.isAssignableFrom(Class.forName(name, false, context.classLoader)) }
+            .getOrDefault(false)
+    }
+    if (running != null) {
+        return Intent().setClassName(context.packageName, running).addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        )
+    }
+    val launcher = context.packageManager.getLaunchIntentForPackage(context.packageName)
+        ?: Intent(context, MainActivity::class.java)
+    return launcher.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+}
+
+/** Hands a request to the app's window (hook H10) and brings it to the front. Safe to call from any activity. */
 fun launchXrPlayback(context: Context, request: XrLaunchRequest, warnings: List<String> = emptyList()) {
     val plan = request.toPlan(SystemClock.elapsedRealtime())
     Log.i(
@@ -197,11 +236,10 @@ fun launchXrPlayback(context: Context, request: XrLaunchRequest, warnings: List<
     )
     (warnings + plan.notes).forEach { Log.w(XR_TAG, "Test launch: $it") }
     val previousPlayer = XrPlayerControlsLink.current?.viewModel
-    DebugLaunchRequests.submit(context, DebugPlayerLaunch(route = plan.route, engine = plan.engine))
+    val intent = windowIntent(context)
+    val window = intent.component?.className
+    Log.i(XR_TAG, "Test launch: window ${window?.substringAfterLast('.')} flags=0x${Integer.toHexString(intent.flags)}")
+    DebugLaunchRequests.submit(context, DebugPlayerLaunch(route = plan.route, engine = plan.engine, window = window))
     if (request.mode == XrLaunchMode.IMMERSIVE) enterTheaterWhenReady(context, previousPlayer)
-    context.startActivity(
-        Intent(context, MainActivity::class.java).addFlags(
-            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-        )
-    )
+    context.startActivity(intent)
 }
