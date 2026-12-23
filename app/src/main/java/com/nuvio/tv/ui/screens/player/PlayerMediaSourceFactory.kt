@@ -370,7 +370,7 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
         } else {
             mediaDataFactory
         }
-        val defaultFactory = DefaultMediaSourceFactory(defaultSourceFactory, extractorsFactory).apply {
+        val defaultFactory = DefaultMediaSourceFactory(defaultSourceFactory, com.nuvio.tv.xr.player.XrMediaHooks.withSource(extractorsFactory, mediaDataFactory)).apply { // NuvioXR H42
             setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
             customSubtitleParserFactory?.let { parserFactory ->
                 setSubtitleParserFactory(parserFactory)

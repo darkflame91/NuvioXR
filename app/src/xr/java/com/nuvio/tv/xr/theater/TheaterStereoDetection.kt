@@ -50,6 +50,12 @@ class TheaterStereoDetection(
         onTitle(null)
     }
 
+    /** HF17: detects again although the stream is the same ([com.nuvio.tv.xr.mvstereo.MvBaseOnly] changed). */
+    fun recheck() {
+        lastInput = null
+        refresh()
+    }
+
     /** Main thread. [format]: the new video format when the caller has it (a listener), else the player's current one. */
     fun refresh(format: Format? = null) {
         val vm = viewModel ?: return
@@ -81,8 +87,9 @@ class TheaterStereoDetection(
             .getOrNull() ?: return
         // P4.3: MV-HEVC / MVC play in stereo only when the track was rewritten (else the base view in 2D).
         val currentFormat = if (exo != null) format ?: exo.videoFormat else null
-        val isMv = com.nuvio.tv.xr.mvstereo.MvStereoInfo.from(currentFormat) != null
-        val nativeFs = !isMv && com.nuvio.tv.xr.mvstereo.NativeFrameSequential.qualifies(result.layout, result.hints, currentFormat?.frameRate ?: -1f)
+        val rewritten = com.nuvio.tv.xr.mvstereo.MvStereoInfo.from(currentFormat) != null
+        val isMv = rewritten && !com.nuvio.tv.xr.mvstereo.MvBaseOnly.active  // HF17: 2D after sustained overload
+        val nativeFs = !rewritten && com.nuvio.tv.xr.mvstereo.NativeFrameSequential.qualifies(result.layout, result.hints, currentFormat?.frameRate ?: -1f)
         com.nuvio.tv.xr.mvstereo.NativeFrameSequential.active = nativeFs  // HF9
         val mapped = if (nativeFs) StereoLayout(StereoPacking.FRAME_SEQUENTIAL) else StereoLayoutMapping.toRuntime(result, frameSequential = isMv)
         if (result != lastResult) {

@@ -12,7 +12,6 @@ import android.opengl.GLES30
 import android.os.Handler
 import android.os.HandlerThread
 import android.view.Surface
-import com.nuvio.tv.xr.mvstereo.MvStereoWindowFilter
 import com.nuvio.xr.bitstream.dovi.DoviRpu
 import com.nuvio.xr.runtime.XrLog
 import com.nuvio.xr.runtime.XrRuntime
@@ -35,8 +34,6 @@ class DoviGlStage private constructor(private val thread: HandlerThread, private
     private var window: EGLSurface = EGL14.EGL_NO_SURFACE
     private var texture: SurfaceTexture? = null
 
-    /** The output whose queue was told not to replace waiting frames. */
-    private var kept: Surface? = null
     private var texName = 0
     private val shader = DoviShader()
     private val matrix = FloatArray(16)
@@ -61,14 +58,7 @@ class DoviGlStage private constructor(private val thread: HandlerThread, private
         makeIdle()
         if (window != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, window)
         window = EGL14.EGL_NO_SURFACE
-        kept?.let { XrRuntime.keepQueuedFrames(it, false) }
-        kept = null
         if (output == null || !output.isValid) return@run
-        // The theater needs both eyes of every picture; the 2D window shows one view and may skip a late frame.
-        if (MvStereoWindowFilter.theaterBound) {
-            if (XrRuntime.keepQueuedFrames(output, true)) kept = output
-            else XrLog.w(COMPONENT, "frames may be replaced in the theater's queue: no dequeue timeout")
-        }
         window = EGL14.eglCreateWindowSurface(display, config, output, intArrayOf(EGL14.EGL_NONE), 0)
         if (window == null || window == EGL14.EGL_NO_SURFACE) {
             window = EGL14.EGL_NO_SURFACE
@@ -92,8 +82,6 @@ class DoviGlStage private constructor(private val thread: HandlerThread, private
                 if (window != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, window)
                 if (idle != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, idle)
                 EGL14.eglDestroyContext(display, context)
-                kept?.let { XrRuntime.keepQueuedFrames(it, false) }
-                kept = null
                 EGL14.eglReleaseThread()
             }
             window = EGL14.EGL_NO_SURFACE
@@ -129,6 +117,7 @@ class DoviGlStage private constructor(private val thread: HandlerThread, private
         st.setOnFrameAvailableListener({ onFrame() }, handler)
         texture = st
         input = Surface(st)
+        if (!XrRuntime.keepQueuedFrames(input)) XrLog.w(COMPONENT, "the decoder may lose buffers: no dequeue timeout")
     }
 
     private fun makeIdle() {

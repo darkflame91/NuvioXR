@@ -34,6 +34,7 @@
 #include <cstdint>
 #include <map>
 #include <mutex>
+#include <set>
 #include <vector>
 
 #include "layer_math.h"
@@ -50,6 +51,7 @@ struct LayerStats {
     int32_t mipLevels = 0;
     int32_t borderPx = 0;         // transparent border per side inside width x height (0 = edge AA off)
     uint64_t copies = 0;          // copy passes so far (one per new source frame)
+    uint64_t frames = 0;          // HF16: display frames this layer was handed to the compositor
     float texelsPerPixel = 0.0f;  // top-mip texels per eye-buffer pixel across the quad, from the left eye
     float footprintPx = 0.0f;     // quad width in eye-buffer pixels
     float distanceM = 0.0f;       // left eye to quad centre
@@ -217,6 +219,7 @@ private:
     std::vector<XrCompositionLayerQuad> quadStructs_;
     std::vector<XrCompositionLayerCylinderKHR> cylinderStructs_;  // P2.3, same slots as quadStructs_
     bool cylinderFallbackLogged_ = false;
+    std::set<int32_t> contentConflictsLogged_;  // HF16: quad ids already reported as used twice
     std::vector<XrCompositionLayerSettingsFB> settingsStructs_;
     mutable std::mutex statsMutex_;
     std::vector<LayerStats> stats_;

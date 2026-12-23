@@ -612,6 +612,32 @@ JNIEXPORT jint JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeGetFeatures(JNIE
     return session != nullptr ? session->runner->Features() : 0;
 }
 
+// HF20 device stats: a heap shared_ptr, so queries need neither the session lock nor a live session.
+JNIEXPORT jlong JNICALL Java_com_nuvio_xr_runtime_XrNative_nativePerfOpen(JNIEnv*, jclass, jlong handle) {
+    NativeSession* session = FromHandle(handle);
+    if (session == nullptr) return 0;
+    return reinterpret_cast<jlong>(new std::shared_ptr<nuvioxr::PerfMetrics>(session->runner->perfMetrics()));
+}
+
+JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativePerfClose(JNIEnv*, jclass, jlong perf) {
+    delete reinterpret_cast<std::shared_ptr<nuvioxr::PerfMetrics>*>(perf);
+}
+
+JNIEXPORT jint JNICALL Java_com_nuvio_xr_runtime_XrNative_nativePerfSetEnabled(JNIEnv*, jclass, jlong perf,
+                                                                               jboolean enabled) {
+    return (*reinterpret_cast<std::shared_ptr<nuvioxr::PerfMetrics>*>(perf))->SetEnabled(enabled == JNI_TRUE);
+}
+
+JNIEXPORT jboolean JNICALL Java_com_nuvio_xr_runtime_XrNative_nativePerfQuery(JNIEnv* env, jclass, jlong perf,
+                                                                              jfloatArray out) {
+    constexpr int kCount = nuvioxr::PerfMetrics::kCounterCount;
+    if (env->GetArrayLength(out) < kCount) return JNI_FALSE;
+    float values[kCount];
+    const bool ok = (*reinterpret_cast<std::shared_ptr<nuvioxr::PerfMetrics>*>(perf))->Query(values);
+    env->SetFloatArrayRegion(out, 0, kCount, values);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
 // 6 longs per sample: displayTimeNs, periodNs, cpuNs, waitNs, layers, flags (FrameSample::kFlag*).
 JNIEXPORT jlongArray JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeDrainFrameSamples(JNIEnv* env, jclass,
                                                                                         jlong handle) {
@@ -655,7 +681,7 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetEdgeAa(JNIEnv
 // settingsFlags, visible (1/0), borderPx, cylinder (1/0, P2.3). Mirrored by com.nuvio.xr.runtime.XrLayerStats.fromNative.
 JNIEXPORT jfloatArray JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeGetLayerStats(JNIEnv* env, jclass,
                                                                                      jlong handle) {
-    constexpr int kLayerStatFloats = 12;
+    constexpr int kLayerStatFloats = 13;
     NativeSession* session = FromHandle(handle);
     std::vector<nuvioxr::LayerStats> stats;
     if (session != nullptr) stats = session->runner->LayerStatsSnapshot();
@@ -674,6 +700,7 @@ JNIEXPORT jfloatArray JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeGetLayerS
         flat.push_back(s.visible ? 1.0f : 0.0f);
         flat.push_back(static_cast<float>(s.borderPx));
         flat.push_back(s.cylinder ? 1.0f : 0.0f);
+        flat.push_back(static_cast<float>(s.frames));
     }
     jfloatArray out = env->NewFloatArray(static_cast<jsize>(flat.size()));
     if (out != nullptr && !flat.empty()) env->SetFloatArrayRegion(out, 0, static_cast<jsize>(flat.size()), flat.data());

@@ -475,6 +475,16 @@ class XrImmersiveSession(private val listener: Listener) {
         return raw?.let(FrameStatsAggregator::fromNative).orEmpty()
     }
 
+    /** HF20: the same samples unparsed ([FrameStatsAggregator.LONGS_PER_SAMPLE] longs each), for the stats overlay. */
+    fun drainFrameSamplesRaw(): LongArray? =
+        synchronized(lock) { if (handle != 0L) XrNative.nativeDrainFrameSamples(handle) else null }
+
+    /** HF20: the runtime's performance counters (off until enabled), or null when the session is closed. */
+    fun openPerfMetrics(): XrPerfMetrics? {
+        val perf = synchronized(lock) { if (handle != 0L) XrNative.nativePerfOpen(handle) else 0L }
+        return if (perf != 0L) XrPerfMetrics(perf) else null
+    }
+
     /** Runs [block] with the live handle under the lock (so [close] cannot free it meanwhile). False if closed. */
     private inline fun withHandle(block: (Long) -> Unit): Boolean = synchronized(lock) {
         if (handle == 0L) return false

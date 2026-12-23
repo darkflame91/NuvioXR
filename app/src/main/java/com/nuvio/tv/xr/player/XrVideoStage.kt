@@ -20,6 +20,9 @@ interface XrVideoStage {
     /** An input buffer about to be queued to [codec], whose output now goes to [output] (null: none). May switch the stage on. */
     fun onQueueInput(codec: MediaCodecAdapter, buffer: DecoderInputBuffer, output: Surface?)
 
+    /** HF17 (hook H44): true to throw this input away instead of queueing it (asked before [onQueueInput]). */
+    fun discardsInput(buffer: DecoderInputBuffer): Boolean = false
+
     /** The surface the codec must draw to instead of the player's output; null while the stage is off. */
     val codecSurface: Surface?
 

@@ -32,6 +32,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -40,6 +41,7 @@
 #include "egl_context.h"
 #include "foveation.h"
 #include "frame_stats.h"
+#include "perf_metrics.h"
 #include "quad_layers.h"
 #include "quad_renderer.h"
 #include "xr_common.h"
@@ -193,6 +195,8 @@ public:
     std::vector<float> RefreshRates() const;
     // Frame timing samples since the last drain.
     std::vector<FrameSample> DrainFrameSamples() { return frameStats_.Drain(); }
+    // HF20: XR_META_performance_metrics; shared so a reader can outlive this runner. Off until PerfMetrics::SetEnabled.
+    std::shared_ptr<PerfMetrics> perfMetrics() const { return perfMetrics_; }
     // Bit 0: refresh rate ext, 1: passthrough ext, 2: convert timespec, 3: controller input ready,
     // 4: XR_FB_composition_layer_settings, 5: compositor-layer path ready, 6: multiview supported (GL_OVR_multiview2
     // + shaders), 7: XR_FB_foveation ready, 8: XR_META_foveation_eye_tracked offered (not used), 9: render thread
@@ -307,11 +311,13 @@ private:
     Passthrough passthrough_;
     bool passthroughDesired_ = false;  // render thread; re-applied after a session recreation / reinit
     FrameStatsBuffer frameStats_;
+    const std::shared_ptr<PerfMetrics> perfMetrics_ = std::make_shared<PerfMetrics>();
     std::mutex commandMutex_;
     std::vector<std::function<void()>> commands_;
     bool hasRefreshRateExt_ = false;
     bool hasPassthroughExt_ = false;
     bool hasTimespecExt_ = false;
+    bool hasPerfMetricsExt_ = false;  // XR_META_performance_metrics (HF20)
     bool hasLayerSettingsExt_ = false;
     // P2.1 extensions.
     bool hasFoveationExt_ = false;      // XR_FB_foveation + _configuration + XR_FB_swapchain_update_state

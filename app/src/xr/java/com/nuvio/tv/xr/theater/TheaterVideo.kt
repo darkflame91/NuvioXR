@@ -28,6 +28,7 @@ import com.nuvio.xr.runtime.RefreshRateMatcher
 import com.nuvio.xr.runtime.XrExternalTexture
 import com.nuvio.xr.runtime.XrImmersiveSession
 import com.nuvio.xr.runtime.XrLog
+import com.nuvio.xr.runtime.XrRuntime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -61,6 +62,7 @@ import kotlinx.coroutines.launch
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 class TheaterVideo(
+    context: android.content.Context,
     private val session: XrImmersiveSession,
     private val onAspect: (aspect: Float, widthPx: Int, heightPx: Int) -> Unit,
     private val onTextureReady: (XrExternalTexture) -> Unit,
@@ -76,6 +78,9 @@ class TheaterVideo(
     val sessionViewModel: PlayerViewModel? get() = viewModel
     private var watch: Job? = null
     private var exo: ExoPlayer? = null
+    /** HF17: measures how playback keeps up, and what the viewer is told when it does not. */
+    private var meter: TheaterPlaybackMeter? = null
+    private val notice = TheaterNotice(context, session)
     private var mpv: NuvioMpvSurfaceView? = null
     private var mpvHolder: TextureHolder? = null
     private var mpvWaits = 0
@@ -135,6 +140,13 @@ class TheaterVideo(
 
         override fun onVideoInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
             if (exo != null) detection.refresh(format)
+        }
+
+        // HF17: the next film starts in 3D again.
+        override fun onMediaItemTransition(eventTime: AnalyticsListener.EventTime, mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+            if (!com.nuvio.tv.xr.mvstereo.MvBaseOnly.active) return
+            com.nuvio.tv.xr.mvstereo.MvBaseOnly.active = false
+            if (exo != null) detection.recheck()
         }
 
         override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
@@ -240,10 +252,14 @@ class TheaterVideo(
         assFrameListener = XrAssLink.handler(player)?.let(XrAssLink::frameListener)
         runCatching {
             tex.surfaceTexture.setDefaultBufferSize(GL_W, GL_H)  // HF10: only used by GL producers (DoviGlStage)
+            if (!XrRuntime.keepQueuedFrames(tex.surface)) XrLog.w(COMPONENT, "handoff video: no dequeue timeout on the theater's queue")
             player.setVideoFrameMetadataListener(metadata)
             player.addAnalyticsListener(analytics)
             player.setVideoSurface(tex.surface)
             applySize(player.videoSize)
+            meter = TheaterPlaybackMeter(player, visible = { session.state.isVisible }, onOverload = ::playBaseViewOnly) {
+                notice.show(com.nuvio.tv.R.string.xr_notice_stream_slow)
+            }
         }.onFailure { XrLog.w(COMPONENT, "handoff video: ExoPlayer attach failed", throwable = it) }
         XrLog.i(COMPONENT, "handoff video: ExoPlayer on the theater", "player" to System.identityHashCode(player),
             "positionMs" to player.currentPosition, "playWhenReady" to player.playWhenReady)
@@ -282,6 +298,10 @@ class TheaterVideo(
     private fun unbindExo(restoreWindow: Boolean) {
         val player = exo ?: return
         exo = null
+        meter?.close()
+        meter = null
+        notice.clear()
+        com.nuvio.tv.xr.mvstereo.MvBaseOnly.active = false
         com.nuvio.tv.xr.mvstereo.MvStereoWindowFilter.theaterBound = false  // HF8: the 2D window shows the base view
         main.removeCallbacks(reassert)
         main.removeCallbacks(retrySuppressed)
@@ -309,6 +329,20 @@ class TheaterVideo(
         XrLog.i(COMPONENT, "handoff video: ExoPlayer back to the window", "player" to System.identityHashCode(player),
             "surface" to restored, "positionMs" to player.currentPosition, "playWhenReady" to player.playWhenReady)
     }
+
+    /** HF17: the decoder has been too slow for this film's 3D picture: smooth 2D until the film is opened again. */
+    private fun playBaseViewOnly() {
+        val mv = com.nuvio.tv.xr.mvstereo.MvStereoInfo.from(exo?.videoFormat)
+        if (mv?.codec != com.nuvio.tv.xr.mvstereo.MvCodec.MV_HEVC || com.nuvio.tv.xr.mvstereo.MvBaseOnly.active) return
+        com.nuvio.tv.xr.mvstereo.MvBaseOnly.active = true
+        com.nuvio.tv.xr.mvstereo.MvStereoStatus.fallbackReason = "decoder too slow"
+        XrLog.w(COMPONENT, "3D off: the decoder cannot keep up with both views", "video" to exo?.videoFormat?.run { "${width}x$height" })
+        detection.recheck()
+        notice.show(com.nuvio.tv.R.string.xr_notice_3d_too_heavy)
+    }
+
+    /** Where the notices go. */
+    fun setRig(rig: com.nuvio.xr.runtime.math.ScreenRig) = notice.setRig(rig)
 
     private fun applySize(size: VideoSize) {
         if (size.width <= 0 || size.height <= 0) return

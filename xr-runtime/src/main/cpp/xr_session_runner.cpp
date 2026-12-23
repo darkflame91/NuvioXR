@@ -348,6 +348,8 @@ bool XrSessionRunner::CreateInstance() {
     hasColorSpaceExt_ = HasExtension(extensions, XR_FB_COLOR_SPACE_EXTENSION_NAME);
     // P2.3: curved screens as cylinder layers (else flat quad layers, logged by QuadLayers).
     hasCylinderExt_ = HasExtension(extensions, XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME);
+    // HF20: device stats overlay; collects nothing until PerfMetrics::SetEnabled(true).
+    hasPerfMetricsExt_ = HasExtension(extensions, XR_META_PERFORMANCE_METRICS_EXTENSION_NAME);
     std::vector<const char*> enabledExtensions = {XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME,
                                                   XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME};
     if (hasRefreshRateExt_) enabledExtensions.push_back(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
@@ -362,6 +364,7 @@ bool XrSessionRunner::CreateInstance() {
     if (hasThreadSettingsExt_) enabledExtensions.push_back(XR_KHR_ANDROID_THREAD_SETTINGS_EXTENSION_NAME);
     if (hasUserPresenceExt_) enabledExtensions.push_back(XR_EXT_USER_PRESENCE_EXTENSION_NAME);
     if (hasColorSpaceExt_) enabledExtensions.push_back(XR_FB_COLOR_SPACE_EXTENSION_NAME);
+    if (hasPerfMetricsExt_) enabledExtensions.push_back(XR_META_PERFORMANCE_METRICS_EXTENSION_NAME);
     if (hasCylinderExt_) {
         enabledExtensions.push_back(XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME);
         features_ |= 8192;
@@ -583,6 +586,7 @@ bool XrSessionRunner::CreateSession() {
     } else {
         setColorSpace_ = nullptr;
     }
+    if (hasPerfMetricsExt_) perfMetrics_->Attach(instance_, session_);
     features_ |= features;
     return true;
 }
@@ -1181,6 +1185,7 @@ void XrSessionRunner::DestroySessionObjects() {
         Resources().xrSpaces--;
     }
     appSpace_ = XR_NULL_HANDLE;
+    perfMetrics_->Detach();
     if (session_ != XR_NULL_HANDLE) {
         xrDestroySession(session_);
         Resources().xrSessions--;

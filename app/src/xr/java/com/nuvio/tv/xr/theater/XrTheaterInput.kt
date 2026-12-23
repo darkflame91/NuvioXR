@@ -130,6 +130,7 @@ class XrTheaterInput(
         frame.controllers.head?.let { headPose = it }
         val nowNs = System.nanoTime()
         val t = target
+        val controllers = TheaterPointerOverride.apply(frame.controllers, t?.scene?.surface?.pose?.position)
         val m = modelFor(t)
         val currentEpoch = epoch.get()
         if (currentEpoch != seenEpoch) {
@@ -142,7 +143,7 @@ class XrTheaterInput(
             showCursor(null)
             return
         }
-        val out = m.step(frame.controllers, frame.focused, t?.scene, nowNs)
+        val out = m.step(controllers, frame.focused, t?.scene, nowNs)
         if (out.hand != lastHand) {
             lastHand = out.hand
             XrLog.i(COMPONENT, "pointer hand", "hand" to out.hand)
@@ -183,28 +184,32 @@ class XrTheaterInput(
         val beam = laser?.let { LaserGeometry.beam(it.origin, it.end, frame.controllers.head?.position) }
         if (beam == null) {
             if (laserShown) setQuadUnlessClosed(XrQuad(LASER_QUAD, com.nuvio.xr.runtime.math.Pose.IDENTITY, LASER_WIDTH_M,
-                LASER_WIDTH_M, XrQuad.Content.SOLID, visible = false, zOrder = LASER_Z))
+                LASER_WIDTH_M, XrQuad.Content.SOLID, visible = false, zOrder = LASER_Z, contentWidthPx = LASER_W_PX,
+                contentHeightPx = LASER_H_PX))
             laserShown = false
             return
         }
         laserShown = true
         setQuadUnlessClosed(
             XrQuad(LASER_QUAD, beam.pose, LASER_WIDTH_M, beam.length, XrQuad.Content.SOLID,
-                color = if (laser.dim) LASER_DIM else LASER_COLOR, zOrder = LASER_Z),
+                color = if (laser.dim) LASER_DIM else LASER_COLOR, zOrder = LASER_Z, contentWidthPx = LASER_W_PX,
+                contentHeightPx = LASER_H_PX, layerFilter = XrQuad.LayerFilter.NONE),
         )
     }
 
     private fun showCursor(cursor: XrTheaterInputModel.Cursor?) {
         if (cursor == null) {
             if (cursorShown) setQuadUnlessClosed(XrQuad(CURSOR_QUAD, com.nuvio.xr.runtime.math.Pose.IDENTITY, CURSOR_M,
-                CURSOR_M, XrQuad.Content.SOLID, visible = false, zOrder = CURSOR_Z))
+                CURSOR_M, XrQuad.Content.SOLID, visible = false, zOrder = CURSOR_Z, contentWidthPx = CURSOR_PX,
+                contentHeightPx = CURSOR_PX))
             cursorShown = false
             return
         }
         cursorShown = true
         setQuadUnlessClosed(
             XrQuad(CURSOR_QUAD, cursor.pose, CURSOR_M, CURSOR_M, XrQuad.Content.SOLID,
-                color = if (cursor.pressed) CURSOR_PRESSED else XrQuad.Rgba.WHITE, zOrder = CURSOR_Z),
+                color = if (cursor.pressed) CURSOR_PRESSED else XrQuad.Rgba.WHITE, zOrder = CURSOR_Z,
+                contentWidthPx = CURSOR_PX, contentHeightPx = CURSOR_PX, layerFilter = XrQuad.LayerFilter.NONE),
         )
     }
 
@@ -266,12 +271,17 @@ class XrTheaterInput(
         const val NS_PER_MS = 1_000_000L
         /** Press slop: ≈ 1° of ray rotation at the panel's distance (§5.9.1). */
         const val PRESS_SLOP_DEG = 1f
-        const val LASER_QUAD = 102
-        const val CURSOR_QUAD = 103
-        const val LASER_Z = 30
-        const val CURSOR_Z = 31
+        val LASER_QUAD = TheaterQuad.LASER.id
+        val CURSOR_QUAD = TheaterQuad.CURSOR.id
+        val LASER_Z = TheaterQuad.LASER.z
+        val CURSOR_Z = TheaterQuad.CURSOR.z
         const val LASER_WIDTH_M = 0.003f
         const val CURSOR_M = 0.016f
+        /** HF17: sizes that make them small layers of their own ([XrQuad.contentWidthPx]). The beam's far end is thinner than
+         *  a pixel: with few texels it is drawn from a mip level that still has the beam in it. */
+        const val LASER_W_PX = 4
+        const val LASER_H_PX = 256
+        const val CURSOR_PX = 16
         val LASER_COLOR = XrQuad.Rgba(0.85f, 0.85f, 0.85f)
         val LASER_DIM = XrQuad.Rgba(0.4f, 0.4f, 0.4f)
         val CURSOR_PRESSED = XrQuad.Rgba(1f, 0.35f, 0.2f)

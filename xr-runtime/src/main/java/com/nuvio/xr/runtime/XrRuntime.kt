@@ -56,13 +56,16 @@ object XrRuntime {
     val isNativeLoaded: Boolean get() = nativeState == true
 
     /**
-     * HF10: makes every frame a GL producer queues on [surface] (of an [XrExternalTexture]) arrive: the producer waits up to
-     * a second for a free buffer instead of replacing a frame that still waits, which would lose single eyes of
-     * frame-sequential stereo. MediaCodec has `allow-frame-drop` for the same (hook H33). [keep] false restores the default.
-     * False when the device cannot do it.
+     * HF10, HF17: makes the producer of [surface] (a SurfaceTexture of this app) wait up to a second for a free buffer while
+     * its frames still wait to be shown. By default it does not wait, with two bad effects:
+     * - a GL producer replaces the waiting frame, which loses single eyes of frame-sequential stereo;
+     * - a decoder (MediaCodec on the Quest 2: "ACodec: dequeueBuffer failed: WOULD_BLOCK") gives the buffer up. Each time it
+     *   goes on with one buffer less, until it delivers a few pictures per second or none; only a flush ends that. It took
+     *   no more than some late pictures released at once, or a few slow display frames when the theater opens.
+     * Set it before the producer connects. False when the device cannot do it.
      */
-    fun keepQueuedFrames(surface: android.view.Surface, keep: Boolean): Boolean =
-        loadNative() && runCatching { XrNative.nativeSetDequeueTimeout(surface, if (keep) 1_000_000_000L else -1L) }.getOrDefault(false)
+    fun keepQueuedFrames(surface: android.view.Surface): Boolean =
+        loadNative() && runCatching { XrNative.nativeSetDequeueTimeout(surface, 1_000_000_000L) }.getOrDefault(false)
 
     /** Loads the native libraries once. Returns false (and logs why) if they are missing for this ABI. */
     @Synchronized

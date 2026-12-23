@@ -221,6 +221,7 @@ internal class TheaterSubtitles(
         ass?.update(player, wanted = ui != null && wantsAssOverlay(ui))
         pushLayer()
         checkPanel()
+        checkLayer()
         if (vm != null && ui != null) logSource(vm, ui)
         Choreographer.getInstance().postFrameCallback(tick)
     }
@@ -235,6 +236,49 @@ internal class TheaterSubtitles(
             "stalls" to watchdog.stalls)
         panel?.setProducerAttached(false)
         panel?.setProducerAttached(true)
+    }
+
+    private val layerCheck = SubtitleLayerCheck(SUBTITLE_QUAD, TheaterQuad.SCREEN.id)
+    private var nextLayerLookMs = 0L
+    private var nextMissingLogMs = 0L
+    private var submittedLogged = false
+    private var layerState = "unknown"
+
+    /**
+     * HF16: once a second, asks the renderer whether the layer really reaches the compositor. Says so once per theater,
+     * and if it does not, logs it and sets the layer again.
+     */
+    private fun checkLayer() {
+        val now = SystemClock.elapsedRealtime()
+        if (now < nextLayerLookMs) return
+        nextLayerLookMs = now + LAYER_LOOK_MS
+        if (!layerVisible || session.renderPath != XrImmersiveSession.RenderPath.COMPOSITOR_LAYERS) {
+            layerCheck.reset()
+            layerState = "unknown"
+            return
+        }
+        val stats = session.layerStats()
+        val own = stats.firstOrNull { it.id == SUBTITLE_QUAD }
+        when (layerCheck.look(stats)) {
+            SubtitleLayerCheck.Result.UNKNOWN -> return
+            SubtitleLayerCheck.Result.SUBMITTED -> {
+                layerState = "submitted frames=${own?.frames} copies=${own?.copies}"
+                if (submittedLogged) return
+                submittedLogged = true
+                XrLog.i(COMPONENT, "subtitle layer submitted", "quad" to SUBTITLE_QUAD, "shape" to if (own?.cylinder == true) "cylinder" else "quad",
+                    "swapchain" to "${own?.width}x${own?.height}", "widthM" to surface?.width, "heightM" to surface?.height,
+                    "radiusM" to surface?.radius, "distanceM" to own?.distanceM, "frames" to own?.frames, "copies" to own?.copies)
+            }
+            SubtitleLayerCheck.Result.MISSING -> {
+                layerState = "MISSING looks=${layerCheck.missing}"
+                if (now >= nextMissingLogMs) {
+                    nextMissingLogMs = now + MISSING_LOG_MS
+                    XrLog.w(COMPONENT, "subtitle layer not submitted; setting it again", "quad" to SUBTITLE_QUAD,
+                        "looks" to layerCheck.missing, "layers" to stats.filter { it.visible }.map { it.id })
+                }
+                pushLayer(force = true)
+            }
+        }
     }
 
     private var loggedSource: String? = null
@@ -262,7 +306,7 @@ internal class TheaterSubtitles(
             "tracks" to ui.subtitleTracks.size, "addonSubs" to ui.addonSubtitles.size, "cueVersion" to vm.controller.subtitleCueTracker.state.value.version,
             "cueChanges" to cueView?.changes, "cuesNow" to cueView?.cueCount, "styled" to ui.effectiveSubtitleStyle.usesStyledRenderer,
             "styledNow" to vm.controller.styledSubtitles.cues.value.blocks.size, "libassOverlay" to (ass?.active == true),
-            "layerVisible" to layerVisible, "panelFrames" to texture?.framesShown, "stalls" to watchdog.stalls, "packing" to packing,
+            "layerVisible" to layerVisible, "layer" to layerState, "panelFrames" to texture?.framesShown, "stalls" to watchdog.stalls, "packing" to packing,
             "window" to (pv?.context as? ComponentActivity)?.lifecycle?.currentState, "windowView" to "${pv?.subtitleView?.width}x${pv?.subtitleView?.height}",
             "windowPlayerCurrent" to (pv != null && pv.player === vm.exoPlayer), "controlsPlayerCurrent" to (XrPlayerControlsLink.current?.viewModel === vm))
     }
@@ -282,6 +326,7 @@ internal class TheaterSubtitles(
         if (closed) return
         val visible = firstFrame && producerAttached && active && subtitlesOn()
         if (!force && layerPushed && visible == layerVisible) return
+        if (visible != layerVisible) layerCheck.reset()
         layerVisible = visible
         layerPushed = true
         session.setQuad(
@@ -326,9 +371,9 @@ internal class TheaterSubtitles(
 
     companion object {
         private const val COMPONENT = "theater-subs"
-        const val SUBTITLE_QUAD = 102
-        /** Between the screen (0) and the controls panel (20). */
-        const val SUBTITLE_Z = 10
+        private val SUBTITLE_QUAD = TheaterQuad.SUBTITLES.id
+        /** Between the screen and the controls panel. */
+        private val SUBTITLE_Z = TheaterQuad.SUBTITLES.z
         /**
          * Raise over the screen: 2 mm, only so the projection-path fallback never z-fights; compositor layers are
          * ordered by [SUBTITLE_Z]. Subtitle depth / float-forward is BL21.
@@ -337,6 +382,8 @@ internal class TheaterSubtitles(
         /** Bottom part of the panel covered by the title, seek bar and buttons while the controls show. */
         private const val CONTROLS_LIFT_DP = 170f
         private const val SUMMARY_MS = 60_000L
+        private const val LAYER_LOOK_MS = 1_000L
+        private const val MISSING_LOG_MS = 10_000L
 
         /** Mirrors upstream's 2D condition for the libass overlay (`ExoPlayerSurface` → `syncLibassOverlay`). */
         fun wantsAssOverlay(ui: PlayerUiState): Boolean =

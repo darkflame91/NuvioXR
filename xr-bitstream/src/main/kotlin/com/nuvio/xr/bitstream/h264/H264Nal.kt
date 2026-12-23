@@ -98,6 +98,6 @@ class H264NalUnit(val header: H264NalHeader, val rbsp: ByteArray) {
             return H264NalUnit(h, Rbsp.unescape(nal, h.size, nal.size))
         }
 
-        fun toBytes(header: H264NalHeader, rbsp: ByteArray): ByteArray = header.toBytes() + Rbsp.escape(rbsp)
+        fun toBytes(header: H264NalHeader, rbsp: ByteArray): ByteArray = Rbsp.escape(header.toBytes(), rbsp)
     }
 }

@@ -30,7 +30,8 @@ data class XrQuad(
     /**
      * Resolution of the content in pixels (video size, panel size). Sizes the compositor-layer swapchain, which is
      * filled 1:1 (scaled down only past the runtime's swapchain limit). 0 = unknown: 1920 px wide at the quad's
-     * aspect ratio. Changing it recreates the swapchain.
+     * aspect ratio. Changing it recreates the swapchain. [Content.SOLID] (HF17): with a size (a few texels are enough) the
+     * quad is a small compositor layer of its own, without one it is drawn into the full-size projection layer.
      */
     val contentWidthPx: Int = 0,
     val contentHeightPx: Int = 0,

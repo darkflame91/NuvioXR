@@ -6,6 +6,7 @@ import android.database.Cursor
 import android.net.Uri
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorInput
 import androidx.media3.extractor.ExtractorOutput
@@ -14,6 +15,7 @@ import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.SniffFailure
 import androidx.media3.extractor.TrackOutput
+import androidx.media3.extractor.mp4.Mp4Extractor
 import androidx.media3.extractor.text.SubtitleParser
 import com.nuvio.tv.ui.screens.player.RewrappableExtractor
 import com.nuvio.tv.xr.player.XrMediaHooks
@@ -26,13 +28,25 @@ import com.nuvio.tv.xr.player.XrMediaHooks
 @UnstableApi
 object MvStereoExtractors {
     fun wrapFactory(delegate: ExtractorsFactory): ExtractorsFactory =
-        if (delegate is Factory) delegate else Factory(delegate)
+        if (delegate is Factory) delegate else Factory(delegate) { extractors, _ -> Array(extractors.size) { MvStereoExtractor(extractors[it]) } }
 
-    private class Factory(private val delegate: ExtractorsFactory) : ExtractorsFactory {
-        override fun createExtractors(): Array<Extractor> = wrap(delegate.createExtractors())
+    /**
+     * HF17 (hook H42): the factory of one stream, whose stereo MP4s may read ranges of it through [source]
+     * ([ScatteredReads]). [factory] makes [MvStereoExtractor]s, but may itself be wrapped (libass does).
+     */
+    fun withSource(factory: ExtractorsFactory, source: DataSource.Factory): ExtractorsFactory = Factory(factory) { extractors, uri ->
+        if (uri != null) extractors.forEach { (it as? MvStereoExtractor)?.ranges = ScatteredReads.Http(source, uri) }
+        extractors
+    }
+
+    private class Factory(
+        private val delegate: ExtractorsFactory,
+        private val finish: (Array<Extractor>, Uri?) -> Array<Extractor>,
+    ) : ExtractorsFactory {
+        override fun createExtractors(): Array<Extractor> = finish(delegate.createExtractors(), null)
 
         override fun createExtractors(uri: Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> =
-            wrap(delegate.createExtractors(uri, responseHeaders))
+            finish(delegate.createExtractors(uri, responseHeaders), uri)
 
         override fun experimentalSetTextTrackTranscodingEnabled(textTrackTranscodingEnabled: Boolean): ExtractorsFactory {
             delegate.experimentalSetTextTrackTranscodingEnabled(textTrackTranscodingEnabled)
@@ -48,23 +62,45 @@ object MvStereoExtractors {
             delegate.experimentalSetCodecsToParseWithinGopSampleDependencies(codecsToParseWithinGopSampleDependencies)
             return this
         }
-
-        private fun wrap(extractors: Array<Extractor>): Array<Extractor> =
-            Array(extractors.size) { MvStereoExtractor(extractors[it]) }
     }
 }
 
-/** Forwards everything to [delegate]; its output's video tracks are [MvStereoTrackOutput]s. */
+/**
+ * Forwards everything to [delegate]; its output's video tracks are [MvStereoTrackOutput]s. While the film plays in 3D,
+ * an MP4's jumps between its tracks are answered from [ranges] ([ScatteredReads]).
+ */
 @UnstableApi
-internal class MvStereoExtractor(private val delegate: Extractor) : RewrappableExtractor {
+internal class MvStereoExtractor(
+    private val delegate: Extractor,
+    /** Set before the first read, if the stream can be read in ranges. */
+    var ranges: ScatteredReads.RangeSource? = null,
+) : RewrappableExtractor {
     private val tracks = HashMap<Int, MvStereoTrackOutput>()
+    private val stats = LoaderStats()
+    private val scattered: ScatteredReads? by lazy(LazyThreadSafetyMode.NONE) {
+        ranges?.takeIf { delegate.underlyingImplementation is Mp4Extractor }?.let { ScatteredReads(it, stats) }
+    }
 
     override val wrappedExtractor: Extractor get() = delegate
-    override fun rewrap(inner: Extractor): Extractor = MvStereoExtractor(inner)
+    override fun rewrap(inner: Extractor): Extractor = MvStereoExtractor(inner, ranges)
     override fun sniff(input: ExtractorInput): Boolean = delegate.sniff(input)
     override fun getSniffFailureDetails(): List<SniffFailure> = delegate.getSniffFailureDetails()
     override fun init(output: ExtractorOutput) = delegate.init(Output(output))
-    override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int = delegate.read(patching(input), seekPosition)
+
+    override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int {
+        val started = System.nanoTime()
+        try {
+            val main = patching(input)
+            val in3d = tracks.values.any { it.rewriting } || NativeFrameSequential.active
+            // Not in the middle of a side read, which only ScatteredReads can bring back to the main request.
+            if (in3d || scattered?.away == true) {
+                scattered?.let { return it.read(delegate, main, seekPosition, stats::videoBytes) }
+            }
+            return delegate.read(main, seekPosition).also { if (it == Extractor.RESULT_SEEK) stats.reopens++ }
+        } finally {
+            stats.readNs += System.nanoTime() - started
+        }
+    }
 
     private var patchingInput: StriPatchingExtractorInput? = null
 
@@ -77,17 +113,23 @@ internal class MvStereoExtractor(private val delegate: Extractor) : RewrappableE
 
     override fun seek(position: Long, timeUs: Long) {
         tracks.values.forEach { it.onSeek() }
+        scattered?.onSeek()
         delegate.seek(position, timeUs)
     }
 
-    override fun release() = delegate.release()
+    override fun release() {
+        scattered?.release()
+        delegate.release()
+    }
+
     override fun getUnderlyingImplementation(): Extractor = delegate.underlyingImplementation
 
     private inner class Output(private val output: ExtractorOutput) : ExtractorOutput {
         override fun track(id: Int, type: Int): TrackOutput {
             val track = output.track(id, type)
             if (type != C.TRACK_TYPE_VIDEO) return track
-            return tracks.getOrPut(id) { MvStereoTrackOutput(track, id) }
+            LoaderStats.current = stats
+            return tracks.getOrPut(id) { MvStereoTrackOutput(track, id, stats) }
         }
 
         override fun endTracks() = output.endTracks()
@@ -102,7 +144,9 @@ internal class MvStereoExtractor(private val delegate: Extractor) : RewrappableE
 class MvStereoHooksInstaller : ContentProvider() {
     override fun onCreate(): Boolean {
         XrMediaHooks.extractorsWrapper = MvStereoExtractors::wrapFactory
+        XrMediaHooks.sourceBinder = MvStereoExtractors::withSource  // HF17
         XrMediaHooks.outputFrameFilter = MvStereoWindowFilter::skips
+        XrMediaHooks.lateFrames = LatePairs  // HF17
         XrMediaHooks.videoStageFactory = { com.nuvio.tv.xr.dovi.DoviVideoStage() }  // HF10
         return true
     }

@@ -218,11 +218,21 @@ internal class HardwareFirstVideoRenderer(
             skipOutputBuffer(codec, bufferIndex, bufferPresentationTimeUs)
             return true
         }
+        com.nuvio.tv.xr.player.XrMediaHooks.lateFrames?.onOutputFrame(format, bufferPresentationTimeUs - outputStreamOffsetUs) // NuvioXR H43
         return super.processOutputBuffer(
             positionUs, elapsedRealtimeUs, codec, buffer, bufferIndex, bufferFlags, sampleCount,
             bufferPresentationTimeUs, isDecodeOnlyBuffer, isLastBuffer, format,
         )
     }
+
+    // NuvioXR H43: the xr build shows or drops both eyes of a late 3D picture together; upstream's rules elsewhere.
+    override fun shouldDropOutputBuffer(earlyUs: Long, elapsedRealtimeUs: Long, isLastBuffer: Boolean): Boolean =
+        com.nuvio.tv.xr.player.XrMediaHooks.lateFrames?.drops(earlyUs, elapsedRealtimeUs, isLastBuffer)
+            ?: super.shouldDropOutputBuffer(earlyUs, elapsedRealtimeUs, isLastBuffer)
+
+    override fun shouldForceRenderOutputBuffer(earlyUs: Long, elapsedSinceLastRenderUs: Long): Boolean =
+        com.nuvio.tv.xr.player.XrMediaHooks.lateFrames?.forces(earlyUs, elapsedSinceLastRenderUs)
+            ?: super.shouldForceRenderOutputBuffer(earlyUs, elapsedSinceLastRenderUs)
 
     // NuvioXR H33: the xr build lets no released frame be replaced in the SurfaceTexture queue; no-op elsewhere.
     override fun getMediaCodecConfiguration(
@@ -282,6 +292,12 @@ internal class HardwareFirstVideoRenderer(
     }
 
     override fun shouldDiscardDecoderInputBuffer(buffer: DecoderInputBuffer): Boolean {
+        // NuvioXR H44: the xr build can leave out the second view of a 3D film the decoder is too slow for; no-op elsewhere.
+        if (xrStage?.discardsInput(buffer) == true) {
+            buffer.clear()
+            decoderCounters.skippedInputBufferCount++
+            return true
+        }
         if (super.shouldDiscardDecoderInputBuffer(buffer)) return true
         val dv = codec as? OmxDvPrimingAdapter ?: return false
         if (dv.shouldDiscard(buffer, codecInputFormat, lastResetPositionUs > streamOffsetUs, configuration.tunneling)) {

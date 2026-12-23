@@ -116,6 +116,25 @@ inline BorderedLayer FitBorderedLayer(int32_t contentWidth, int32_t contentHeigh
     return out;
 }
 
+// HF17: largest per-eye picture of stereo video layers. Each source picture is copied and mip-mapped once per eye, and at
+// 3840x2160 those two passes alone took about a third of a Quest 2's GPU time at 24 pictures/s; its screen has 1832 eye
+// pixels, and the theater screen usually covers about 1300 of them. Kotlin twin: LayerMath.STEREO_EYE_WIDTH / _HEIGHT.
+constexpr int32_t kStereoEyeWidth = 2560;
+constexpr int32_t kStereoEyeHeight = 1440;
+
+// Swapchain limits for one eye of stereo video: the caps above when the eye's picture is larger in both directions
+// (half-width or half-height eyes keep all their texels), else the runtime's own limits. Kotlin twin:
+// LayerMath.stereoEyeLimit.
+inline LayerSize StereoEyeLimit(int32_t contentWidth, int32_t contentHeight, int32_t maxWidth, int32_t maxHeight,
+                                int32_t borderPx) {
+    if (contentWidth <= kStereoEyeWidth || contentHeight <= kStereoEyeHeight) return {maxWidth, maxHeight};
+    const int32_t border = 2 * std::max<int32_t>(0, borderPx);
+    LayerSize out{kStereoEyeWidth + border, kStereoEyeHeight + border};
+    if (maxWidth > 0) out.width = std::min(out.width, maxWidth);
+    if (maxHeight > 0) out.height = std::min(out.height, maxHeight);
+    return out;
+}
+
 // Layer blending (P2.0a, P2.4). Opaque content without a border: no blend flags. Content alpha below 1 (translucent
 // colour): straight alpha (SOURCE_ALPHA | UNPREMULTIPLIED). A P2.0a edge border or a texture with its own
 // premultiplied alpha (UI panel, QuadDesc::textureAlpha): SOURCE_ALPHA, premultiplied. Texture alpha wins over a

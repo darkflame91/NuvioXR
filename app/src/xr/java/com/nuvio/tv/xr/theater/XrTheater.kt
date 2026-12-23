@@ -14,6 +14,7 @@ import com.nuvio.tv.xr.player.XrPlayerControlsLink
 import com.nuvio.tv.xr.player.XrPlayerControlsSlot
 import com.nuvio.tv.xr.input.XrTheaterInputModel
 import com.nuvio.tv.xr.pointer.XrPointerInput
+import com.nuvio.tv.xr.stats.TheaterStatsOverlay
 import com.nuvio.tv.xr.view.TheaterViewSettings
 import com.nuvio.tv.xr.view.XrDepthModel
 import com.nuvio.tv.xr.view.XrEffectiveView
@@ -97,6 +98,9 @@ class XrTheater(
     /** P2.7: the subtitle layer on the screen (ARCHITECTURE-render-subtitles.md). */
     private val subtitles = TheaterSubtitles(activity, session) { shownPlayer() }
 
+    /** HF20: device stats in the corner of the screen; does nothing while the view setting is off. */
+    private val stats = TheaterStatsOverlay(activity, session) { shownPlayer() }
+
     /** P3.3a: effective view settings; the P3.3b menu reaches it through [TheaterViewSettings.current]. */
     private val viewSettings = TheaterViewSettings(
         repository,
@@ -120,6 +124,7 @@ class XrTheater(
 
     /** P2.6b: the video output; its texture is requested now so it is ready when the broker attaches (item 4). */
     private val video = TheaterVideo(
+        activity,
         session,
         onAspect = { aspect, w, h ->
             videoAspect = aspect
@@ -202,6 +207,9 @@ class XrTheater(
         session.createExternalTexture(layout.widthPx, layout.heightPx) { onTextureReady(it, layout) }
         subtitles.start(layout)
         subtitles.setActive(contentActive)
+        stats.setRig(rig)
+        video.setRig(rig)  // HF17: its notices
+        stats.setActive(contentActive)
         updateScreenQuad()
         // P2.6b: register the video output first; the broker enters IMMERSIVE and attaches the player to it.
         PlayerSessionBroker.video = video
@@ -215,6 +223,9 @@ class XrTheater(
         if (closed) return
         val rigChanged = view.rig.clamped() != rig.settings
         if (rigChanged) rig = ScreenRig(view.rig)
+        stats.setRig(rig)
+        video.setRig(rig)
+        stats.setEnabled(view.deviceStats)
         val depthChanged = view.depth3d != depth3d || view.depth3dStrength != depth3dStrength
         depth3d = view.depth3d
         depth3dStrength = view.depth3dStrength
@@ -394,6 +405,7 @@ class XrTheater(
 
     private fun applyContentActive() {
         subtitles.setActive(contentActive && !closed)
+        stats.setActive(contentActive && !closed)
         val view = composeView ?: return
         if (contentActive && !closed) {
             view.setContent {
@@ -446,6 +458,7 @@ class XrTheater(
         depthEstimator?.stop()  // P3.5b; the texture (and its depth map) is released with the video below
         depthEstimator = null
         subtitles.close()
+        stats.close()
         composeView?.disposeComposition()
         composeView = null
         panel?.let { p ->
@@ -461,10 +474,10 @@ class XrTheater(
 
     private companion object {
         const val COMPONENT = "theater"
-        const val SCREEN_QUAD = 100
-        const val PANEL_QUAD = 101
-        const val SCREEN_Z = 0
-        const val PANEL_Z = 20
+        val SCREEN_QUAD = TheaterQuad.SCREEN.id
+        val PANEL_QUAD = TheaterQuad.CONTROLS.id
+        val SCREEN_Z = TheaterQuad.SCREEN.z
+        val PANEL_Z = TheaterQuad.CONTROLS.z
         /** No external texture has this id: the screen shows the "no frame" dark grey until the video texture exists. */
         const val NO_TEXTURE = -1
     }

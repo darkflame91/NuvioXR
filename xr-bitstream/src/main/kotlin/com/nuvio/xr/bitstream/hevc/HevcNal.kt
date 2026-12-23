@@ -74,13 +74,13 @@ data class HevcNalHeader(val type: Int, val layerId: Int, val temporalIdPlus1: I
 /** One NAL unit split into its header and RBSP (emulation prevention removed). */
 class HevcNalUnit(val header: HevcNalHeader, val rbsp: ByteArray) {
     /** The NAL unit bytes (header + payload with emulation prevention), without start code or length prefix. */
-    fun toBytes(): ByteArray = header.toBytes() + Rbsp.escape(rbsp)
+    fun toBytes(): ByteArray = Rbsp.escape(header.toBytes(), rbsp)
 
     companion object {
         fun parse(nal: ByteArray): HevcNalUnit =
             HevcNalUnit(HevcNalHeader.parse(nal), Rbsp.unescape(nal, HevcNalHeader.SIZE, nal.size))
 
         /** Builds the NAL unit bytes from a header and an RBSP. */
-        fun toBytes(header: HevcNalHeader, rbsp: ByteArray): ByteArray = header.toBytes() + Rbsp.escape(rbsp)
+        fun toBytes(header: HevcNalHeader, rbsp: ByteArray): ByteArray = Rbsp.escape(header.toBytes(), rbsp)
     }
 }

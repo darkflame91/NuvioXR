@@ -13,6 +13,7 @@ import com.nuvio.tv.xr.DebugPlayerLaunch
 import com.nuvio.tv.xr.player.PlayerSessionBroker
 import com.nuvio.tv.xr.player.XrHmdMenu
 import com.nuvio.tv.xr.player.XrPlayerControlsLink
+import com.nuvio.tv.xr.theater.TheaterPointerOverride
 import com.nuvio.tv.xr.theater.TheaterStereoOverride
 import com.nuvio.tv.xr.view.TheaterViewSettings
 import com.nuvio.tv.xr.view.XrViewMenuActions
@@ -40,6 +41,10 @@ import com.nuvio.xr.runtime.math.StereoPacking
  * colour (forces upstream's styled renderer) / back to the colour before it. `--es playUrl <url>` = play in the window that
  * is already open. Use it with the app started from its launcher icon (`launcher.AppIconDefault`), like a user: Quest
  * then stops that window behind the theater, which it does not do for one opened by `XrTestLaunchActivity`.
+ *
+ * HF16 (test like the user, who holds a controller): `--es laser on|away|off` = a synthetic right controller pointing at
+ * the screen / past it / none ([TheaterPointerOverride]). Every unattended theater run that judges the picture should
+ * also run with `on`.
  */
 class XrHandoffDebugReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -73,6 +78,14 @@ class XrHandoffDebugReceiver : BroadcastReceiver() {
             } else {
                 XrViewMenuActions.runCommands(settings, value).forEach { Log.i("NuvioXR", "[view] debug $it") }
             }
+        }
+        intent.getStringExtra("laser")?.let { value ->
+            TheaterPointerOverride.mode = when (value.trim().lowercase()) {
+                "on" -> TheaterPointerOverride.Mode.ON_SCREEN
+                "away" -> TheaterPointerOverride.Mode.AWAY
+                else -> null
+            }
+            Log.i("NuvioXR", "handoff debug laser=${TheaterPointerOverride.mode}")
         }
         handleSubtitles(intent)
         intent.getStringExtra("playUrl")?.let { url ->

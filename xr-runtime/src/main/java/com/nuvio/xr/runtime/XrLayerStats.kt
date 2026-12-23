@@ -24,6 +24,8 @@ data class XrLayerStats(
     val borderPx: Int = 0,
     /** P2.3: submitted as a cylinder layer (curved screen), else a quad layer. */
     val cylinder: Boolean = false,
+    /** HF16: display frames this layer was handed to the compositor (xrEndFrame), counted since its first one. */
+    val frames: Long = 0,
 ) {
     /** For probe reports. */
     fun toMap(): Map<String, Any?> = linkedMapOf(
@@ -32,6 +34,7 @@ data class XrLayerStats(
         "edgeBorderPx" to borderPx,
         "mipLevels" to mipLevels,
         "copies" to copies,
+        "frames" to frames,
         "texelsPerEyePx" to Math.round(texelsPerPixel * 100) / 100.0,
         "footprintPx" to Math.round(footprintPx).toInt(),
         "distanceM" to Math.round(distanceM * 100) / 100.0,
@@ -42,9 +45,9 @@ data class XrLayerStats(
 
     companion object {
         /** Floats per layer in the native array (nuvio_xr_jni.cpp nativeGetLayerStats). */
-        const val FLOATS_PER_LAYER = 12
+        const val FLOATS_PER_LAYER = 13
 
-        /** Parses the native layout: id, width, height, mips, copies, texels/px, footprint px, distance, flags, visible, border px, cylinder. */
+        /** Parses the native layout: id, width, height, mips, copies, texels/px, footprint px, distance, flags, visible, border px, cylinder, frames. */
         fun fromNative(values: FloatArray): List<XrLayerStats> =
             (0 until values.size / FLOATS_PER_LAYER).map { i ->
                 val v = i * FLOATS_PER_LAYER
@@ -61,6 +64,7 @@ data class XrLayerStats(
                     visible = values[v + 9] != 0f,
                     borderPx = values[v + 10].toInt(),
                     cylinder = values[v + 11] != 0f,
+                    frames = values[v + 12].toLong(),
                 )
             }
     }

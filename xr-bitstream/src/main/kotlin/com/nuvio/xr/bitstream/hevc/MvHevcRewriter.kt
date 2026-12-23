@@ -131,6 +131,9 @@ class MvHevcRewriter(private val options: Options = Options()) {
 
         private val contexts = HashMap<Int, HevcSliceContext>()
 
+        /** The copy pictures' slice data: the same for every one of them under these parameter sets. */
+        internal val copySliceData: ByteArray by lazy(LazyThreadSafetyMode.NONE) { HevcCopyPicture.sliceData(context(HevcCopyPicture.PPS_ID)) }
+
         fun context(ppsId: Int): HevcSliceContext = contexts.getOrPut(ppsId) {
             HevcSliceContext(vps, sps, pps[ppsId] ?: malformed("slice refers to PPS $ppsId, which is not for the active SPS"), 0)
         }
@@ -246,16 +249,15 @@ class MvHevcRewriter(private val options: Options = Options()) {
         var secondRpu: ByteArray? = null
         var inBandSets = false
         for (bytes in nals) {
-            val nal = HevcNalUnit.parse(bytes)
-            val h = nal.header
+            val h = HevcNalHeader.parse(bytes)
             when {
                 h.type == HevcNalType.VPS || h.type == HevcNalType.SPS || h.type == HevcNalType.PPS -> {
-                    acceptSet(nal)
+                    acceptSet(HevcNalUnit.parse(bytes))
                     inBandSets = true
                 }
                 HevcNalType.isVcl(h.type) -> {
                     if (!HevcNalType.isSlice(h.type)) malformed("reserved VCL NAL unit type ${h.type}")
-                    val seg = HevcSliceSegment.parse(nal, sets).getOrThrow()
+                    val seg = HevcSliceSegment.parse(bytes, h, sets).getOrThrow()
                     val s = Slice(seg, sets.sliceContext(seg.header.ppsId, h.layerId))
                     if (h.layerId == 0) {
                         if (second.isNotEmpty()) malformed("base-layer slice after a second-layer slice in one access unit")
@@ -266,7 +268,7 @@ class MvHevcRewriter(private val options: Options = Options()) {
                 }
                 h.type == HevcNalType.AUD -> if (h.layerId == 0 && base.isEmpty() && aud.isEmpty()) aud += bytes else stats.droppedNalUnits++
                 h.type == HevcNalType.SEI_PREFIX || h.type == HevcNalType.SEI_SUFFIX -> {
-                    val kept = filterSei(nal)
+                    val kept = filterSei(HevcNalUnit.parse(bytes))
                     when {
                         kept == null -> {}
                         h.type == HevcNalType.SEI_SUFFIX -> suffix += kept
@@ -364,7 +366,7 @@ class MvHevcRewriter(private val options: Options = Options()) {
             // The copy has the base picture's NAL type class (leading pictures stay leading), always a reference picture.
             val cType = secondNalType(HevcNalType.TRAIL_R, bNal.type)
             val cNal = HevcNalHeader(cType, 0, bNal.temporalIdPlus1)
-            result += listOf(HevcCopyPicture.sliceNal(o.context(HevcCopyPicture.PPS_ID), cNal, copyLsb, outRpsC))
+            result += listOf(HevcCopyPicture.sliceNal(o.context(HevcCopyPicture.PPS_ID), cNal, copyLsb, outRpsC, data = o.copySliceData))
             stats.copyPictures++
         }
         val auE = ArrayList<ByteArray>()

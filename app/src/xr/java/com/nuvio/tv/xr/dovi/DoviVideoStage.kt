@@ -6,8 +6,8 @@ import androidx.media3.common.Format
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.decoder.DecoderInputBuffer
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
-import com.nuvio.tv.xr.mvstereo.MvCodec
-import com.nuvio.tv.xr.mvstereo.MvStereoInfo
+import com.nuvio.tv.xr.mvstereo.DecoderHeadroom
+import com.nuvio.tv.xr.mvstereo.MvBaseOnly
 import com.nuvio.tv.xr.player.XrVideoStage
 import com.nuvio.xr.bitstream.dovi.DoviRpu
 import com.nuvio.xr.runtime.XrLog
@@ -33,20 +33,23 @@ class DoviVideoStage : XrVideoStage {
     private var badRpus = 0L
     private var lastNal: ByteArray? = null
     private var lastRpu: DoviRpu? = null
+    private val headroom = DecoderHeadroom()  // HF17
+    private val baseOnly = MvBaseOnly.InputFilter()  // HF17
+    private var inputFormat: Format? = null
 
     override val codecSurface: Surface? get() = gl?.input
 
     override fun onConfigure(mediaFormat: MediaFormat, format: Format) {
         searchLeft = SEARCH_INPUTS
-        // A rewritten MV-HEVC stream decodes three pictures per input picture (base, copy, second view) and shows two; the
-        // decoder sets its clocks by the announced rate.
-        val mv = MvStereoInfo.from(format)?.takeIf { it.codec == MvCodec.MV_HEVC && it.inputFrameRate > 0f } ?: return
-        val decoded = mv.inputFrameRate * 3f
-        mediaFormat.setFloat(MediaFormat.KEY_FRAME_RATE, decoded)
-        if (mediaFormat.containsKey(MediaFormat.KEY_OPERATING_RATE)) mediaFormat.setFloat(MediaFormat.KEY_OPERATING_RATE, decoded)
+        inputFormat = format
+        headroom.onConfigure(mediaFormat, format)
     }
 
+    override fun discardsInput(buffer: DecoderInputBuffer): Boolean =
+        baseOnly.discards(inputFormat, buffer.timeUs, buffer.isKeyFrame)
+
     override fun onQueueInput(codec: MediaCodecAdapter, buffer: DecoderInputBuffer, output: Surface?) {
+        headroom.onInput(codec, inputFormat)
         if (gl == null && searchLeft <= 0) return
         val rpu = readRpu(buffer)
         val stage = gl

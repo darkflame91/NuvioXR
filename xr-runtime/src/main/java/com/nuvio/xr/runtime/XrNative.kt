@@ -73,6 +73,16 @@ internal object XrNative {
     /** [com.nuvio.xr.runtime.diag.FrameStatsAggregator.LONGS_PER_SAMPLE] longs per sample (layout: fromNative). */
     @JvmStatic external fun nativeDrainFrameSamples(handle: Long): LongArray?
 
+    // HF20: XR_META_performance_metrics for the stats overlay (XrPerfMetrics); the native object outlives the session.
+    @JvmStatic external fun nativePerfOpen(handle: Long): Long
+
+    @JvmStatic external fun nativePerfClose(perf: Long)
+
+    @JvmStatic external fun nativePerfSetEnabled(perf: Long, enabled: Boolean): Int
+
+    /** [XrPerfMetrics.Counter] values, NaN where unavailable; false while not enabled. */
+    @JvmStatic external fun nativePerfQuery(perf: Long, out: FloatArray): Boolean
+
     // P2.0: compositor-layer path.
     @JvmStatic external fun nativeSetRenderPath(handle: Long, path: Int)
 

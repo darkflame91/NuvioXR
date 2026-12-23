@@ -31,6 +31,16 @@ class PanelLayoutTest {
     }
 
     @Test
+    fun `a larger 2D window keeps its dp size but not more pixels`() {
+        val l = PanelLayout.forScreen(16f / 9f, heightDp = 1080)
+        assertEquals(PanelLayout(1920, 1080, 160), l)
+        assertEquals(1080f, l.heightDp, 0.01f)
+        val m = PanelLayout.forScreen(16f / 9f, heightDp = 640)
+        assertEquals(PanelLayout(1920, 1080, 270), m)
+        assertEquals(640f, m.heightDp, 0.5f)
+    }
+
+    @Test
     fun `density drops past the swapchain limit and keeps the dp size`() {
         val l = PanelLayout.forScreen(32f / 9f, heightDp = 1080, maxPx = 4088)
         assertTrue(l.widthPx <= 4088, "width ${l.widthPx}")

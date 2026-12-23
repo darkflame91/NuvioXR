@@ -74,6 +74,8 @@ data class XrViewSettings(
     val depth3dModel: XrDepthModel = XrDepthModel.FP32,
     /** P3.5c: depth effect strength in percent of the comfort-limited parallax; 100 = P3.5b, may exceed D84's cap above. */
     val depth3dStrengthPct: Int = DEFAULT_DEPTH_STRENGTH_PCT,
+    /** HF20: live device stats in the top-left corner of the screen. Default off. */
+    val deviceStats: Boolean = false,
 ) {
     /** Ranges of [ScreenRigSettings.clamped]; non-finite values fall back to the defaults. Subtitle depth: see [maxSubtitleDepthM]. */
     fun clamped(): XrViewSettings {
@@ -138,6 +140,8 @@ data class XrEffectiveView(
     /** P3.5c: the ZipDepth model and the parallax scale (1 = comfort-limited) the theater applies while [depth3d]. */
     val depth3dModel: XrDepthModel = XrDepthModel.FP32,
     val depth3dStrength: Float = 1f,
+    /** HF20: the profile's device stats toggle. */
+    val deviceStats: Boolean = false,
 )
 
 object XrViewResolver {
@@ -157,7 +161,7 @@ object XrViewResolver {
         val d = defaults.clamped()
         val (stereo, source) = stereoFor(d, title, detected, debug)
         return XrEffectiveView(d.toRig(yawDeg), stereo, source, d.subtitleDepthM, d.environment, d.depth3d,
-            d.depth3dModel, d.depth3dStrengthPct / 100f)
+            d.depth3dModel, d.depth3dStrengthPct / 100f, d.deviceStats)
     }
 
     fun stereoFor(

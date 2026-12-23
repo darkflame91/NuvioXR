@@ -23,9 +23,12 @@ object HevcCopyPicture {
 
     /**
      * The slice NAL unit of a copy picture. [ctx] is the context for [PPS_ID] under the output SPS; [rps] must use
-     * exactly one picture (the one to copy). [output] sets pic_output_flag.
+     * exactly one picture (the one to copy). [output] sets pic_output_flag. [data]: [sliceData] for the same [ctx]; it takes
+     * a CABAC pass over every coding tree block (2040 in a 4K picture), so a caller writing many pictures keeps it.
      */
-    fun sliceNal(ctx: HevcSliceContext, nal: HevcNalHeader, pocLsb: Int, rps: StRefPicSet, output: Boolean = false): ByteArray {
+    fun sliceNal(
+        ctx: HevcSliceContext, nal: HevcNalHeader, pocLsb: Int, rps: StRefPicSet, output: Boolean = false, data: ByteArray = sliceData(ctx),
+    ): ByteArray {
         require(rps.numUsedByCurr == 1) { "copy picture needs exactly one reference picture" }
         val header = HevcSliceHeader(
             firstSliceSegmentInPic = true, ppsId = PPS_ID, sliceType = HevcSliceType.P, picOutputFlag = output,
@@ -36,8 +39,15 @@ object HevcCopyPicture {
         )
         val w = BitWriter(256)
         HevcSliceHeader.write(header, nal, w) { ctx }
-        writeSkipData(w, ctx.sps, ctx.format.picWidthInLumaSamples, ctx.format.picHeightInLumaSamples, sliceQpY = 26 + ctx.pps.initQpMinus26)
+        w.writeBytes(data)
         return HevcNalUnit.toBytes(nal, w.toByteArray())
+    }
+
+    /** slice_segment_data() and the trailing bits of a copy picture (RBSP; byte aligned, like the end of the slice header). */
+    fun sliceData(ctx: HevcSliceContext): ByteArray {
+        val w = BitWriter(256)
+        writeSkipData(w, ctx.sps, ctx.format.picWidthInLumaSamples, ctx.format.picHeightInLumaSamples, sliceQpY = 26 + ctx.pps.initQpMinus26)
+        return w.toByteArray()
     }
 
     private fun writeSkipData(w: BitWriter, sps: HevcSps, width: Int, height: Int, sliceQpY: Int) {

@@ -206,8 +206,12 @@ QuadLayers::Prepared QuadLayers::PrepareLayer(Layer& layer, const QuadDesc& quad
                                               bool edgeAa, bool diagnostics, BorderedLayer& fit, XrResult& error,
                                               int32_t layerEye, int32_t synthEye) {
     const float aspect = quad.height > 0.0f ? quad.width / quad.height : 0.0f;
-    fit = FitBorderedLayer(contentWidth, contentHeight, aspect, config_.maxWidth, config_.maxHeight,
-                           edgeAa ? kEdgeBorderPx : 0);
+    const int32_t border = edgeAa ? kEdgeBorderPx : 0;
+    LayerSize limit{config_.maxWidth, config_.maxHeight};
+    if (quad.stereo() && quad.content == QuadContent::kExternalTexture) {  // HF17
+        limit = StereoEyeLimit(contentWidth, contentHeight, limit.width, limit.height, border);
+    }
+    fit = FitBorderedLayer(contentWidth, contentHeight, aspect, limit.width, limit.height, border);
     const LayerSize& size = fit.total;
     const bool sizeChanged = size.width != layer.width || size.height != layer.height || fit.border != layer.border;
     if (sizeChanged) layer.failed = false;
@@ -403,11 +407,17 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
     size_t slot = 0;
 
     for (const QuadDesc& quad : quads) {
-        if (quad.content == QuadContent::kSolid) {
+        // HF17: a solid quad with a content size (laser, cursor) is a small layer of its own; without one it is drawn into
+        // the projection layer, which costs a full-size eye buffer and another full-screen layer for the compositor.
+        if (quad.content == QuadContent::kSolid && (quad.contentWidth <= 0 || quad.contentHeight <= 0)) {
             // Content changed to solid: its swapchains are no longer used.
             for (auto* map : {&layers_, &rightLayers_}) {
                 auto stale = map->find(quad.id);
                 if (stale != map->end()) {
+                    // HF16: no quad does this on purpose; it means two users of one id (the laser hid the subtitles).
+                    if (contentConflictsLogged_.insert(quad.id).second) {
+                        XR_LOGW("quad %d: a texture layer was replaced by solid content; is its id used twice?", quad.id);
+                    }
                     DestroySwapchain(stale->second);
                     map->erase(stale);
                 }
@@ -486,6 +496,7 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
             ++submitted;
         }
         layer.stats.cylinder = cylinder;
+        layer.stats.frames++;
 
         // Stats: the mono / left-eye layer (the right eye of a stereo quad mirrors it and is not listed).
         const float distance = Distance(eye.pose.position, quad.pose.position);
@@ -698,9 +709,10 @@ std::vector<LayerStats> QuadLayers::Stats() const {
 void QuadLayers::LogStats() const {
     for (const LayerStats& s : Stats()) {
         XR_LOGI("layer %d: %dx%d (border %d), %d mips, %.2f texels/eye px (quad %.0f px wide at %.2f m), %llu copies, "
-                "settings 0x%x%s",
+                "%llu frames, %s, settings 0x%x%s",
                 s.id, s.width, s.height, s.borderPx, s.mipLevels, s.texelsPerPixel, s.footprintPx, s.distanceM,
-                static_cast<unsigned long long>(s.copies), s.settingsFlags, s.visible ? "" : ", hidden");
+                static_cast<unsigned long long>(s.copies), static_cast<unsigned long long>(s.frames),
+                s.cylinder ? "cylinder" : "quad", s.settingsFlags, s.visible ? "" : ", hidden");
     }
 }
 

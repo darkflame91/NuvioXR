@@ -102,6 +102,17 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                             firstFocus = if (i == 0) firstFocus else null,
                         )
                     }
+                    // HF20: under the screen rows because this column has room for one more row above the video.
+                    StepRow(
+                        label = stringResource(R.string.xr_view_device_stats),
+                        value = stringResource(if (defaults.deviceStats) R.string.xr_view_on else R.string.xr_view_off),
+                        decIcon = Icons.Default.ChevronLeft,
+                        incIcon = Icons.Default.ChevronRight,
+                        canDec = true,
+                        canInc = true,
+                        onDec = { XrViewMenuActions.toggleDeviceStats(settings) },
+                        onInc = { XrViewMenuActions.toggleDeviceStats(settings) },
+                    )
                 }
                 Column(modifier = Modifier.width(420.dp)) {
                     SectionHeader(stringResource(R.string.xr_view_section_title))

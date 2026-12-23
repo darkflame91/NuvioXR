@@ -19,6 +19,7 @@ add_library(nuvio_xr SHARED
         xr_input.cpp
         xr_passthrough.cpp
         foveation.cpp
+        perf_metrics.cpp
         zipdepth_ort.cpp)
 
 # P3.5b: ONNX Runtime C API headers (1.28.2, MIT), downloaded SHA-pinned by xr-runtime/build.gradle.kts (ortHeaders).

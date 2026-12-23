@@ -9,42 +9,77 @@ object Rbsp {
     fun unescape(nal: ByteArray, from: Int = 0, to: Int = nal.size): ByteArray {
         val out = ByteArray(to - from)
         var n = 0
-        var zeros = 0
-        var i = from
-        while (i < to) {
-            val b = nal[i].toInt() and 0xFF
-            if (zeros >= 2 && b == 0x03) {
-                // An emulation_prevention_three_byte; the next byte must be 0x00..0x03 (or the NAL ends).
-                zeros = 0
-                i++
-                continue
+        var copied = from // nal[from, copied) is in out
+        var i = nextZeroPair(nal, from, to)
+        while (i >= 0) {
+            // nal[i], nal[i + 1] are zero. Any 0x03 after them is an emulation_prevention_three_byte; the next byte must
+            // be 0x00..0x03 (or the NAL ends).
+            var j = i + 2
+            while (j < to && nal[j].toInt() == 0) j++
+            if (j < to && nal[j].toInt() == 0x03) {
+                System.arraycopy(nal, copied, out, n, j - copied)
+                n += j - copied
+                copied = j + 1
             }
-            out[n++] = b.toByte()
-            zeros = if (b == 0) zeros + 1 else 0
-            i++
+            i = nextZeroPair(nal, minOf(j + 1, to), to)
         }
-        return out.copyOf(n)
+        System.arraycopy(nal, copied, out, n, to - copied)
+        n += to - copied
+        return if (n == out.size) out else out.copyOf(n)
+    }
+
+    /** Index of the next 0x00 0x00 in [b]`[from, to)`, or -1. */
+    private fun nextZeroPair(b: ByteArray, from: Int, to: Int): Int {
+        var i = from + 1
+        while (i < to) {
+            // Two bytes at a time: a pair must have a zero at i or at i + 1.
+            if (b[i].toInt() == 0) {
+                if (b[i - 1].toInt() == 0) return i - 1
+                i++
+            } else {
+                i += 2
+            }
+        }
+        return -1
     }
 
     /**
      * Inserts emulation_prevention_three_byte where needed: after every 0x00 0x00 that is followed by 0x00..0x03, and
      * after a final 0x00 0x00 (cabac_zero_words at the end of a slice NAL unit, §7.4.2).
      */
-    fun escape(rbsp: ByteArray, from: Int = 0, to: Int = rbsp.size): ByteArray {
-        val out = java.io.ByteArrayOutputStream(to - from + (to - from) / 64 + 4)
-        var zeros = 0
-        for (i in from until to) {
-            val b = rbsp[i].toInt() and 0xFF
-            if (zeros >= 2 && b <= 0x03) {
-                out.write(0x03)
-                zeros = 0
+    fun escape(rbsp: ByteArray, from: Int = 0, to: Int = rbsp.size): ByteArray = escape(EMPTY, rbsp, from, to)
+
+    /** [prefix] (a NAL unit header, copied as it is) followed by [escape] of [rbsp]`[from, to)`, in one array. */
+    fun escape(prefix: ByteArray, rbsp: ByteArray, from: Int = 0, to: Int = rbsp.size): ByteArray {
+        // Growth is rare: real slice data has far fewer than one emulation prevention byte in 256.
+        var out = ByteArray(prefix.size + (to - from) + (to - from) / 256 + 8)
+        System.arraycopy(prefix, 0, out, 0, prefix.size)
+        var n = prefix.size
+        var copied = from
+        var i = nextZeroPair(rbsp, from, to)
+        while (i >= 0) {
+            val next = i + 2
+            if (next < to && (rbsp[next].toInt() and 0xFF) > 0x03) {
+                i = nextZeroPair(rbsp, next + 1, to)
+                continue
             }
-            out.write(b)
-            zeros = if (b == 0) zeros + 1 else 0
+            // 0x00 0x00 followed by 0x00..0x03 or by the end: a 0x03 goes between; the zero count starts again.
+            val chunk = next - copied
+            if (n + chunk + 1 + (to - next) > out.size) out = out.copyOf(maxOf(out.size + out.size / 4, n + chunk + 1 + (to - next) + 64))
+            System.arraycopy(rbsp, copied, out, n, chunk)
+            n += chunk
+            out[n++] = 0x03
+            copied = next
+            i = nextZeroPair(rbsp, next, to)
         }
-        if (zeros >= 2) out.write(0x03)
-        return out.toByteArray()
+        val tail = to - copied
+        if (n + tail > out.size) out = out.copyOf(n + tail)
+        System.arraycopy(rbsp, copied, out, n, tail)
+        n += tail
+        return if (n == out.size) out else out.copyOf(n)
     }
+
+    private val EMPTY = ByteArray(0)
 
     /** Number of emulation prevention bytes in [nal]`[from, to)` (what [unescape] removes). */
     fun countEmulationPreventionBytes(nal: ByteArray, from: Int = 0, to: Int = nal.size): Int =
@@ -56,15 +91,16 @@ object NalFraming {
     /**
      * Splits an Annex B byte stream into NAL units (without start codes). Leading zero bytes, zero_byte and
      * trailing_zero_8bits are dropped; a NAL unit never ends in 0x00, so stripping trailing zeros is lossless.
+     * Only the first [size] bytes of [stream] are read (a reused buffer may be longer than its content).
      */
-    fun splitAnnexB(stream: ByteArray): List<ByteArray> {
+    fun splitAnnexB(stream: ByteArray, size: Int = stream.size): List<ByteArray> {
         val out = ArrayList<ByteArray>()
-        var start = findStartCode(stream, 0)
+        var start = findStartCode(stream, 0, size)
         if (start < 0) return out
         var payload = start + 3
-        while (payload <= stream.size) {
-            val next = findStartCode(stream, payload)
-            var end = if (next < 0) stream.size else next
+        while (payload <= size) {
+            val next = findStartCode(stream, payload, size)
+            var end = if (next < 0) size else next
             while (end > payload && stream[end - 1].toInt() == 0) end--
             if (end > payload) out += stream.copyOfRange(payload, end)
             if (next < 0) break
@@ -75,9 +111,9 @@ object NalFraming {
     }
 
     /** Index of the next 0x00 0x00 0x01 at or after [from], or -1. */
-    private fun findStartCode(b: ByteArray, from: Int): Int {
+    private fun findStartCode(b: ByteArray, from: Int, size: Int): Int {
         var i = from
-        while (i + 2 < b.size) {
+        while (i + 2 < size) {
             if ((b[i + 2].toInt() and 0xFF) > 1) {
                 i += 3
                 continue

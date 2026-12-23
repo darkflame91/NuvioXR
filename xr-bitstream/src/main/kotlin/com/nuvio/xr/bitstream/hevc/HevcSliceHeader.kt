@@ -4,6 +4,7 @@ import com.nuvio.xr.bitstream.BitReader
 import com.nuvio.xr.bitstream.BitString
 import com.nuvio.xr.bitstream.BitWriter
 import com.nuvio.xr.bitstream.ParseResult
+import com.nuvio.xr.bitstream.Rbsp
 import com.nuvio.xr.bitstream.SyntaxIo
 import com.nuvio.xr.bitstream.SyntaxReader
 import com.nuvio.xr.bitstream.SyntaxWriter
@@ -351,14 +352,34 @@ data class HevcSliceHeader(
 }
 
 /**
- * A slice segment NAL unit: its header, the parsed slice segment header and the RBSP; slice_segment_data() starts at
- * RBSP byte [dataOffset] (the header ends with byte_alignment()). [toNal] re-serializes the header, possibly changed
- * and with other parameter sets, and copies the slice data unchanged.
+ * A slice segment NAL unit: its header, the parsed slice segment header, and where slice_segment_data() starts: RBSP byte
+ * [dataOffset] (the header ends with byte_alignment()). [toNal] re-serializes the header, possibly changed and with other
+ * parameter sets, and copies the slice data unchanged.
  */
-class HevcSliceSegment(val nal: HevcNalHeader, val header: HevcSliceHeader, val rbsp: ByteArray, val dataOffset: Int) {
+class HevcSliceSegment private constructor(
+    val nal: HevcNalHeader,
+    val header: HevcSliceHeader,
+    val dataOffset: Int,
+    /** The NAL unit bytes the slice data is copied from, and where it starts in them; null: from [rbsp]. */
+    private val source: ByteArray?,
+    private val sourceDataOffset: Int,
+    rbsp: ByteArray?,
+) {
+    /** The slice segment's RBSP (without the NAL unit header); made on demand when parsed from NAL unit bytes. */
+    val rbsp: ByteArray by lazy(LazyThreadSafetyMode.NONE) { rbsp ?: Rbsp.unescape(source!!, HevcNalHeader.SIZE, source.size) }
+
     /** NAL unit bytes for [newHeader] under [contextFor] (default: the original header and the same sets). */
-    fun toNal(contextFor: (Int) -> HevcSliceContext, newHeader: HevcSliceHeader = header, newNal: HevcNalHeader = nal): ByteArray =
-        HevcNalUnit.toBytes(newNal, toRbsp(contextFor, newHeader, newNal))
+    fun toNal(contextFor: (Int) -> HevcSliceContext, newHeader: HevcSliceHeader = header, newNal: HevcNalHeader = nal): ByteArray {
+        if (source == null) return HevcNalUnit.toBytes(newNal, toRbsp(contextFor, newHeader, newNal))
+        // The slice data keeps its emulation prevention: a slice header ends with byte_alignment(), so its last byte is
+        // never zero, in the old header or the new one, and no 0x00 0x00 can reach across the boundary.
+        val w = BitWriter(HEADER_CAPACITY)
+        HevcSliceHeader.write(newHeader, newNal, w, contextFor)
+        val head = Rbsp.escape(newNal.toBytes(), w.toByteArray())
+        val out = head.copyOf(head.size + source.size - sourceDataOffset)
+        System.arraycopy(source, sourceDataOffset, out, head.size, source.size - sourceDataOffset)
+        return out
+    }
 
     fun toRbsp(contextFor: (Int) -> HevcSliceContext, newHeader: HevcSliceHeader = header, newNal: HevcNalHeader = nal): ByteArray {
         val w = BitWriter(rbsp.size + 16)
@@ -368,10 +389,47 @@ class HevcSliceSegment(val nal: HevcNalHeader, val header: HevcSliceHeader, val 
     }
 
     companion object {
+        private const val HEADER_CAPACITY = 256
+
+        /** Bytes of a NAL unit unescaped for its slice header; a longer one (many entry points) takes the whole NAL unit. */
+        private const val HEADER_PROBE = 1024
+
         fun parse(nal: HevcNalUnit, sets: HevcParameterSets): ParseResult<HevcSliceSegment> = ParseResult.catching {
             val (h, bits) = HevcSliceHeader.parse(nal.rbsp, nal.header, sets).getOrThrow()
             if (bits % 8 != 0) malformed("slice header not byte aligned")
-            HevcSliceSegment(nal.header, h, nal.rbsp, bits / 8)
+            HevcSliceSegment(nal.header, h, bits / 8, null, 0, nal.rbsp)
+        }
+
+        /**
+         * [parse] from the NAL unit bytes without unescaping the slice data (HF17): 4K slices are 100 KB and more, and the
+         * rewriter only changes their first bytes. [nal] is kept, not copied.
+         */
+        fun parse(nal: ByteArray, header: HevcNalHeader, sets: HevcParameterSets): ParseResult<HevcSliceSegment> = ParseResult.catching {
+            val probeEnd = minOf(nal.size, HevcNalHeader.SIZE + HEADER_PROBE)
+            var parsed = HevcSliceHeader.parse(Rbsp.unescape(nal, HevcNalHeader.SIZE, probeEnd), header, sets)
+            if (parsed is ParseResult.Malformed && probeEnd < nal.size) {
+                parsed = HevcSliceHeader.parse(Rbsp.unescape(nal, HevcNalHeader.SIZE, nal.size), header, sets)
+            }
+            val (h, bits) = parsed.getOrThrow()
+            if (bits % 8 != 0) malformed("slice header not byte aligned")
+            HevcSliceSegment(header, h, bits / 8, nal, escapedOffset(nal, HevcNalHeader.SIZE, bits / 8), null)
+        }
+
+        /** Index in [nal] of RBSP byte [rbspOffset] (the RBSP starts at [from]). */
+        private fun escapedOffset(nal: ByteArray, from: Int, rbspOffset: Int): Int {
+            var i = from
+            var left = rbspOffset
+            var zeros = 0
+            while (left > 0) {
+                val b = nal[i++].toInt()
+                if (zeros >= 2 && b == 0x03) {
+                    zeros = 0
+                    continue
+                }
+                zeros = if (b == 0) zeros + 1 else 0
+                left--
+            }
+            return i
         }
     }
 }

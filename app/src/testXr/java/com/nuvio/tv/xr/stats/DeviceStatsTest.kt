@@ -1,0 +1,195 @@
+package com.nuvio.tv.xr.stats
+
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import org.junit.Test
+
+class DeviceStatsTest {
+
+    private fun text(line: List<StatText>) = line.joinToString("") { it.text }
+    private fun line(s: DeviceStats, label: String) = StatFormat.lines(s).first { it.first().text.trim() == label }
+    private fun level(s: DeviceStats, label: String, part: String) = line(s, label).first { part in it.text }.level
+
+    @Test
+    fun parsesKernelFiles() {
+        val statm = "123456 2500 300 1 0 400 0\n".toByteArray()
+        assertEquals(2500L * 4096, StatMath.residentBytes(statm, statm.size, 4096))
+        assertEquals(DeviceStats.UNKNOWN, StatMath.residentBytes(statm, 0, 4096))
+        assertEquals(DeviceStats.UNKNOWN, StatMath.residentBytes("garbage".toByteArray(), 7, 4096))
+        val clock = "1478400\n0000".toByteArray()
+        assertEquals(1478400L, StatMath.parseLong(clock, 0, 8), "stops at the newline")
+        assertEquals(-1L, StatMath.parseLong(clock, 0, -1), "unreadable file")
+        assertEquals(-1L, StatMath.parseLong("n/a".toByteArray(), 0, 3))
+    }
+
+    @Test
+    fun percentages() {
+        assertEquals(25f, StatMath.cpuPercent(2000, 1000, 8))
+        assertEquals(100f, StatMath.cpuPercent(9000, 1000, 8), "rounding never shows more than all cores")
+        assertTrue(StatMath.cpuPercent(10, 0, 8).isNaN())
+        assertEquals(75f, StatMath.usedPercent(4000, 1000))
+        assertTrue(StatMath.usedPercent(DeviceStats.UNKNOWN, 0).isNaN())
+        assertTrue(StatMath.percentOf(10f, Float.NaN).isNaN())
+    }
+
+    @Test
+    fun rates() {
+        assertEquals(8_000_000f, StatMath.bitsPerSecond(1_000_000, 2_000_000, 1000))
+        assertTrue(StatMath.bitsPerSecond(-1, 5, 1000).isNaN(), "counter unsupported")
+        assertTrue(StatMath.bitsPerSecond(10, 5, 1000).isNaN(), "counter reset")
+        assertEquals(40_000_000f, StatMath.fileBitrate(36_000_000_000, 7_200_000))
+        assertTrue(StatMath.fileBitrate(null, 1000).isNaN())
+        assertTrue(StatMath.fileBitrate(1000, -9_223_372_036_854_775_807L).isNaN(), "TIME_UNSET")
+    }
+
+    @Test
+    fun batteryTrend() {
+        val t = BatteryTrend()
+        assertTrue(t.add(0, 3_000_000, 75, false).isNaN())
+        assertTrue(t.add(30_000, 2_998_000, 75, false).isNaN(), "too early")
+        // 20 mAh of 4000 mAh in two minutes.
+        assertEquals(15f, t.add(120_000, 2_980_000, 75, false), 0.3f)
+        assertTrue(t.add(125_000, 2_980_000, 75, true).isNaN(), "charger plugged in")
+        assertTrue(t.add(245_000, 3_000_000, 75, true) < 0f)
+        assertTrue(t.add(250_000, -1, 75, true).isNaN(), "no counter")
+    }
+
+    @Test
+    fun framePacing() {
+        val p = 13_888_889L
+        fun samples(vararg slots: Int) = LongArray(slots.size * 6).also { a ->
+            slots.forEachIndexed { i, slot ->
+                a[i * 6] = 1_000_000_000L + slot * p
+                a[i * 6 + 1] = p
+            }
+        }
+        val w = FrameWindow()
+        w.add(samples(0, 1, 2, 3))
+        assertEquals(0, w.missed)
+        assertEquals(72f, w.fps, 0.1f)
+        w.add(samples(4, 6, 7))
+        assertEquals(1, w.missed, "slot 5 got no frame; the first gap spans two calls")
+        assertEquals(72f * 3 / 4, w.fps, 0.1f)
+        w.add(samples(1000))
+        assertTrue(w.fps.isNaN(), "a pause is not a row of missed frames")
+        w.add(null)
+        assertEquals(-1, w.missed)
+    }
+
+    @Test
+    fun measuredNeed() {
+        val n = NeededRate()
+        assertTrue(n.add(5_000_000, 0).isNaN(), "the first call only sets the start")
+        var rate = Float.NaN
+        for (i in 1..20) rate = n.add(5_000_000, i * 1000L)
+        assertEquals(40_000_000f, rate, 100f)
+        assertTrue(n.add(5_000_000, 900_000).isNaN(), "a seek starts over")
+    }
+
+    @Test
+    fun recentDrops() {
+        val d = RecentDrops()
+        assertEquals(0, d.add(7), "what was dropped before does not count")
+        assertEquals(2, d.add(9))
+        repeat(DeviceStats.DROP_WINDOW_S - 1) { assertEquals(2, d.add(9)) }
+        assertEquals(0, d.add(9), "left the window")
+        assertEquals(0, d.add(1), "a new player starts over")
+        assertEquals(0, d.add(-1))
+    }
+
+    @Test
+    fun unknownValuesAreNeverNumbers() {
+        val lines = StatFormat.lines(DeviceStats()).map(::text)
+        assertEquals(8, lines.size)
+        assertEquals("CPU  device n/a  busiest core n/a  app n/a", lines[0])
+        assertFalse(lines.any { it.any(Char::isDigit) && "3D" !in it }, lines.toString())
+        assertTrue(StatFormat.lines(DeviceStats()).flatten().none { it.level == StatLevel.WARN || it.level == StatLevel.HOT })
+    }
+
+    @Test
+    fun formatsAFullSample() {
+        val s = sample()
+        assertEquals(
+            listOf(
+                "CPU  device 43%  busiest core 72%  app 21%  1478 MHz",
+                "GPU  device 59%  app 8.4 ms  compositor 3.1 ms",
+                "RAM  device 4.5 of 6.1 GB (74%)  app 1.4 GB  BATT 85% -12%/h",
+                "NET  41.2 Mbit/s  108% of video's 38  link 85.0",
+                "TEMP battery 38°C  throttle none, heat 62%",
+                "VIEW 72 of 72 fps  missed 0  compositor dropped 0",
+                "PLAY buffer 28.4 s  decode 48/48 fps  dropped 3  stalls 0",
+                "VID  HEVC 3840x2160 10-bit  3D rewrite 2.1 ms",
+            ),
+            StatFormat.lines(s).map(::text),
+        )
+        assertTrue(StatFormat.lines(s).flatten().none { it.level == StatLevel.HOT || it.level == StatLevel.WARN })
+        assertEquals(StatFormat.lines(sample()), StatFormat.lines(s), "same values = nothing to redraw")
+    }
+
+    @Test
+    fun marksTheBottleneck() {
+        val s = sample()
+        s.gpuPct = 94f
+        s.cpuWorstPct = 98f
+        s.bufferedMs = 1_500
+        s.netBps = 20e6f
+        s.linkBps = 25e6f
+        s.thermalStatus = 2
+        s.droppedRecent = 1
+        s.decodedFps = 30f
+        assertEquals(StatLevel.HOT, level(s, "GPU", "device"))
+        assertEquals(StatLevel.HOT, level(s, "CPU", "busiest"))
+        assertEquals(StatLevel.NORMAL, level(s, "CPU", "device"))
+        assertEquals(StatLevel.HOT, level(s, "PLAY", "buffer"))
+        assertEquals(StatLevel.HOT, level(s, "PLAY", "decode"))
+        assertEquals(StatLevel.HOT, level(s, "PLAY", "dropped"))
+        assertEquals(StatLevel.HOT, level(s, "NET", "of video"))
+        assertEquals(StatLevel.HOT, level(s, "NET", "link"))
+        assertEquals(StatLevel.HOT, level(s, "TEMP", "throttle"))
+        s.playing = false
+        assertEquals(StatLevel.NORMAL, level(s, "PLAY", "decode"), "a paused player decodes nothing")
+        s.bufferedMs = 50_000
+        s.netBps = 0f
+        assertEquals(StatLevel.NORMAL, level(s, "NET", "of video"), "a full buffer downloads nothing")
+    }
+
+    @Test
+    fun logLineKeepsPeaks() {
+        val log = StatsLog()
+        val s = sample()
+        log.add(s)
+        s.gpuPct = 95f
+        s.bufferedMs = 900
+        s.missedFrames = 4
+        log.add(s)
+        s.bufferedMs = 30_000
+        assertEquals(2, log.samples)
+        val f = log.take(s).toMap()
+        assertEquals("77/95", f["gpu"])
+        assertEquals(900L, f["bufMinMs"])
+        assertEquals(4, f["missed"])
+        assertEquals("n/a", f["cpuC"])
+        assertEquals(0, log.samples)
+        assertEquals("n/a", log.take(DeviceStats()).toMap()["gpu"])
+    }
+
+    @Test
+    fun sitsInTheTopLeftCornerInShape() {
+        val r = StatsPlacement.rect(16f / 9f)
+        assertTrue(r.u0 in 0f..0.02f && r.v0 in 0f..0.02f)
+        assertTrue(r.v1 < 0.26f, "above the menu's rows")
+        assertEquals(StatsPainter.WIDTH.toFloat() / StatsPainter.HEIGHT, r.width * 16f / (r.height * 9f), 0.01f)
+    }
+
+    private fun sample() = DeviceStats().apply {
+        cpuAvgPct = 43f; cpuWorstPct = 72f; appCpuPct = 21f; cpuMhz = 1478f
+        gpuPct = 59f; appGpuMs = 8.43f; compositorGpuMs = 3.08f
+        ramTotalBytes = 6_115_000_000; ramAvailBytes = 1_600_000_000; appRssBytes = 1_420_000_000
+        netBps = 41.2e6f; neededBps = 38e6f; linkBps = 85e6f
+        batteryTempC = 38.1f; thermalStatus = 0; thermalHeadroom = 0.62f; batteryPct = 85; batteryDrainPctPerHour = 12f
+        fps = 72f; refreshHz = 72f; missedFrames = 0; compositorDropped = 0
+        playing = true; bufferedMs = 28_400; decodedFps = 48f; neededFps = 48f; droppedTotal = 3; stalls = 0
+        video = "HEVC 3840x2160 10-bit"; rewriteMs = 2.1f
+    }
+}

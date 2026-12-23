@@ -228,6 +228,11 @@ object XrViewMenuActions {
         settings.updateDefaults { it.copy(depth3d = !it.depth3d) }
     }
 
+    /** HF20: the device stats overlay of all titles (default off). */
+    fun toggleDeviceStats(settings: TheaterViewSettings) {
+        settings.updateDefaults { it.copy(deviceStats = !it.deviceStats) }
+    }
+
     /** P3.5c: the model row's arrows (two models: both toggle). */
     fun toggleDepthModel(settings: TheaterViewSettings) {
         settings.updateDefaults {
@@ -264,7 +269,7 @@ object XrViewMenuActions {
      * Debug hook (`--es view "<key>=<value>[,…]"`): `size|distance|curve|tilt|height|subdepth` = `+`, `-` or a number
      * (display units); `stereo` = `+`, `-`, `auto` or a layout name / token (`mono`, `hsbs`, `SBS_FULL`, …);
      * `swap` = `on`, `off`, `toggle`; `depth3d` = `on`, `off`, `toggle`; `depthmodel` = `fp32`, `int8`, `toggle`;
-     * `depthstrength` = `+`, `-` or a percent (25 … 200); `recenter`, `reset`, `default` (no value); `factory` (debug only: profile defaults
+     * `depthstrength` = `+`, `-` or a percent (25 … 200); `stats` = `on`, `off`, `toggle`; `recenter`, `reset`, `default` (no value); `factory` (debug only: profile defaults
      * back to [XrViewSettings.DEFAULT]). Separate commands with `,` (the parser also accepts `;`, but `adb shell` splits on it, so use `,`). Returns one
      * result line per command.
      */
@@ -311,6 +316,15 @@ object XrViewMenuActions {
                 "+" -> stepDepthStrength(settings, up = true)
                 "-" -> stepDepthStrength(settings, up = false)
                 else -> setDepthStrength(settings, value.toIntOrNull() ?: return "$command: bad value")
+            }
+            "stats" -> {
+                when (value) {
+                    "on", "true", "1" -> settings.updateDefaults { it.copy(deviceStats = true) }
+                    "off", "false", "0" -> settings.updateDefaults { it.copy(deviceStats = false) }
+                    "toggle", "" -> toggleDeviceStats(settings)
+                    else -> return "$command: bad value"
+                }
+                return "$command: ${settings.state.value.defaults.deviceStats}"
             }
             "recenter" -> return "$command: ${settings.recenter()}"
             "reset" -> settings.resetTitleOverride()

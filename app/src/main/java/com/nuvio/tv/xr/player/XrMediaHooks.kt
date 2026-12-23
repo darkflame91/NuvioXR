@@ -29,6 +29,21 @@ object XrMediaHooks {
         return runCatching { wrapper(factory) }.getOrDefault(factory)
     }
 
+    /** HF17 (hook H42): gives the extractors a data source of the same stream; set once by the xr flavor, null elsewhere. */
+    @Volatile
+    var sourceBinder: ((ExtractorsFactory, androidx.media3.datasource.DataSource.Factory) -> ExtractorsFactory)? = null
+        set(value) {
+            if (BuildConfig.IS_XR_BUILD) field = value
+        }
+
+    /** The extractors factory of a progressive source, allowed to read short ranges of the stream next to the main request. */
+    @JvmStatic
+    fun withSource(factory: ExtractorsFactory, source: androidx.media3.datasource.DataSource.Factory): ExtractorsFactory {
+        if (!BuildConfig.IS_XR_BUILD) return factory
+        val binder = sourceBinder ?: return factory
+        return runCatching { binder(factory, source) }.getOrDefault(factory)
+    }
+
     /**
      * HF8 (hook H28, BL17): set once by the xr flavor; true for a decoded frame the video renderer skips instead of
      * rendering (the second view of a rewritten MV-HEVC / MVC track while the 2D window shows it). Null elsewhere.
@@ -78,4 +93,24 @@ object XrMediaHooks {
         if (!BuildConfig.IS_XR_BUILD || android.os.Build.VERSION.SDK_INT < 29) return
         mediaFormat.setInteger("allow-frame-drop", 0)
     }
+
+    /** HF17 (hook H43): the xr flavor's rules for late frames of frame-sequential 3D; a null answer means upstream's rule. */
+    interface LateFrames {
+        /** The decoded frame the next calls are about (called again while it waits for its time). Playback thread, like all. */
+        fun onOutputFrame(format: Format, presentationTimeUs: Long)
+
+        /** Whether to drop it; [earlyUs] is negative when it is late. [elapsedRealtimeUs]: now. */
+        fun drops(earlyUs: Long, elapsedRealtimeUs: Long, isLast: Boolean): Boolean?
+
+        /** Whether to show it right now although it is late. */
+        fun forces(earlyUs: Long, sinceLastUs: Long): Boolean?
+    }
+
+    /** Set once by the xr flavor; null elsewhere. */
+    @Volatile
+    @JvmStatic
+    var lateFrames: LateFrames? = null
+        set(value) {
+            if (BuildConfig.IS_XR_BUILD) field = value
+        }
 }

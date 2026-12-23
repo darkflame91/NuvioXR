@@ -39,6 +39,16 @@ class XrViewSettingsStoreTest {
     }
 
     @Test
+    fun deviceStatsAreOffByDefaultStoredAndResolved() {
+        assertEquals(false, XrViewSettingsCodec.readDefaults(mutablePreferencesOf()).deviceStats)
+        val prefs = mutablePreferencesOf()
+        XrViewSettingsCodec.writeDefaults(prefs, XrViewSettings(deviceStats = true))
+        val r = XrViewSettingsCodec.readDefaults(prefs)
+        assertEquals(true, r.deviceStats)
+        assertEquals(true, XrViewResolver.resolve(r).deviceStats)
+    }
+
+    @Test
     fun emptyOrBadValuesReadAsClampedDefaults() {
         assertEquals(XrViewSettings.DEFAULT, XrViewSettingsCodec.readDefaults(mutablePreferencesOf()))
         val prefs = mutablePreferencesOf()

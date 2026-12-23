@@ -26,7 +26,11 @@ import java.nio.ByteBuffer
  * bytes (2D base view) for the rest of the stream. Loader thread only (like every [TrackOutput]).
  */
 @UnstableApi
-internal class MvStereoTrackOutput(private val downstream: TrackOutput, private val trackId: Int) : TrackOutput {
+internal class MvStereoTrackOutput(
+    private val downstream: TrackOutput,
+    private val trackId: Int,
+    private val loader: LoaderStats = LoaderStats(),
+) : TrackOutput {
 
     private enum class Mode { UNDECIDED, PASSTHROUGH, PROBE_AVC, REWRITE }
 
@@ -42,6 +46,7 @@ internal class MvStereoTrackOutput(private val downstream: TrackOutput, private 
     private var buffer = ByteArray(INITIAL_BUFFER)
     private var bufferLength = 0
     private val scratch = ParsableByteArray()
+    private val startCode = ParsableByteArray(START_CODE)
 
     private var accessUnits = 0L
     private var outputSamples = 0L
@@ -52,6 +57,9 @@ internal class MvStereoTrackOutput(private val downstream: TrackOutput, private 
     private var carry: Access? = null
 
     private class Access(val nals: List<ByteArray>, val timeUs: Long, val flags: Int)
+
+    /** The sample as it came, written through unchanged when it cannot be rewritten. */
+    private class Original(val write: () -> Unit)
 
     /** Whether this track is being rewritten now (for tests and logs). */
     val rewriting: Boolean get() = mode == Mode.REWRITE
@@ -81,7 +89,9 @@ internal class MvStereoTrackOutput(private val downstream: TrackOutput, private 
     }
 
     override fun sampleData(input: DataReader, length: Int, allowEndOfInput: Boolean, sampleDataPart: Int): Int {
-        if (!buffering()) return downstream.sampleData(input, length, allowEndOfInput, sampleDataPart)
+        if (!buffering()) {
+            return downstream.sampleData(input, length, allowEndOfInput, sampleDataPart).also { if (it > 0) loader.videoBytes += it }
+        }
         if (sampleDataPart != TrackOutput.SAMPLE_DATA_PART_MAIN) {
             fallback("sample data part $sampleDataPart", null)
             return downstream.sampleData(input, length, allowEndOfInput, sampleDataPart)
@@ -93,6 +103,7 @@ internal class MvStereoTrackOutput(private val downstream: TrackOutput, private 
             throw EOFException()
         }
         bufferLength += read
+        loader.videoBytes += read
         return read
     }
 
@@ -108,27 +119,33 @@ internal class MvStereoTrackOutput(private val downstream: TrackOutput, private 
     }
 
     override fun sampleMetadata(timeUs: Long, flags: Int, size: Int, offset: Int, cryptoData: TrackOutput.CryptoData?) {
+        loader.accessUnits++
         if (!buffering()) return downstream.sampleMetadata(timeUs, flags, size, offset, cryptoData)
         if (cryptoData != null || (flags and C.BUFFER_FLAG_ENCRYPTED) != 0 || offset != 0 || size != bufferLength) {
             fallback("sample layout (encrypted=${cryptoData != null}, offset=$offset, size=$size/$bufferLength)", null)
             return downstream.sampleMetadata(timeUs, flags, size, offset, cryptoData)
         }
-        val sample = buffer.copyOf(bufferLength)
+        val started = System.nanoTime()
+        // The sample stays in [buffer] until the next one starts; only its NAL units are copied out.
         bufferLength = 0
-        val nals = NalFraming.splitAnnexB(sample)
+        onSample(NalFraming.splitAnnexB(buffer, size), size, timeUs, flags)
+        loader.rewriteNs += System.nanoTime() - started
+    }
+
+    private fun onSample(nals: List<ByteArray>, size: Int, timeUs: Long, flags: Int) {
         if (mode == Mode.PROBE_AVC) {
             val format = inputFormat
             if (format == null || !looksLikeMvc(nals) || !start(MvCodec.MVC)) {
                 if (format != null) downstream.format(format)
                 mode = Mode.PASSTHROUGH
-                writeDownstream(sample, timeUs, flags)
+                writeDownstream(buffer, size, timeUs, flags)
                 return
             }
         }
-        if (codec != MvCodec.MVC) return rewrite(sample, nals, timeUs, flags)
+        if (codec != MvCodec.MVC) return rewrite(Original { writeDownstream(buffer, size, timeUs, flags) }, nals, timeUs, flags)
         for (au in reframeMvc(nals, timeUs, flags)) {
-            val bytes = NalFraming.joinAnnexB(au.nals)
-            if (mode == Mode.REWRITE) rewrite(bytes, au.nals, au.timeUs, au.flags) else writeDownstream(bytes, au.timeUs, au.flags)
+            val original = Original { writeDownstream(au.nals, au.timeUs, au.flags) }
+            if (mode == Mode.REWRITE) rewrite(original, au.nals, au.timeUs, au.flags) else original.write()
         }
     }
 
@@ -211,8 +228,8 @@ internal class MvStereoTrackOutput(private val downstream: TrackOutput, private 
         hevc?.acceptParameterSets(nals) ?: mvc?.acceptParameterSets(nals) ?: ParseResult.Ok(Unit)
     }.getOrElse { ParseResult.Malformed("exception: $it") }
 
-    private fun rewrite(sample: ByteArray, nals: List<ByteArray>, timeUs: Long, flags: Int) {
-        val c = codec ?: return fallback("no codec", Triple(sample, timeUs, flags))
+    private fun rewrite(original: Original, nals: List<ByteArray>, timeUs: Long, flags: Int) {
+        val c = codec ?: return fallback("no codec", original)
         rememberParameterSets(c, nals)
         if (dropLeadingPictures) {
             if (c == MvCodec.MV_HEVC && isRaslAccessUnit(nals)) {
@@ -226,10 +243,10 @@ internal class MvStereoTrackOutput(private val downstream: TrackOutput, private 
             .getOrElse { ParseResult.Malformed("exception: $it") }
         val outputs = when (result) {
             is ParseResult.Ok -> result.value
-            else -> return fallback(result.toString(), Triple(sample, timeUs, flags))
+            else -> return fallback(result.toString(), original)
         }
         if (outputs.isEmpty()) return  // MVC before the first IDR access unit
-        val format = inputFormat ?: return fallback("no format", Triple(sample, timeUs, flags))
+        val format = inputFormat ?: return fallback("no format", original)
         val baseIsLeft = MvStereoInfo.resolveBaseIsLeft(hevc?.views?.baseIsLeft, format.stereoMode)
         val fps = contentFps(format)
         // A new format (codec reconfiguration) only when the output VPS / SPS change: in-band PPS updates are rewritten
@@ -237,7 +254,7 @@ internal class MvStereoTrackOutput(private val downstream: TrackOutput, private 
         val sps = outputSps(c)
         if (emittedSps == null || !sameCsd(emittedSps!!, sps)) {
             val csd = outputCsd(c)
-            if (csd.isEmpty() || sps.isEmpty()) return fallback("no output parameter sets", Triple(sample, timeUs, flags))
+            if (csd.isEmpty() || sps.isEmpty()) return fallback("no output parameter sets", original)
             emittedSps = sps
             val info = MvStereoInfo(c, fps.coerceAtLeast(0f), baseIsLeft)
             downstream.format(MvStereoInfo.rewrittenFormat(format, info, csd))
@@ -255,7 +272,7 @@ internal class MvStereoTrackOutput(private val downstream: TrackOutput, private 
             val time = if (last && index > 0) secondTime else baseTime
             var sampleFlags = if (index == 0) flags and C.BUFFER_FLAG_LAST_SAMPLE.inv() else nonKey
             if (last) sampleFlags = sampleFlags or (flags and C.BUFFER_FLAG_LAST_SAMPLE)
-            writeDownstream(NalFraming.joinAnnexB(au), time, sampleFlags)
+            writeDownstream(au, time, sampleFlags)
             outputSamples++
         }
         if (accessUnits % STATS_EVERY == 0L) {
@@ -264,8 +281,8 @@ internal class MvStereoTrackOutput(private val downstream: TrackOutput, private 
         }
     }
 
-    /** Switches to the original stream for good; [pending] (sample, time, flags) is written through unchanged. */
-    private fun fallback(reason: String, pending: Triple<ByteArray, Long, Int>?) {
+    /** Switches to the original stream for good; [pending] is written through unchanged. */
+    private fun fallback(reason: String, pending: Original?) {
         MvStereoStatus.fallbackReason = reason
         XrLog.w(COMPONENT, "stereo rewrite off, 2D base view", "codec" to codec, "track" to trackId, "reason" to reason,
             "accessUnits" to accessUnits)
@@ -276,8 +293,8 @@ internal class MvStereoTrackOutput(private val downstream: TrackOutput, private 
         mvc = null
         inputFormat?.let { downstream.format(it) }
         // Whole samples first (the failed one, then a carried MVC base view), then a partial sample's bytes.
-        pending?.let { (sample, time, flags) -> writeDownstream(sample, time, flags) }
-        carry?.let { writeDownstream(NalFraming.joinAnnexB(it.nals), it.timeUs, it.flags) }
+        pending?.write()
+        carry?.let { writeDownstream(it.nals, it.timeUs, it.flags) }
         carry = null
         if (buffered.isNotEmpty()) {
             scratch.reset(buffered)
@@ -290,10 +307,23 @@ internal class MvStereoTrackOutput(private val downstream: TrackOutput, private 
         downstream.format(format)
     }
 
-    private fun writeDownstream(bytes: ByteArray, timeUs: Long, flags: Int) {
-        scratch.reset(bytes)
-        downstream.sampleData(scratch, bytes.size)
-        downstream.sampleMetadata(timeUs, flags, bytes.size, 0, null)
+    private fun writeDownstream(bytes: ByteArray, size: Int, timeUs: Long, flags: Int) {
+        scratch.reset(bytes, size)
+        downstream.sampleData(scratch, size)
+        downstream.sampleMetadata(timeUs, flags, size, 0, null)
+    }
+
+    /** One sample from NAL units (Annex B, 4-byte start codes), without joining them first. */
+    private fun writeDownstream(nals: List<ByteArray>, timeUs: Long, flags: Int) {
+        var size = 0
+        for (nal in nals) {
+            startCode.setPosition(0)
+            downstream.sampleData(startCode, START_CODE.size)
+            scratch.reset(nal)
+            downstream.sampleData(scratch, nal.size)
+            size += START_CODE.size + nal.size
+        }
+        downstream.sampleMetadata(timeUs, flags, size, 0, null)
     }
 
     private fun outputCsd(c: MvCodec): List<ByteArray> = when (c) {
@@ -349,6 +379,7 @@ internal class MvStereoTrackOutput(private val downstream: TrackOutput, private 
         private const val COMPONENT = "mvstereo"
         private const val INITIAL_BUFFER = 256 * 1024
         private const val STATS_EVERY = 300L
+        private val START_CODE = byteArrayOf(0, 0, 0, 1)
         private const val MAX_IN_BAND_SETS = 32
 
         /** Media3 init data (each array Annex B, start-code prefixed NAL units) split into NAL units. */

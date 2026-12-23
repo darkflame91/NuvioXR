@@ -244,8 +244,11 @@ class TheaterViewSettingsTest {
         assertEquals(-10f, applied.last().rig.tiltDeg)
         XrViewMenuActions.runCommands(c, "stereo=hsbs")
         assertEquals(StereoLayout(StereoPacking.SBS_HALF, swapEyes = true), applied.last().stereo)
+        XrViewMenuActions.runCommands(c, "stats=on")
+        assertTrue(applied.last().deviceStats)
         advanceUntilIdle()
         assertEquals(XrTitleOverride(XrStereoMode.SBS_HALF, swapEyes = true), repo.titles.value["t"])
+        assertTrue(repo.stored.value.deviceStats, "for every title, not only this one")
         c.close()
     }
 }
