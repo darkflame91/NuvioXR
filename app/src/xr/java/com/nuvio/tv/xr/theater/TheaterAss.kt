@@ -87,7 +87,9 @@ internal class TheaterAssOverlay(
 
     /** Per frame: follow the current player's handler, keep the callback and geometry (others may reset them). */
     fun update(player: ExoPlayer?, wanted: Boolean) {
-        val h = if (wanted) XrAssLink.handler(player) else null
+        // BL33: only while an ASS / SSA track is on. An empty overlay costs three panel-sized buffers, a layer swapchain and a
+        // redraw per film picture.
+        val h = if (wanted) XrAssLink.handler(player)?.takeIf { it.track != null } else null
         if (h !== handler) {
             release()
             if (h != null) take(h, player)

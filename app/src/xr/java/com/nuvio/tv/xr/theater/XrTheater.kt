@@ -290,8 +290,9 @@ class XrTheater(
         val window = panelLayout?.takeIf { filmInWindow && projection == null }
             ?.let { TheaterFilmWindow.rect(it.widthDp, it.heightDp, aspect) }
         session.setQuad(
+            // BL32: hidden until the film's size is known, so no layer is made for a guessed size.
             XrQuad(SCREEN_QUAD, Pose.IDENTITY, 1f, 1f, XrQuad.Content.EXTERNAL_TEXTURE, videoTextureId,
-                zOrder = if (window != null) TheaterQuad.FILM_WINDOW_Z else SCREEN_Z,
+                zOrder = if (window != null) TheaterQuad.FILM_WINDOW_Z else SCREEN_Z, visible = videoAspect > 0f,
                 contentWidthPx = videoWidthPx, contentHeightPx = videoHeightPx, stereo = stereo,
                 synthStereo = synth, vrProjection = projection, vrYawDeg = rig.settings.yawDeg,
                 layerFilter = if (projection == null) XrQuad.LayerFilter.SUPER_SAMPLING else XrQuad.LayerFilter.NONE)

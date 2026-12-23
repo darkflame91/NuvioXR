@@ -264,8 +264,11 @@ class TheaterVideo(
             if (!XrRuntime.keepQueuedFrames(tex.surface)) XrLog.w(COMPONENT, "handoff video: no dequeue timeout on the theater's queue")
             player.setVideoFrameMetadataListener(metadata)
             player.addAnalyticsListener(analytics)
-            player.setVideoSurface(tex.surface)
+            // BL32: 3D layout, size, then surface. Otherwise the first display frame can get a 2D layer of the full 4K size
+            // (135 MB) that is thrown away at once, and the decoder drops pictures while it is made.
+            detection.refresh()
             applySize(player.videoSize)
+            player.setVideoSurface(tex.surface)
             meter = TheaterPlaybackMeter(player, visible = { session.state.isVisible }, onOverload = ::playBaseViewOnly) {
                 notice.show(com.nuvio.tv.R.string.xr_notice_stream_slow)
             }

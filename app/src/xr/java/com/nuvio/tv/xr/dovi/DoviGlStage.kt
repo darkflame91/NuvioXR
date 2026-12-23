@@ -46,6 +46,7 @@ class DoviGlStage private constructor(private val thread: HandlerThread, private
     private var drawn = 0L
     private var unmatched = 0L
     private var drawNs = 0L
+    private var reportedAt = 0L
 
     /** Any thread: the RPU of the picture released with [releaseTimeNs]. */
     fun putRpu(releaseTimeNs: Long, rpu: DoviRpu) = synchronized(rpus) {
@@ -67,6 +68,7 @@ class DoviGlStage private constructor(private val thread: HandlerThread, private
         }
         drawn = 0
         drawNs = 0
+        reportedAt = 0
     }
 
     fun release() {
@@ -139,8 +141,11 @@ class DoviGlStage private constructor(private val thread: HandlerThread, private
         EGL14.eglQuerySurface(display, window, EGL14.EGL_HEIGHT, size, 1)
         st.getTransformMatrix(matrix)
         shader.draw(r, texName, matrix, size[0], size[1])
-        val report = drawn == 0L || (drawn + 1) % STATS_EVERY == 0L
-        val pixels = if (report) samplePixels() else null
+        val sample = drawn + 1 == FIRST_SAMPLE || (drawn + 1) % STATS_EVERY == 0L
+        val report = drawn == 0L || sample
+        // BL32: not for the first picture. Reading pixels waits for the GPU (over 100 ms while the theater starts), and the
+        // decoder waits with it.
+        val pixels = if (sample) samplePixels() else null
         val error = GLES30.glGetError()
         EGLExt.eglPresentationTimeANDROID(display, window, time)
         val swapped = EGL14.eglSwapBuffers(display, window)
@@ -151,9 +156,10 @@ class DoviGlStage private constructor(private val thread: HandlerThread, private
             XrLog.w(COMPONENT, "draw failed", "gl" to "0x%x".format(error), "swapped" to swapped, "frame" to drawn)
         } else if (report) {
             XrLog.i(COMPONENT, "IPT to SDR stage", "frames" to frames, "drawnOnSurface" to drawn, "unmatchedRpu" to unmatched,
-                "output" to "${size[0]}x${size[1]}", "avgMs" to "%.1f".format(drawNs / 1e6 / (if (drawn == 1L) 1 else STATS_EVERY)),
+                "output" to "${size[0]}x${size[1]}", "avgMs" to "%.1f".format(drawNs / 1e6 / (drawn - reportedAt)),
                 "glError" to 0, "rgb" to pixels, "rpu" to r.describe())
             drawNs = 0
+            reportedAt = drawn
         }
     }
 
@@ -182,6 +188,7 @@ class DoviGlStage private constructor(private val thread: HandlerThread, private
         private const val TIMEOUT_MS = 2_000L
         private const val MAX_RPUS = 32
         private const val STATS_EVERY = 480L
+        private const val FIRST_SAMPLE = 240L
 
         /** Null when the GPU or driver cannot do it (logged). */
         fun create(): DoviGlStage? {

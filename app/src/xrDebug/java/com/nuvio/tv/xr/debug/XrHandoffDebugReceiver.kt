@@ -42,6 +42,8 @@ import com.nuvio.xr.runtime.math.StereoPacking
  * is already open. Use it with the app started from its launcher icon (`launcher.AppIconDefault`), like a user: Quest
  * then stops that window behind the theater, which it does not do for one opened by `XrTestLaunchActivity`.
  *
+ * `--es mem dump` = the graphics buffers this process holds, by size ([XrMemoryDump], BL33).
+ *
  * HF16 (test like the user, who holds a controller): `--es laser on|away|off` = a synthetic right controller pointing at
  * the screen / past it / none ([TheaterPointerOverride]). Every unattended theater run that judges the picture should
  * also run with `on`. P2.11: `--es aim <u>,<v>` = where on the panel it points (0..1 from the top left); `--es press
@@ -89,6 +91,7 @@ class XrHandoffDebugReceiver : BroadcastReceiver() {
             }
             Log.i("NuvioXR", "handoff debug laser=${TheaterPointerOverride.mode}")
         }
+        if (intent.getStringExtra("mem") != null) XrMemoryDump.log()
         intent.getStringExtra("state")?.let(XrPlayerStateDebug::set)  // P2.11
         intent.getStringExtra("aim")?.split(',')?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.size == 2 }?.let { (u, v) ->
             TheaterPointerOverride.aimU = u
