@@ -67,7 +67,7 @@ fun NuvioDialog(
         Modifier.background(containerBrush, containerShape)
     }
 
-    Dialog(
+    com.nuvio.tv.xr.player.XrPlayerControlsSlot.DialogOrPanel( // NuvioXR H48
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = usePlatformDefaultWidth)
     ) {

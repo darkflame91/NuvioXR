@@ -288,6 +288,32 @@ class MvStereoTrackOutputTest {
         assertContentEquals(next.bytes, sink.samples.last().bytes)
     }
 
+    /** P4.4: Quest 2's AVC decoder fails on second-view NAL units, so a stream that is not rewritten loses them. */
+    @Test
+    fun mvcThatCannotBeRewrittenPlaysItsBaseViewOnly() {
+        fun nal(type: Int) = byteArrayOf(0, 0, 0, 1, (0x60 or type).toByte(), 0x11, 0x22)
+        fun write(track: MvStereoTrackOutput, timeUs: Long, vararg types: Int) {
+            val bytes = types.map(::nal).reduce(ByteArray::plus)
+            track.sampleData(ParsableByteArray(bytes), bytes.size, TrackOutput.SAMPLE_DATA_PART_MAIN)
+            track.sampleMetadata(timeUs, 0, bytes.size, 0, null)
+        }
+        val sink = CapturingTrack()
+        val track = MvStereoTrackOutput(sink, 1)
+        track.format(Format.Builder().setSampleMimeType(MimeTypes.VIDEO_H264)
+            .setInitializationData(listOf(nal(7) + nal(15), nal(8))).build())
+        write(track, 0, 6, 5, 14, 20)
+        write(track, 40_000, 20, 1)
+        write(track, 80_000, 20)
+        assertTrue(!track.rewriting)
+        val sets = sink.formats.last().initializationData
+        assertEquals(2, sets.size)
+        assertContentEquals(nal(7), sets[0])
+        assertContentEquals(nal(8), sets[1])
+        assertEquals(listOf(0L, 40_000L), sink.samples.map { it.timeUs })
+        assertContentEquals(nal(6) + nal(5), sink.samples[0].bytes)
+        assertContentEquals(nal(1), sink.samples[1].bytes)
+    }
+
     @Test
     fun unparseableParameterSetsNeverStartTheRewrite() {
         val sink = CapturingTrack()

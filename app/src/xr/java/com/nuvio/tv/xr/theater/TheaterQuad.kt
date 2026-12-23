@@ -16,4 +16,10 @@ internal enum class TheaterQuad(val id: Int, val z: Int) {
     NOTICE(id = 106, z = 26),
     LASER(id = 102, z = 30),
     CURSOR(id = 103, z = 31),
+    ;
+
+    companion object {
+        /** P2.11: order of [SCREEN] while the film plays in the small window of the recommendation page. */
+        const val FILM_WINDOW_Z = 21
+    }
 }

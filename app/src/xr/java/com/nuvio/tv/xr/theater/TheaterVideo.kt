@@ -142,6 +142,7 @@ class TheaterVideo(
 
         override fun onVideoInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
             if (exo != null) detection.refresh(format)
+            noticeUnsupported3d(format)
         }
 
         // BL27: the libass listener can change with the tracks, not only with the player.
@@ -161,6 +162,7 @@ class TheaterVideo(
             if (onTexture) {
                 XrLog.i(COMPONENT, "handoff video: first theater frame", "msAfterAttach" to (SystemClock.elapsedRealtime() - attachedAtMs),
                     "player" to System.identityHashCode(exo))
+                noticeUnsupported3d(exo?.videoFormat)
             }
             if (exo == null) return
             if (outputGuard.onFirstFrame(onTexture, SystemClock.elapsedRealtime())) {
@@ -337,12 +339,25 @@ class TheaterVideo(
             "surface" to restored, "positionMs" to player.currentPosition, "playWhenReady" to player.playWhenReady)
     }
 
+    private var noticed3d: Pair<Any?, Unsupported3d>? = null
+
+    /** P4.4: a recognised 3D film whose second view cannot be used plays in 2D; say why, once per film. */
+    private fun noticeUnsupported3d(format: Format?) {
+        if (exo == null || format == null || com.nuvio.tv.xr.mvstereo.MvStereoInfo.from(format) != null) return
+        val why = Unsupported3d.of(com.nuvio.tv.xr.mvstereo.MvStereoStatus.fallbackReason) ?: return
+        val key = exo?.currentMediaItem?.localConfiguration?.uri to why
+        if (key == noticed3d) return
+        noticed3d = key
+        XrLog.i(COMPONENT, "3D not supported, base view in 2D", "why" to why)
+        notice.showUnsupported3d(why)
+    }
+
     /** HF17: the decoder has been too slow for this film's 3D picture: smooth 2D until the film is opened again. */
     private fun playBaseViewOnly() {
         val mv = com.nuvio.tv.xr.mvstereo.MvStereoInfo.from(exo?.videoFormat)
         if (mv?.codec != com.nuvio.tv.xr.mvstereo.MvCodec.MV_HEVC || com.nuvio.tv.xr.mvstereo.MvBaseOnly.active) return
         com.nuvio.tv.xr.mvstereo.MvBaseOnly.active = true
-        com.nuvio.tv.xr.mvstereo.MvStereoStatus.fallbackReason = "decoder too slow"
+        com.nuvio.tv.xr.mvstereo.MvStereoStatus.fallbackReason = Unsupported3d.TOO_SLOW
         XrLog.w(COMPONENT, "3D off: the decoder cannot keep up with both views", "video" to exo?.videoFormat?.run { "${width}x$height" })
         detection.recheck()
         notice.show(com.nuvio.tv.R.string.xr_notice_3d_too_heavy)

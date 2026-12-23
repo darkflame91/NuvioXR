@@ -44,7 +44,9 @@ import com.nuvio.xr.runtime.math.StereoPacking
  *
  * HF16 (test like the user, who holds a controller): `--es laser on|away|off` = a synthetic right controller pointing at
  * the screen / past it / none ([TheaterPointerOverride]). Every unattended theater run that judges the picture should
- * also run with `on`.
+ * also run with `on`. P2.11: `--es aim <u>,<v>` = where on the panel it points (0..1 from the top left); `--es press
+ * trigger|a|b|left|right|up|down` = a short press, through the theater's own input path. `--es state …`, `--es nextUrl …`:
+ * [XrPlayerStateDebug].
  */
 class XrHandoffDebugReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -87,6 +89,16 @@ class XrHandoffDebugReceiver : BroadcastReceiver() {
             }
             Log.i("NuvioXR", "handoff debug laser=${TheaterPointerOverride.mode}")
         }
+        intent.getStringExtra("state")?.let(XrPlayerStateDebug::set)  // P2.11
+        intent.getStringExtra("aim")?.split(',')?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.size == 2 }?.let { (u, v) ->
+            TheaterPointerOverride.aimU = u
+            TheaterPointerOverride.aimV = v
+        }
+        intent.getStringExtra("press")?.let { value ->
+            runCatching { TheaterPointerOverride.press(TheaterPointerOverride.Press.valueOf(value.trim().uppercase())) }
+                .onFailure { Log.w("NuvioXR", "handoff debug press: unknown '$value'") }
+        }
+        intent.getStringExtra("nextUrl")?.let(XrPlayerStateDebug::switchTo)
         handleSubtitles(intent)
         intent.getStringExtra("playUrl")?.let { url ->
             val plan = XrLaunchRequest(url = url, title = fileNameOf(url)).toPlan(SystemClock.elapsedRealtime())

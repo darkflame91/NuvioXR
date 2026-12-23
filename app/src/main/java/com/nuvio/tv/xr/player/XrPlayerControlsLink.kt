@@ -2,12 +2,14 @@ package com.nuvio.tv.xr.player
 
 import android.content.Context
 import android.util.Log
+import android.view.KeyEvent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalContext
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.currentCompositionLocalContext
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
@@ -15,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import com.nuvio.tv.ui.screens.player.PlayerUiState
 import com.nuvio.tv.ui.screens.player.PostPlayMode
+import com.nuvio.tv.ui.screens.player.PostPlayRecommendationUiState
 import com.nuvio.tv.ui.screens.player.PlayerViewModel
 import com.nuvio.tv.xr.XrFeaturePolicy
 
@@ -115,8 +118,8 @@ object XrPlayerControlsLink {
     }
 
     /**
-     * HF4: upstream overlays that `PlayerScreen` composes beside the controls (audio and subtitle selection, stream
-     * info, pause), published by hook H27 like H7b publishes the controls; the panel composes them over the controls
+     * HF4, P2.11: upstream overlays that `PlayerScreen` composes beside the controls (menus, pause, side panels,
+     * loading, error, recommendation page), published by hook H27 like H7b publishes the controls; the panel composes them over the controls
      * ([XrPlayerControlsSlot.PanelContent]). Each takes its own `visible` and fades itself. Main thread.
      */
     val overlays = mutableStateMapOf<String, @Composable () -> Unit>()
@@ -140,28 +143,47 @@ object XrPlayerControlsLink {
         }
     }
 
-    /** Whether one of the published overlays ([overlays]) is open (upstream's own `visible` conditions, minus post-play). */
-    fun overlayVisible(s: PlayerUiState): Boolean =
-        s.error == null && !s.showLoadingOverlay &&
-            (s.showAudioOverlay || s.showSubtitleOverlay || s.showStreamInfoOverlay || s.showPauseOverlay)
+    /** P2.11: dialogs open inside the panel ([XrPlayerControlsSlot.DialogOrPanel]), newest last. Main thread. */
+    private val panelDialogs = mutableStateListOf<() -> Unit>()
+
+    internal fun panelDialogOpened(dismiss: () -> Unit) { panelDialogs += dismiss }
+
+    internal fun panelDialogClosed(dismiss: () -> Unit) { panelDialogs -= dismiss }
+
+    /**
+     * Whether something published beside the controls ([overlays]) or a prompt ([XrPlayerPrompts]) owns the panel: error,
+     * loading, side panels, prompts, menus.
+     */
+    fun overlayVisible(s: PlayerUiState, r: PostPlayRecommendationUiState = PostPlayRecommendationUiState()): Boolean =
+        panelDialogs.isNotEmpty() || XrPlayerPrompts.modalOpen(s, r)
 
     /** Latest `handleBackPress` of the composed 2D `PlayerScreen` (hook H22); main thread. */
     private var backHandler: (() -> Unit)? = null
+
+    private var exited: (() -> Boolean)? by mutableStateOf(null)
+
+    /** The composed player has left (upstream's `exitDispatched`): every exit of its screen, whoever triggered it. */
+    val playerExited: Boolean get() = exited?.invoke() == true
 
     /**
      * Hook H22 (one line before upstream's `BackHandler {` in `PlayerScreen`): publishes the player's own back logic
      * (close panel / overlay / dialog, hide controls, ... exit) for the immersive theater's B/Y (P2.5b). Needed
      * because `MainActivity` is stopped while the immersive activity is in front, so its lifecycle-aware
-     * `BackHandler` is disabled. No-op outside xr.
+     * `BackHandler` is disabled. P2.11: also publishes whether the player has left ([playerExited]): the session count
+     * alone stays above zero while an older player waits in the back stack. No-op outside xr.
      */
     @Composable
-    fun PublishBack(handleBackPress: () -> Unit) {
+    fun PublishBack(handleBackPress: () -> Unit, exitDispatched: () -> Boolean) {
         if (!XrFeaturePolicy.isXr) return
         val latest by rememberUpdatedState(handleBackPress)
         DisposableEffect(Unit) {
             val handler: () -> Unit = { latest() }
             backHandler = handler
-            onDispose { if (backHandler === handler) backHandler = null }
+            exited = exitDispatched
+            onDispose {
+                if (backHandler === handler) backHandler = null
+                if (exited === exitDispatched) exited = null
+            }
         }
     }
 
@@ -170,11 +192,23 @@ object XrPlayerControlsLink {
      * back in; the caller leaves immersive mode instead). Main thread.
      */
     fun onBack(): Boolean {
+        panelDialogs.lastOrNull()?.let {
+            it()
+            return true
+        }
         val handler = backHandler ?: return false
-        // HF4: with nothing left to close, upstream's back would exit the player (popping it while MainActivity is
-        // stopped). The theater goes back to the 2D player instead, like the panel toggle (user 2026-12-21).
-        if (current?.viewModel?.uiState?.value?.let(::backLeavesPlayer) == true) return false
+        val vm = current?.viewModel
+        val refusesNext = vm != null && XrPlayerPrompts.endPromptEpisode(vm.uiState.value) != null
+        if (vm != null) {
+            val s = vm.uiState.value
+            // HF4: with nothing left to close, upstream's back would exit the player (popping it while MainActivity is
+            // stopped). The theater goes back to the 2D player instead, like the panel toggle (user 2026-12-21).
+            if (backLeavesPlayer(s, vm.postPlayRecommendationUiState.value)) return false
+            // The end-of-episode question covers the controls: "no" leaves the player, it does not just hide them.
+            if (refusesNext) vm.hideControls()
+        }
         handler()
+        if (refusesNext) PlayerSessionBroker.onPlayerExited()  // this exit does not set upstream's exitDispatched
         return true
     }
 
@@ -182,30 +216,37 @@ object XrPlayerControlsLink {
      * True when upstream's `handleBackPress` would reach its final `exitPlayer()`: no error, post-play, overlay,
      * panel, dialog or controls to close first (state-backed branches only; check at every upstream merge).
      */
-    fun backLeavesPlayer(s: PlayerUiState): Boolean =
-        s.error == null && !s.playbackEnded && s.postPlayMode == null && !s.showControls &&
+    fun backLeavesPlayer(s: PlayerUiState, r: PostPlayRecommendationUiState = PostPlayRecommendationUiState()): Boolean =
+        !r.isVisible && s.error == null && !s.playbackEnded && s.postPlayMode == null && !s.showControls &&
             !s.showAudioOverlay && !s.showSubtitleOverlay && !s.showStreamInfoOverlay && !s.showPauseOverlay &&
             !s.showMoreDialog && !s.showSubtitleTimingDialog && !s.showSubtitleDelayOverlay &&
             !s.showSubtitleStylePanel && !s.showPartyPanel && !s.showSourcesPanel && !s.showChaptersPanel &&
             !s.showEpisodesPanel
 
     /**
-     * Theater keys: whether the controls (or the P3.3b HMD menu, [XrHmdMenu]) are showing now (the panel composes
-     * nothing while they are hidden).
+     * Theater keys: whether [keyCode] goes to the panel now: the controls, the P3.3b HMD menu ([XrHmdMenu]) or an overlay
+     * are showing, or the next-episode card takes OK. Otherwise the key only shows the controls.
      */
-    fun controlsShowing(): Boolean =
-        XrHmdMenu.isOpen || current?.viewModel?.uiState?.value?.let { controlsVisible(it) || overlayVisible(it) } == true
+    fun panelTakesKey(keyCode: Int): Boolean {
+        if (XrHmdMenu.isOpen) return true
+        val vm = current?.viewModel ?: return false
+        return panelTakesKey(keyCode, vm.uiState.value, vm.postPlayRecommendationUiState.value)
+    }
+
+    internal fun panelTakesKey(keyCode: Int, s: PlayerUiState, r: PostPlayRecommendationUiState): Boolean =
+        controlsVisible(s, r) || overlayVisible(s, r) ||
+            (keyCode == KeyEvent.KEYCODE_DPAD_CENTER && XrPlayerPrompts.cardTakesSelect(s, r))
 
     /** Theater keys: show the controls (or restart their hide timer) as pointer activity does (P1.3 bridge). */
     fun showControls() = com.nuvio.tv.xr.pointer.XrPlayerPointerBridge.onPointerActivity()
 
     /**
-     * Mirrors upstream's `playerControlsVisible` in `PlayerScreen` (minus the post-play recommendation card, which is
-     * not part of the ViewModel state): the panel follows the same show/hide as the 2D controls. Check at every
-     * upstream merge (UPSTREAM_HOOKS "Upstream inputs reused in place").
+     * Mirrors upstream's `playerControlsVisible` in `PlayerScreen`: the panel follows the same show/hide as the 2D
+     * controls; also off under the end-of-episode question, which covers them. Check at every upstream merge
+     * (UPSTREAM_HOOKS "Upstream inputs reused in place").
      */
-    fun controlsVisible(s: PlayerUiState): Boolean =
-        s.showControls && s.error == null &&
+    fun controlsVisible(s: PlayerUiState, r: PostPlayRecommendationUiState = PostPlayRecommendationUiState()): Boolean =
+        !r.isVisible && XrPlayerPrompts.endPromptEpisode(s) == null && s.showControls && s.error == null &&
             !s.showLoadingOverlay && !s.showPauseOverlay &&
             !s.showStreamInfoOverlay &&
             !s.showSubtitleStylePanel &&

@@ -12,6 +12,7 @@ import com.nuvio.tv.xr.player.PlayerSessionBroker
 import com.nuvio.tv.xr.player.XrHmdMenu
 import com.nuvio.tv.xr.player.XrPlayerControlsLink
 import com.nuvio.tv.xr.player.XrPlayerControlsSlot
+import com.nuvio.tv.xr.player.XrPlayerPrompts
 import com.nuvio.tv.xr.input.XrTheaterInputModel
 import com.nuvio.tv.xr.pointer.XrPointerInput
 import com.nuvio.tv.xr.stats.TheaterStatsOverlay
@@ -154,6 +155,16 @@ class XrTheater(
 
     private var loggedStereo: StereoLayout? = null
 
+    /** P2.11: the film is in the small window of the recommendation page. */
+    private var filmInWindow = false
+
+    private fun setFilmInWindow(value: Boolean) {
+        if (filmInWindow == value) return
+        filmInWindow = value
+        XrLog.i(COMPONENT, "film window", "on" to value)
+        updateScreenQuad()
+    }
+
     /** P5.1: VR video around the viewer; null = the flat screen. The rig is then [com.nuvio.tv.xr.view.XrVrPanel]'s. */
     private var projection: com.nuvio.xr.runtime.math.VrProjection? = null
 
@@ -275,12 +286,16 @@ class XrTheater(
             subtitles.setGeometry(rig.surface(UvRect.FULL, TheaterSubtitles.SUBTITLE_SURFACE_RAISE_M), UvRect.FULL,
                 StereoPacking.MONO, rig.settings.aspect, SUBTITLE_VR_W, SUBTITLE_VR_H)
         }
+        // P2.11: on the recommendation page the film plays in upstream's small window, above the page (VR video stays put).
+        val window = panelLayout?.takeIf { filmInWindow && projection == null }
+            ?.let { TheaterFilmWindow.rect(it.widthDp, it.heightDp, aspect) }
         session.setQuad(
-            XrQuad(SCREEN_QUAD, Pose.IDENTITY, 1f, 1f, XrQuad.Content.EXTERNAL_TEXTURE, videoTextureId, zOrder = SCREEN_Z,
+            XrQuad(SCREEN_QUAD, Pose.IDENTITY, 1f, 1f, XrQuad.Content.EXTERNAL_TEXTURE, videoTextureId,
+                zOrder = if (window != null) TheaterQuad.FILM_WINDOW_Z else SCREEN_Z,
                 contentWidthPx = videoWidthPx, contentHeightPx = videoHeightPx, stereo = stereo,
                 synthStereo = synth, vrProjection = projection, vrYawDeg = rig.settings.yawDeg,
                 layerFilter = if (projection == null) XrQuad.LayerFilter.SUPER_SAMPLING else XrQuad.LayerFilter.NONE)
-                .onSurface(rig.surface(rect)),
+                .onSurface(if (window != null) rig.surface(window, ScreenRig.CONTROLS_RAISE_M) else rig.surface(rect)),
         )
     }
 
@@ -424,11 +439,13 @@ class XrTheater(
                 XrPlayerControlsSlot.PanelContent(
                     onVisibleChanged = { visible -> onControlsVisible(visible) },
                     menu = { XrViewMenu(viewSettings) },
+                    onFilmPlace = { place -> setFilmInWindow(place == XrPlayerPrompts.FilmPlace.WINDOW) },
                 )
             }
         } else {
             input.setScene(null)
             view.disposeComposition()
+            setFilmInWindow(false)
             redraw.onContentVisible(false, SystemClock.uptimeMillis())
         }
         updateInputTarget()

@@ -1,10 +1,8 @@
 package com.nuvio.tv.xr.player
 
 import androidx.lifecycle.Lifecycle.Event
-import com.nuvio.tv.ui.screens.player.NextEpisodeInfo
 import com.nuvio.tv.ui.screens.player.PlayerExitReason
 import com.nuvio.tv.ui.screens.player.PlayerUiState
-import com.nuvio.tv.ui.screens.player.PostPlayMode
 import com.nuvio.tv.xr.player.PlayerHandoff.Effect
 import com.nuvio.tv.xr.player.PlayerHandoff.Reason
 import com.nuvio.tv.xr.player.PlayerHandoff.State
@@ -675,16 +673,11 @@ class PlayerHandoffTest {
     }
 
     @Test
-    fun `needsWindow covers the composition-driven exits and prompts`() {
+    fun `only the exits upstream would make need the window, everything inside the player stays in VR`() {
         val playing = PlayerUiState(showLoadingOverlay = false)
-        val next = NextEpisodeInfo(
-            videoId = "v", season = 1, episode = 2, title = "t", thumbnail = null, overview = null, released = null,
-            hasAired = true, unairedMessage = null,
-        )
         assertFalse(PlayerHandoff.needsWindow(playing))
         assertTrue(PlayerHandoff.needsWindow(playing.copy(playbackEnded = true)))
         assertTrue(PlayerHandoff.needsWindow(playing.copy(pendingExitReason = PlayerExitReason.StillWatchingPrompt)))
-        assertTrue(PlayerHandoff.needsWindow(playing.copy(postPlayMode = PostPlayMode.StillWatching(next))))
-        assertFalse(PlayerHandoff.needsWindow(playing.copy(postPlayMode = PostPlayMode.AutoPlay(next))))
+        // The full table is in XrPlayerPromptsTest.
     }
 }

@@ -4,8 +4,13 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -14,6 +19,7 @@ import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.currentCompositionLocalContext
@@ -21,13 +27,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.Icon
 import androidx.tv.material3.IconButton
 import androidx.tv.material3.IconButtonDefaults
@@ -110,7 +120,11 @@ object XrPlayerControlsSlot {
      * [XrHmdMenu.isOpen] the controls are hidden and the menu shows (it fades itself in and out).
      */
     @Composable
-    fun PanelContent(onVisibleChanged: (Boolean) -> Unit, menu: (@Composable () -> Unit)? = null) {
+    fun PanelContent(
+        onVisibleChanged: (Boolean) -> Unit,
+        menu: (@Composable () -> Unit)? = null,
+        onFilmPlace: (XrPlayerPrompts.FilmPlace) -> Unit = {},
+    ) {
         val reportVisible by rememberUpdatedState(onVisibleChanged)
         val source = XrPlayerControlsLink.current
         val controls = source?.controls
@@ -119,10 +133,15 @@ object XrPlayerControlsSlot {
             return
         }
         val uiState by source.viewModel.uiState.collectAsState()
+        val recommendation by source.viewModel.postPlayRecommendationUiState.collectAsState()
         val menuOpen = menu != null && XrHmdMenu.isOpen
-        val controlsShown = XrPlayerControlsLink.controlsVisible(uiState) && !menuOpen
-        val overlayShown = XrPlayerControlsLink.overlayVisible(uiState) && !menuOpen
+        val controlsShown = XrPlayerControlsLink.controlsVisible(uiState, recommendation) && !menuOpen
+        val overlayShown = !menuOpen && (XrPlayerControlsLink.overlayVisible(uiState, recommendation) ||
+            XrPlayerPrompts.cardMode(uiState, recommendation) != null || XrPlayerPrompts.buffering(uiState))
         val visible = controlsShown || menuOpen || overlayShown
+        val filmPlace = XrPlayerPrompts.filmPlace(recommendation)
+        val reportFilmPlace by rememberUpdatedState(onFilmPlace)
+        LaunchedEffect(filmPlace) { reportFilmPlace(filmPlace) }
         LaunchedEffect(visible) { reportVisible(visible) }
         // HF11: the subtitle button always shows on the panel (hook H31); with nothing to list, opening the menu asks
         // the subtitle addons again (the startup request may have failed or found nothing yet).
@@ -140,17 +159,72 @@ object XrPlayerControlsSlot {
                     ) {
                         Box(modifier = Modifier.fillMaxSize()) { controls() }
                     }
-                    // HF4 (hook H27): audio / subtitle selection and stream info; each fades on its own `visible`.
+                    // HF4, P2.11 (hook H27): menus, side panels, loading, error, recommendation page; each fades on its
+                    // own `visible`. The names sort them bottom to top.
                     if (!menuOpen) {
                         XrPlayerControlsLink.overlays.entries.sortedBy { it.key }.forEach { (name, overlay) ->
-                            key(name) { Box(modifier = Modifier.fillMaxSize()) { overlay() } }
+                            key(name) {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    if (name == FILM_WINDOW_KEY) {
+                                        // Upstream's small player window at the top right of the recommendation page.
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(end = FILM_WINDOW_PAD_DP.dp, top = FILM_WINDOW_PAD_DP.dp)
+                                                .fillMaxWidth(FILM_WINDOW_SHARE)
+                                                .aspectRatio(16f / 9f),
+                                        ) { overlay() }
+                                    } else {
+                                        overlay()
+                                    }
+                                }
+                            }
                         }
+                        XrPlayerPrompts.Content(source.viewModel, uiState, recommendation)
                     }
                     menu?.invoke()
                 }
             }
         }
     }
+
+    /**
+     * Hook H48 (in place of Compose's `Dialog(` where the player opens one): a dialog is its own Android window, which the
+     * theater's panel cannot host (it would open on the 2D display or fail). Inside the panel the content is drawn
+     * centred over the player instead, keeps the focus, and BACK dismisses it ([XrPlayerControlsLink.onBack]).
+     * Everywhere else this is exactly `Dialog`.
+     */
+    @Composable
+    fun DialogOrPanel(
+        onDismissRequest: () -> Unit,
+        properties: DialogProperties = DialogProperties(),
+        content: @Composable () -> Unit,
+    ) {
+        if (!LocalInXrPanel.current) {
+            Dialog(onDismissRequest = onDismissRequest, properties = properties, content = content)
+            return
+        }
+        val latest by rememberUpdatedState(onDismissRequest)
+        DisposableEffect(Unit) {
+            val dismiss: () -> Unit = { latest() }
+            XrPlayerControlsLink.panelDialogOpened(dismiss)
+            onDispose { XrPlayerControlsLink.panelDialogClosed(dismiss) }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.6f))
+                .focusProperties { onExit = { cancelFocusChange() } }
+                .focusGroup(),
+            contentAlignment = Alignment.Center,
+        ) { content() }
+    }
+
+    /** P2.11: the [XrPlayerControlsLink.overlays] name of upstream's player window on the recommendation page, and where
+     *  upstream puts it (`postPlayRecommendationPlayerWidth` / `Padding`); the theater puts the film there. */
+    const val FILM_WINDOW_KEY = "recommendationWindow"
+    const val FILM_WINDOW_SHARE = 0.32f
+    const val FILM_WINDOW_PAD_DP = 32
 
     /** HF11: the open subtitle menu has no track of any kind and no request is running. */
     internal fun shouldRefetchSubtitles(s: PlayerUiState): Boolean =

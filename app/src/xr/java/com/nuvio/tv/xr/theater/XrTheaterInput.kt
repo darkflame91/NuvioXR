@@ -28,8 +28,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * - [setScene]: the panel and where it is; null turns input off. [cancel] (main): ends a held touch, hover and keys at
  *   once on the main thread (panel disposed, phase not FOCUSED, close) and makes the render thread reset its state on
  *   the next frame; outputs computed before that are dropped (epoch).
- * - Keys while the controls are hidden show them first (the key is swallowed until its UP), as nothing is composed on
- *   the panel then. BACK (B/Y) is not sent to the panel: on release it runs the 2D player's back logic (hook H22) via
+ * - Keys while the controls are hidden show them first (the key is swallowed until its UP), unless a prompt or overlay
+ *   takes them ([XrPlayerControlsLink.panelTakesKey]). BACK (B/Y) is not sent to the panel: on release it runs the 2D player's back logic (hook H22) via
  *   [onBack], de-duplicated against a system KEYCODE_BACK ([onSystemBack]).
  */
 class XrTheaterInput(
@@ -130,7 +130,7 @@ class XrTheaterInput(
         frame.controllers.head?.let { headPose = it }
         val nowNs = System.nanoTime()
         val t = target
-        val controllers = TheaterPointerOverride.apply(frame.controllers, t?.scene?.surface?.pose?.position)
+        val controllers = TheaterPointerOverride.apply(frame.controllers, t?.scene?.surface?.pose?.position, t?.scene?.surface)
         val m = modelFor(t)
         val currentEpoch = epoch.get()
         if (currentEpoch != seenEpoch) {
@@ -247,8 +247,8 @@ class XrTheaterInput(
             return
         }
         val down = k.action == KeyEvent.ACTION_DOWN
-        if (down && k.repeatCount == 0 && !XrPlayerControlsLink.controlsShowing()) {
-            // Nothing is composed on the panel while the controls are hidden: the first key shows them.
+        if (down && k.repeatCount == 0 && !XrPlayerControlsLink.panelTakesKey(k.keyCode)) {
+            // Nothing takes keys on the panel while the controls are hidden: the first key shows them.
             swallowedKeys += k.keyCode
             XrPlayerControlsLink.showControls()
             return

@@ -11,6 +11,7 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import androidx.annotation.StringRes
+import com.nuvio.tv.R
 import com.nuvio.xr.runtime.XrExternalTexture
 import com.nuvio.xr.runtime.XrImmersiveSession
 import com.nuvio.xr.runtime.XrLog
@@ -36,10 +37,15 @@ internal class TheaterNotice(private val context: Context, private val session: 
         push()
     }
 
-    fun show(@StringRes message: Int) {
+    fun show(@StringRes message: Int) = show(context.getString(message))
+
+    /** P4.4: the notice about 3D that cannot be shown, with its reason. */
+    fun showUnsupported3d(why: Unsupported3d) =
+        show(context.getString(R.string.xr_notice_3d_unsupported, context.getString(why.text)))
+
+    private fun show(text: String) {
         clear()
         val mine = request
-        val text = context.getString(message)
         XrLog.i("theater", "notice", "text" to text)
         session.createExternalTexture(WIDTH, HEIGHT) { tex ->
             if (mine != request) return@createExternalTexture session.releaseExternalTexture(tex)

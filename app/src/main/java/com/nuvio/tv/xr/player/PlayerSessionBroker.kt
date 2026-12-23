@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.Lifecycle
 import com.nuvio.tv.MainActivity
 import com.nuvio.tv.core.player.PlayerSessionTracker
@@ -18,6 +19,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
 
@@ -92,6 +97,11 @@ object PlayerSessionBroker {
         if (effects.isEmpty()) Log.i(TAG, "handoff: VR request ignored in ${machine.state} (handoff active or theater still closing)")
         execute(effects)
         return effects.isNotEmpty()
+    }
+
+    /** The player has left its screen while in VR; harmless when the handoff already leaves. */
+    internal fun onPlayerExited() {
+        if (XrFeaturePolicy.isXr) execute(machine.onPlayerExited())
     }
 
     /** Panel toggle / B-Y without a player. Returns false when there is no handoff to leave. */
@@ -265,12 +275,26 @@ object PlayerSessionBroker {
                 }
             }
             launch {
-                var needed: Boolean? = null
-                vm.uiState.collect { s ->
-                    val now = PlayerHandoff.needsWindow(s)
-                    if (needed == false && now) execute(machine.onPlayerNeedsWindow())
-                    needed = now
+                var before: Boolean? = null
+                snapshotFlow { XrPlayerControlsLink.playerExited }.collect { now ->
+                    if (now && before == false) onPlayerExited()
+                    before = now
                 }
+            }
+            launch {
+                var needed: Boolean? = null
+                combine(vm.uiState, vm.postPlayRecommendationUiState) { s, r -> PlayerHandoff.needsWindow(s, r) }
+                    .distinctUntilChanged()
+                    .collectLatest { now ->
+                        val was = needed
+                        if (now && was == false) {
+                            delay(PlayerHandoff.NEEDS_WINDOW_SETTLE_MS)
+                            needed = true
+                            execute(machine.onPlayerNeedsWindow())
+                        } else {
+                            needed = now
+                        }
+                    }
             }
         }
     }

@@ -23,7 +23,8 @@ import java.nio.ByteBuffer
  *
  * Rewritten samples carry the eye in their time's parity ([MvStereoTiming]) and the format carries [MvStereoInfo]. On
  * an Unsupported / Malformed result, an encrypted or multi-part sample, the track falls back to the original format and
- * bytes (2D base view) for the rest of the stream. Loader thread only (like every [TrackOutput]).
+ * bytes (2D base view) for the rest of the stream. For MVC the second view's NAL units are left out then (P4.4: Quest 2's
+ * AVC decoder fails on them). Loader thread only (like every [TrackOutput]).
  */
 @UnstableApi
 internal class MvStereoTrackOutput(
@@ -34,7 +35,8 @@ internal class MvStereoTrackOutput(
     private val eyeViewsReversed: () -> Boolean = { false },
 ) : TrackOutput {
 
-    private enum class Mode { UNDECIDED, PASSTHROUGH, PROBE_AVC, REWRITE }
+    /** [BASE_VIEW]: an MVC stream that cannot be rewritten; samples pass without the second view. */
+    private enum class Mode { UNDECIDED, PASSTHROUGH, PROBE_AVC, REWRITE, BASE_VIEW }
 
     private var mode = Mode.UNDECIDED
     private var codec: MvCodec? = null
@@ -74,6 +76,7 @@ internal class MvStereoTrackOutput(
         inputFormat = format
         when (mode) {
             Mode.PASSTHROUGH -> downstream.format(format)
+            Mode.BASE_VIEW -> downstream.format(baseViewFormat(format))
             Mode.REWRITE -> {
                 // A new sample description: its parameter sets go to the rewriter; the output format follows on change.
                 if (previous == null || previous.initializationData != format.initializationData) {
@@ -95,7 +98,7 @@ internal class MvStereoTrackOutput(
             return downstream.sampleData(input, length, allowEndOfInput, sampleDataPart).also { if (it > 0) loader.videoBytes += it }
         }
         if (sampleDataPart != TrackOutput.SAMPLE_DATA_PART_MAIN) {
-            fallback("sample data part $sampleDataPart", null)
+            fallback("sample data part $sampleDataPart", null, wholeSamples = false)
             return downstream.sampleData(input, length, allowEndOfInput, sampleDataPart)
         }
         ensureCapacity(bufferLength + length)
@@ -112,7 +115,7 @@ internal class MvStereoTrackOutput(
     override fun sampleData(data: ParsableByteArray, length: Int, sampleDataPart: Int) {
         if (!buffering()) return downstream.sampleData(data, length, sampleDataPart)
         if (sampleDataPart != TrackOutput.SAMPLE_DATA_PART_MAIN) {
-            fallback("sample data part $sampleDataPart", null)
+            fallback("sample data part $sampleDataPart", null, wholeSamples = false)
             return downstream.sampleData(data, length, sampleDataPart)
         }
         ensureCapacity(bufferLength + length)
@@ -124,7 +127,7 @@ internal class MvStereoTrackOutput(
         loader.accessUnits++
         if (!buffering()) return downstream.sampleMetadata(timeUs, flags, size, offset, cryptoData)
         if (cryptoData != null || (flags and C.BUFFER_FLAG_ENCRYPTED) != 0 || offset != 0 || size != bufferLength) {
-            fallback("sample layout (encrypted=${cryptoData != null}, offset=$offset, size=$size/$bufferLength)", null)
+            fallback("sample layout (encrypted=${cryptoData != null}, offset=$offset, size=$size/$bufferLength)", null, wholeSamples = false)
             return downstream.sampleMetadata(timeUs, flags, size, offset, cryptoData)
         }
         val started = System.nanoTime()
@@ -138,15 +141,22 @@ internal class MvStereoTrackOutput(
         if (mode == Mode.PROBE_AVC) {
             val format = inputFormat
             if (format == null || !looksLikeMvc(nals) || !start(MvCodec.MVC)) {
+                if (format != null && looksLikeMvc(nals)) {
+                    mode = Mode.BASE_VIEW
+                    downstream.format(baseViewFormat(format))
+                    writeBaseView(nals, timeUs, flags)
+                    return
+                }
                 if (format != null) downstream.format(format)
                 mode = Mode.PASSTHROUGH
                 writeDownstream(buffer, size, timeUs, flags)
                 return
             }
         }
+        if (mode == Mode.BASE_VIEW) return writeBaseView(nals, timeUs, flags)
         if (codec != MvCodec.MVC) return rewrite(Original { writeDownstream(buffer, size, timeUs, flags) }, nals, timeUs, flags)
         for (au in reframeMvc(nals, timeUs, flags)) {
-            val original = Original { writeDownstream(au.nals, au.timeUs, au.flags) }
+            val original = Original { writeBaseView(au.nals, au.timeUs, au.flags) }
             if (mode == Mode.REWRITE) rewrite(original, au.nals, au.timeUs, au.flags) else original.write()
         }
     }
@@ -194,7 +204,7 @@ internal class MvStereoTrackOutput(
         dropLeadingPictures = c == MvCodec.MV_HEVC
     }
 
-    private fun buffering(): Boolean = mode == Mode.REWRITE || mode == Mode.PROBE_AVC
+    private fun buffering(): Boolean = mode == Mode.REWRITE || mode == Mode.PROBE_AVC || mode == Mode.BASE_VIEW
 
     private fun start(c: MvCodec): Boolean {
         codec = c
@@ -284,22 +294,28 @@ internal class MvStereoTrackOutput(
         }
     }
 
-    /** Switches to the original stream for good; [pending] is written through unchanged. */
-    private fun fallback(reason: String, pending: Original?) {
+    /**
+     * Switches to the original stream for good (MVC: to its base view, unless samples do not arrive whole); [pending] is
+     * written through.
+     */
+    private fun fallback(reason: String, pending: Original?, wholeSamples: Boolean = true) {
         MvStereoStatus.fallbackReason = reason
         XrLog.w(COMPONENT, "stereo rewrite off, 2D base view", "codec" to codec, "track" to trackId, "reason" to reason,
             "accessUnits" to accessUnits)
         val buffered = buffer.copyOf(bufferLength)
         bufferLength = 0
-        mode = Mode.PASSTHROUGH
+        val baseView = wholeSamples && codec == MvCodec.MVC
+        mode = if (baseView) Mode.BASE_VIEW else Mode.PASSTHROUGH
         hevc = null
         mvc = null
-        inputFormat?.let { downstream.format(it) }
+        inputFormat?.let { downstream.format(if (baseView) baseViewFormat(it) else it) }
         // Whole samples first (the failed one, then a carried MVC base view), then a partial sample's bytes.
         pending?.write()
-        carry?.let { writeDownstream(it.nals, it.timeUs, it.flags) }
+        carry?.let { writeBaseView(it.nals, it.timeUs, it.flags) }
         carry = null
-        if (buffered.isNotEmpty()) {
+        if (baseView) {
+            bufferLength = buffered.size  // a partial sample goes on in [buffer]
+        } else if (buffered.isNotEmpty()) {
             scratch.reset(buffered)
             downstream.sampleData(scratch, buffered.size)
         }
@@ -327,6 +343,12 @@ internal class MvStereoTrackOutput(
             size += START_CODE.size + nal.size
         }
         downstream.sampleMetadata(timeUs, flags, size, 0, null)
+    }
+
+    /** An MVC sample without its second view; nothing when it held only that. */
+    private fun writeBaseView(nals: List<ByteArray>, timeUs: Long, flags: Int) {
+        val base = nals.filterNot(::isSecondView)
+        if (base.any { avcType(it) in 1..5 }) writeDownstream(base, timeUs, flags)
     }
 
     private fun outputCsd(c: MvCodec): List<ByteArray> = when (c) {
@@ -387,6 +409,17 @@ internal class MvStereoTrackOutput(
 
         /** Media3 init data (each array Annex B, start-code prefixed NAL units) split into NAL units. */
         fun initNals(format: Format): List<ByteArray> = format.initializationData.flatMap { NalFraming.splitAnnexB(it) }
+
+        /** MVC only: prefix NAL unit, subset SPS, second-view slice, view delimiter. */
+        fun isSecondView(nal: ByteArray): Boolean = avcType(nal).let { it == 14 || it == 15 || it == 20 || it == 24 }
+
+        /** [format] without the second view's parameter sets. */
+        fun baseViewFormat(format: Format): Format {
+            if (initNals(format).none(::isSecondView)) return format
+            val kept = format.initializationData.map { NalFraming.splitAnnexB(it).filterNot(::isSecondView) }
+                .filter { it.isNotEmpty() }.map { NalFraming.joinAnnexB(it) }
+            return format.buildUpon().setInitializationData(kept).build()
+        }
 
         /** The parameter sets in hex, for the log of a stream the parser stumbles over (HF10). */
         fun describeSets(format: Format?): String = format?.let(::initNals).orEmpty().joinToString(" | ") { nal ->

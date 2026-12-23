@@ -2,7 +2,7 @@ package com.nuvio.tv.xr.player
 
 import androidx.lifecycle.Lifecycle
 import com.nuvio.tv.ui.screens.player.PlayerUiState
-import com.nuvio.tv.ui.screens.player.PostPlayMode
+import com.nuvio.tv.ui.screens.player.PostPlayRecommendationUiState
 
 /**
  * Pure state machine of the VR ↔ window player handoff (task P2.6a; ARCHITECTURE-handoff.md §2.1, D7, D68, D69). No Android
@@ -472,11 +472,15 @@ class PlayerHandoff(
         )
 
         /**
-         * D69: the player is in a state that upstream handles only in `PlayerScreen`'s composition (the exit
-         * LaunchedEffect ~L431, prompts outside the controls), which is paused while `MainActivity` is stopped. Check
-         * at every upstream merge (UPSTREAM_HOOKS "Upstream inputs reused in place").
+         * D69, D72: upstream is about to leave the player by itself, which only `PlayerScreen`'s composition can do, and
+         * that is paused while `MainActivity` is stopped. States that stay in the player (prompts, next episode, errors)
+         * stay in VR (P2.11, [XrPlayerPrompts]). Check at every upstream merge (UPSTREAM_HOOKS "Upstream inputs reused
+         * in place").
          */
-        fun needsWindow(s: PlayerUiState): Boolean =
-            s.playbackEnded || s.pendingExitReason != null || s.postPlayMode is PostPlayMode.StillWatching
+        fun needsWindow(s: PlayerUiState, r: PostPlayRecommendationUiState = PostPlayRecommendationUiState()): Boolean =
+            XrPlayerPrompts.leavesPlayer(s, r)
+
+        /** [needsWindow] must hold this long: the end of a stream sets `playbackEnded` just before what follows it. */
+        const val NEEDS_WINDOW_SETTLE_MS = 300L
     }
 }
