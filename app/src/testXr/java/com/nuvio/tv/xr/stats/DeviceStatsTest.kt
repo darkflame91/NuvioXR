@@ -178,7 +178,8 @@ class DeviceStatsTest {
     fun sitsInTheTopLeftCornerInShape() {
         val r = StatsPlacement.rect(16f / 9f)
         assertTrue(r.u0 in 0f..0.02f && r.v0 in 0f..0.02f)
-        assertTrue(r.v1 < 0.26f, "above the menu's rows")
+        // BL36: on the 960 x 540 dp panel the view menu's title line starts about 110 dp down.
+        assertTrue(r.v1 * 540f < 112f, "above the menu's title")
         assertEquals(StatsPainter.WIDTH.toFloat() / StatsPainter.HEIGHT, r.width * 16f / (r.height * 9f), 0.01f)
     }
 

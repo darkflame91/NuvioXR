@@ -5,8 +5,10 @@ import com.nuvio.xr.runtime.math.StereoMath
 import com.nuvio.xr.runtime.math.StereoPacking
 import com.nuvio.xr.runtime.math.UvRect
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import org.junit.Test
 
 class TheaterSubtitlePlacementTest {
@@ -103,5 +105,22 @@ class TheaterSubtitlePlacementTest {
         assertEquals(1.5f * TheaterSubtitlePlacement.tvTextSizePx(24f, 100, 3072),
             TheaterSubtitlePlacement.tvTextSizePx(24f, 150, 3072), 1e-3f)
         assertEquals(0f, TheaterSubtitlePlacement.tvTextSizePx(24f, 100, 0), 0f)
+    }
+
+    @Test
+    fun handlerMarginsAreComparedWithOurs() {
+        val ours = TheaterSubtitlePlacement.Margins(top = 1, bottom = 2, left = 3, right = 4)
+        assertFalse(ours.differsFrom(intArrayOf(1, 2, 3, 4)))
+        assertTrue(ours.differsFrom(intArrayOf(0, 0, 0, 0)), "the 2D window set its own")
+        assertTrue(ours.differsFrom(intArrayOf(1, 2, 3, 5)))
+        assertFalse(ours.differsFrom(null), "unknown: leave them")
+    }
+
+    /** The theater reads these private fields of the libass AAR; a renamed one must show up here. */
+    @Test
+    fun libassHandlerStillHasTheReflectedFields() {
+        val handler = com.nuvio.tv.libass.media.AssHandler::class.java
+        assertEquals(IntArray::class.java, handler.getDeclaredField("margins").type)
+        handler.getDeclaredField("videoFrameMetadataListener")
     }
 }

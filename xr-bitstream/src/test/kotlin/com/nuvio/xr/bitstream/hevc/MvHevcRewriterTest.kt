@@ -2,6 +2,7 @@ package com.nuvio.xr.bitstream.hevc
 
 import com.nuvio.xr.bitstream.BitReader
 import com.nuvio.xr.bitstream.BitWriter
+import com.nuvio.xr.bitstream.BitString
 import com.nuvio.xr.bitstream.ParseResult
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -308,6 +309,49 @@ class MvHevcRewriterTest {
         val r2 = rewrite(config, aus, MvHevcRewriter.Options(interLayerCopies = false))
         assertEquals(16, r2.rw.outputSets!!.sps.log2MaxPicOrderCntLsb)
         assertTrue(checkStructure(r2, copies = false) > 0)
+    }
+
+    /**
+     * [nal], a VPS, with both layers' max_vps_dec_pic_buffering_minus1 of the two-layer output layer set replaced by
+     * [minus1] (the extension is kept verbatim, so the two ue(v) codes are found in its bits).
+     */
+    private fun withOlsDpb(nal: ByteArray, minus1: Int): ByteArray {
+        fun ue(v: Int) = Integer.toBinaryString(v + 1).let { "0".repeat(it.length - 1) + it }
+        fun dpb(vps: HevcVps) = vps.extension!!.outputLayerSets.first { it.layerIds.size == 2 }.maxVpsDecPicBufferingMinus1[0]
+        val unit = HevcNalUnit.parse(nal)
+        val vps = HevcVps.parse(unit.rbsp).getOrThrow()
+        val ext = vps.extensionBits!!
+        val bits = (0 until ext.bitLength).joinToString("") { ext.bit(it).toString() }
+        val old = dpb(vps).joinToString("") { ue(it!!) }
+        var at = bits.indexOf(old)
+        while (at >= 0) {
+            val changed = bits.substring(0, at) + ue(minus1).repeat(2) + bits.substring(at + old.length)
+            val bytes = ByteArray((changed.length + 7) / 8)
+            changed.forEachIndexed { i, c -> if (c == '1') bytes[i / 8] = (bytes[i / 8].toInt() or (0x80 ushr (i % 8))).toByte() }
+            val out = HevcNalUnit.toBytes(unit.header, vps.copy(extensionBits = BitString(bytes, changed.length)).toRbsp())
+            val back = HevcVps.parse(HevcNalUnit.parse(out).rbsp).getOrNull()
+            if (back?.extension != null && dpb(back) == listOf(minus1, minus1)) return out
+            at = bits.indexOf(old, at + 1)
+        }
+        error("dpb_size() of the two-layer output layer set not found")
+    }
+
+    /** BL15: base + second view + copy pictures over HEVC's 16 are capped and reported; the stream still plays in 3D. */
+    @Test fun overDeclaredDpbIsStillRewrittenAndReported() {
+        val s = fixture(0)
+        fun reported(pictures: Int, copies: Boolean): Int {
+            fun change(nal: ByteArray) =
+                if (HevcNalHeader.parse(nal).type == HevcNalType.VPS) withOlsDpb(nal, pictures - 1) else nal
+            val rw = MvHevcRewriter(MvHevcRewriter.Options(interLayerCopies = copies))
+            rw.acceptParameterSets(s.configNals.map(::change)).getOrThrow()
+            assertIs<ParseResult.Ok<*>>(rw.rewrite(accessUnits(s)[0].map(::change)))
+            assertTrue(rw.outputSets!!.sps.maxDecPicBufferingMinus1.last() <= 15)
+            return rw.stats.dpbDeclaredOver16
+        }
+        assertEquals(0, reported(7, copies = true))  // 7 + 7 + 1 = 15
+        assertEquals(17, reported(8, copies = true))
+        assertEquals(0, reported(8, copies = false))  // 8 + 8 = 16
+        assertEquals(18, reported(9, copies = false))
     }
 
     @Test fun secondViewSpsDifferenceAffectingSliceDataIsUnsupported() {

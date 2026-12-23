@@ -285,7 +285,7 @@ internal class StatsPainter {
     fun draw(canvas: Canvas, lines: List<List<StatText>>) {
         canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
         canvas.drawRoundRect(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat(), 14f, 14f, back)
-        var y = PAD + TEXT_PX
+        var y = PAD_Y + TEXT_PX
         for (line in lines) {
             text.textScaleX = 1f
             var width = 0f
@@ -311,9 +311,11 @@ internal class StatsPainter {
 
     companion object {
         const val TEXT_PX = 22f
-        const val LINE_PX = 30f
+        const val LINE_PX = 25f
         const val PAD = 14f
+        const val PAD_Y = 8f
         const val WIDTH = 848
-        const val HEIGHT = 264
+        /** BL36: eight tight lines, so the overlay ends above the title of the HMD view menu. */
+        const val HEIGHT = 216
     }
 }

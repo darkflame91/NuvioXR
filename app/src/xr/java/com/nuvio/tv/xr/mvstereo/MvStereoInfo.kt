@@ -34,10 +34,11 @@ data class MvStereoInfo(
     companion object {
         /**
          * Which eye the base view is: the stream's own signalling ([sei]: SEI 176 of MV-HEVC, null if absent), else the
-         * container's `stereoMode` (right-primary interleaving), else the left eye (the default of both formats).
+         * container's (BL28: [eyeViewsReversed] of the MP4 `stri` box, or a right-primary `stereoMode`), else the left
+         * eye (the default of both formats).
          */
-        fun resolveBaseIsLeft(sei: Boolean?, stereoMode: Int): Boolean =
-            sei ?: (stereoMode != C.STEREO_MODE_INTERLEAVED_RIGHT_PRIMARY)
+        fun resolveBaseIsLeft(sei: Boolean?, stereoMode: Int, eyeViewsReversed: Boolean = false): Boolean =
+            sei ?: (!eyeViewsReversed && stereoMode != C.STEREO_MODE_INTERLEAVED_RIGHT_PRIMARY)
 
         fun from(format: Format?): MvStereoInfo? {
             val metadata = format?.metadata ?: return null

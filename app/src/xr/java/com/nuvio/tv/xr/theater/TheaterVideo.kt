@@ -144,6 +144,11 @@ class TheaterVideo(
             if (exo != null) detection.refresh(format)
         }
 
+        // BL27: the libass listener can change with the tracks, not only with the player.
+        override fun onTracksChanged(eventTime: AnalyticsListener.EventTime, tracks: androidx.media3.common.Tracks) {
+            exo?.let { assFrameListener = XrAssLink.handler(it)?.let(XrAssLink::frameListener) }
+        }
+
         // HF17: the next film starts in 3D again.
         override fun onMediaItemTransition(eventTime: AnalyticsListener.EventTime, mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
             if (!com.nuvio.tv.xr.mvstereo.MvBaseOnly.active) return

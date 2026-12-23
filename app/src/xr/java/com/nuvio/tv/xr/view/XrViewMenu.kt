@@ -89,7 +89,7 @@ fun XrViewMenu(settings: TheaterViewSettings) {
             Row(horizontalArrangement = Arrangement.spacedBy(36.dp), verticalAlignment = Alignment.Top) {
                 Column(modifier = Modifier.width(410.dp)) {
                     SectionHeader(stringResource(R.string.xr_view_section_screen))
-                    XrViewControl.entries.forEachIndexed { i, control ->
+                    XrViewMenuModel.MENU_CONTROLS.forEachIndexed { i, control ->
                         StepRow(
                             label = stringResource(control.labelRes()),
                             value = control.format(defaults),

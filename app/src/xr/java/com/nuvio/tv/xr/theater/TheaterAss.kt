@@ -23,6 +23,13 @@ internal object XrAssLink {
 
     fun handler(player: ExoPlayer?): AssHandler? = player?.getAssHandlerCompat()
 
+    private val marginsField by lazy {
+        runCatching { AssHandler::class.java.getDeclaredField("margins").apply { isAccessible = true } }.getOrNull()
+    }
+
+    /** The margins the handler holds (private int[] top, bottom, left, right; no getter), or null when unknown. */
+    fun margins(handler: AssHandler): IntArray? = runCatching { marginsField?.get(handler) as? IntArray }.getOrNull()
+
     /**
      * The handler's own frame-metadata listener (private field; ExoPlayer has one listener slot, which the theater
      * takes for refresh rate, colour and MV eye tags, D70). [TheaterVideo] forwards to it while attached and puts it
@@ -94,7 +101,8 @@ internal class TheaterAssOverlay(
         }
         val size = h.surfaceSize
         val st = storage
-        if (size.width != panelW || size.height != panelH ||
+        // BL27: the 2D window can be the panel's size, so only its margins tell that it took the geometry back.
+        if (size.width != panelW || size.height != panelH || margins?.differsFrom(XrAssLink.margins(h)) == true ||
             (st != null && (h.videoSize.width != st.first || h.videoSize.height != st.second))) {
             applyGeometry()
         } else if (st == null && storageOverridden) {

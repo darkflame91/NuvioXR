@@ -49,6 +49,14 @@ class XrViewMenuModelTest {
     }
 
     @Test
+    fun menuHidesSubtitleDepthUntilItIsDrawn() {
+        assertEquals(
+            listOf(XrViewControl.SIZE, XrViewControl.DISTANCE, XrViewControl.CURVE, XrViewControl.TILT, XrViewControl.HEIGHT),
+            XrViewMenuModel.MENU_CONTROLS,
+        )
+    }
+
+    @Test
     fun depthStrengthStepsIn25PercentWithinRange() {
         assertEquals(125, XrViewMenuActions.steppedStrength(100, up = true))
         assertEquals(75, XrViewMenuActions.steppedStrength(100, up = false))

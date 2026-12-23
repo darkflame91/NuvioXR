@@ -150,6 +150,9 @@ object XrViewMenuModel {
         }
     }
 
+    /** Numeric rows the menu shows. Subtitle depth is stored but not drawn yet, so it has no row until BL21. */
+    val MENU_CONTROLS: List<XrViewControl> = XrViewControl.entries - XrViewControl.SUBTITLE_DEPTH
+
     /** Order of the stereo row (the arrows cycle and wrap). */
     val STEREO_MODES: List<XrStereoMode> = listOf(
         XrStereoMode.AUTO, XrStereoMode.MONO, XrStereoMode.SBS_HALF, XrStereoMode.SBS_FULL,

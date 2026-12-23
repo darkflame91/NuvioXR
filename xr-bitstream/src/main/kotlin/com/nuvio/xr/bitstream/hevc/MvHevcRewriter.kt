@@ -42,11 +42,13 @@ class MvHevcRewriteStats {
     var ilpMixedSlices = 0
     /** Pictures where a POC distance pair could scale a motion vector differently once POCs are doubled (see [MvScaling]). */
     var scalingRiskPictures = 0
+    /** BL15: pictures the two views (and the copy) declare together when above HEVC's 16, which caps the output; else 0. */
+    var dpbDeclaredOver16 = 0
 
     override fun toString(): String =
         "accessUnits=$accessUnits outputPictures=$outputPictures copyPictures=$copyPictures listModifiedSlices=$listModifiedSlices " +
             "droppedSeiMessages=$droppedSeiMessages droppedNalUnits=$droppedNalUnits ilpCollocatedSlices=$ilpCollocatedSlices " +
-            "ilpMixedSlices=$ilpMixedSlices scalingRiskPictures=$scalingRiskPictures"
+            "ilpMixedSlices=$ilpMixedSlices scalingRiskPictures=$scalingRiskPictures dpbDeclaredOver16=$dpbDeclaredOver16"
 }
 
 /**
@@ -579,7 +581,10 @@ class MvHevcRewriter(private val options: Options = Options()) {
             val dE = (olsDpb?.getOrNull(1) ?: spsE.maxDecPicBufferingMinus1.getOrNull(i) ?: (dB - 1)) + 1
             val r = (if (j >= 0) ols?.maxVpsNumReorderPics?.getOrNull(j) else null) ?: spsB.maxNumReorderPics[i]
             val l = (if (j >= 0) ols?.maxVpsLatencyIncreasePlus1?.getOrNull(j) else null) ?: spsB.maxLatencyIncreasePlus1[i]
-            val d = minOf(16, dB + dE + (if (options.interLayerCopies) 1 else 0))
+            val declared = dB + dE + (if (options.interLayerCopies) 1 else 0)
+            // BL15: files often declare more than they use, so the stream is still rewritten; only recorded.
+            if (declared > 16) stats.dpbDeclaredOver16 = maxOf(stats.dpbDeclaredOver16, declared)
+            val d = minOf(16, declared)
             dpb += d - 1
             reorder += minOf(2 * r, d - 1)
             latency += if (l == 0L) 0L else 2 * l - 1

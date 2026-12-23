@@ -30,6 +30,8 @@ internal class MvStereoTrackOutput(
     private val downstream: TrackOutput,
     private val trackId: Int,
     private val loader: LoaderStats = LoaderStats(),
+    /** BL28: known once the container's sample entry was read, so asked late. */
+    private val eyeViewsReversed: () -> Boolean = { false },
 ) : TrackOutput {
 
     private enum class Mode { UNDECIDED, PASSTHROUGH, PROBE_AVC, REWRITE }
@@ -247,7 +249,7 @@ internal class MvStereoTrackOutput(
         }
         if (outputs.isEmpty()) return  // MVC before the first IDR access unit
         val format = inputFormat ?: return fallback("no format", original)
-        val baseIsLeft = MvStereoInfo.resolveBaseIsLeft(hevc?.views?.baseIsLeft, format.stereoMode)
+        val baseIsLeft = MvStereoInfo.resolveBaseIsLeft(hevc?.views?.baseIsLeft, format.stereoMode, eyeViewsReversed())
         val fps = contentFps(format)
         // A new format (codec reconfiguration) only when the output VPS / SPS change: in-band PPS updates are rewritten
         // into the samples and reach the decoder there (the trailer's PPS change every few pictures).
@@ -263,6 +265,7 @@ internal class MvStereoTrackOutput(
                 // HF5: decoder load (MV-HEVC decodes base + copy + second view per access unit); Quest 2's
                 // c2.qti.hevc.decoder reports 64 fps at 4096x2304, so 4K MV-HEVC may drop frames.
                 "size" to "${format.width}x${format.height}",
+                "dpbDeclaredOver16" to hevc?.stats?.dpbDeclaredOver16,
                 "decodedPicturesPerS" to (fps * (if (c == MvCodec.MV_HEVC) 3 else 2)).takeIf { it > 0f })
         }
         val (baseTime, secondTime) = MvStereoTiming.times(timeUs, baseIsLeft, MvStereoTiming.secondViewOffsetUs(fps))

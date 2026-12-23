@@ -173,6 +173,35 @@ class MvStereoTrackOutputTest {
     }
 
     /**
+     * BL28: a file that says `eye_views_reversed` in its `stri` box is still parsed, and its base view is the right eye.
+     * The test file also names the left eye in SEI 176, which wins, so that message is renamed to get the unsignalled case.
+     */
+    @Test
+    fun reversedStriBoxMakesTheBaseViewTheRightEye() {
+        val bytes = media("3d/mvhevc_1080p_labelled.mov").readBytes()
+        fun find(pattern: ByteArray) =
+            (0..bytes.size - pattern.size).filter { i -> pattern.indices.all { bytes[i + it] == pattern[it] } }
+        // Prefix SEI NAL header, payload type 176 (three_dimensional_reference_displays_info).
+        val sei = find(byteArrayOf(0x4E, 0x01, 0xB0.toByte()))
+        assertTrue(sei.isNotEmpty())
+        sei.forEach { bytes[it + 2] = 0xB1.toByte() }
+        val stri = find(byteArrayOf(0, 0, 0, 13) + "stri".toByteArray()).single()
+
+        fun run(flags: Int): Pair<MvStereoInfo, CapturingTrack> {
+            bytes[stri + 12] = flags.toByte()
+            val file = File.createTempFile("mvhevc_stri", ".mov").apply { deleteOnExit(); writeBytes(bytes) }
+            val wrapped = extract(MvStereoExtractor(Mp4Extractor(parsers)), file, maxVideoSamples = 3).video()
+            file.delete()
+            return assertNotNull(MvStereoInfo.from(wrapped.formats.single())) to wrapped
+        }
+        assertTrue(run(0x03).first.baseIsLeft)
+        val (info, track) = run(0x0B)
+        assertEquals(false, info.baseIsLeft)
+        assertEquals(MvStereoTiming.RIGHT, MvStereoTiming.eyeOf(track.samples[0].timeUs))
+        assertEquals(MvStereoTiming.LEFT, MvStereoTiming.eyeOf(track.samples[2].timeUs))
+    }
+
+    /**
      * The test MKV was muxed by mkvmerge, which ends each block's frame at the SEI in front of the second view: block k
      * holds the second view of picture k-1 and the base view of picture k. The track must re-frame the access units
      * like the byte-stream splitter does (the CLI path, `H264AccessUnits.split`).

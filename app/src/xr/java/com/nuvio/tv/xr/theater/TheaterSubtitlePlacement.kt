@@ -19,7 +19,11 @@ internal object TheaterSubtitlePlacement {
     data class PxRect(val left: Float, val top: Float, val right: Float, val bottom: Float)
 
     /** libass overlay margins, as upstream's `AssHandler.setMargins(top, bottom, left, right)` takes them. */
-    data class Margins(val top: Int, val bottom: Int, val left: Int, val right: Int)
+    data class Margins(val top: Int, val bottom: Int, val left: Int, val right: Int) {
+        /** True when the handler holds other margins than these: [applied] is top, bottom, left, right; null = unknown. */
+        fun differsFrom(applied: IntArray?): Boolean = applied != null && applied.size == 4 &&
+            (applied[0] != top || applied[1] != bottom || applied[2] != left || applied[3] != right)
+    }
 
     /**
      * Where the 2D window's subtitle view is drawn in the subtitle panel: fit-centre (the panel has the screen aspect,

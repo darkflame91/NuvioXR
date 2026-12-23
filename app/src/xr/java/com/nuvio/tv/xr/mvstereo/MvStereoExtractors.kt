@@ -77,6 +77,8 @@ internal class MvStereoExtractor(
 ) : RewrappableExtractor {
     private val tracks = HashMap<Int, MvStereoTrackOutput>()
     private val stats = LoaderStats()
+    /** BL28: the container's `stri` box says the base view is the right eye (the patch hides that from the parser). */
+    private var eyeViewsReversed = false
     private val scattered: ScatteredReads? by lazy(LazyThreadSafetyMode.NONE) {
         ranges?.takeIf { delegate.underlyingImplementation is Mp4Extractor }?.let { ScatteredReads(it, stats) }
     }
@@ -108,7 +110,7 @@ internal class MvStereoExtractor(
     private fun patching(input: ExtractorInput): ExtractorInput {
         val cached = patchingInput
         if (cached != null && cached.wrapped === input) return cached
-        return StriPatchingExtractorInput(input).also { patchingInput = it }
+        return StriPatchingExtractorInput(input) { eyeViewsReversed = true }.also { patchingInput = it }
     }
 
     override fun seek(position: Long, timeUs: Long) {
@@ -129,7 +131,7 @@ internal class MvStereoExtractor(
             val track = output.track(id, type)
             if (type != C.TRACK_TYPE_VIDEO) return track
             LoaderStats.current = stats
-            return tracks.getOrPut(id) { MvStereoTrackOutput(track, id, stats) }
+            return tracks.getOrPut(id) { MvStereoTrackOutput(track, id, stats) { eyeViewsReversed } }
         }
 
         override fun endTracks() = output.endTracks()

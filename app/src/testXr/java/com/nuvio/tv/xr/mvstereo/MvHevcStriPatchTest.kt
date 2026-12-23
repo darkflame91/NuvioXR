@@ -1,6 +1,8 @@
 package com.nuvio.tv.xr.mvstereo
 
+import androidx.media3.common.C
 import androidx.media3.common.DataReader
+import androidx.media3.common.Format
 import androidx.media3.extractor.DefaultExtractorInput
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -30,6 +32,31 @@ class MvHevcStriPatchTest {
         val extra = wrapped(stri(0x04))
         MvHevcStriPatch.patch(extra, 0, extra.size)
         assertContentEquals(wrapped(stri(0x07)), extra)
+    }
+
+    /** BL28: the patch clears the reversed bit for the parser but says that it was set. */
+    @Test
+    fun reversedFlagIsReportedAndSwapsTheBaseEye() {
+        fun reversed(data: ByteArray): Boolean {
+            var seen = false
+            MvHevcStriPatch.patch(data, 0, data.size) { seen = true }
+            return seen
+        }
+        for ((data, expected) in listOf(
+            wrapped(stri(0x0B)) to true,
+            wrapped(stri(0x08)) to true,
+            wrapped(stri(0x03)) to false,
+            wrapped(stri(0x01)) to false,
+            wrapped(ByteArray(20)) to false,  // no stri box
+        )) {
+            val flag = reversed(data)
+            assertEquals(expected, flag)
+            assertEquals(!expected, MvStereoInfo.resolveBaseIsLeft(null, Format.NO_VALUE, flag))
+        }
+        // The bitstream's own signalling still wins, and a right-primary container stays right.
+        assertEquals(true, MvStereoInfo.resolveBaseIsLeft(true, Format.NO_VALUE, eyeViewsReversed = true))
+        assertEquals(false, MvStereoInfo.resolveBaseIsLeft(false, Format.NO_VALUE, eyeViewsReversed = true))
+        assertEquals(false, MvStereoInfo.resolveBaseIsLeft(null, C.STEREO_MODE_INTERLEAVED_RIGHT_PRIMARY))
     }
 
     @Test
@@ -62,10 +89,12 @@ class MvHevcStriPatchTest {
                 return n
             }
         }
-        val input = StriPatchingExtractorInput(DefaultExtractorInput(reader, 0, src.size.toLong()))
+        var reversed = 0
+        val input = StriPatchingExtractorInput(DefaultExtractorInput(reader, 0, src.size.toLong())) { reversed++ }
         val out = ByteArray(src.size)
         input.readFully(out, 0, out.size)
         assertContentEquals(wrapped(stri(0x03)), out)
         assertEquals(src.size.toLong(), input.position)
+        assertEquals(0, reversed)
     }
 }

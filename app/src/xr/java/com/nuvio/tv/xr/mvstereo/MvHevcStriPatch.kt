@@ -10,7 +10,8 @@ import androidx.media3.extractor.ExtractorInput
  * `eye_views_reversed` set ("for MV-HEVC, eye_views_reversed must be set to false"). Some encoders write such `stri`
  * boxes although the file is a normal two-layer MV-HEVC file. The check cannot be turned off, so the sample-entry bytes
  * are patched on their way into the parser: the left/right bits are set and the reversed bit is cleared. The stream then
- * plays (base view in 2D; both layers for the theater's MV stereo path).
+ * plays (base view in 2D; both layers for the theater's MV stereo path). That the bit was set (the base view is the
+ * right eye) is reported to the caller, so the MV path keeps its meaning ([MvStereoInfo.resolveBaseIsLeft]).
  */
 internal object MvHevcStriPatch {
     private const val STRI_BOX_SIZE = 13
@@ -19,10 +20,10 @@ internal object MvHevcStriPatch {
     private const val REVERSED = 0x08
 
     /**
-     * Fixes every `stri` box found in `data[offset, offset + length)` in place.
-     * Returns the number of boxes changed.
+     * Fixes every `stri` box found in `data[offset, offset + length)` in place; [onReversed] is called for each box that
+     * had `eye_views_reversed` set. Returns the number of boxes changed.
      */
-    fun patch(data: ByteArray, offset: Int, length: Int): Int {
+    fun patch(data: ByteArray, offset: Int, length: Int, onReversed: () -> Unit = {}): Int {
         if (length < STRI_BOX_SIZE || length > MAX_SCANNED_BYTES) return 0
         var changed = 0
         val last = offset + length - STRI_BOX_SIZE
@@ -36,6 +37,7 @@ internal object MvHevcStriPatch {
                 data[i + 11].toInt() == 0
             ) {
                 val flags = data[i + 12].toInt() and 0xFF
+                if (flags and REVERSED != 0) onReversed()
                 val fixed = (flags or BOTH_EYES) and REVERSED.inv()
                 if (fixed != flags) {
                     data[i + 12] = fixed.toByte()
@@ -52,17 +54,20 @@ internal object MvHevcStriPatch {
 
 /** Forwards to [delegate]; `readFully` results go through [MvHevcStriPatch] (the MP4 parsers read sample entries with `readFully`). */
 @UnstableApi
-internal class StriPatchingExtractorInput(private val delegate: ExtractorInput) : ExtractorInput by delegate {
+internal class StriPatchingExtractorInput(
+    private val delegate: ExtractorInput,
+    private val onReversed: () -> Unit = {},
+) : ExtractorInput by delegate {
     val wrapped: ExtractorInput get() = delegate
 
     override fun readFully(target: ByteArray, offset: Int, length: Int) {
         delegate.readFully(target, offset, length)
-        MvHevcStriPatch.patch(target, offset, length)
+        MvHevcStriPatch.patch(target, offset, length, onReversed)
     }
 
     override fun readFully(target: ByteArray, offset: Int, length: Int, allowEndOfInput: Boolean): Boolean {
         val ok = delegate.readFully(target, offset, length, allowEndOfInput)
-        if (ok) MvHevcStriPatch.patch(target, offset, length)
+        if (ok) MvHevcStriPatch.patch(target, offset, length, onReversed)
         return ok
     }
 }
