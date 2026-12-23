@@ -25,6 +25,13 @@ internal object TheaterPointerOverride {
     @Volatile var aimU = 0.5f
     @Volatile var aimV = 0.5f
 
+    /** P5.2: turns the head that placement and recentering see by this much (+ = left); the real view does not turn. */
+    @Volatile var headYawDeg = 0f
+
+    fun turnHead(head: Pose): Pose = if (headYawDeg == 0f) head else {
+        head.copy(orientation = Quat.fromAxisAngle(Vec3(0f, 1f, 0f), Math.toRadians(headYawDeg.toDouble()).toFloat()) * head.orientation)
+    }
+
     enum class Press { TRIGGER, A, B, LEFT, RIGHT, UP, DOWN }
 
     /** P2.11: a press held until this time (System.nanoTime), so runs use the theater's own input path. */

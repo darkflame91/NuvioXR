@@ -47,7 +47,8 @@ import com.nuvio.xr.runtime.math.StereoPacking
  * HF16 (test like the user, who holds a controller): `--es laser on|away|off` = a synthetic right controller pointing at
  * the screen / past it / none ([TheaterPointerOverride]). Every unattended theater run that judges the picture should
  * also run with `on`. P2.11: `--es aim <u>,<v>` = where on the panel it points (0..1 from the top left); `--es press
- * trigger|a|b|left|right|up|down` = a short press, through the theater's own input path. `--es state …`, `--es nextUrl …`:
+ * trigger|a|b|left|right|up|down` = a short press, through the theater's own input path. P5.2: `--es headYaw <deg>` = the
+ * theater takes the head as turned by that much (+ = left, 0 = real) when it places the VR panel. `--es state …`, `--es nextUrl …`:
  * [XrPlayerStateDebug].
  */
 class XrHandoffDebugReceiver : BroadcastReceiver() {
@@ -96,6 +97,10 @@ class XrHandoffDebugReceiver : BroadcastReceiver() {
         intent.getStringExtra("aim")?.split(',')?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.size == 2 }?.let { (u, v) ->
             TheaterPointerOverride.aimU = u
             TheaterPointerOverride.aimV = v
+        }
+        intent.getStringExtra("headYaw")?.trim()?.toFloatOrNull()?.takeIf { it.isFinite() }?.let {  // P5.2
+            TheaterPointerOverride.headYawDeg = it
+            Log.i("NuvioXR", "handoff debug headYaw=$it")
         }
         intent.getStringExtra("press")?.let { value ->
             runCatching { TheaterPointerOverride.press(TheaterPointerOverride.Press.valueOf(value.trim().uppercase())) }

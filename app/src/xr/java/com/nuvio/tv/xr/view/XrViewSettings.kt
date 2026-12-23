@@ -176,8 +176,8 @@ data class XrEffectiveView(
 )
 
 /**
- * P5.1: where the controls, menu, subtitles and messages float in front of VR video. The profile's screen may be far away
- * and huge, so its size, distance, height, tilt and curve are not used there; only the recenter yaw is. Near enough not to
+ * P5.1: where the subtitles and device stats float in front of VR video (controls and menus: P5.2 `VrPanelPlace`). The
+ * profile's screen may be far away and huge, so its size, distance, height, tilt and curve are not used there; only the recenter yaw is. Near enough not to
  * sit behind most of the picture's own objects, about 60 degrees wide (the 2D controls stay readable), a little low.
  */
 object XrVrPanel {

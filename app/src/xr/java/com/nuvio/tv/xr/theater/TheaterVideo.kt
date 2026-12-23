@@ -369,6 +369,9 @@ class TheaterVideo(
     /** Where the notices go. */
     fun setRig(rig: com.nuvio.xr.runtime.math.ScreenRig) = notice.setRig(rig)
 
+    /** P5.2: [TheaterNotice.vrRig]. */
+    fun setVrNoticeRig(rig: () -> com.nuvio.xr.runtime.math.ScreenRig?) { notice.vrRig = rig }
+
     private fun applySize(size: VideoSize) {
         if (size.width <= 0 || size.height <= 0) return
         onAspect(size.width * size.pixelWidthHeightRatio / size.height, size.width, size.height)

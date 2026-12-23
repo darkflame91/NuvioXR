@@ -237,6 +237,16 @@ object XrPlayerControlsLink {
         controlsVisible(s, r) || overlayVisible(s, r) ||
             (keyCode == KeyEvent.KEYCODE_DPAD_CENTER && XrPlayerPrompts.cardTakesSelect(s, r))
 
+    /**
+     * P5.2, VR video: the trigger was pressed beside the bar (or while nothing shows). As a tap on the bare 2D player: shows
+     * or hides the controls; menus, prompts and pages are left alone. Main thread.
+     */
+    fun onTapOffPanel() {
+        val vm = current?.viewModel ?: return
+        if (XrHmdMenu.isOpen || overlayVisible(vm.uiState.value, vm.postPlayRecommendationUiState.value)) return
+        com.nuvio.tv.xr.pointer.XrPlayerPointerBridge.onBackgroundTap()
+    }
+
     /** Theater keys: show the controls (or restart their hide timer) as pointer activity does (P1.3 bridge). */
     fun showControls() = com.nuvio.tv.xr.pointer.XrPlayerPointerBridge.onPointerActivity()
 

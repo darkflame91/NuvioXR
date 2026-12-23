@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.OpenInFull
@@ -25,14 +27,21 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.currentCompositionLocalContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -110,6 +119,28 @@ object XrPlayerControlsSlot {
     }
 
     /**
+     * P5.2 (R7b, D90): the controls as an opaque bar along the bottom edge of the panel, for VR video. [onHitTop]: how much of
+     * the panel from the top (0..1) takes no pointer now: 0 with a menu, prompt or page, the part above the bar with the
+     * bar, [NO_HIT] with nothing to point at. [onShown]: the bar starts to show.
+     */
+    class VrBar(val onHitTop: (Float) -> Unit, val onShown: () -> Unit)
+
+    const val NO_HIT = 2f
+
+    internal fun vrHitTop(controlsShown: Boolean, wholePanel: Boolean, barTop: Float): Float =
+        if (wholePanel) 0f else if (controlsShown) barTop else NO_HIT
+
+    /** Content of unbounded height: upstream's full-screen overlay shrinks to its controls. Its dark gradients vanish on black. */
+    private fun Modifier.vrBar(onTop: (Float) -> Unit) = fillMaxSize()
+        .wrapContentHeight(Alignment.Bottom, unbounded = true)
+        .onGloballyPositioned {
+            val height = it.findRootCoordinates().size.height
+            if (height > 0) onTop((it.boundsInRoot().top / height).coerceIn(0f, 1f))
+        }
+        .clip(RoundedCornerShape(24.dp))
+        .background(Color.Black)
+
+    /**
      * Content of the immersive controls panel (a ComposeView in the panel's Presentation, src/xr `XrControlsPanel`).
      * Shows upstream's controls published by [XrPlayerControlsLink.Publish], with the locals of the 2D player (theme,
      * fonts, ViewModel store) under the panel's own platform locals (context, view, density, lifecycle, focus), and
@@ -124,12 +155,14 @@ object XrPlayerControlsSlot {
         onVisibleChanged: (Boolean) -> Unit,
         menu: (@Composable () -> Unit)? = null,
         onFilmPlace: (XrPlayerPrompts.FilmPlace) -> Unit = {},
+        vrBar: VrBar? = null,
     ) {
         val reportVisible by rememberUpdatedState(onVisibleChanged)
         val source = XrPlayerControlsLink.current
         val controls = source?.controls
         if (source == null || controls == null) {
             LaunchedEffect(Unit) { reportVisible(false) }
+            LaunchedEffect(vrBar) { vrBar?.onHitTop?.invoke(NO_HIT) }
             return
         }
         val uiState by source.viewModel.uiState.collectAsState()
@@ -143,6 +176,11 @@ object XrPlayerControlsSlot {
         val reportFilmPlace by rememberUpdatedState(onFilmPlace)
         LaunchedEffect(filmPlace) { reportFilmPlace(filmPlace) }
         LaunchedEffect(visible) { reportVisible(visible) }
+        var barTop by remember { mutableFloatStateOf(0.6f) }
+        val hitTop = vrHitTop(controlsShown, menuOpen || XrPlayerControlsLink.overlayVisible(uiState, recommendation) ||
+            XrPlayerPrompts.cardMode(uiState, recommendation) != null, barTop)
+        LaunchedEffect(vrBar, hitTop) { vrBar?.onHitTop?.invoke(hitTop) }
+        LaunchedEffect(vrBar, controlsShown) { if (controlsShown) vrBar?.onShown?.invoke() }
         // HF11: the subtitle button always shows on the panel (hook H31); with nothing to list, opening the menu asks
         // the subtitle addons again (the startup request may have failed or found nothing yet).
         LaunchedEffect(uiState.showSubtitleOverlay) {
@@ -157,7 +195,7 @@ object XrPlayerControlsSlot {
                         enter = fadeIn(animationSpec = tween(FADE_MS)),
                         exit = fadeOut(animationSpec = tween(FADE_MS)),
                     ) {
-                        Box(modifier = Modifier.fillMaxSize()) { controls() }
+                        Box(modifier = if (vrBar != null) Modifier.vrBar { barTop = it } else Modifier.fillMaxSize()) { controls() }
                     }
                     // HF4, P2.11 (hook H27): menus, side panels, loading, error, recommendation page; each fades on its
                     // own `visible`. The names sort them bottom to top.

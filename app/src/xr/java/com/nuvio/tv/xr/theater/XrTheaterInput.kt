@@ -38,7 +38,12 @@ class XrTheaterInput(
     private val onBack: () -> Unit,
 ) {
     /** What the render thread needs about the panel (immutable snapshot). */
-    class Target(val panel: XrPanel, val scene: XrTheaterInputModel.Scene)
+    class Target(
+        val panel: XrPanel,
+        val scene: XrTheaterInputModel.Scene,
+        /** Viewer to panel, for the press slop; a new value ends what is held. */
+        val distanceM: Float = scene.surface.pose.position.length(),
+    )
 
     private val main = Handler(Looper.getMainLooper())
     private val longPressMs = ViewConfiguration.getLongPressTimeout().toLong()
@@ -65,6 +70,8 @@ class XrTheaterInput(
 
     // --- main thread ---
     private var touchOpen = false
+    /** P5.2, main thread: a press or drag on the panel is going on. */
+    val touching: Boolean get() = touchOpen
     private var hoverOpen = false
     private var lastX = 0f
     private var lastY = 0f
@@ -127,7 +134,7 @@ class XrTheaterInput(
 
     private fun onFrame(frame: XrImmersiveSession.XrFrame) {
         if (closed) return
-        frame.controllers.head?.let { headPose = it }
+        frame.controllers.head?.let { headPose = TheaterPointerOverride.turnHead(it) }
         val nowNs = System.nanoTime()
         val t = target
         val controllers = TheaterPointerOverride.apply(frame.controllers, t?.scene?.surface?.pose?.position, t?.scene?.surface)
@@ -150,6 +157,7 @@ class XrTheaterInput(
         }
         showLaser(out.laser, frame)
         showCursor(out.cursor)
+        if (out.offPanelTap) main.post { if (!closed && currentEpoch == epoch.get()) XrPlayerControlsLink.onTapOffPanel() }
         if (out.keys.isEmpty() && out.events.isEmpty()) return
         val keys = out.keys
         val events = out.events
@@ -161,7 +169,7 @@ class XrTheaterInput(
         if (t == null) return model
         val s = t.scene
         val slop = com.nuvio.xr.runtime.input.PanelHitMapper.slopPxForAngle(
-            PRESS_SLOP_DEG, s.surface.pose.position.length(), s.surface.width, s.widthPx,
+            PRESS_SLOP_DEG, t.distanceM, s.surface.width, s.widthPx,
         )
         if (model == null || slop != modelSlopPx) {
             if (model != null) {

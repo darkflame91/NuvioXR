@@ -146,4 +146,42 @@ class XrTheaterInputModelTest {
         assertEquals(listOf(Action.CANCEL), m.cancel(22 * ms).actions())
         assertTrue(m.step(frame(right = hand(trigger = 0f)), true, scene, 33 * ms).actions().none { it == Action.UP })
     }
+
+    @Test
+    fun `P5_2 with VR video only the bar is hit, and a press beside it is reported once`() {
+        val m = XrTheaterInputModel(pressSlopPx = 30f)
+        val bar = scene.copy(hitTop = 0.6f, offPanelTaps = true)
+        val first = m.step(frame(right = hand()), true, bar, 0)  // aims at v = 0.5
+        assertTrue(first.events.isEmpty())
+        assertNull(first.cursor)
+        assertTrue(assertNotNull(first.laser).dim)
+        val press = m.step(frame(right = hand(trigger = 1f)), true, bar, 11 * ms)
+        assertTrue(press.offPanelTap)
+        assertTrue(press.events.isEmpty())
+        assertTrue(!m.step(frame(right = hand(trigger = 1f)), true, bar, 22 * ms).offPanelTap, "held")
+        m.step(frame(right = hand()), true, bar, 33 * ms)
+        assertTrue(m.step(frame(right = hand(aim = away, trigger = 1f)), true, bar, 44 * ms).offPanelTap, "any direction")
+    }
+
+    @Test
+    fun `P5_2 a drag that began on the bar goes on above it`() {
+        val m = XrTheaterInputModel(pressSlopPx = 5f)
+        val bar = scene.copy(hitTop = 0.6f, offPanelTaps = true)
+        fun low(deg: Float) = Pose(Vec3(0f, 0f, 0f), Quat.fromAxisAngle(Vec3(1f, 0f, 0f), Math.toRadians(deg.toDouble()).toFloat()))
+        m.step(frame(right = hand(aim = low(-10f))), true, bar, 0)
+        val down = m.step(frame(right = hand(aim = low(-10f), trigger = 1f)), true, bar, 11 * ms)
+        assertEquals(listOf(Action.DOWN), down.actions())
+        assertTrue(!down.offPanelTap)
+        val drag = m.step(frame(right = hand(aim = low(5f), trigger = 1f)), true, bar, 22 * ms)
+        assertEquals(listOf(Action.MOVE), drag.actions())
+        assertNotNull(drag.cursor)
+        assertEquals(listOf(Action.UP), m.step(frame(right = hand(aim = low(5f))), true, bar, 33 * ms).actions())
+    }
+
+    @Test
+    fun `without VR video a press beside the panel is nothing`() {
+        val m = XrTheaterInputModel(pressSlopPx = 30f)
+        m.step(frame(right = hand(aim = away)), true, scene, 0)
+        assertTrue(!m.step(frame(right = hand(aim = away, trigger = 1f)), true, scene, 11 * ms).offPanelTap)
+    }
 }

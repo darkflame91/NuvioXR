@@ -28,8 +28,19 @@ class XrTheaterInputModel(
     pressSlopPx: Float,
     longPressTimeoutMs: Long = XrImmersiveButtons.DEFAULT_LONG_PRESS_MS,
 ) {
-    /** Where the panel is and how big its VirtualDisplay is; [panelSubmitted]: its layer is shown (controls up). */
-    data class Scene(val surface: RigSurface, val widthPx: Int, val heightPx: Int, val panelSubmitted: Boolean)
+    /**
+     * Where the panel is and how big its VirtualDisplay is; [panelSubmitted]: its layer is shown (controls up). P5.2, VR
+     * video: only the panel below [hitTop] (0..1 from the top) can be pointed at, and with [offPanelTaps] a trigger press
+     * elsewhere is reported ([Output.offPanelTap]).
+     */
+    data class Scene(
+        val surface: RigSurface,
+        val widthPx: Int,
+        val heightPx: Int,
+        val panelSubmitted: Boolean,
+        val hitTop: Float = 0f,
+        val offPanelTaps: Boolean = false,
+    )
 
     /** Beam from [origin] to [end]; [dim]: the ray misses the panel (a short stub). */
     data class Laser(val origin: Vec3, val end: Vec3, val dim: Boolean)
@@ -42,6 +53,7 @@ class XrTheaterInputModel(
         val hand: Hand? = null,
         val laser: Laser? = null,
         val cursor: Cursor? = null,
+        val offPanelTap: Boolean = false,
     ) {
         companion object {
             val NONE = Output()
@@ -67,8 +79,8 @@ class XrTheaterInputModel(
         val timeMs = timeNs / NS_PER_MS
         val leftHit = hit(frame.left, scene)
         val rightHit = hit(frame.right, scene)
-        val leftTarget = PanelHitMapper.map(leftHit, scene.widthPx, scene.heightPx)
-        val rightTarget = PanelHitMapper.map(rightHit, scene.widthPx, scene.heightPx)
+        val leftTarget = target(leftHit, scene)
+        val rightTarget = target(rightHit, scene)
         val leftButtons = buttonsOf(frame.left, leftTarget)
         val rightButtons = buttonsOf(frame.right, rightTarget)
 
@@ -97,10 +109,15 @@ class XrTheaterInputModel(
             Hand.RIGHT -> rightTarget
             null -> Target.Miss
         }
+        val triggerStarts = if (hand == Hand.LEFT) leftTriggerStarts else rightTriggerStarts
+        // The press that switches hands only does that, as on the panel.
+        val offPanelTap = scene.offPanelTaps && hand != null && hand == previous && triggerStarts &&
+            !gesture.pressed && target !is Target.Inside
         events += gesture.update(target, input?.trigger ?: 0f, buttons.pointerButton(hand), timeNs)
 
         val handHit = if (hand == Hand.LEFT) leftHit else rightHit
-        return Output(keys, events, hand, laser(input, handHit, target, scene), cursor(handHit, target, scene, input))
+        return Output(keys, events, hand, laser(input, handHit, target, scene), cursor(handHit, target, scene, input),
+            offPanelTap)
     }
 
     /**
@@ -118,6 +135,13 @@ class XrTheaterInputModel(
         if (!input.tracked) return null
         val ray = input.ray() ?: return null
         return scene.surface.intersect(ray)
+    }
+
+    private fun target(hit: QuadHit?, scene: Scene): Target {
+        val target = PanelHitMapper.map(hit, scene.widthPx, scene.heightPx)
+        // A press that began on the bar may leave it like any drag.
+        if (gesture.pressed || hit == null || target !is Target.Inside || hit.v >= scene.hitTop) return target
+        return Target.Outside(target.x, target.y, scene.hitTop - hit.v)
     }
 
     private fun buttonsOf(input: HandInput, target: Target) = XrHandButtons(

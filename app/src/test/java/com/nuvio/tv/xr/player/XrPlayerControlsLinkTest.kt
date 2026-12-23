@@ -5,6 +5,7 @@ import com.nuvio.tv.ui.screens.player.PlayerUiState
 import com.nuvio.tv.ui.screens.player.PostPlayMode
 import com.nuvio.tv.ui.screens.player.TrackInfo
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -63,5 +64,13 @@ class XrPlayerControlsLinkTest {
         assertFalse(XrPlayerControlsSlot.shouldRefetchSubtitles(open.copy(isLoadingAddonSubtitles = true)))
         assertFalse(XrPlayerControlsSlot.shouldRefetchSubtitles(
             open.copy(subtitleTracks = listOf(TrackInfo(index = 0, name = "English", language = "en")))))
+    }
+
+    @Test
+    fun `P5_2 what of the panel takes the pointer in front of VR video`() {
+        assertEquals(0f, XrPlayerControlsSlot.vrHitTop(controlsShown = false, wholePanel = true, barTop = 0.6f))
+        assertEquals(0f, XrPlayerControlsSlot.vrHitTop(controlsShown = true, wholePanel = true, barTop = 0.6f))
+        assertEquals(0.6f, XrPlayerControlsSlot.vrHitTop(controlsShown = true, wholePanel = false, barTop = 0.6f))
+        assertTrue(XrPlayerControlsSlot.vrHitTop(controlsShown = false, wholePanel = false, barTop = 0.6f) > 1f)
     }
 }

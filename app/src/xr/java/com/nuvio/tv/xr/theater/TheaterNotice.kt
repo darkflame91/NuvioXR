@@ -29,6 +29,10 @@ internal class TheaterNotice(private val context: Context, private val session: 
     private val main = Handler(Looper.getMainLooper())
     private var rig: ScreenRig? = null
     private var texture: XrExternalTexture? = null
+
+    /** P5.2: in front of VR video a notice shows where the viewer looks when it appears; null = [setRig]'s place. */
+    var vrRig: () -> ScreenRig? = { null }
+    private var ownRig: ScreenRig? = null
     private var request = 0
     private val hide = Runnable { clear() }
 
@@ -50,6 +54,7 @@ internal class TheaterNotice(private val context: Context, private val session: 
         session.createExternalTexture(WIDTH, HEIGHT) { tex ->
             if (mine != request) return@createExternalTexture session.releaseExternalTexture(tex)
             texture = tex
+            ownRig = vrRig()
             val drawn = runCatching {
                 val canvas = tex.surface.lockCanvas(null)
                 try {
@@ -75,7 +80,7 @@ internal class TheaterNotice(private val context: Context, private val session: 
 
     private fun push() {
         val tex = texture ?: return
-        val r = rig ?: return
+        val r = ownRig ?: rig ?: return
         val height = SHARE * r.settings.aspect * HEIGHT / WIDTH
         val left = (1f - SHARE) / 2f
         val top = 0.03f * r.settings.aspect

@@ -4,6 +4,9 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
@@ -186,8 +189,39 @@ class XrTheater(
     var panelLayout: PanelLayout? = null
         private set
 
-    /** Where the panel sits (raised over the whole screen); P2.5 hit-tests against it. */
-    val panelSurface get() = rig.surface(UvRect.FULL, ScreenRig.CONTROLS_RAISE_M)
+    /** Where the panel sits (raised over the whole screen; P5.2: [vrPlacer] with VR video); P2.5 hit-tests against it. */
+    val panelSurface get() = if (vrPanel) vrPlacer.place.surface else rig.surface(UvRect.FULL, ScreenRig.CONTROLS_RAISE_M)
+
+    /** P5.2 (D90): VR video plays: the controls are a bar, and the panel is placed where the viewer looks. */
+    private var vrPanel by mutableStateOf(false)
+    private val vrPlacer = VrPanelPlacer()
+    private var vrHitTop = XrPlayerControlsSlot.NO_HIT
+    private val vrBar = XrPlayerControlsSlot.VrBar(
+        onHitTop = {
+            vrHitTop = it
+            updateInputTarget()
+        },
+        onShown = { if (!closed && vrPanel && vrPlacer.onShown(input.headPose, alreadyVisible = true)) onVrPanelPlaced("bar") },
+    )
+    private val vrCheck = object : Runnable {
+        override fun run() {
+            if (closed || !vrPanel || !panelLayerVisible) return
+            if (vrPlacer.update(input.headPose, input.touching, SystemClock.uptimeMillis())) onVrPanelPlaced("turned away")
+            scheduleVrCheck()
+        }
+    }
+
+    private fun scheduleVrCheck() {
+        main.removeCallbacks(vrCheck)
+        if (vrPanel && panelLayerVisible) main.postDelayed(vrCheck, VrPanelPlacer.CHECK_MS)
+    }
+
+    private fun onVrPanelPlaced(why: String) {
+        val p = vrPlacer.place
+        XrLog.i(COMPONENT, "vr panel placed", "why" to why, "yawDeg" to p.yawDeg, "eye" to p.eye)
+        updatePanelLayer()
+        updateInputTarget()
+    }
 
     private val recheck = Runnable { updatePanelLayer() }
     private val exit: () -> Unit = {
@@ -223,6 +257,9 @@ class XrTheater(
         subtitles.setActive(contentActive)
         stats.setRig(rig)
         video.setRig(rig)  // HF17: its notices
+        video.setVrNoticeRig {
+            if (vrPanel) VrPanelPlace.rig(input.headPose?.let(VrPanelPlace::headingDeg) ?: vrPlacer.place.yawDeg) else null
+        }
         stats.setActive(contentActive)
         updateScreenQuad()
         // P2.6b: register the video output first; the broker enters IMMERSIVE and attaches the player to it.
@@ -253,6 +290,15 @@ class XrTheater(
         if ((depthChanged || projectionChanged) && !rigChanged) updateScreenQuad()
         if (rigChanged) {
             updateScreenQuad()
+            updatePanelLayer()
+            updateInputTarget()
+        }
+        if (projection != null && (rigChanged || !vrPanel)) {  // P5.2: VR video starts, or recenter
+            vrPanel = true
+            vrPlacer.placeAt(input.headPose, fallbackYawDeg = rig.settings.yawDeg)
+            onVrPanelPlaced("view")
+        } else if (projection == null && vrPanel) {
+            vrPanel = false
             updatePanelLayer()
             updateInputTarget()
         }
@@ -363,6 +409,7 @@ class XrTheater(
         XrLog.i(COMPONENT, "panel content visible", "visible" to visible, "menu" to XrHmdMenu.isOpen,
             "controls" to (XrPlayerControlsLink.current?.controls != null))
         redraw.onContentVisible(visible, SystemClock.uptimeMillis())
+        if (visible && vrPanel && vrPlacer.onShown(input.headPose, alreadyVisible = false)) onVrPanelPlaced("shown")
         updatePanelLayer()
     }
 
@@ -407,8 +454,13 @@ class XrTheater(
             input.setScene(null)
             return
         }
-        input.setScene(XrTheaterInput.Target(p, XrTheaterInputModel.Scene(hitSurface(), layout.widthPx, layout.heightPx,
-            panelLayerVisible)))
+        val surface = hitSurface()
+        input.setScene(if (vrPanel) {
+            XrTheaterInput.Target(p, XrTheaterInputModel.Scene(surface, layout.widthPx, layout.heightPx, panelLayerVisible,
+                hitTop = vrHitTop, offPanelTaps = true), VrPanelPlace.DISTANCE_M)
+        } else {
+            XrTheaterInput.Target(p, XrTheaterInputModel.Scene(surface, layout.widthPx, layout.heightPx, panelLayerVisible))
+        })
     }
 
     /**
@@ -435,13 +487,17 @@ class XrTheater(
         subtitles.setActive(contentActive && !closed)
         stats.setActive(contentActive && !closed)
         val view = composeView ?: return
+        val layout = panelLayout ?: return
         if (contentActive && !closed) {
             view.setContent {
-                XrPlayerControlsSlot.PanelContent(
-                    onVisibleChanged = { visible -> onControlsVisible(visible) },
-                    menu = { XrViewMenu(viewSettings) },
-                    onFilmPlace = { place -> setFilmInWindow(place == XrPlayerPrompts.FilmPlace.WINDOW) },
-                )
+                VrPanelScale(vrPanel, layout) {
+                    XrPlayerControlsSlot.PanelContent(
+                        onVisibleChanged = { visible -> onControlsVisible(visible) },
+                        menu = { XrViewMenu(viewSettings) },
+                        onFilmPlace = { place -> setFilmInWindow(place == XrPlayerPrompts.FilmPlace.WINDOW) },
+                        vrBar = if (vrPanel) vrBar else null,
+                    )
+                }
             }
         } else {
             input.setScene(null)
@@ -463,6 +519,7 @@ class XrTheater(
             panelLayerVisible = visible
             updateInputTarget()
         }
+        scheduleVrCheck()
         session.setQuad(
             XrQuad(PANEL_QUAD, Pose.IDENTITY, 1f, 1f, XrQuad.Content.EXTERNAL_TEXTURE, tex.id, zOrder = PANEL_Z,
                 visible = visible, contentWidthPx = layout.widthPx, contentHeightPx = layout.heightPx,
@@ -476,6 +533,7 @@ class XrTheater(
         if (closed) return
         closed = true
         main.removeCallbacks(recheck)
+        main.removeCallbacks(vrCheck)
         if (XrPlayerControlsLink.exitHandler === exit) XrPlayerControlsLink.exitHandler = null
         if (TheaterStereoOverride.listener === stereoListener) TheaterStereoOverride.listener = null
         XrHmdMenu.close(showControls = false)
