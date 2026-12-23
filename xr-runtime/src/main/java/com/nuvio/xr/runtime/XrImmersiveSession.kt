@@ -456,7 +456,7 @@ class XrImmersiveSession(private val listener: Listener) {
      * [FEATURE_LAYER_SETTINGS] XR_FB_composition_layer_settings, [FEATURE_COMPOSITOR_LAYERS] layer path ready, and
      * P2.1 [FEATURE_MULTIVIEW], [FEATURE_FOVEATION], [FEATURE_EYE_TRACKED_FOVEATION_OFFERED],
      * [FEATURE_RENDER_THREAD_REGISTERED], [FEATURE_USER_PRESENCE], P2.2 [FEATURE_YUV_TARGET], [FEATURE_COLOR_SPACE],
-     * P2.3 [FEATURE_CYLINDER_LAYERS].
+     * P2.3 [FEATURE_CYLINDER_LAYERS], P5.1 [FEATURE_EQUIRECT_LAYERS].
      */
     val features: Int get() = synchronized(lock) { if (handle != 0L) XrNative.nativeGetFeatures(handle) else 0 }
 
@@ -719,6 +719,9 @@ class XrImmersiveSession(private val listener: Listener) {
 
         /** [features] bit: XR_KHR_composition_layer_cylinder enabled (P2.3 curved screens as cylinder layers). */
         const val FEATURE_CYLINDER_LAYERS = 8192
+
+        /** [features] bit: XR_KHR_composition_layer_equirect2 enabled (P5.1 VR video around the viewer; else shown flat). */
+        const val FEATURE_EQUIRECT_LAYERS = 16384
 
         /** Names of [resourceCounts], in native order (resource_counters.h). */
         val RESOURCE_NAMES = listOf(

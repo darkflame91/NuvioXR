@@ -27,6 +27,11 @@
 // P2.3: a quad with curveRadius > 0 is submitted as XrCompositionLayerCylinderKHR (XR_KHR_composition_layer_cylinder)
 // with the same swapchain, border and settings handling (CylinderLayerFor in layer_math.h); without the extension it
 // stays a flat quad layer (logged once).
+// P5.1 VR video (QuadDesc::vr(), D88): with XR_KHR_composition_layer_equirect2 the quad becomes an equirectangular layer
+// on an infinitely large sphere around the viewer, one per eye for stereo, from the same swapchain, copy and colour path.
+// 360 / 180 pictures are copied as they are; fisheye, cubemap and EAC are redrawn as equirectangular by the copy pass
+// (QuadRenderer::DrawReprojected). Size: SphereLayerSize; one mip level (the picture is hardly minified, and a mip chain
+// would show the +-180 degree seam); a transparent border only at the left and right edge of less than 360 degrees.
 // Render thread only, except Stats().
 #pragma once
 
@@ -58,6 +63,7 @@ struct LayerStats {
     uint32_t settingsFlags = 0;   // XrCompositionLayerSettingsFlagsFB applied (0 without the extension)
     bool visible = false;
     bool cylinder = false;        // P2.3: submitted as XrCompositionLayerCylinderKHR
+    bool sphere = false;          // P5.1: submitted as XrCompositionLayerEquirect2KHR
 };
 
 class QuadLayers {
@@ -72,6 +78,7 @@ public:
         bool layerSettingsExt = false;  // XR_FB_composition_layer_settings enabled on the instance
         bool yuvTarget = false;         // GL_EXT_YUV_target offered by the driver (P2.2)
         bool cylinderExt = false;       // XR_KHR_composition_layer_cylinder enabled (P2.3)
+        bool equirectExt = false;       // XR_KHR_composition_layer_equirect2 enabled (P5.1)
     };
 
     // Needs the GL context current. False if the copy shaders could not be built (the caller then keeps the
@@ -137,6 +144,10 @@ private:
         int32_t height = 0;
         int32_t mipLevels = 1;
         int32_t border = 0;  // transparent texels per side; the content region is (border, border, width - 2 * border, ...)
+        int32_t borderY = 0;  // the same at the top and bottom: border, or 0 for a sphere (P5.1)
+        bool sphere = false;  // P5.1: sized and built for an equirectangular layer
+        int32_t vrKind = 0;   // P5.1 projection of the released image
+        float vrFisheyeFov = 0.0f;
         std::vector<XrSwapchainImageOpenGLESKHR> images;
         bool hasImage = false;  // an image was released at least once (only then may a layer reference it)
         // What the released image shows, to detect changes.
@@ -156,10 +167,10 @@ private:
         LayerStats stats;
     };
 
-    bool CreateSwapchain(Layer& layer, int32_t width, int32_t height, int32_t border);
+    bool CreateSwapchain(Layer& layer, int32_t width, int32_t height, int32_t border, bool sphere);
     void DestroySwapchain(Layer& layer);
     XrResult Copy(Layer& layer, const QuadDesc& quad, const ExternalTexture* texture, const float srcRect[4],
-                  int32_t synthEye = -1);
+                  int32_t contentWidth, int32_t contentHeight, int32_t synthEye = -1);
     // Outcome of preparing one eye's (or the mono) layer of a quad.
     enum class Prepared { kOk, kFallback, kError };
     // Sizes / (re)creates the swapchain and copies changed content (source region srcRect); fills the layer's fit.
@@ -172,6 +183,8 @@ private:
     const XrCompositionLayerBaseHeader* BuildLayer(size_t slot, const Layer& layer, const QuadDesc& quad,
                                                    const BorderedLayer& fit, XrEyeVisibility eye,
                                                    bool& cylinder);
+    // P5.1: whether quad is shown as an equirectangular layer (else a VR quad is shown flat, logged once).
+    bool SphereLayer(const QuadDesc& quad);
     uint32_t SettingsFlags(LayerFilter filter) const;
     // P2.2 YUV diagnostic (see the file comment); render thread, after a copy of an external texture.
     void MaybeSampleYuv(const ExternalTexture& texture);
@@ -218,7 +231,9 @@ private:
     std::map<int32_t, Layer> rightLayers_;  // P3.1: right eye of stereo quads
     std::vector<XrCompositionLayerQuad> quadStructs_;
     std::vector<XrCompositionLayerCylinderKHR> cylinderStructs_;  // P2.3, same slots as quadStructs_
+    std::vector<XrCompositionLayerEquirect2KHR> equirectStructs_;  // P5.1, same slots as quadStructs_
     bool cylinderFallbackLogged_ = false;
+    bool equirectFallbackLogged_ = false;
     std::set<int32_t> contentConflictsLogged_;  // HF16: quad ids already reported as used twice
     std::vector<XrCompositionLayerSettingsFB> settingsStructs_;
     mutable std::mutex statsMutex_;

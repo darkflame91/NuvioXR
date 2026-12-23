@@ -18,7 +18,24 @@ uniform vec4 uSrcRect;
 uniform float uCurve;
 out vec2 vUv;
 out vec2 vLocal;
+#ifdef NUVIO_REPROJECT
+// P5.1 fisheye: smooth over the picture, so it is solved per vertex of a grid (under 0.1 px error at 128 columns).
+uniform vec4 uProj;
+out vec3 vFisheye;
+void fisheye() {
+    float lon = (aUv.x - 0.5) * uProj.y;
+    float lat = (aUv.y - 0.5) * 3.14159265358979;
+    vec3 d = vec3(sin(lon) * cos(lat), sin(lat), cos(lon) * cos(lat));
+    float s = length(d.xy);
+    float theta = atan(s, d.z);
+    float perSine = s > 1e-4 ? theta / s : 1.0;
+    vFisheye = vec3(0.5 + d.xy * perSine / uProj.z, theta / (0.5 * uProj.z));
+}
+#endif
 void main() {
+#ifdef NUVIO_REPROJECT
+    fisheye();
+#endif
     // P2.3 curved screens: uCurve = central angle (rad); the unit quad (model scale w, h, w) bends into a cylinder
     // section whose front centre stays at the origin and whose edges come towards +Z (arc length preserved).
     vec3 p = vec3(aPos, 0.0);
@@ -107,7 +124,11 @@ void main() {
 // +1 of vLocal.x (texture transform column 0 x source-rect width), uDepth = nearness map (row 0 = picture bottom).
 // Solves x_s = x - s * (c - z(x_s)) by 3 fixed-point steps; parallax fades to the screen plane at the left/right 3 %.
 // uSynth.z == 0 (default) returns vUv unchanged.
+// P5.1: the reprojection variant (NUVIO_REPROJECT) has its own synthUv (projection_glsl.inc) and masks the output outside
+// the fisheye's image circle; the plain variant's FRAME_MASK changes nothing.
 #define NUVIO_SYNTH_UV \
+    "#ifndef NUVIO_REPROJECT\n" \
+    "#define FRAME_MASK(c) (c)\n" \
     "uniform highp vec4 uSynth;\n" \
     "uniform highp vec4 uSynthDir;\n" \
     "uniform mediump sampler2D uDepth;\n" \
@@ -122,7 +143,11 @@ void main() {
     "    }\n" \
     "    xs = clamp(xs, 0.0, 1.0);\n" \
     "    return vUv + uSynthDir.xy * (xs - x);\n" \
-    "}\n"
+    "}\n" \
+    "#else\n" \
+    "#define FRAME_MASK(c) ((c) * gMask)\n" \
+    "// NUVIO_PROJECTION\n" \
+    "#endif\n"
 
 #define NUVIO_EXTERNAL_COMMON \
     "in vec2 vUv;\nin vec2 vLocal;\n" \
@@ -150,7 +175,7 @@ void main() {
     "        c = rgb * uColor.rgb;\n" \
     "        c = uLinearOut == 1 ? toLinear(c) : c;\n" \
     "    }\n" \
-    "    oColor = uTexAlpha == 1 ? vec4(c * (a * uColor.a), a * uColor.a) : vec4(c, uColor.a);\n" \
+    "    oColor = FRAME_MASK(uTexAlpha == 1 ? vec4(c * (a * uColor.a), a * uColor.a) : vec4(c, uColor.a));\n" \
     "}\n"
 
 // Implicit conversion: the driver turns the YUV buffer into R'G'B' when sampling (matrix / range chosen by the driver).
@@ -205,6 +230,13 @@ float CurveAngle(const QuadDesc& quad) {
     if (!(quad.curveRadius > 0.0f) || !(quad.width > 0.0f)) return 0.0f;
     return std::min(quad.width / quad.curveRadius, 6.2f);
 }
+constexpr const char* kVersion = "#version 300 es\n";
+constexpr const char* kReprojectDefine = "#define NUVIO_REPROJECT 1\n";
+// Replaces the marker line in the external fragment shaders of the reprojection variant (defines its synthUv).
+constexpr const char* kProjectionMarker = "// NUVIO_PROJECTION\n";
+constexpr const char* kProjectionGlsl =
+#include "projection_glsl.inc"
+        ;
 constexpr const char* kMediump = "precision mediump float;";
 constexpr const char* kHighp = "precision highp float;";
 
@@ -234,13 +266,22 @@ std::vector<QuadDesc> Scene::Snapshot(bool includeHidden) const {
     return out;
 }
 
-bool QuadRenderer::Build(Program& p, const char* fragmentSource) {
+bool QuadRenderer::Build(Program& p, const char* fragmentSource, bool reproject) {
     std::string fragment(fragmentSource);
+    std::string vertex(multiview_ ? kVertexShaderMultiview : kVertexShader);
+    if (reproject) {
+        const size_t version = std::char_traits<char>::length(kVersion);
+        fragment.insert(version, kReprojectDefine);
+        vertex.insert(version, kReprojectDefine);
+        const size_t marker = fragment.find(kProjectionMarker);
+        if (marker == std::string::npos) return false;
+        fragment.replace(marker, std::char_traits<char>::length(kProjectionMarker), kProjectionGlsl);
+    }
     if (highPrecision_) {
         const size_t at = fragment.find(kMediump);
         if (at != std::string::npos) fragment.replace(at, std::char_traits<char>::length(kMediump), kHighp);
     }
-    GLuint vs = Compile(GL_VERTEX_SHADER, multiview_ ? kVertexShaderMultiview : kVertexShader);
+    GLuint vs = Compile(GL_VERTEX_SHADER, vertex.c_str());
     GLuint fs = Compile(GL_FRAGMENT_SHADER, fragment.c_str());
     if (vs == 0 || fs == 0) {
         if (vs != 0) glDeleteShader(vs);
@@ -282,6 +323,11 @@ bool QuadRenderer::Build(Program& p, const char* fragmentSource) {
     p.synth = glGetUniformLocation(p.program, "uSynth");
     p.synthDir = glGetUniformLocation(p.program, "uSynthDir");
     p.depth = glGetUniformLocation(p.program, "uDepth");
+    p.proj = glGetUniformLocation(p.program, "uProj");
+    p.eyeU = glGetUniformLocation(p.program, "uEyeU");
+    p.eyeV = glGetUniformLocation(p.program, "uEyeV");
+    p.eyeO = glGetUniformLocation(p.program, "uEyeO");
+    p.eyeTexel = glGetUniformLocation(p.program, "uEyeTexel");
     if (p.depth >= 0) {
         // Samplers default to unit 0, where uTex (samplerExternalOES) lives: two sampler types on one unit make every
         // draw fail with GL_INVALID_OPERATION (nothing copied, a black theater). Pin uDepth to unit 1 for good.
@@ -347,7 +393,7 @@ bool QuadRenderer::Init(bool linearOutput, bool highPrecision, bool multiview, b
 }
 
 void QuadRenderer::Destroy() {
-    for (Program* p : {&checker_, &external_, &externalYuv_, &solid_}) {
+    for (Program* p : {&checker_, &external_, &externalYuv_, &solid_, &reproject_, &reprojectYuv_}) {
         if (p->program != 0) {
             glDeleteProgram(p->program);
             Resources().glPrograms--;
@@ -374,6 +420,105 @@ void QuadRenderer::Destroy() {
     }
     curveVbo_ = 0;
     curveVao_ = 0;
+    if (gridVao_ != 0) {
+        glDeleteVertexArrays(1, &gridVao_);
+        glDeleteBuffers(1, &gridVbo_);
+        glDeleteBuffers(1, &gridIbo_);
+        Resources().glVertexArrays--;
+        Resources().glBuffers -= 2;
+    }
+    gridVao_ = gridVbo_ = gridIbo_ = 0;
+    reprojectTried_ = false;
+}
+
+bool QuadRenderer::InitReprojection() {
+    if (reprojectTried_) return reproject_.program != 0;
+    reprojectTried_ = true;
+    if (!Build(reproject_, kExternalFragment, /*reproject=*/true)) {
+        reproject_ = Program{};
+        XR_LOGE("VR reprojection shader failed to build; fisheye / cubemap / EAC pictures stay black");
+        return false;
+    }
+    if (externalYuv_.program != 0 && !Build(reprojectYuv_, kExternalYuvFragment, /*reproject=*/true)) {
+        reprojectYuv_ = Program{};
+        XR_LOGW("VR reprojection shader without GL_EXT_YUV_target");
+    }
+    // The unit quad of vao_ as a grid.
+    std::vector<float> vertices;
+    vertices.reserve((kGridColumns + 1) * (kGridRows + 1) * 4);
+    for (int y = 0; y <= kGridRows; ++y) {
+        for (int x = 0; x <= kGridColumns; ++x) {
+            const float u = static_cast<float>(x) / kGridColumns;
+            const float v = static_cast<float>(y) / kGridRows;
+            vertices.insert(vertices.end(), {u - 0.5f, v - 0.5f, u, v});
+        }
+    }
+    std::vector<uint16_t> indices;
+    indices.reserve(kGridColumns * kGridRows * 6);
+    for (int y = 0; y < kGridRows; ++y) {
+        for (int x = 0; x < kGridColumns; ++x) {
+            const auto a = static_cast<uint16_t>(y * (kGridColumns + 1) + x);
+            const auto b = static_cast<uint16_t>(a + kGridColumns + 1);
+            for (uint16_t i : {a, static_cast<uint16_t>(a + 1), b, b, static_cast<uint16_t>(a + 1), static_cast<uint16_t>(b + 1)}) {
+                indices.push_back(i);
+            }
+        }
+    }
+    glGenVertexArrays(1, &gridVao_);
+    glGenBuffers(1, &gridVbo_);
+    glGenBuffers(1, &gridIbo_);
+    Resources().glVertexArrays++;
+    Resources().glBuffers += 2;
+    glBindVertexArray(gridVao_);
+    glBindBuffer(GL_ARRAY_BUFFER, gridVbo_);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(float)), vertices.data(), GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, gridIbo_);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(indices.size() * sizeof(uint16_t)), indices.data(),
+                 GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), reinterpret_cast<void*>(0));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), reinterpret_cast<void*>(2 * sizeof(float)));
+    glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+    XR_LOGI("VR reprojection shaders ready (yuv %d)", reprojectYuv_.program != 0);
+    return true;
+}
+
+bool QuadRenderer::DrawReprojected(const QuadDesc& quad, const ExternalTexture& texture, const float srcUvRect[4],
+                                   int32_t eyeWidth, int32_t eyeHeight) {
+    if (multiview_ || !texture.hasFrame || !InitReprojection()) return false;
+    const bool yuv = texture.color[kColorYuvIndex] > 0.5f && texture.color[kColorVideoIndex] > 0.5f &&
+                     reprojectYuv_.program != 0;
+    const Program& p = yuv ? reprojectYuv_ : reproject_;
+    Mat4 mvp = Mat4::Identity();
+    mvp.m[0] = 2.0f;
+    mvp.m[5] = 2.0f;
+    glUseProgram(p.program);
+    glUniformMatrix4fv(p.mvp, 1, GL_FALSE, mvp.m);
+    if (p.curve >= 0) glUniform1f(p.curve, 0.0f);
+    if (p.color >= 0) glUniform4fv(p.color, 1, quad.color);
+    if (p.linearOut >= 0) glUniform1i(p.linearOut, linearOutput_ ? 1 : 0);
+    if (p.proj >= 0) {
+        glUniform4f(p.proj, static_cast<float>(quad.vrKind), quad.vrCoverage, quad.vrFisheyeFov > 0.0f ? quad.vrFisheyeFov : 1.0f,
+                    0.0f);
+    }
+    // Eye-picture UV -> content UV (source rect) -> texture UV (SurfaceTexture transform, column-major).
+    const float* t = texture.transform;
+    const float* r = srcUvRect;
+    if (p.eyeU >= 0) glUniform2f(p.eyeU, t[0] * r[2], t[1] * r[2]);
+    if (p.eyeV >= 0) glUniform2f(p.eyeV, t[4] * r[3], t[5] * r[3]);
+    if (p.eyeO >= 0) glUniform2f(p.eyeO, t[0] * r[0] + t[4] * r[1] + t[12], t[1] * r[0] + t[5] * r[1] + t[13]);
+    if (p.eyeTexel >= 0) {
+        glUniform2f(p.eyeTexel, eyeWidth > 0 ? 0.5f / eyeWidth : 0.0f, eyeHeight > 0 ? 0.5f / eyeHeight : 0.0f);
+    }
+    SetExternalUniforms(p, texture, /*texAlpha=*/false);
+    glBindVertexArray(gridVao_);
+    glDrawElements(GL_TRIANGLES, kGridColumns * kGridRows * 6, GL_UNSIGNED_SHORT, nullptr);
+    glBindVertexArray(0);
+    glBindTexture(GL_TEXTURE_EXTERNAL_OES, 0);
+    return true;
 }
 
 void QuadRenderer::Draw(const Mat4& viewProjection, const QuadDesc& quad, const ExternalTexture* externalTexture,
@@ -433,6 +578,23 @@ void QuadRenderer::DrawRaw(const ExternalTexture& externalTexture, bool yuvTarge
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     glBindVertexArray(0);
     glBindTexture(GL_TEXTURE_EXTERNAL_OES, 0);
+}
+
+void QuadRenderer::SetExternalUniforms(const Program& p, const ExternalTexture& texture, bool texAlpha) {
+    const float* c = texture.color;
+    if (p.raw >= 0) glUniform1i(p.raw, 0);
+    if (p.texAlpha >= 0) glUniform1i(p.texAlpha, texAlpha ? 1 : 0);
+    if (p.colorMode >= 0) {
+        glUniform4i(p.colorMode, static_cast<GLint>(c[0]), static_cast<GLint>(c[1]), static_cast<GLint>(c[2]),
+                    static_cast<GLint>(c[3]));
+    }
+    if (p.tone0 >= 0) glUniform4fv(p.tone0, 1, c + 4);
+    if (p.tone1 >= 0) glUniform4fv(p.tone1, 1, c + 8);
+    if (p.yuvOffset >= 0) glUniform3fv(p.yuvOffset, 1, c + 12);
+    if (p.yuvMatrix >= 0) glUniformMatrix3fv(p.yuvMatrix, 1, GL_FALSE, c + 15);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_EXTERNAL_OES, texture.name);
+    glUniform1i(p.sampler, 0);
 }
 
 void QuadRenderer::DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad,
@@ -500,20 +662,7 @@ void QuadRenderer::DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad
             const float off[4] = {0.0f, 0.0f, 0.0f, 0.0f};
             glUniform4fv(p->synth, 1, off);
         }
-        const float* c = externalTexture->color;
-        if (p->raw >= 0) glUniform1i(p->raw, 0);
-        if (p->texAlpha >= 0) glUniform1i(p->texAlpha, texAlpha ? 1 : 0);
-        if (p->colorMode >= 0) {
-            glUniform4i(p->colorMode, static_cast<GLint>(c[0]), static_cast<GLint>(c[1]), static_cast<GLint>(c[2]),
-                        static_cast<GLint>(c[3]));
-        }
-        if (p->tone0 >= 0) glUniform4fv(p->tone0, 1, c + 4);
-        if (p->tone1 >= 0) glUniform4fv(p->tone1, 1, c + 8);
-        if (p->yuvOffset >= 0) glUniform3fv(p->yuvOffset, 1, c + 12);
-        if (p->yuvMatrix >= 0) glUniformMatrix3fv(p->yuvMatrix, 1, GL_FALSE, c + 15);
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_EXTERNAL_OES, externalTexture->name);
-        glUniform1i(p->sampler, 0);
+        SetExternalUniforms(*p, *externalTexture, texAlpha);
     }
     if (curved) {
         glBindVertexArray(curveVao_);

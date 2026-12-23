@@ -2,6 +2,7 @@ package com.nuvio.tv.xr.view
 
 import com.nuvio.tv.xr.detect.StereoLayout as DetectedLayout
 import com.nuvio.xr.runtime.math.StereoPacking
+import com.nuvio.xr.runtime.math.VrProjection
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -159,6 +160,14 @@ object XrViewMenuModel {
         XrStereoMode.TB_HALF, XrStereoMode.TB_FULL,
     )
 
+    /** P5.1: order of the projection row (the arrows cycle and wrap): the common ones first. */
+    val PROJECTION_MODES: List<XrProjectionMode> = XrProjectionMode.entries
+
+    fun nextProjection(mode: XrProjectionMode, up: Boolean): XrProjectionMode {
+        val n = PROJECTION_MODES.size
+        return PROJECTION_MODES[(PROJECTION_MODES.indexOf(mode) + (if (up) 1 else -1) + n) % n]
+    }
+
     /** Environments offered now: passthrough stays hidden until P2.8 applies it. */
     val ENVIRONMENTS: List<XrEnvironmentMode> = listOf(XrEnvironmentMode.BLACK)
 
@@ -188,8 +197,14 @@ object XrViewMenuModel {
         val rendered: XrRenderedType,
         /** False while the stream is not identified: the title rows and actions do nothing ([TheaterViewSettings]). */
         val enabled: Boolean,
-        /** True when this title has its own choice ("reset this title" / "use for all titles" do something). */
+        /** True when this title has its own choice ("reset this title" does something). */
         val hasOverride: Boolean,
+        /** True when "use for all titles" does something: the projection is not a choice for all titles. */
+        val canUseForAll: Boolean = hasOverride,
+        /** P5.1: this title's projection row, and what is on screen now (null = flat). */
+        val projectionMode: XrProjectionMode = XrProjectionMode.AUTO,
+        val projectionFromTitle: Boolean = false,
+        val projection: VrProjection? = null,
     )
 
     fun titleRows(state: TheaterViewSettings.State): TitleRows {
@@ -202,6 +217,10 @@ object XrViewMenuModel {
             rendered = renderedType(state),
             enabled = state.titleKey != null,
             hasOverride = !o.isEmpty,
+            canUseForAll = o.stereoMode != null || o.swapEyes != null,
+            projectionMode = o.projection ?: XrProjectionMode.AUTO,
+            projectionFromTitle = o.projection != null,
+            projection = state.effective.projection,
         )
     }
 
@@ -224,6 +243,12 @@ object XrViewMenuActions {
     fun stepStereo(settings: TheaterViewSettings, up: Boolean) {
         val rows = XrViewMenuModel.titleRows(settings.state.value)
         settings.setTitleStereoMode(XrViewMenuModel.nextStereo(rows.stereoMode, up))
+    }
+
+    /** P5.1 projection row arrows: cycles this title's projection. */
+    fun stepProjection(settings: TheaterViewSettings, up: Boolean) {
+        val rows = XrViewMenuModel.titleRows(settings.state.value)
+        settings.setTitleProjection(XrViewMenuModel.nextProjection(rows.projectionMode, up))
     }
 
     /** P3.5: the profile-wide 2D-to-3D toggle (default off). */
@@ -272,7 +297,7 @@ object XrViewMenuActions {
      * Debug hook (`--es view "<key>=<value>[,…]"`): `size|distance|curve|tilt|height|subdepth` = `+`, `-` or a number
      * (display units); `stereo` = `+`, `-`, `auto` or a layout name / token (`mono`, `hsbs`, `SBS_FULL`, …);
      * `swap` = `on`, `off`, `toggle`; `depth3d` = `on`, `off`, `toggle`; `depthmodel` = `fp32`, `int8`, `toggle`;
-     * `depthstrength` = `+`, `-` or a percent (25 … 200); `stats` = `on`, `off`, `toggle`; `recenter`, `reset`, `default` (no value); `factory` (debug only: profile defaults
+     * `depthstrength` = `+`, `-` or a percent (25 … 200); `stats` = `on`, `off`, `toggle`; `projection` = `+`, `-`, `auto`, `flat` or a projection (`180`, `360`, `fisheye200`, `eac`, `cubemap`, …); `recenter`, `reset`, `default` (no value); `factory` (debug only: profile defaults
      * back to [XrViewSettings.DEFAULT]). Separate commands with `,` (the parser also accepts `;`, but `adb shell` splits on it, so use `,`). Returns one
      * result line per command.
      */
@@ -295,6 +320,15 @@ object XrViewMenuActions {
                 "+" -> stepStereo(settings, up = true)
                 "-" -> stepStereo(settings, up = false)
                 else -> settings.setTitleStereoMode(parseStereo(value) ?: return "$command: bad value")
+            }
+            "projection" -> {  // P5.1: +, -, auto, flat, 180, 360, fisheye190, eac, cubemap, … (VrProjection.parse)
+                when (value) {
+                    "+" -> stepProjection(settings, up = true)
+                    "-" -> stepProjection(settings, up = false)
+                    else -> settings.setTitleProjection(parseProjection(value) ?: return "$command: bad value")
+                }
+                val rows = XrViewMenuModel.titleRows(settings.state.value)
+                return "$command: projection=${rows.projectionMode} shown=${rows.projection ?: "FLAT"} title=${rows.enabled}"
             }
             "swap" -> when (value) {
                 "on", "true", "1" -> settings.setTitleSwapEyes(true)
@@ -330,6 +364,10 @@ object XrViewMenuActions {
                 return "$command: ${settings.state.value.defaults.deviceStats}"
             }
             "recenter" -> return "$command: ${settings.recenter()}"
+            "yaw" -> {  // debug only: look at the sides and the back of VR video
+                settings.debugYaw(value.toFloatOrNull()?.takeIf { it.isFinite() } ?: return "$command: bad value")
+                return command
+            }
             "reset" -> settings.resetTitleOverride()
             "default" -> settings.saveTitleAsDefaults()
             "factory" -> settings.updateDefaults { XrViewSettings.DEFAULT }  // debug only: test hygiene, no menu row
@@ -342,6 +380,12 @@ object XrViewMenuActions {
         val rows = XrViewMenuModel.titleRows(settings.state.value)
         return "$command: stereo=${rows.stereoMode}${if (rows.stereoFromTitle) "(title)" else ""} swap=${rows.swapEyes} " +
             "title=${rows.enabled}"
+    }
+
+    fun parseProjection(value: String): XrProjectionMode? = when (value.trim().lowercase(Locale.ROOT)) {
+        "auto" -> XrProjectionMode.AUTO
+        "flat" -> XrProjectionMode.FLAT
+        else -> VrProjection.parse(value)?.let { p -> XrProjectionMode.entries.firstOrNull { it.vr == p } }
     }
 
     /** `auto`, or anything [StereoPacking.parse] knows (catalog names and tokens, as the `--es stereo` hook). */

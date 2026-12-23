@@ -4,6 +4,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import com.nuvio.xr.runtime.math.StereoPacking
+import com.nuvio.xr.runtime.math.VrProjection
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -58,11 +59,31 @@ class StereoLayoutMappingTest {
     }
 
     @Test
-    fun vrProjectionsAreMonoUntilPhase5() {
-        for (p in Projection.values().filter { it.isVr }) {
-            assertEquals(RuntimeLayout.MONO, map(StereoLayout.SBS_FULL, p), p.name)
-            assertEquals(RuntimeLayout.MONO, map(StereoLayout.TB_FULL, p, EyeOrder.RIGHT_FIRST), p.name)
+    fun vrVideosKeepTheirPackingAndGetAProjection() {
+        for (p in Projection.values().filter { it.isVr && it != Projection.MESH }) {
+            assertEquals(RuntimeLayout(StereoPacking.SBS_FULL), map(StereoLayout.SBS_FULL, p), p.name)
+            assertEquals(RuntimeLayout(StereoPacking.TB_FULL, swapEyes = true), map(StereoLayout.TB_FULL, p, EyeOrder.RIGHT_FIRST), p.name)
+            assertEquals(p.fovDegrees.toFloat(), StereoLayoutMapping.toVrProjection(p)?.coverageDeg, p.name)
         }
+        assertEquals(RuntimeLayout(StereoPacking.FRAME_SEQUENTIAL),
+            StereoLayoutMapping.toRuntime(StereoLayout.MV_HEVC, Projection.ERP_180, frameSequential = true))
+        // Not rendered: the whole frame on the flat screen, as before P5.1.
+        assertEquals(RuntimeLayout.MONO, map(StereoLayout.SBS_FULL, Projection.MESH))
+        assertNull(StereoLayoutMapping.toVrProjection(Projection.MESH))
+        assertNull(StereoLayoutMapping.toVrProjection(Projection.FLAT))
+    }
+
+    @Test
+    fun packingOfAnUnknownVrVideoComesFromItsShape() {
+        fun guess(p: VrProjection, w: Int, h: Int) = StereoLayoutMapping.guessVrPacking(p, w.toFloat() / h)
+        assertEquals(StereoPacking.SBS_FULL, guess(VrProjection.ERP_180, 5760, 2880))
+        assertEquals(StereoPacking.SBS_FULL, guess(VrProjection.ERP_180, 3840, 2160))
+        assertEquals(StereoPacking.MONO, guess(VrProjection.ERP_180, 1920, 1920))
+        assertEquals(StereoPacking.MONO, guess(VrProjection.ERP_360, 3840, 1920))
+        assertEquals(StereoPacking.MONO, guess(VrProjection.ERP_360, 3840, 2160))
+        assertEquals(StereoPacking.TB_FULL, guess(VrProjection.ERP_360, 2880, 2880))
+        assertEquals(StereoPacking.SBS_FULL, guess(VrProjection.FISHEYE_200, 8192, 4096))
+        assertEquals(StereoPacking.MONO, StereoLayoutMapping.guessVrPacking(VrProjection.ERP_180, 0f))
     }
 
     @Test

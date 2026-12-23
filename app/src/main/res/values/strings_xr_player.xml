@@ -18,6 +18,14 @@
     <string translatable="false" name="xr_view_height">Height</string>
     <string translatable="false" name="xr_view_subtitle_depth">Subtitle depth</string>
     <string translatable="false" name="xr_view_device_stats">Device stats</string>
+    <string translatable="false" name="xr_view_projection">Projection</string>
+    <string translatable="false" name="xr_view_projection_flat">Flat</string>
+    <string translatable="false" name="xr_view_projection_180">180°</string>
+    <string translatable="false" name="xr_view_projection_360">360°</string>
+    <string translatable="false" name="xr_view_projection_fisheye">Fisheye %1$d°</string>
+    <string translatable="false" name="xr_view_projection_eac">360° cubemap (EAC)</string>
+    <string translatable="false" name="xr_view_projection_cubemap_3x2">360° cubemap 3x2</string>
+    <string translatable="false" name="xr_view_projection_cubemap_6x1">360° cubemap 6x1</string>
     <string translatable="false" name="xr_view_stereo">Stereo mode</string>
     <string translatable="false" name="xr_view_swap_eyes">Swap eyes</string>
     <string translatable="false" name="xr_view_depth3d">2D to 3D (estimated depth)</string>

@@ -65,6 +65,13 @@ data class XrQuad(
      * ([XrImmersiveSession.setTextureDepth]) on the layer path.
      */
     val synthStereo: com.nuvio.xr.runtime.depth.SynthStereo? = null,
+    /**
+     * P5.1 VR video (D88): each eye's picture ([stereo]) surrounds the viewer instead of filling the quad; [vrYawDeg] turns
+     * its centre from straight ahead (+ = left). Layer path with [XrImmersiveSession.FEATURE_EQUIRECT_LAYERS]: pose, size
+     * and curve are ignored; else the quad is shown flat with them. Only for EXTERNAL_TEXTURE.
+     */
+    val vrProjection: com.nuvio.xr.runtime.math.VrProjection? = null,
+    val vrYawDeg: Float = 0f,
 ) {
     enum class Content(val nativeValue: Int) { CHECKER(0), EXTERNAL_TEXTURE(1), SOLID(2) }
 
@@ -118,6 +125,11 @@ data class XrQuad(
             // P3.5: floats 24..25 = synthesised stereo (P/2 in eye widths, 0 = off; convergence), QuadDesc::synthShift.
             if (stereo.packing == com.nuvio.xr.runtime.math.StereoPacking.MONO) synthStereo?.halfShift ?: 0f else 0f,
             synthStereo?.convergence ?: 0.5f,
+            // P5.1: floats 26..29 = VR projection (0 = flat), its horizontal angle, fisheye fov, yaw (rad), QuadDesc::vrKind.
+            vrProjection?.nativeValue?.toFloat() ?: 0f,
+            vrProjection?.coverageRad ?: 0f,
+            vrProjection?.fisheyeFovRad ?: 0f,
+            Math.toRadians(vrYawDeg.toDouble()).toFloat(),
         )
     }
 }

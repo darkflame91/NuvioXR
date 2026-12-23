@@ -228,6 +228,7 @@ void XrSessionRunner::ThreadMain() {
         layerConfig.maxHeight = maxSwapchainHeight_;
         layerConfig.layerSettingsExt = hasLayerSettingsExt_;
         layerConfig.cylinderExt = hasCylinderExt_;
+        layerConfig.equirectExt = hasEquirectExt_;
         layerConfig.yuvTarget = HasGlExtension("GL_EXT_YUV_target");
         if (layers_.Init(layerConfig)) {
             features_ |= 32;
@@ -348,6 +349,8 @@ bool XrSessionRunner::CreateInstance() {
     hasColorSpaceExt_ = HasExtension(extensions, XR_FB_COLOR_SPACE_EXTENSION_NAME);
     // P2.3: curved screens as cylinder layers (else flat quad layers, logged by QuadLayers).
     hasCylinderExt_ = HasExtension(extensions, XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME);
+    // P5.1: VR video on a sphere around the viewer (else flat).
+    hasEquirectExt_ = HasExtension(extensions, XR_KHR_COMPOSITION_LAYER_EQUIRECT2_EXTENSION_NAME);
     // HF20: device stats overlay; collects nothing until PerfMetrics::SetEnabled(true).
     hasPerfMetricsExt_ = HasExtension(extensions, XR_META_PERFORMANCE_METRICS_EXTENSION_NAME);
     std::vector<const char*> enabledExtensions = {XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME,
@@ -369,12 +372,17 @@ bool XrSessionRunner::CreateInstance() {
         enabledExtensions.push_back(XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME);
         features_ |= 8192;
     }
+    if (hasEquirectExt_) {
+        enabledExtensions.push_back(XR_KHR_COMPOSITION_LAYER_EQUIRECT2_EXTENSION_NAME);
+        features_ |= 16384;
+    }
     if (hasEyeTrackedFoveationExt_) features_ |= 256;  // detected only (needs the eye-tracking permission)
     XR_LOGI("optional extensions: display_refresh_rate=%d passthrough=%d convert_timespec=%d "
             "composition_layer_settings=%d foveation=%d eye_tracked_foveation=%d (not enabled) thread_settings=%d "
-            "user_presence=%d color_space=%d composition_layer_cylinder=%d",
+            "user_presence=%d color_space=%d composition_layer_cylinder=%d composition_layer_equirect2=%d",
             hasRefreshRateExt_, hasPassthroughExt_, hasTimespecExt_, hasLayerSettingsExt_, hasFoveationExt_,
-            hasEyeTrackedFoveationExt_, hasThreadSettingsExt_, hasUserPresenceExt_, hasColorSpaceExt_, hasCylinderExt_);
+            hasEyeTrackedFoveationExt_, hasThreadSettingsExt_, hasUserPresenceExt_, hasColorSpaceExt_, hasCylinderExt_,
+            hasEquirectExt_);
     XrInstanceCreateInfoAndroidKHR androidInfo{XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
     androidInfo.applicationVM = vm_;
     androidInfo.applicationActivity = activity_;

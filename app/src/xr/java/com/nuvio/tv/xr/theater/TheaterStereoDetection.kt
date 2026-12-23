@@ -11,6 +11,7 @@ import com.nuvio.tv.xr.view.XrTitleKey
 import com.nuvio.xr.runtime.XrLog
 import com.nuvio.xr.runtime.math.StereoLayout
 import com.nuvio.xr.runtime.math.StereoPacking
+import com.nuvio.xr.runtime.math.VrProjection
 
 /**
  * P3.2b: runs [FormatDetector] on the stream the theater shows and hands the mapped layout to [onLayout]
@@ -28,9 +29,19 @@ import com.nuvio.xr.runtime.math.StereoPacking
  */
 class TheaterStereoDetection(
     private val onTitle: (String?) -> Unit = {},
-    /** The mapped runtime layout and the detected stream layout (HF5: the menu names MV-HEVC / MVC). */
-    private val onLayout: (StereoLayout, com.nuvio.tv.xr.detect.StereoLayout) -> Unit,
+    private val onLayout: (Detected) -> Unit,
 ) {
+    /**
+     * [layout]: mapped runtime layout; [format]: detected stream layout (HF5: the menu names MV-HEVC / MVC); P5.1
+     * [projection]: null = flat; [frameAspect]: width / height of the frame, 0 = unknown.
+     */
+    data class Detected(
+        val layout: StereoLayout,
+        val format: com.nuvio.tv.xr.detect.StereoLayout,
+        val projection: VrProjection?,
+        val frameAspect: Float,
+    )
+
     private var viewModel: PlayerViewModel? = null
     private var lastInput: DetectionInput? = null
     private var lastResult: DetectedFormat? = null
@@ -102,7 +113,9 @@ class TheaterStereoDetection(
                 "stereoMode" to input.metadata?.stereoMode, "file" to input.names.firstOrNull()?.text,
                 "hints" to result.hints.takeIf { it.isNotEmpty() }, "conflicts" to result.conflicts.takeIf { it.isNotEmpty() })
         }
-        onLayout(mapped, result.layout)
+        val w = input.metadata?.width ?: 0
+        val h = input.metadata?.height ?: 0
+        onLayout(Detected(mapped, result.layout, StereoLayoutMapping.toVrProjection(result.projection), if (w > 0 && h > 0) w.toFloat() / h else 0f))
     }
 
     private companion object {

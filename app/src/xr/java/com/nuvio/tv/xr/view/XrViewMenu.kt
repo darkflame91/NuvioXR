@@ -43,6 +43,7 @@ import com.nuvio.tv.R
 import com.nuvio.tv.ui.screens.player.PlayerOverlayScaffold
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.xr.player.XrHmdMenu
+import com.nuvio.xr.runtime.math.VrProjection
 import kotlinx.coroutines.delay
 
 /** The stereo row's value is wider than the other rows': its type names are long and its label short (HF13). */
@@ -66,6 +67,8 @@ fun XrViewMenu(settings: TheaterViewSettings) {
     val defaults = state.defaults
     val rows = XrViewMenuModel.titleRows(state)
     val firstFocus = remember { FocusRequester() }
+    // P5.1: VR video surrounds the viewer, so the screen rows do nothing there; focus starts on the projection instead.
+    val flat = rows.projection == null
 
     LaunchedEffect(open) {
         if (!open) return@LaunchedEffect
@@ -92,14 +95,14 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                     XrViewMenuModel.MENU_CONTROLS.forEachIndexed { i, control ->
                         StepRow(
                             label = stringResource(control.labelRes()),
-                            value = control.format(defaults),
+                            value = if (flat) control.format(defaults) else NOT_IN_VR,
                             decIcon = Icons.Default.Remove,
                             incIcon = Icons.Default.Add,
-                            canDec = control.canStep(defaults, up = false),
-                            canInc = control.canStep(defaults, up = true),
+                            canDec = flat && control.canStep(defaults, up = false),
+                            canInc = flat && control.canStep(defaults, up = true),
                             onDec = { XrViewMenuActions.step(settings, control, up = false) },
                             onInc = { XrViewMenuActions.step(settings, control, up = true) },
-                            firstFocus = if (i == 0) firstFocus else null,
+                            firstFocus = if (i == 0 && flat) firstFocus else null,
                         )
                     }
                     // HF20: under the screen rows because this column has room for one more row above the video.
@@ -116,6 +119,19 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                 }
                 Column(modifier = Modifier.width(420.dp)) {
                     SectionHeader(stringResource(R.string.xr_view_section_title))
+                    StepRow(
+                        label = stringResource(R.string.xr_view_projection),
+                        note = sourceNote(rows.projectionFromTitle),
+                        value = projectionLabel(rows.projectionMode, rows.projection),
+                        valueWidth = STEREO_VALUE_WIDTH,
+                        decIcon = Icons.Default.ChevronLeft,
+                        incIcon = Icons.Default.ChevronRight,
+                        canDec = rows.enabled,
+                        canInc = rows.enabled,
+                        onDec = { XrViewMenuActions.stepProjection(settings, up = false) },
+                        onInc = { XrViewMenuActions.stepProjection(settings, up = true) },
+                        firstFocus = if (flat) null else firstFocus,
+                    )
                     StepRow(
                         label = stringResource(R.string.xr_view_stereo),
                         note = sourceNote(rows.stereoFromTitle),
@@ -145,8 +161,8 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                         value = stringResource(if (state.defaults.depth3d) R.string.xr_view_on else R.string.xr_view_off),
                         decIcon = Icons.Default.ChevronLeft,
                         incIcon = Icons.Default.ChevronRight,
-                        canDec = true,
-                        canInc = true,
+                        canDec = flat,
+                        canInc = flat,
                         onDec = { XrViewMenuActions.toggleDepth3d(settings) },
                         onInc = { XrViewMenuActions.toggleDepth3d(settings) },
                     )
@@ -175,8 +191,9 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                         onDec = { XrViewMenuActions.stepDepthStrength(settings, up = false) },
                         onInc = { XrViewMenuActions.stepDepthStrength(settings, up = true) },
                     )
-                    // Only "Black" until P2.8 applies passthrough (the stored value is never offered here yet).
-                    StepRow(
+                    // Only "Black" until P2.8 applies passthrough (the stored value is never offered here yet); P5.1 took the
+                    // row's place until there is a choice.
+                    if (XrViewMenuModel.ENVIRONMENTS.size > 1) StepRow(
                         label = stringResource(R.string.xr_view_environment),
                         value = stringResource(R.string.xr_view_env_black),
                         decIcon = Icons.Default.ChevronLeft,
@@ -194,7 +211,7 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                         ActionCard(stringResource(R.string.xr_view_reset_title), enabled = rows.hasOverride, Modifier.width(140.dp)) {
                             settings.resetTitleOverride()
                         }
-                        ActionCard(stringResource(R.string.xr_view_use_for_all), enabled = rows.hasOverride, Modifier.width(138.dp)) {
+                        ActionCard(stringResource(R.string.xr_view_use_for_all), enabled = rows.canUseForAll, Modifier.width(138.dp)) {
                             settings.saveTitleAsDefaults()
                         }
                     }
@@ -202,6 +219,28 @@ fun XrViewMenu(settings: TheaterViewSettings) {
             }
         }
     }
+}
+
+/** P5.1: value of a screen row while VR video surrounds the viewer. */
+private const val NOT_IN_VR = "–"
+
+/** P5.1: the projection's name; "Auto" goes above what Auto shows, as in the stereo row. */
+@Composable
+private fun projectionLabel(mode: XrProjectionMode, shown: VrProjection?): String {
+    val text = stringResource(
+        when (shown) {
+            null -> R.string.xr_view_projection_flat
+            VrProjection.ERP_180 -> R.string.xr_view_projection_180
+            VrProjection.ERP_360 -> R.string.xr_view_projection_360
+            VrProjection.FISHEYE_180, VrProjection.FISHEYE_190, VrProjection.FISHEYE_200, VrProjection.FISHEYE_220 ->
+                R.string.xr_view_projection_fisheye
+            VrProjection.EAC -> R.string.xr_view_projection_eac
+            VrProjection.CUBEMAP_3X2 -> R.string.xr_view_projection_cubemap_3x2
+            VrProjection.CUBEMAP_6X1 -> R.string.xr_view_projection_cubemap_6x1
+        },
+        shown?.fisheyeFovDeg?.toInt() ?: 0,
+    )
+    return if (mode == XrProjectionMode.AUTO) stringResource(R.string.xr_view_stereo_auto, text) else text
 }
 
 private fun XrViewControl.labelRes(): Int = when (this) {

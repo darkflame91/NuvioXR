@@ -69,9 +69,19 @@ void QuadLayers::DestroyLayers() {
     stats_.clear();
 }
 
-bool QuadLayers::CreateSwapchain(Layer& layer, int32_t width, int32_t height, int32_t border) {
+bool QuadLayers::SphereLayer(const QuadDesc& quad) {
+    if (!quad.vr() || quad.content != QuadContent::kExternalTexture) return false;
+    if (config_.equirectExt) return true;
+    if (!equirectFallbackLogged_) {
+        XR_LOGW("layer %d: VR video requested but XR_KHR_composition_layer_equirect2 is unavailable; shown flat", quad.id);
+        equirectFallbackLogged_ = true;
+    }
+    return false;
+}
+
+bool QuadLayers::CreateSwapchain(Layer& layer, int32_t width, int32_t height, int32_t border, bool sphere) {
     DestroySwapchain(layer);
-    const int32_t mips = LayerMipLevels(width, height, border);
+    const int32_t mips = sphere ? 1 : LayerMipLevels(width, height, border);
     XrSwapchainCreateInfo info{XR_TYPE_SWAPCHAIN_CREATE_INFO};
     info.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
     info.format = config_.format;
@@ -113,6 +123,8 @@ bool QuadLayers::CreateSwapchain(Layer& layer, int32_t width, int32_t height, in
     layer.height = height;
     layer.mipLevels = mips;
     layer.border = border;
+    layer.borderY = sphere ? 0 : border;
+    layer.sphere = sphere;
     layer.hasImage = false;
     XR_LOGI("layer %d: swapchain %dx%d, %d mips, %u images, format 0x%llx, edge border %d px",
             layer.id, width, height, mips, count, static_cast<unsigned long long>(config_.format), border);
@@ -143,7 +155,7 @@ uint32_t QuadLayers::SettingsFlags(LayerFilter filter) const {
 }
 
 XrResult QuadLayers::Copy(Layer& layer, const QuadDesc& quad, const ExternalTexture* texture,
-                          const float srcRect[4], int32_t synthEye) {
+                          const float srcRect[4], int32_t contentWidth, int32_t contentHeight, int32_t synthEye) {
     uint32_t index = 0;
     XrSwapchainImageAcquireInfo acquireInfo{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
     XrResult r = xrAcquireSwapchainImage(layer.swapchain, &acquireInfo, &index);
@@ -177,8 +189,16 @@ XrResult QuadLayers::Copy(Layer& layer, const QuadDesc& quad, const ExternalText
     glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     glClear(GL_COLOR_BUFFER_BIT);
     // The content fills the inner rectangle at integer texel offsets (1:1 with the source, no resampling shift).
-    glViewport(layer.border, layer.border, layer.width - 2 * layer.border, layer.height - 2 * layer.border);
-    copy_.DrawFullscreen(quad, texture, srcRect, synthEye);
+    glViewport(layer.border, layer.borderY, layer.width - 2 * layer.border, layer.height - 2 * layer.borderY);
+    if (!layer.sphere) {
+        copy_.DrawFullscreen(quad, texture, srcRect, synthEye);
+    } else if (texture != nullptr && texture->hasFrame) {  // P5.1; without a frame the surroundings stay black
+        if (quad.vrKind >= static_cast<int32_t>(VrKind::kFisheye)) {
+            copy_.DrawReprojected(quad, *texture, srcRect, contentWidth, contentHeight);
+        } else {
+            copy_.DrawFullscreen(quad, texture, srcRect, -1);
+        }
+    }
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     if (layer.mipLevels > 1) {
@@ -208,20 +228,30 @@ QuadLayers::Prepared QuadLayers::PrepareLayer(Layer& layer, const QuadDesc& quad
     const float aspect = quad.height > 0.0f ? quad.width / quad.height : 0.0f;
     const int32_t border = edgeAa ? kEdgeBorderPx : 0;
     LayerSize limit{config_.maxWidth, config_.maxHeight};
-    if (quad.stereo() && quad.content == QuadContent::kExternalTexture) {  // HF17
+    const bool sphere = SphereLayer(quad);
+    if (!sphere && quad.stereo() && quad.content == QuadContent::kExternalTexture) {  // HF17
         limit = StereoEyeLimit(contentWidth, contentHeight, limit.width, limit.height, border);
     }
-    fit = FitBorderedLayer(contentWidth, contentHeight, aspect, limit.width, limit.height, border);
+    if (sphere) {
+        LayerSize picture = SphereLayerSize(static_cast<VrKind>(quad.vrKind), contentWidth, contentHeight,
+                                            quad.vrCoverage, quad.vrFisheyeFov);
+        if (picture.width <= 0) picture = {2048, 1024};  // size not known yet
+        fit = FitSphereLayer(picture, quad.vrCoverage, limit.width, limit.height, border);
+    } else {
+        fit = FitBorderedLayer(contentWidth, contentHeight, aspect, limit.width, limit.height, border);
+    }
     const LayerSize& size = fit.total;
-    const bool sizeChanged = size.width != layer.width || size.height != layer.height || fit.border != layer.border;
+    const bool sizeChanged = size.width != layer.width || size.height != layer.height || fit.border != layer.border ||
+                             sphere != layer.sphere;
     if (sizeChanged) layer.failed = false;
     if (layer.failed) return Prepared::kFallback;
     if (layer.swapchain == XR_NULL_HANDLE || sizeChanged) {
-        if (!CreateSwapchain(layer, size.width, size.height, fit.border)) {
+        if (!CreateSwapchain(layer, size.width, size.height, fit.border, sphere)) {
             layer.failed = true;
             layer.width = size.width;
             layer.height = size.height;
             layer.border = fit.border;
+            layer.sphere = sphere;
             XR_LOGW("layer %d: drawn into the projection layer instead", quad.id);
             return Prepared::kFallback;
         }
@@ -248,9 +278,10 @@ QuadLayers::Prepared QuadLayers::PrepareLayer(Layer& layer, const QuadDesc& quad
                          layer.sourceColorGeneration != colorGeneration || !SameColor(layer.color, quad.color) ||
                          layer.textureAlpha != quad.textureAlpha || !SameRect(layer.srcRect, srcRect) ||
                          layer.synthShift != synthShift || layer.synthConvergence != synthConvergence ||
-                         layer.sourceDepthGeneration != depthGeneration;
+                         layer.sourceDepthGeneration != depthGeneration || layer.vrKind != quad.vrKind ||
+                         layer.vrFisheyeFov != quad.vrFisheyeFov;
     if (changed && mayCopy) {
-        XrResult r = Copy(layer, quad, texture, srcRect, synth ? synthEye : -1);
+        XrResult r = Copy(layer, quad, texture, srcRect, contentWidth, contentHeight, synth ? synthEye : -1);
         if (XR_FAILED(r)) {
             error = r;
             return Prepared::kError;
@@ -268,6 +299,8 @@ QuadLayers::Prepared QuadLayers::PrepareLayer(Layer& layer, const QuadDesc& quad
         layer.synthShift = synthShift;
         layer.synthConvergence = synthConvergence;
         layer.sourceDepthGeneration = depthGeneration;
+        layer.vrKind = quad.vrKind;
+        layer.vrFisheyeFov = quad.vrFisheyeFov;
     }
     return Prepared::kOk;
 }
@@ -309,6 +342,24 @@ const XrCompositionLayerBaseHeader* QuadLayers::BuildLayer(size_t slot, const La
     if (flags != 0) {
         settings.layerFlags = flags;
         q.next = &settings;
+    }
+    if (layer.sphere) {  // P5.1
+        cylinder = false;
+        XrCompositionLayerEquirect2KHR& e = equirectStructs_[slot];
+        e.next = q.next;
+        e.layerFlags = q.layerFlags;
+        e.space = q.space;
+        e.eyeVisibility = q.eyeVisibility;
+        e.subImage = q.subImage;
+        // Radius 0 = infinitely far away: the picture turns with the head but does not shift with it. Only the yaw turns
+        // the sphere, so its horizon stays level.
+        e.pose.orientation = {0.0f, std::sin(quad.vrYaw * 0.5f), 0.0f, std::cos(quad.vrYaw * 0.5f)};
+        e.pose.position = {0.0f, 0.0f, 0.0f};
+        e.radius = 0.0f;
+        e.centralHorizontalAngle = std::min(quad.vrCoverage * fit.scaleX, 2.0f * kPi);
+        e.upperVerticalAngle = kPi * 0.5f;
+        e.lowerVerticalAngle = -kPi * 0.5f;
+        return reinterpret_cast<const XrCompositionLayerBaseHeader*>(&e);
     }
     // P2.3 curved screen surface: same swapchain, flags and settings as a cylinder layer. The section's front centre is
     // the quad pose; the cylinder pose is on the axis (CylinderCenter), the arc and aspect include the border.
@@ -400,6 +451,7 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
     const size_t slots = quads.size() * 2;
     quadStructs_.assign(slots, XrCompositionLayerQuad{XR_TYPE_COMPOSITION_LAYER_QUAD});
     cylinderStructs_.assign(slots, XrCompositionLayerCylinderKHR{XR_TYPE_COMPOSITION_LAYER_CYLINDER_KHR});
+    equirectStructs_.assign(slots, XrCompositionLayerEquirect2KHR{XR_TYPE_COMPOSITION_LAYER_EQUIRECT2_KHR});
     settingsStructs_.assign(slots, XrCompositionLayerSettingsFB{XR_TYPE_COMPOSITION_LAYER_SETTINGS_FB});
     const bool edgeAa = edgeAa_.load();
     const float pixelsPerTangent = PixelsPerTangent(eyeWidthPx, eye.fov.angleLeft, eye.fov.angleRight);
@@ -496,6 +548,7 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
             ++submitted;
         }
         layer.stats.cylinder = cylinder;
+        layer.stats.sphere = layer.sphere;
         layer.stats.frames++;
 
         // Stats: the mono / left-eye layer (the right eye of a stereo quad mirrors it and is not listed).
@@ -507,6 +560,7 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
         layer.stats.distanceM = distance;
         // Content texels per eye pixel: the inner region spans the scene quad.
         layer.stats.footprintPx = FootprintPx(quad.width, distance, pixelsPerTangent);
+        if (layer.sphere) layer.stats.footprintPx = quad.vrCoverage * pixelsPerTangent;  // at the view's centre
         layer.stats.texelsPerPixel = TexelsPerPixel(fit.inner.width, layer.stats.footprintPx);
         layer.stats.settingsFlags = SettingsFlags(quad.layerFilter);
     }
@@ -712,7 +766,7 @@ void QuadLayers::LogStats() const {
                 "%llu frames, %s, settings 0x%x%s",
                 s.id, s.width, s.height, s.borderPx, s.mipLevels, s.texelsPerPixel, s.footprintPx, s.distanceM,
                 static_cast<unsigned long long>(s.copies), static_cast<unsigned long long>(s.frames),
-                s.cylinder ? "cylinder" : "quad", s.settingsFlags, s.visible ? "" : ", hidden");
+                s.sphere ? "equirect" : s.cylinder ? "cylinder" : "quad", s.settingsFlags, s.visible ? "" : ", hidden");
     }
 }
 

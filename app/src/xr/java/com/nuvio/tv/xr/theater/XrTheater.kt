@@ -120,7 +120,7 @@ class XrTheater(
     private var videoHeightPx = 1080
 
     /** P3.2b: format detection of the playing stream; its result goes to [stereoLayout]. */
-    private val detection = TheaterStereoDetection(onTitle = { viewSettings.onTitle(it) }) { layout, format -> viewSettings.onDetected(layout, format) }
+    private val detection = TheaterStereoDetection(onTitle = { viewSettings.onTitle(it) }) { d -> viewSettings.onDetected(d.layout, d.format, d.projection, d.frameAspect) }
 
     /** P2.6b: the video output; its texture is requested now so it is ready when the broker attaches (item 4). */
     private val video = TheaterVideo(
@@ -153,6 +153,9 @@ class XrTheater(
         }
 
     private var loggedStereo: StereoLayout? = null
+
+    /** P5.1: VR video around the viewer; null = the flat screen. The rig is then [com.nuvio.tv.xr.view.XrVrPanel]'s. */
+    private var projection: com.nuvio.xr.runtime.math.VrProjection? = null
 
     /** P3.5: the view setting `depth3d` (2D to 3D from estimated depth); applied only while the screen is MONO. */
     private var depth3d = false
@@ -233,8 +236,10 @@ class XrTheater(
             depth3dModel = view.depth3dModel
             depthEstimator?.setModel(TheaterDepth3d.modelAsset(depth3dModel))
         }
+        val projectionChanged = view.projection != projection
+        projection = view.projection
         stereoLayout = view.stereo
-        if (depthChanged && !rigChanged) updateScreenQuad()
+        if ((depthChanged || projectionChanged) && !rigChanged) updateScreenQuad()
         if (rigChanged) {
             updateScreenQuad()
             updatePanelLayer()
@@ -263,12 +268,19 @@ class XrTheater(
         val synth = TheaterDepth3d.synthFor(depth3d, stereo, rig.settings, depth3dStrength)
         updateDepthMap(if (synth != null) videoTexture else null)
         // P2.7: subtitles over the whole screen rect, libass positioned on the displayed (eye) video rect.
-        subtitles.setGeometry(rig.surface(UvRect.FULL, TheaterSubtitles.SUBTITLE_SURFACE_RAISE_M), rect, stereo.packing,
-            aspect, videoWidthPx, videoHeightPx)
+        if (projection == null) {
+            subtitles.setGeometry(rig.surface(UvRect.FULL, TheaterSubtitles.SUBTITLE_SURFACE_RAISE_M), rect, stereo.packing,
+                aspect, videoWidthPx, videoHeightPx)
+        } else {  // P5.1: no video rect to follow in front of VR video; the whole panel, as for a 16:9 film
+            subtitles.setGeometry(rig.surface(UvRect.FULL, TheaterSubtitles.SUBTITLE_SURFACE_RAISE_M), UvRect.FULL,
+                StereoPacking.MONO, rig.settings.aspect, SUBTITLE_VR_W, SUBTITLE_VR_H)
+        }
         session.setQuad(
             XrQuad(SCREEN_QUAD, Pose.IDENTITY, 1f, 1f, XrQuad.Content.EXTERNAL_TEXTURE, videoTextureId, zOrder = SCREEN_Z,
                 contentWidthPx = videoWidthPx, contentHeightPx = videoHeightPx, stereo = stereo,
-                synthStereo = synth).onSurface(rig.surface(rect)),
+                synthStereo = synth, vrProjection = projection, vrYawDeg = rig.settings.yawDeg,
+                layerFilter = if (projection == null) XrQuad.LayerFilter.SUPER_SAMPLING else XrQuad.LayerFilter.NONE)
+                .onSurface(rig.surface(rect)),
         )
     }
 
@@ -480,5 +492,7 @@ class XrTheater(
         val PANEL_Z = TheaterQuad.CONTROLS.z
         /** No external texture has this id: the screen shows the "no frame" dark grey until the video texture exists. */
         const val NO_TEXTURE = -1
+        const val SUBTITLE_VR_W = 1920
+        const val SUBTITLE_VR_H = 1080
     }
 }

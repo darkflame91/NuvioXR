@@ -3,6 +3,7 @@ package com.nuvio.tv.xr.view
 import com.nuvio.xr.runtime.XrLog
 import com.nuvio.xr.runtime.math.Pose
 import com.nuvio.xr.runtime.math.StereoLayout
+import com.nuvio.xr.runtime.math.VrProjection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -52,6 +53,9 @@ class TheaterViewSettings(
         val detected: StereoLayout? = null,
         /** HF5: the detected stream layout behind [detected] (MV_HEVC / MVC name the menu's Auto label), null = unknown. */
         val detectedFormat: com.nuvio.tv.xr.detect.StereoLayout? = null,
+        /** P5.1: the detected VR projection (null = flat) and the frame's width / height (0 = unknown). */
+        val detectedProjection: VrProjection? = null,
+        val frameAspect: Float = 0f,
         val recenterYawDeg: Float = 0f,
         val effective: XrEffectiveView = XrViewResolver.resolve(XrViewSettings.DEFAULT),
     )
@@ -85,8 +89,12 @@ class TheaterViewSettings(
     // --- theater inputs ---
 
     /** P3.2b detection result (MONO when undetermined). */
-    fun onDetected(layout: StereoLayout, format: com.nuvio.tv.xr.detect.StereoLayout? = null) =
-        update { it.copy(detected = layout, detectedFormat = format) }
+    fun onDetected(
+        layout: StereoLayout,
+        format: com.nuvio.tv.xr.detect.StereoLayout? = null,
+        projection: VrProjection? = null,
+        frameAspect: Float = 0f,
+    ) = update { it.copy(detected = layout, detectedFormat = format, detectedProjection = projection, frameAspect = frameAspect) }
 
     /** The playing stream's [XrTitleKey] (null = unknown); a change loads that title's override. */
     fun onTitle(key: String?) {
@@ -127,19 +135,23 @@ class TheaterViewSettings(
     /** This title's swap eyes; null = follow the profile default. */
     fun setTitleSwapEyes(swap: Boolean?) = updateTitle { it.copy(swapEyes = swap) }
 
+    /** P5.1: this title's projection; null = automatic. */
+    fun setTitleProjection(mode: XrProjectionMode?) = updateTitle { it.copy(projection = mode) }
+
     /** Forgets this title's override. */
     fun resetTitleOverride() = updateTitle { XrTitleOverride.NONE }
 
     /**
      * "Use for all titles" (P3.3b, D75): this title's stereo mode / swap eyes become the profile defaults and the title
-     * override is cleared, so the title keeps its look and every title without its own choice gets it too.
+     * override is cleared, so the title keeps its look and every title without its own choice gets it too. P5.1: the
+     * projection stays with the title ([XrProjectionMode]).
      */
     fun saveTitleAsDefaults() {
         if (closed) return
         val o = _state.value.titleOverride
-        if (o.isEmpty) return
+        if (o.stereoMode == null && o.swapEyes == null) return
         updateDefaults { it.copy(stereoMode = o.stereoMode ?: it.stereoMode, swapEyes = o.swapEyes ?: it.swapEyes) }
-        resetTitleOverride()
+        updateTitle { XrTitleOverride(projection = it.projection) }
     }
 
     /** Puts the screen in front of where the head looks (yaw only; not stored). False when no head pose is known. */
@@ -150,6 +162,9 @@ class TheaterViewSettings(
         update { it.copy(recenterYawDeg = yaw) }
         return true
     }
+
+    /** Debug runs only (`--es view yaw=<deg>`): turns the scene as [recenter] would, for a headset that cannot turn its head. */
+    fun debugYaw(yawDeg: Float) = update { it.copy(recenterYawDeg = yawDeg) }
 
     fun close() {
         if (closed) return
@@ -219,12 +234,13 @@ class TheaterViewSettings(
     private fun resolveAndApply() {
         if (closed) return
         val s = _state.value
-        val effective = XrViewResolver.resolve(s.defaults, s.titleOverride, s.detected, debugLayout(), s.recenterYawDeg)
+        val effective = XrViewResolver.resolve(s.defaults, s.titleOverride, s.detected, debugLayout(), s.recenterYawDeg,
+            s.detectedProjection, s.frameAspect)
         if (effective != s.effective) _state.value = s.copy(effective = effective)
         if (effective == lastApplied) return
         lastApplied = effective
         XrLog.i(COMPONENT, "apply", "stereo" to "${effective.stereo.packing}${if (effective.stereo.swapEyes) "+swap" else ""}",
-            "source" to effective.stereoSource, "widthM" to effective.rig.widthM, "distanceM" to effective.rig.distanceM,
+            "source" to effective.stereoSource, "projection" to (effective.projection ?: "FLAT"), "widthM" to effective.rig.widthM, "distanceM" to effective.rig.distanceM,
             "curvature" to effective.rig.curvature, "tiltDeg" to effective.rig.tiltDeg, "heightM" to effective.rig.heightM,
             "yawDeg" to effective.rig.yawDeg, "subtitleDepthM" to effective.subtitleDepthM, "environment" to effective.environment)
         apply(effective)

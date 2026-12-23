@@ -26,6 +26,8 @@ data class XrLayerStats(
     val cylinder: Boolean = false,
     /** HF16: display frames this layer was handed to the compositor (xrEndFrame), counted since its first one. */
     val frames: Long = 0,
+    /** P5.1: submitted as an equirectangular layer around the viewer (VR video). */
+    val sphere: Boolean = false,
 ) {
     /** For probe reports. */
     fun toMap(): Map<String, Any?> = linkedMapOf(
@@ -40,14 +42,14 @@ data class XrLayerStats(
         "distanceM" to Math.round(distanceM * 100) / 100.0,
         "settingsFlags" to "0x" + Integer.toHexString(settingsFlags),
         "visible" to visible,
-        "shape" to if (cylinder) "cylinder" else "quad",
+        "shape" to if (sphere) "equirect" else if (cylinder) "cylinder" else "quad",
     )
 
     companion object {
         /** Floats per layer in the native array (nuvio_xr_jni.cpp nativeGetLayerStats). */
         const val FLOATS_PER_LAYER = 13
 
-        /** Parses the native layout: id, width, height, mips, copies, texels/px, footprint px, distance, flags, visible, border px, cylinder, frames. */
+        /** Parses the native layout: id, width, height, mips, copies, texels/px, footprint px, distance, flags, visible, border px, shape (0 quad, 1 cylinder, 2 sphere), frames. */
         fun fromNative(values: FloatArray): List<XrLayerStats> =
             (0 until values.size / FLOATS_PER_LAYER).map { i ->
                 val v = i * FLOATS_PER_LAYER
@@ -63,7 +65,8 @@ data class XrLayerStats(
                     settingsFlags = values[v + 8].toInt(),
                     visible = values[v + 9] != 0f,
                     borderPx = values[v + 10].toInt(),
-                    cylinder = values[v + 11] != 0f,
+                    cylinder = values[v + 11] == 1f,
+                    sphere = values[v + 11] == 2f,
                     frames = values[v + 12].toLong(),
                 )
             }

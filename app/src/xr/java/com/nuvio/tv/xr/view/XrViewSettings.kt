@@ -1,9 +1,11 @@
 package com.nuvio.tv.xr.view
 
+import com.nuvio.tv.xr.detect.StereoLayoutMapping
 import com.nuvio.xr.runtime.math.ScreenRig
 import com.nuvio.xr.runtime.math.ScreenRigSettings
 import com.nuvio.xr.runtime.math.StereoLayout
 import com.nuvio.xr.runtime.math.StereoPacking
+import com.nuvio.xr.runtime.math.VrProjection
 import kotlin.math.min
 
 /**
@@ -29,6 +31,28 @@ enum class XrStereoMode(val packing: StereoPacking?) {
     companion object {
         /** Stored name back to the value; unknown or null gives null (the caller keeps its default). */
         fun parse(name: String?): XrStereoMode? = entries.firstOrNull { it.name == name }
+    }
+}
+
+/**
+ * P5.1 projection of the headset menu: [AUTO] follows detection (unknown = flat), [FLAT] is the theater screen, the rest
+ * surround the viewer. Kept per title only: a projection as the default of all titles would wrap every film.
+ */
+enum class XrProjectionMode(val vr: VrProjection?) {
+    AUTO(null),
+    FLAT(null),
+    VR_180(VrProjection.ERP_180),
+    VR_360(VrProjection.ERP_360),
+    FISHEYE_180(VrProjection.FISHEYE_180),
+    FISHEYE_190(VrProjection.FISHEYE_190),
+    FISHEYE_200(VrProjection.FISHEYE_200),
+    FISHEYE_220(VrProjection.FISHEYE_220),
+    EAC(VrProjection.EAC),
+    CUBEMAP_3X2(VrProjection.CUBEMAP_3X2),
+    CUBEMAP_6X1(VrProjection.CUBEMAP_6X1);
+
+    companion object {
+        fun parse(name: String?): XrProjectionMode? = entries.firstOrNull { it.name == name }
     }
 }
 
@@ -117,8 +141,13 @@ data class XrViewSettings(
 }
 
 /** The user's choice for one title/release ([XrTitleKey]); null = inherit the profile default. */
-data class XrTitleOverride(val stereoMode: XrStereoMode? = null, val swapEyes: Boolean? = null) {
-    val isEmpty: Boolean get() = stereoMode == null && swapEyes == null
+data class XrTitleOverride(
+    val stereoMode: XrStereoMode? = null,
+    val swapEyes: Boolean? = null,
+    /** P5.1; null = [XrProjectionMode.AUTO]. */
+    val projection: XrProjectionMode? = null,
+) {
+    val isEmpty: Boolean get() = stereoMode == null && swapEyes == null && projection == null
 
     companion object {
         val NONE = XrTitleOverride()
@@ -142,7 +171,19 @@ data class XrEffectiveView(
     val depth3dStrength: Float = 1f,
     /** HF20: the profile's device stats toggle. */
     val deviceStats: Boolean = false,
+    /** P5.1: VR video around the viewer (null = the flat screen); [rig] then only carries the controls and subtitles. */
+    val projection: VrProjection? = null,
 )
+
+/**
+ * P5.1: where the controls, menu, subtitles and messages float in front of VR video. The profile's screen may be far away
+ * and huge, so its size, distance, height, tilt and curve are not used there; only the recenter yaw is. Near enough not to
+ * sit behind most of the picture's own objects, about 60 degrees wide (the 2D controls stay readable), a little low.
+ */
+object XrVrPanel {
+    fun rig(yawDeg: Float): ScreenRigSettings =
+        ScreenRigSettings(distanceM = 2f, widthM = 2.2f, heightM = 0f, tiltDeg = -5f, yawDeg = yawDeg, curvature = 0.5f).clamped()
+}
 
 object XrViewResolver {
 
@@ -157,12 +198,28 @@ object XrViewResolver {
         detected: StereoLayout? = null,
         debug: StereoLayout? = null,
         yawDeg: Float = 0f,
+        detectedProjection: VrProjection? = null,
+        frameAspect: Float = 0f,
     ): XrEffectiveView {
         val d = defaults.clamped()
-        val (stereo, source) = stereoFor(d, title, detected, debug)
-        return XrEffectiveView(d.toRig(yawDeg), stereo, source, d.subtitleDepthM, d.environment, d.depth3d,
-            d.depth3dModel, d.depth3dStrengthPct / 100f, d.deviceStats)
+        val vr = projectionFor(title, detectedProjection)
+        // Detection that took the frame for a flat 2D video says nothing about its eyes once the user names a projection.
+        val auto = if (vr != null && detectedProjection == null && detected?.stereo == false) {
+            StereoLayout(StereoLayoutMapping.guessVrPacking(vr, frameAspect))
+        } else {
+            detected
+        }
+        val (stereo, source) = stereoFor(d, title, auto, debug)
+        return XrEffectiveView(if (vr != null) XrVrPanel.rig(yawDeg) else d.toRig(yawDeg), stereo, source, d.subtitleDepthM,
+            d.environment, d.depth3d && vr == null, d.depth3dModel, d.depth3dStrengthPct / 100f, d.deviceStats, vr)
     }
+
+    /** P5.1: this title's choice, else the detected projection; null = flat. */
+    fun projectionFor(title: XrTitleOverride, detected: VrProjection?): VrProjection? =
+        when (val mode = title.projection ?: XrProjectionMode.AUTO) {
+            XrProjectionMode.AUTO -> detected
+            else -> mode.vr
+        }
 
     fun stereoFor(
         defaults: XrViewSettings,

@@ -454,6 +454,19 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetQuad(JNIEnv* 
         quad.synthShift = valid ? synth[0] : 0.0f;
         quad.synthConvergence = valid ? std::min(1.0f, std::max(0.0f, synth[1])) : 0.5f;
     }
+    // P5.1: optional floats 26..29 = VR projection (VrKind, coverage rad, fisheye fov rad, yaw rad).
+    if (env->GetArrayLength(params) >= 30) {
+        float vr[4] = {};
+        env->GetFloatArrayRegion(params, 26, 4, vr);
+        const bool valid = std::isfinite(vr[0]) && vr[0] > 0.5f && vr[1] > 0.1f && vr[1] < 6.3f && vr[2] >= 0.0f &&
+                           vr[2] < 6.3f && std::isfinite(vr[3]) && (static_cast<int32_t>(vr[0] + 0.5f) != 4 || vr[2] > 0.1f);
+        if (valid) {
+            quad.vrKind = static_cast<int32_t>(vr[0] + 0.5f);
+            quad.vrCoverage = vr[1];
+            quad.vrFisheyeFov = vr[2];
+            quad.vrYaw = vr[3];
+        }
+    }
     quad.content = static_cast<nuvioxr::QuadContent>(content);
     quad.textureId = textureId;
     quad.zOrder = zOrder;
@@ -678,7 +691,7 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetEdgeAa(JNIEnv
 }
 
 // kLayerStatFloats floats per layer: id, width, height, mipLevels, copies, texelsPerPixel, footprintPx, distanceM,
-// settingsFlags, visible (1/0), borderPx, cylinder (1/0, P2.3). Mirrored by com.nuvio.xr.runtime.XrLayerStats.fromNative.
+// settingsFlags, visible (1/0), borderPx, shape (0 quad, 1 cylinder P2.3, 2 sphere P5.1), frames. Mirrored by com.nuvio.xr.runtime.XrLayerStats.fromNative.
 JNIEXPORT jfloatArray JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeGetLayerStats(JNIEnv* env, jclass,
                                                                                      jlong handle) {
     constexpr int kLayerStatFloats = 13;
@@ -699,7 +712,7 @@ JNIEXPORT jfloatArray JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeGetLayerS
         flat.push_back(static_cast<float>(s.settingsFlags));
         flat.push_back(s.visible ? 1.0f : 0.0f);
         flat.push_back(static_cast<float>(s.borderPx));
-        flat.push_back(s.cylinder ? 1.0f : 0.0f);
+        flat.push_back(s.sphere ? 2.0f : s.cylinder ? 1.0f : 0.0f);
         flat.push_back(static_cast<float>(s.frames));
     }
     jfloatArray out = env->NewFloatArray(static_cast<jsize>(flat.size()));

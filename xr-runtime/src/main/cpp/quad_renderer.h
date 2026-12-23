@@ -73,6 +73,14 @@ struct QuadDesc {
     float synthShift = 0.0f;
     float synthConvergence = 0.5f;
     bool synth() const { return synthShift > 0.0f && frameSequential == 0; }
+    // P5.1 VR video (D88, layer_math.h VrKind; 0 = a flat quad): each eye's picture surrounds the viewer. Layer path with
+    // XR_KHR_composition_layer_equirect2: pose and size are ignored, the picture's centre is vrYaw (rad, + = left) from
+    // straight ahead. Otherwise the quad is shown flat.
+    int32_t vrKind = 0;
+    float vrCoverage = 0.0f;    // horizontal angle of the layer picture, rad
+    float vrFisheyeFov = 0.0f;  // rad, fisheye only
+    float vrYaw = 0.0f;
+    bool vr() const { return vrKind != 0; }
     // Texture eye tag shown by the layer with eyeVisibility LEFT (0) or RIGHT (1).
     int32_t taggedEyeFor(int32_t layerEye) const { return frameSequential == 2 ? 1 - layerEye : layerEye; }
     bool stereo() const {
@@ -158,6 +166,11 @@ public:
     // synthEye (P3.5): 0 / 1 = synthesise that eye's view from the texture's depth map (QuadDesc::synth), -1 = plain.
     void DrawFullscreen(const QuadDesc& quad, const ExternalTexture* externalTexture, const float srcUvRect[4],
                         int synthEye = -1);
+    // P5.1 copy pass of a fisheye / cubemap / EAC picture (QuadDesc::vrKind >= kFisheye): fills the viewport with its
+    // equirectangular redraw (projection_glsl.inc). eyeWidth x eyeHeight = source pixels of srcUvRect. The shaders are
+    // built on first use. False if that failed (nothing is drawn).
+    bool DrawReprojected(const QuadDesc& quad, const ExternalTexture& texture, const float srcUvRect[4], int32_t eyeWidth,
+                         int32_t eyeHeight);
     // P2.2 YUV diagnostic: fills the viewport with the raw sample (implicit R'G'B', or the Y'CbCr codes through
     // GL_EXT_YUV_target), no colour processing. Single-view renderers only.
     void DrawRaw(const ExternalTexture& externalTexture, bool yuvTarget);
@@ -182,8 +195,17 @@ private:
         GLint synth = -1;     // P3.5 uSynth
         GLint synthDir = -1;  // P3.5 uSynthDir
         GLint depth = -1;     // P3.5 uDepth
+        GLint proj = -1;      // P5.1 projection_glsl.inc
+        GLint eyeU = -1;
+        GLint eyeV = -1;
+        GLint eyeO = -1;
+        GLint eyeTexel = -1;
     };
-    bool Build(Program& p, const char* fragmentSource);
+    // reproject: the P5.1 variant (NUVIO_REPROJECT).
+    bool Build(Program& p, const char* fragmentSource, bool reproject = false);
+    // Colour uniforms and the texture binding of an external program (shared by DrawWith and DrawReprojected).
+    void SetExternalUniforms(const Program& p, const ExternalTexture& texture, bool texAlpha);
+    bool InitReprojection();
     // mvp: mvpCount column-major 4x4 matrices (1, or 2 for multiview); srcUvRect: mvpCount source rects (4 floats each).
     // curveAngle: central angle (rad) of a curved quad drawn with the curve mesh, 0 = flat 4-vertex quad.
     void DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad, const ExternalTexture* externalTexture,
@@ -201,6 +223,15 @@ private:
     Program external_;
     Program externalYuv_;  // GL_EXT_YUV_target variant (P2.2), 0 when unavailable
     Program solid_;
+    // P5.1, built on first use: reprojection variants of external_ / externalYuv_ and their vertex grid.
+    static constexpr int kGridColumns = 128;
+    static constexpr int kGridRows = 64;
+    bool reprojectTried_ = false;
+    Program reproject_;
+    Program reprojectYuv_;
+    GLuint gridVao_ = 0;
+    GLuint gridVbo_ = 0;
+    GLuint gridIbo_ = 0;
 };
 
 }  // namespace nuvioxr

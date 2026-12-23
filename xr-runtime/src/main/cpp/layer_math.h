@@ -135,6 +135,59 @@ inline LayerSize StereoEyeLimit(int32_t contentWidth, int32_t contentHeight, int
     return out;
 }
 
+// P5.1 VR projections (D88): values of QuadDesc::vrKind. Kotlin twin: VrProjection.nativeValue.
+enum class VrKind : int32_t {
+    kNone = 0,
+    kErp360 = 1,
+    kErp180 = 2,
+    kFisheye = 4,
+    kCube3x2 = 5,
+    kCube6x1 = 6,
+    kEac = 7,
+};
+
+constexpr float kPi = 3.14159265358979f;
+// Widest sphere picture per degree: 6144 px around, 3072 for 180 degrees, a little under Quest 2's ~20 px per degree;
+// a larger one costs memory (3 images per eye) and copy time without showing more. Kotlin twin:
+// VrProjectionMath.MAX_PX_PER_DEG.
+constexpr float kSpherePxPerDeg = 6144.0f / 360.0f;
+
+// Size of the equirectangular picture for one eye's width x height source: the source's own texels per degree, capped.
+// coverageRad = its horizontal angle, fovRad = the fisheye's field of view. Kotlin twin: VrProjectionMath.layerSize.
+inline LayerSize SphereLayerSize(VrKind kind, int32_t width, int32_t height, float coverageRad, float fovRad) {
+    if (width <= 0 || height <= 0) return {};
+    float w = static_cast<float>(width);
+    float h = static_cast<float>(height);
+    if (kind == VrKind::kFisheye) {
+        h = h * kPi / fovRad;
+    } else if (kind == VrKind::kCube3x2 || kind == VrKind::kEac) {
+        w = w * 4.0f / 3.0f;
+    } else if (kind == VrKind::kCube6x1) {
+        w = w * 4.0f / 6.0f;
+        h = h * 2.0f;
+    }
+    const float scaleW = std::min(1.0f, coverageRad * 180.0f / kPi * kSpherePxPerDeg / w);
+    const float scaleH = std::min(1.0f, 180.0f * kSpherePxPerDeg / h);
+    LayerSize out;
+    out.width = std::max<int32_t>(1, static_cast<int32_t>(std::lround(w * scaleW)));
+    out.height = std::max<int32_t>(1, static_cast<int32_t>(std::lround(h * scaleH)));
+    return out;
+}
+
+// Layer picture of a sphere: transparent border columns at the left and right edge of a picture that does not go all the
+// way round (P2.0a edge filtering), none at the poles and none at the +-180 degree seam. scaleX enlarges the layer's
+// horizontal angle over the border.
+inline BorderedLayer FitSphereLayer(LayerSize size, float coverageRad, int32_t maxWidth, int32_t maxHeight,
+                                    int32_t borderPx) {
+    BorderedLayer out;
+    out.border = coverageRad < 2.0f * kPi - 0.01f ? std::max<int32_t>(0, borderPx) : 0;
+    out.inner.width = maxWidth > 0 ? std::min(size.width, maxWidth - 2 * out.border) : size.width;
+    out.inner.height = maxHeight > 0 ? std::min(size.height, maxHeight) : size.height;
+    out.total = {out.inner.width + 2 * out.border, out.inner.height};
+    out.scaleX = static_cast<float>(out.total.width) / static_cast<float>(out.inner.width);
+    return out;
+}
+
 // Layer blending (P2.0a, P2.4). Opaque content without a border: no blend flags. Content alpha below 1 (translucent
 // colour): straight alpha (SOURCE_ALPHA | UNPREMULTIPLIED). A P2.0a edge border or a texture with its own
 // premultiplied alpha (UI panel, QuadDesc::textureAlpha): SOURCE_ALPHA, premultiplied. Texture alpha wins over a
