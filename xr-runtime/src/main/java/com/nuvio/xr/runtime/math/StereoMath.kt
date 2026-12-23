@@ -1,5 +1,6 @@
 package com.nuvio.xr.runtime.math
 
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -91,6 +92,31 @@ object StereoMath {
             StereoPacking.MONO, StereoPacking.SBS_HALF, StereoPacking.TB_HALF, StereoPacking.FRAME_SEQUENTIAL -> frameAspect
         }
     }
+
+    /**
+     * [eyeAspect] of a packed stereo frame of [widthPx] x [heightPx], not trusting the file's pixel aspect ratio
+     * (`frameAspect` / (width / height)). Matroska writers disagree on what `DisplayWidth` x `DisplayHeight` of a
+     * `StereoMode` track describe: mkvmerge the whole frame, ffmpeg one eye as stored, which gives a pixel aspect of
+     * 0.5 (SBS) or 2 (TB) and would split the picture twice. Such a ratio, and any ratio that gives an implausible eye
+     * where square pixels give a plausible one, is ignored. MONO, frame-sequential and unknown sizes: as [eyeAspect].
+     */
+    fun eyeAspect(frameAspect: Float, packing: StereoPacking, widthPx: Int, heightPx: Int): Float {
+        val declared = eyeAspect(frameAspect, packing)
+        val packingRatio = when {
+            packing.sideBySide -> 0.5f
+            packing.topBottom -> 2f
+            else -> return declared
+        }
+        if (declared == 0f || widthPx <= 0 || heightPx <= 0) return declared
+        val storedAspect = widthPx.toFloat() / heightPx
+        val square = eyeAspect(storedAspect, packing)
+        val oneEyeDisplaySize = abs(frameAspect / storedAspect / packingRatio - 1f) < PIXEL_RATIO_TOLERANCE
+        return if (oneEyeDisplaySize || (declared !in PLAUSIBLE_EYE_ASPECT && square in PLAUSIBLE_EYE_ASPECT)) square else declared
+    }
+
+    /** Flat films, 4:3 to 2.76:1. */
+    private val PLAUSIBLE_EYE_ASPECT = 1.2f..2.8f
+    private const val PIXEL_RATIO_TOLERANCE = 0.05f
 
     /**
      * Pixel size of one eye's region of a [width] × [height] frame through [rect] (the swapchain size of a per-eye

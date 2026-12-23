@@ -256,7 +256,7 @@ class XrTheater(
         val stereo = TheaterStereoOverride.layout ?: stereoLayout
         // P4.3: pair tagged eye frames only on a frame-sequential screen (otherwise the left view plays in 2D).
         videoTexture?.stereoFrames = stereo.packing == StereoPacking.FRAME_SEQUENTIAL
-        val aspect = StereoMath.eyeAspect(videoAspect, stereo.packing)
+        val aspect = StereoMath.eyeAspect(videoAspect, stereo.packing, videoWidthPx, videoHeightPx)
         val rect = if (aspect > 0f) ScreenRig.fitContent(aspect, rig.settings.aspect) else UvRect.FULL
         if (stereo != loggedStereo) {
             loggedStereo = stereo

@@ -76,6 +76,39 @@ class StereoMathTest {
         assertEquals(16f / 9f, StereoMath.eyeAspect(1440f * (4f / 3f) / 1080f, StereoPacking.SBS_HALF), 1e-6f)
     }
 
+    /** DisplayWidth x DisplayHeight as written for Matroska: none or whole frame (square pixels), or one eye's. */
+    @Test
+    fun `eye aspect of a packed file does not depend on the writer's display size`() {
+        val wide = 16f / 9f
+        fun eye(w: Int, h: Int, packing: StereoPacking, displayW: Int = w, displayH: Int = h) =
+            StereoMath.eyeAspect(w * (h.toFloat() * displayW / (w * displayH)) / h, packing, w, h)
+
+        data class Row(val w: Int, val h: Int, val packing: StereoPacking, val eye: Float, val ffmpegW: Int, val ffmpegH: Int)
+        listOf(
+            Row(3840, 1080, StereoPacking.SBS_FULL, wide, 1920, 1080),
+            Row(3840, 804, StereoPacking.SBS_FULL, 1920f / 804, 1920, 804),
+            Row(3840, 696, StereoPacking.SBS_FULL, 1920f / 696, 1920, 696),  // 2.76: halving it would still look plausible
+            Row(1920, 2160, StereoPacking.TB_FULL, wide, 1920, 1080),
+            Row(1920, 1608, StereoPacking.TB_FULL, 1920f / 804, 1920, 804),
+            Row(1920, 1080, StereoPacking.SBS_HALF, wide, 960, 1080),
+            Row(1920, 1080, StereoPacking.TB_HALF, wide, 1920, 540),
+        ).forEach {
+            assertEquals(it.eye, eye(it.w, it.h, it.packing), 1e-5f, "square $it")  // untagged, or mkvmerge
+            assertEquals(it.eye, eye(it.w, it.h, it.packing, it.ffmpegW, it.ffmpegH), 1e-5f, "ffmpeg tag $it")
+        }
+        // The other way round (display size of both eyes stretched back): implausible, so square pixels.
+        assertEquals(wide, eye(1920, 1080, StereoPacking.SBS_HALF, 3840, 1080), 1e-5f)
+        assertEquals(wide, eye(1920, 1080, StereoPacking.TB_HALF, 1920, 2160), 1e-5f)
+        // Real anamorphic pixels stay: 1440x1080 HSBS shown 16:9.
+        assertEquals(wide, eye(1440, 1080, StereoPacking.SBS_HALF, 1920, 1080), 1e-5f)
+        // Square eyes of a full-SBS VR180 file with the ffmpeg tag.
+        assertEquals(1f, eye(3840, 1920, StereoPacking.SBS_FULL, 1920, 1920), 1e-5f)
+        // MONO, unknown size or aspect: unchanged.
+        assertEquals(wide, eye(3840, 1080, StereoPacking.MONO, 1920, 1080), 1e-5f)
+        assertEquals(wide / 2, StereoMath.eyeAspect(wide, StereoPacking.SBS_FULL, 0, 0), 1e-5f)
+        assertEquals(0f, StereoMath.eyeAspect(0f, StereoPacking.SBS_FULL, 3840, 1080))
+    }
+
     @Test
     fun `eye content size is the eye's own pixels`() {
         fun size(w: Int, h: Int, packing: StereoPacking) = StereoMath.eyeContentSize(w, h, rects(packing).first)
