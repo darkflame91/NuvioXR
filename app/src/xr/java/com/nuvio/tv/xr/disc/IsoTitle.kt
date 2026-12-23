@@ -19,7 +19,7 @@ internal fun isDiscImageName(text: String): Boolean = IMAGE_NAME.containsMatchIn
 private val IMAGE_NAME = Regex("\\.iso(?![\\p{L}\\p{N}._-])", RegexOption.IGNORE_CASE)
 
 /** Why a disc image is not played. */
-internal enum class IsoRefusal { NO_RANGES, NOT_BLURAY, ENCRYPTED, UNREADABLE }
+internal enum class IsoRefusal { NO_RANGES, NOT_BLURAY, ENCRYPTED, UNREADABLE, REPLACED, PREPARING, REFUSED }
 
 internal class IsoRefusedException(val refusal: IsoRefusal, message: String) : java.io.IOException(message)
 

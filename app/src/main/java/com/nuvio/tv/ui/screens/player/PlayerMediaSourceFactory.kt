@@ -311,7 +311,7 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
             httpDataSourceFactory
         }
         val progressiveUpstreamFactory: DataSource.Factory =
-            RedirectReportingDataSource.Factory(networkProgressiveFactory, url) { resolvedUrl ->
+            RedirectReportingDataSource.Factory(com.nuvio.tv.xr.player.XrDiscHooks.watchStream(networkProgressiveFactory, url), url) { resolvedUrl -> // NuvioXR H46
                 onStreamRedirected?.invoke(url, resolvedUrl)
             }
 

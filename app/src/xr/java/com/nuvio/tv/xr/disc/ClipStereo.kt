@@ -376,7 +376,7 @@ internal class SeparateView private constructor(
         fun open(uri: Uri, disc: IsoDisc, clip: StereoClip, sources: DataSource.Factory): SeparateView? {
             val file = disc.file(clip.dependentPath) ?: return null
             val base = disc.file(uri.path.orEmpty()) ?: return null
-            val opener = ImageRangeOpener(Uri.parse(disc.imageUrl), sources)
+            val opener = ImageRangeOpener(disc.address, sources)
             return SeparateView(
                 name = file.name,
                 baseIsRight = clip.baseIsRight,

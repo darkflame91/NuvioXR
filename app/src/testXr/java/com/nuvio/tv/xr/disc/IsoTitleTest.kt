@@ -150,7 +150,8 @@ class IsoTitleTest {
         val probed = ArrayList<String>()
         val title = RemoteLayout.Playlist("t", listOf("nuvioiso://d1/a"))
         override fun isImageName(name: String) = isDiscImageName(name)
-        override suspend fun probe(url: String, headers: Map<String, String>) = title.also { probed += url }
+        override suspend fun probe(url: String, headers: Map<String, String>, named: Boolean) = title.also { probed += url }
+        override fun watch(upstream: androidx.media3.datasource.DataSource.Factory, url: String, promisedSize: Long?) = upstream
         override fun belongsTo(layout: RemoteLayout, url: String) = if (layout === title) url == "http://h/1" else null
         override fun wrap(upstream: androidx.media3.datasource.DataSource.Factory) = upstream
         override fun clipStereo(uri: android.net.Uri, sources: androidx.media3.datasource.DataSource.Factory) = error("not here")
@@ -173,5 +174,18 @@ class IsoTitleTest {
         // The link was refreshed: the title of the old address is read again from the new one.
         assertEquals(images.title, start("http://h/2", current = images.title))
         assertEquals(listOf("http://h/1", "http://h/1", "http://h/2"), images.probed)
+    }
+
+    @Test
+    fun `an image is picked from a release without a video file`() {
+        fun pick(vararg files: Pair<String, Long>, names: List<String?> = emptyList(), episode: Boolean = false) =
+            XrDiscHooks.pickImage(files.toList(), names, episode, { it.first }, { it.second })?.first
+        assertNull(pick("Film.iso" to 1L)) // Without the xr hooks.
+        XrDiscHooks.images = Images()
+        assertEquals("Film/Film.ISO", pick("Film/readme.txt" to 9L, "Film/Film.ISO" to 1L, names = listOf("Other name")))
+        assertEquals("a/Two.iso", pick("a/One.iso" to 9L, "a/Two.iso" to 1L, names = listOf(null, "Two")))
+        assertEquals("One.iso", pick("One.iso" to 9L, "Two.iso" to 1L))
+        assertNull(pick("One.iso" to 9L, "Two.iso" to 1L, episode = true))
+        assertNull(pick("Film.isolated.txt" to 9L, "iso" to 9L))
     }
 }

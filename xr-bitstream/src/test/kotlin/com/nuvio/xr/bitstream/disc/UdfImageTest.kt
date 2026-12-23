@@ -265,6 +265,18 @@ class UdfImageTest {
     }
 
     @Test
+    fun `a file shorter than a block is seen whole, one that breaks off is an error`() {
+        fun opener(sent: Int) = object : RangeOpener {
+            override var imageSize = -1L // Told by the first answer.
+            override fun open(offset: Long, length: Long) = java.io.ByteArrayInputStream(ByteArray(sent)).also { imageSize = 118_743 }
+        }
+        var seen = 0
+        assertFalse(BlockCache(opener(118_743)).readHead(1 shl 20) { seen = it.size; false })
+        assertEquals(118_743, seen)
+        assertFailsWith<java.io.EOFException> { BlockCache(opener(100_000)).readHead(1 shl 20) { true } }
+    }
+
+    @Test
     fun `cache stays within its size and reads images of unknown length`() {
         val test = TestUdfImage().file("a", pattern(8L shl 20)).build()
         val opener = test.opener(knownSize = false)

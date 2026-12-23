@@ -161,7 +161,8 @@ class BlockCache(
                 }
                 if (got < want) {
                     // A server that ends early must not look like a shorter image, which would be cached as the truth.
-                    if (imageSize >= 0) throw EOFException("The image ended early at ${offset + done + got}")
+                    // The first answer may have told the size, and this may be all there is.
+                    if (imageSize > offset + done + got) throw EOFException("The image ended early at ${offset + done + got}")
                     endOfImage = offset + done + got
                     block = block.copyOf(got)
                 }

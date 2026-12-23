@@ -214,7 +214,7 @@ private fun isPlayableCloudFile(name: String, mimeType: String?): Boolean {
     if (normalizedMime.startsWith("video/")) return true
     val extension = name.substringAfterLast('.', missingDelimiterValue = "")
         .lowercase()
-    return extension in playableVideoExtensions
+    return extension in playableVideoExtensions || com.nuvio.tv.xr.player.XrDiscHooks.isPlayableImage(name) // NuvioXR H45
 }
 
 private val playableVideoExtensions = setOf(

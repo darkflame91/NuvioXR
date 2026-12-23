@@ -17,7 +17,9 @@ import com.nuvio.xr.bitstream.disc.SkippedData
 import com.nuvio.xr.bitstream.disc.UdfException
 import com.nuvio.xr.bitstream.disc.UdfFile
 import com.nuvio.xr.bitstream.disc.UdfImage
+import com.nuvio.xr.runtime.XrLog
 import java.io.EOFException
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
@@ -30,7 +32,7 @@ internal class StereoClip(val dependentPath: String, val baseIsRight: Boolean, v
 
 /** An opened disc image. [file] serves any path on the disc. */
 @UnstableApi
-internal class IsoDisc(val id: String, val imageUrl: String, val cache: BlockCache, private val image: UdfImage, private val stereo: Map<String, StereoClip> = emptyMap()) {
+internal class IsoDisc(val id: String, val address: ImageAddress, val cache: BlockCache, private val image: UdfImage, private val stereo: Map<String, StereoClip> = emptyMap()) {
     private val files = HashMap<String, UdfFile>()
 
     /** For the path of a base view clip in 3D. */
@@ -59,14 +61,23 @@ internal class XrDisc(private val context: Context) : XrDiscHooks.DiscImages {
 
     override fun isImageName(name: String): Boolean = isDiscImageName(name)
 
-    override suspend fun probe(url: String, headers: Map<String, String>): RemoteLayout? =
-        withTimeoutOrNull(PROBE_TIMEOUT_MS) { runInterruptible(Dispatchers.IO) { open(url, headers) } }
+    override suspend fun probe(url: String, headers: Map<String, String>, named: Boolean): RemoteLayout? =
+        withTimeoutOrNull(PROBE_TIMEOUT_MS) { runInterruptible(Dispatchers.IO) { open(url, headers, named) } }
+
+    override fun watch(upstream: DataSource.Factory, url: String, promisedSize: Long?): DataSource.Factory =
+        if (isHttp(url)) StreamAnswerWatch.Factory(upstream, url, promisedSize) { refusalMessage(it.refusal()) } else upstream
+
+    private fun ProviderNotice.refusal() = when (this) {
+        ProviderNotice.FAILED -> IsoRefusal.REPLACED
+        ProviderNotice.PREPARING -> IsoRefusal.PREPARING
+        ProviderNotice.REFUSED -> IsoRefusal.REFUSED
+    }
 
     override fun belongsTo(layout: RemoteLayout, url: String): Boolean? {
         val first = (layout as? RemoteLayout.Playlist)?.segmentUrls?.firstOrNull() ?: return null
         if (!first.startsWith("$SCHEME://")) return null
         // A refusal has no disc: asked again on the next start, the server may answer differently.
-        return disc(Uri.parse(first).host.orEmpty())?.imageUrl == url
+        return disc(Uri.parse(first).host.orEmpty())?.address?.original == url
     }
 
     override fun clipStereo(uri: Uri, sources: DataSource.Factory): XrDiscHooks.ClipStereo {
@@ -82,42 +93,49 @@ internal class XrDisc(private val context: Context) : XrDiscHooks.DiscImages {
         DataSource.Factory { IsoFileDataSource(upstream, ::disc, ::refusalMessage) }
 
     /** Blocking. Null when there is no disc image at [url]; network errors are thrown. */
-    private fun open(url: String, headers: Map<String, String>): RemoteLayout.Playlist? {
+    private fun open(url: String, headers: Map<String, String>, named: Boolean): RemoteLayout.Playlist? {
         val cleanHeaders = PlayerMediaSourceFactory.sanitizeHeaders(headers)
         val key = "$url\n${cleanHeaders.toSortedMap()}"
         synchronized(opened) { opened[key] }?.let { return it.layout }
 
         val startedAt = android.os.SystemClock.elapsedRealtime()
         val http = PlayerPlaybackNetworking.createHttpDataSourceFactory(cleanHeaders, useLongReadTimeout = PlayerMediaSourceFactory.isLoopbackUrl(url))
-        val opener = ImageRangeOpener(Uri.parse(url), DefaultDataSource.Factory(context, http))
+        val address = ImageAddress(url)
+        val opener = ImageRangeOpener(address, DefaultDataSource.Factory(context, http))
         val cache = BlockCache(opener)
         return try {
             var kind = UdfImage.Kind.NONE
-            val isImage = cache.readHead(HEAD_BYTES) { head -> UdfImage.recognize(head).also { kind = it } != UdfImage.Kind.NONE }
+            var start = ByteArray(0)
+            val isImage = cache.readHead(HEAD_BYTES) { head -> start = head; UdfImage.recognize(head).also { kind = it } != UdfImage.Kind.NONE }
             if (!isImage) {
-                Log.i(TAG, "no disc image (requests=${opener.requests})")
-                return null
+                val answer = address.lastAnswer
+                XrLog.i(
+                    "iso", "not a disc image", "named" to named, "requests" to address.requests, "status" to answer?.status,
+                    "type" to answer?.contentType, "size" to answer?.size, "redirected" to answer?.redirected
+                )
+                val notice = if (named) ProviderNotice.insteadOfImage(address.resolved, start, answer?.size ?: -1) else null
+                return notice?.let { refused(it.refusal(), IOException("a notice video instead of the image")) }
             }
-            if (!opener.supportsRanges) throw IsoRefusedException(IsoRefusal.NO_RANGES, "The server ignores range requests")
+            if (!address.supportsRanges) throw IsoRefusedException(IsoRefusal.NO_RANGES, "The server ignores range requests")
             if (kind != UdfImage.Kind.UDF) throw IsoRefusedException(IsoRefusal.NOT_BLURAY, "ISO 9660 only")
             val image = UdfImage.open(cache)
             val title = IsoTitleFinder.find(image, cache, opener)
             val stereo = title.clips.mapNotNull { clip ->
                 clip.dependent?.let { "$STREAMS/${clip.fileName}" to StereoClip("$STREAMS/$it", title.baseIsRight, clip.durationMs) }
             }.toMap()
-            val disc = IsoDisc("d${nextId.incrementAndGet()}", url, cache, image, stereo)
+            val disc = IsoDisc("d${nextId.incrementAndGet()}", address, cache, image, stereo)
             val layout = RemoteLayout.Playlist(
                 name = title.playlist,
                 segmentUrls = title.clips.map { "$SCHEME://${disc.id}/$STREAMS/${Uri.encode(it.fileName)}" },
                 durationsMs = title.clips.map { it.durationMs }
             )
             synchronized(opened) { opened[key] = Opened(disc, layout) }
-            Log.i(
-                TAG,
+            XrLog.i(
+                "iso",
                 "opened ${disc.id}: size=${opener.imageSize} title=${title.playlist} clips=${title.clips.size} " +
                     "stereo=${title.clips.count { it.dependent != null }}${if (title.baseIsRight) " (base view right)" else ""} " +
                     "extents=${disc.file("$STREAMS/${title.clips.first().fileName}")?.extents?.size} " +
-                    "durationMs=${layout.durationsMs.sum()} requests=${opener.requests} ms=${android.os.SystemClock.elapsedRealtime() - startedAt}"
+                    "durationMs=${layout.durationsMs.sum()} requests=${address.requests} ms=${android.os.SystemClock.elapsedRealtime() - startedAt}"
             )
             layout
         } catch (e: IsoRefusedException) {
@@ -131,7 +149,7 @@ internal class XrDisc(private val context: Context) : XrDiscHooks.DiscImages {
 
     /** A title that fails when it is opened: the reason then takes the player's own way to the user, or to the next source. */
     private fun refused(refusal: IsoRefusal, cause: Exception): RemoteLayout.Playlist {
-        Log.w(TAG, "refused: $refusal: ${cause.message}")
+        XrLog.w("iso", "refused: $refusal: ${cause.message}")
         return RemoteLayout.Playlist(name = refusal.name, segmentUrls = listOf("$SCHEME://$REFUSED_HOST/${refusal.name}"))
     }
 
@@ -143,6 +161,9 @@ internal class XrDisc(private val context: Context) : XrDiscHooks.DiscImages {
         IsoRefusal.NOT_BLURAY -> R.string.xr_iso_error_not_bluray
         IsoRefusal.ENCRYPTED -> R.string.xr_iso_error_encrypted
         IsoRefusal.UNREADABLE -> R.string.xr_iso_error_unreadable
+        IsoRefusal.REPLACED -> R.string.xr_notice_error_failed
+        IsoRefusal.PREPARING -> R.string.xr_notice_error_preparing
+        IsoRefusal.REFUSED -> R.string.xr_notice_error_refused
     }
 
     companion object {

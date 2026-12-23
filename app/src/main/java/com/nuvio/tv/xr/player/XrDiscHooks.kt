@@ -10,7 +10,7 @@ import com.nuvio.tv.ui.screens.player.BlurayPlaylistResolver.RemoteLayout
 import kotlinx.coroutines.CancellationException
 
 /**
- * NuvioXR hooks H35 to H38 (notes:UPSTREAM_HOOKS): Blu-ray disc images as a stream (P4.5b,
+ * NuvioXR hooks H35 to H38, H45 and H46 (notes:UPSTREAM_HOOKS): Blu-ray disc images as a stream (P4.5b,
  * notes:ARCHITECTURE-iso I7).
  *
  * A disc image is presented to the player as what it already plays: a [RemoteLayout.Playlist] of the main title's
@@ -23,14 +23,20 @@ internal object XrDiscHooks {
         /** Whether [name], a url or a file name, says that it is a disc image. */
         fun isImageName(name: String): Boolean
 
-        /** The main title of the image at [url], a title that fails with the reason, or null when it is no image. */
-        suspend fun probe(url: String, headers: Map<String, String>): RemoteLayout?
+        /**
+         * The main title of the image at [url], a title that fails with the reason, or null when it is no image.
+         * [named]: the stream says that it is one.
+         */
+        suspend fun probe(url: String, headers: Map<String, String>, named: Boolean): RemoteLayout?
 
         /** Whether [layout] is a title from the image at [url] that can still be read; null when it is no image title. */
         fun belongsTo(layout: RemoteLayout, url: String): Boolean?
 
         /** Adds the addresses inside images to what [upstream] can open. */
         fun wrap(upstream: DataSource.Factory): DataSource.Factory
+
+        /** Fails the stream at [url] with a message when its provider sends a notice video instead ([promisedSize]: what the addon told). */
+        fun watch(upstream: DataSource.Factory, url: String, promisedSize: Long?): DataSource.Factory
 
         /** For one extractor of the Blu-ray clip at [uri], which [sources] can open. */
         fun clipStereo(uri: Uri, sources: DataSource.Factory): ClipStereo
@@ -51,6 +57,10 @@ internal object XrDiscHooks {
             if (BuildConfig.IS_XR_BUILD) field = value
         }
 
+    /** The stream being started and its size in bytes, when the addon told it. */
+    @Volatile
+    private var promised: Pair<String, Long?>? = null
+
     /**
      * H35: before a start. Reads the image at once when [url], [filename] or the response headers name one, as it can
      * never play any other way. Everything else returns [current] without a request.
@@ -60,19 +70,21 @@ internal object XrDiscHooks {
         headers: Map<String, String>,
         filename: String?,
         responseHeaders: Map<String, String>,
-        current: RemoteLayout?
+        current: RemoteLayout?,
+        videoSize: Long? = null
     ): RemoteLayout? {
         val images = images ?: return current
+        promised = url to videoSize
         if (current != null && images.belongsTo(current, url) != false) return current
         val disposition = responseHeaders.entries.firstOrNull { it.key.equals("Content-Disposition", ignoreCase = true) }?.value
         // A title of another address, as after a refreshed link, is an image whatever this address is called.
         val named = current != null || listOfNotNull(url, filename, disposition).any(images::isImageName)
-        return if (named) guarded { images.probe(url, headers) } else null
+        return if (named) guarded { images.probe(url, headers, named) } else null
     }
 
     /** H36: after a stream failed to parse, for images whose address does not say what they are. */
     suspend fun afterParsingError(url: String, headers: Map<String, String>): RemoteLayout? =
-        images?.let { guarded { it.probe(url, headers) } }
+        images?.let { guarded { it.probe(url, headers, named = false) } }
 
     /** H37: the data source of a playlist's clips. */
     @JvmStatic
@@ -82,12 +94,33 @@ internal object XrDiscHooks {
     @JvmStatic
     fun clipStereo(uri: Uri, sources: DataSource.Factory): ClipStereo? = images?.clipStereo(uri, sources)
 
+    /** H46: the network source of an ordinary stream. */
+    @JvmStatic
+    fun watchStream(upstream: DataSource.Factory, url: String): DataSource.Factory =
+        images?.watch(upstream, url, promised?.takeIf { it.first == url }?.second) ?: upstream
+
+    /** H45: whether a file of a debrid account can be played although it is no video file. False outside the xr build. */
+    @JvmStatic
+    fun isPlayableImage(fileName: String): Boolean = images?.isImageName(fileName.trim().substringAfterLast('/')) == true
+
+    /**
+     * H45: the image to play from a release without a single video file. By [names], else the only one; with several
+     * and no name that fits, the largest, but not for an episode, which could be on any of them.
+     */
+    fun <T> pickImage(files: List<T>, names: List<String?>, isEpisode: Boolean, path: (T) -> String, size: (T) -> Long): T? {
+        val candidates = files.filter { isPlayableImage(path(it)) }
+        val wanted = names.mapNotNull { it?.substringAfterLast('/')?.lowercase()?.removeSuffix(".iso")?.takeIf(String::isNotBlank) }
+        return candidates.firstOrNull { path(it).substringAfterLast('/').lowercase().removeSuffix(".iso") in wanted }
+            ?: candidates.singleOrNull()
+            ?: if (isEpisode) null else candidates.maxByOrNull(size)
+    }
+
     private suspend fun guarded(probe: suspend () -> RemoteLayout?): RemoteLayout? = try {
         probe()
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        android.util.Log.w("XrDisc", "disc image probe failed: ${e.javaClass.simpleName}: ${e.message}")
+        android.util.Log.w("XrDisc", "disc image probe failed: ${e.javaClass.simpleName}")
         null
     }
 }

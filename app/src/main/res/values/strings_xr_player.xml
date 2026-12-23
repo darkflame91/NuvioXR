@@ -54,3 +54,6 @@
     <string translatable="false" name="xr_iso_error_encrypted">This Blu-ray image is encrypted (AACS). Only decrypted disc images can be played.</string>
     <string translatable="false" name="xr_iso_error_unreadable">This disc image is damaged, incomplete or in an unsupported format.</string>
 </resources>
+    <string translatable="false" name="xr_notice_error_failed">The stream provider sent a short notice video instead of this film: it couldn\'t open the file. This is usual for disc images (ISO), because many add-ons only accept ordinary video files. If the file is in your debrid account, connect the account under Connected Services and play it from the Cloud library.</string>
+    <string translatable="false" name="xr_notice_error_preparing">The stream provider sent a short notice video instead of this film: the file is still being fetched to your debrid account. Try again later.</string>
+    <string translatable="false" name="xr_notice_error_refused">The stream provider sent a short notice video instead of this film: your debrid account has no access to it or has reached a limit.</string>

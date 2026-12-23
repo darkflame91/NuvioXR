@@ -7,91 +7,114 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSourceException
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import com.nuvio.xr.bitstream.disc.RangeOpener
 import com.nuvio.xr.bitstream.disc.UdfFileStream
+import com.nuvio.xr.runtime.XrLog
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
 
-/** Byte ranges of the image at [uri] through the player's own data sources, so with its client, headers and errors. */
+/** Byte ranges of the image at [address] through the player's own data sources, so with its client, headers and errors. */
 @UnstableApi
 internal class ImageRangeOpener(
-    private val uri: Uri,
+    private val address: ImageAddress,
     private val sources: DataSource.Factory,
     private val listeners: List<TransferListener> = emptyList()
 ) : RangeOpener {
-    private val isHttp = uri.scheme.equals("http", ignoreCase = true) || uri.scheme.equals("https", ignoreCase = true)
+    private val isHttp = isHttp(address.original)
+    private val http = ImageRequests(address, ::request, ::logRequest)
 
-    @Volatile
-    override var imageSize = -1L
-        private set
+    override val imageSize: Long get() = address.imageSize
 
-    /** False once the server answered with something else than the range it was asked for. */
-    @Volatile
-    var supportsRanges = true
-        private set
+    override fun open(offset: Long, length: Long): InputStream =
+        if (isHttp) http.open(offset, length) else source(address.original, offset, length).let { (source, _) -> SourceStream(source) }
 
-    @Volatile
-    var requests = 0
-        private set
-
-    override fun open(offset: Long, length: Long): InputStream {
-        // Without ranges, a request further in would download everything before it first.
-        if (!supportsRanges && offset > 0) throw IOException("The server ignores range requests")
+    private fun source(url: String, offset: Long, length: Long): Pair<DataSource, AnswerListener> {
         val source = sources.createDataSource()
         listeners.forEach(source::addTransferListener)
-        val http = HeaderListener().also(source::addTransferListener)
-        requests++
+        val answer = AnswerListener().also(source::addTransferListener)
+        val spec = DataSpec.Builder().setUri(url).setPosition(offset).setLength(if (length < 0) C.LENGTH_UNSET.toLong() else length)
+        // The source leaves this one out, and a server may then answer without ranges.
+        if (isHttp && offset == 0L && length < 0) spec.setHttpRequestHeaders(mapOf("Range" to "bytes=0-"))
         try {
-            source.open(DataSpec.Builder().setUri(uri).setPosition(offset).setLength(length).build())
-            if (isHttp) {
-                val range = ContentRange.parse(http.header("Content-Range"))
-                if (range?.start != offset) supportsRanges = false else if (range.total > 0) imageSize = range.total
-                if (!supportsRanges && offset > 0) throw IOException("The server ignores range requests")
-            }
+            answer.length = source.open(spec.build())
         } catch (e: Throwable) {
             runCatching { source.close() }
             throw e
         }
-        return object : InputStream() {
-            override fun read(): Int = ByteArray(1).let { if (read(it, 0, 1) < 0) -1 else it[0].toInt() and 0xFF }
-            override fun read(buffer: ByteArray, off: Int, len: Int): Int =
-                source.read(buffer, off, len).let { if (it == C.RESULT_END_OF_INPUT) -1 else it }
-            override fun close() = source.close()
+        return source to answer
+    }
+
+    private fun request(url: String, offset: Long, length: Long): RangeAnswer {
+        val (source, answer) = try {
+            source(url, offset, length)
+        } catch (e: HttpDataSource.InvalidResponseCodeException) {
+            throw HttpStatusException(e.responseCode, e.headerFields.header("Retry-After"), e)
         }
+        return RangeAnswer(
+            finalUrl = source.uri?.toString(),
+            status = answer.status,
+            contentRange = answer.header("Content-Range"),
+            contentType = answer.header("Content-Type"),
+            // For a whole file the source tells the length that was asked for.
+            length = if (answer.status == 200) answer.header("Content-Length")?.toLongOrNull() ?: -1L else answer.length,
+            body = SourceStream(source)
+        )
+    }
+
+    private fun logRequest(line: String) {
+        // A film with two far apart views asks often; the first requests tell what the server does.
+        if (address.requests <= MAX_LOGGED_REQUESTS || "status=20" !in line) XrLog.i("iso", line)
+    }
+
+    private class SourceStream(private val source: DataSource) : InputStream() {
+        override fun read(): Int = ByteArray(1).let { if (read(it, 0, 1) < 0) -1 else it[0].toInt() and 0xFF }
+        override fun read(buffer: ByteArray, off: Int, len: Int): Int =
+            source.read(buffer, off, len).let { if (it == C.RESULT_END_OF_INPUT) -1 else it }
+        override fun close() = source.close()
+    }
+
+    private companion object {
+        const val MAX_LOGGED_REQUESTS = 40
     }
 }
 
+internal fun isHttp(url: String) = url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
+
+internal fun Map<String, List<String>>.header(name: String): String? =
+    entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value?.firstOrNull()
+
 /**
- * The response headers of the source that did the transfer. Asking the outer source is not enough: upstream's
- * `LoggingDataSource` delegates [DataSource] with `by`, which leaves out Java default methods such as this getter.
+ * The answer of the source that did the transfer. Asking the outer source is not enough: upstream's
+ * `LoggingDataSource` delegates [DataSource] with `by`, which leaves out Java default methods such as its headers.
  */
 @UnstableApi
-private class HeaderListener : TransferListener {
+internal class AnswerListener : TransferListener {
     private var headers: Map<String, List<String>> = emptyMap()
+    var status = -1
+        private set
+    var length = -1L
 
-    fun header(name: String): String? = headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value?.firstOrNull()
+    fun header(name: String): String? = headers.header(name)
 
     override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
     override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
         headers = source.responseHeaders
+        status = (source as? HttpDataSource)?.responseCode ?: -1
     }
     override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) = Unit
     override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
 }
 
-/** `Content-Range: bytes <start>-<end>/<total or *>`; [total] is -1 when the server doesn't say. */
-internal class ContentRange(val start: Long, val total: Long) {
-    companion object {
-        private val PATTERN = Regex("\\s*bytes\\s+(\\d+)-(\\d+)/(\\d+|\\*)\\s*", RegexOption.IGNORE_CASE)
-
-        fun parse(value: String?): ContentRange? {
-            val (start, _, total) = PATTERN.matchEntire(value ?: return null)?.destructured ?: return null
-            return ContentRange(start.toLongOrNull() ?: return null, total.toLongOrNull() ?: -1L)
-        }
-    }
-}
+/** Fails a stream with [message] for the user. Neither the loader nor the player retries it: see [IsoFileDataSource]. */
+@UnstableApi
+internal fun finalFailure(message: String): IOException = DataSourceException(
+    message,
+    DataSourceException(PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE),
+    PlaybackException.ERROR_CODE_NOT_SUPPORTED
+)
 
 /**
  * Opens `nuvioiso://<disc>/<path on the disc>` (P4.5b, hook H37) and leaves every other address to [upstream], through
@@ -130,7 +153,7 @@ internal class IsoFileDataSource(
         val path = uri.path.orEmpty()
         val file = disc.file(path) ?: throw FileNotFoundException("No $path on the disc")
         if (dataSpec.position > file.length) throw DataSourceException(PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE)
-        val opener = ImageRangeOpener(Uri.parse(disc.imageUrl), upstream, listeners)
+        val opener = ImageRangeOpener(disc.address, upstream, listeners)
         val length = if (dataSpec.length == C.LENGTH_UNSET.toLong()) Long.MAX_VALUE else dataSpec.length
         val opened = UdfFileStream(file, disc.cache, opener, dataSpec.position, length, skipped = disc.stereo(path)?.skipped)
         stream = opened
@@ -139,19 +162,18 @@ internal class IsoFileDataSource(
     }
 
     /** Neither the loader nor the player retries this: the code is not one of theirs, the cause stops the loader. */
-    private fun refusal(uri: Uri): IOException {
-        val refusal = IsoRefusal.entries.firstOrNull { it.name == uri.lastPathSegment } ?: IsoRefusal.UNREADABLE
-        return DataSourceException(
-            refusalMessage(refusal),
-            DataSourceException(PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE),
-            PlaybackException.ERROR_CODE_NOT_SUPPORTED
-        )
-    }
+    private fun refusal(uri: Uri): IOException =
+        finalFailure(refusalMessage(IsoRefusal.entries.firstOrNull { it.name == uri.lastPathSegment } ?: IsoRefusal.UNREADABLE))
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         other?.let { return it.read(buffer, offset, length) }
         val opened = stream ?: throw IOException("Not open")
-        val read = opened.read(buffer, offset, length)
+        val read = try {
+            opened.read(buffer, offset, length)
+        } catch (e: ImageReplacedException) {
+            // The provider may have been asked too often, so the loader may try again.
+            throw DataSourceException(refusalMessage(IsoRefusal.REPLACED), e, PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE)
+        }
         return if (read < 0) C.RESULT_END_OF_INPUT else read
     }
 

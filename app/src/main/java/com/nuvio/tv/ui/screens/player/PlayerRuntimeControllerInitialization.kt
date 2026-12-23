@@ -323,7 +323,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                 headers = headers
             )
             resolveClipPlaylist(url = url, headers = headers, engine = effectiveInternalPlayerEngine)
-            currentStreamBluray = com.nuvio.tv.xr.player.XrDiscHooks.beforeStart(url, headers, currentFilename, currentStreamResponseHeaders, currentStreamBluray) // NuvioXR H35
+            currentStreamBluray = com.nuvio.tv.xr.player.XrDiscHooks.beforeStart(url, headers, currentFilename, currentStreamResponseHeaders, currentStreamBluray, currentVideoSize) // NuvioXR H35
 
             val afrJob = async {
                 runAfrPreflightIfEnabled(
