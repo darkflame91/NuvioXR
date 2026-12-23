@@ -54,6 +54,8 @@ internal class TheaterAssOverlay(
     private var handler: AssHandler? = null
     private var player: ExoPlayer? = null
     private var view: AssSubtitleSurfaceView? = null
+    /** The handler's track the view was last drawn for. */
+    private var drawnTrack: Any? = null
     private var previousCallback: ((Long, Long) -> Unit)? = null
     private val callback: (Long, Long) -> Unit = { presentationTimeUs, releaseTimeNs ->
         view?.requestRender(presentationTimeUs, releaseTimeNs)
@@ -97,6 +99,13 @@ internal class TheaterAssOverlay(
             applyGeometry()
         } else if (st == null && storageOverridden) {
             applyGeometry()
+        }
+        // An add-on track arrives after its download; upstream invalidates only the 2D views, so while paused nothing
+        // else redraws this one.
+        val track = h.track
+        if (track !== drawnTrack) {
+            drawnTrack = track
+            view?.invalidateSubtitles()
         }
     }
 

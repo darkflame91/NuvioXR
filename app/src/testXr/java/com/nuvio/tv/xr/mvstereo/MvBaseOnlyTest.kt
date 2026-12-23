@@ -77,6 +77,29 @@ class MvBaseOnlyTest {
     }
 
     @Test
+    fun bufferingWhileLoadingCountsNeitherWay() {
+        val o = DecoderOverload()
+        repeat(60) { assertFalse(o.add(true, 9_000, 0f, 48f, fetching = true), "a slow network is not a slow decoder") }
+        repeat(11) { assertFalse(o.add(true, 9_000, 30f, 48f)) }
+        // Neither good seconds (they would push the bad ones out) nor a restart of the count.
+        repeat(30) { assertFalse(o.add(true, 9_000, 48f, 48f, fetching = true)) }
+        assertTrue(o.add(true, 9_000, 30f, 48f))
+    }
+
+    @Test
+    fun theBaseViewIsTaggedLeftWhileOn() {
+        for (base in listOf(MvStereoTiming.LEFT, MvStereoTiming.RIGHT)) {
+            val other = 1 - base
+            MvBaseOnly.active = false
+            assertEquals(base, MvBaseOnly.tagFor(base, base))
+            assertEquals(other, MvBaseOnly.tagFor(other, base))
+            MvBaseOnly.active = true
+            assertEquals(MvStereoTiming.LEFT, MvBaseOnly.tagFor(base, base))
+            assertEquals(MvStereoTiming.RIGHT, MvBaseOnly.tagFor(other, base))
+        }
+    }
+
+    @Test
     fun aPauseStartsTheCountAgain() {
         val o = DecoderOverload()
         repeat(11) { o.add(true, 9_000, 10f, 48f) }

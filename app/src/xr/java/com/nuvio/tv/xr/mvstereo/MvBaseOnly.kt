@@ -13,6 +13,13 @@ object MvBaseOnly {
     /** Set by the theater after sustained overload ([DecoderOverload]); cleared for the next film. */
     @Volatile var active = false
 
+    /**
+     * The eye a released picture of [eye] is tagged with. While on, the screen is mono and shows left-tagged pictures
+     * only, so the base view is tagged left whichever eye it is; second views the decoder still held stay hidden.
+     */
+    fun tagFor(eye: Int, baseEye: Int): Int =
+        if (!active) eye else if (eye == baseEye) MvStereoTiming.LEFT else MvStereoTiming.RIGHT
+
     /** One per video renderer; playback thread. */
     @UnstableApi
     class InputFilter {
@@ -47,12 +54,16 @@ class DecoderOverload {
     private val bad = ArrayDeque<Boolean>()
     private var told = false
 
-    /** [playing]: the player runs, neither paused, seeking nor waiting for data. */
-    fun add(playing: Boolean, bufferedMs: Long, shownPerS: Float, neededPerS: Float): Boolean {
+    /**
+     * [playing]: the player runs or buffers, neither paused nor seeking. [fetching]: it buffers and still loads, as with
+     * a slow network, so the second counts neither way.
+     */
+    fun add(playing: Boolean, bufferedMs: Long, shownPerS: Float, neededPerS: Float, fetching: Boolean = false): Boolean {
         if (!playing || neededPerS <= 0f) {
             bad.clear()
             return false
         }
+        if (fetching) return false
         bad.addLast(bufferedMs >= MIN_BUFFER_MS && shownPerS < neededPerS * MIN_SHARE)
         if (bad.size > WINDOW) bad.removeFirst()
         if (told || bad.count { it } < BAD_SECONDS) return false

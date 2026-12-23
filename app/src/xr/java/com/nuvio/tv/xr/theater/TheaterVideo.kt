@@ -107,8 +107,10 @@ class TheaterVideo(
         val mv = com.nuvio.tv.xr.mvstereo.MvStereoInfo.from(format)
         if (mv != null) {
             val pairFps = mv.inputFrameRate.takeIf { it > 0f } ?: format.frameRate.takeIf { it > 0f }?.div(2f)
-            tagEye(presentationTimeUs, releaseTimeNs, com.nuvio.tv.xr.mvstereo.MvStereoTiming.eyeOf(presentationTimeUs),
-                if (mv.baseIsLeft) EyeTagRing.LEFT else EyeTagRing.RIGHT, pairFps, mv.codec.toString())
+            val baseEye = if (mv.baseIsLeft) EyeTagRing.LEFT else EyeTagRing.RIGHT
+            val eye = com.nuvio.tv.xr.mvstereo.MvStereoTiming.eyeOf(presentationTimeUs)
+            tagEye(presentationTimeUs, releaseTimeNs, com.nuvio.tv.xr.mvstereo.MvBaseOnly.tagFor(eye, baseEye),
+                com.nuvio.tv.xr.mvstereo.MvBaseOnly.tagFor(baseEye, baseEye), pairFps, mv.codec.toString())
         } else if (com.nuvio.tv.xr.mvstereo.NativeFrameSequential.active && format.frameRate > 0f) {
             // HF9: the file itself alternates eye frames; tag by frame-index parity, display at the film rate.
             tagEye(presentationTimeUs, releaseTimeNs,

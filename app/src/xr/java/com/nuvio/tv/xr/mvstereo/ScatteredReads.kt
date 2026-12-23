@@ -10,9 +10,9 @@ import androidx.media3.extractor.DefaultExtractorInput
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorInput
 import androidx.media3.extractor.PositionHolder
+import com.nuvio.tv.xr.disc.interrupted
 import com.nuvio.xr.runtime.XrLog
 import java.io.IOException
-import java.io.InterruptedIOException
 
 /**
  * HF17: keeps the video's connection open while a stereo MP4 reads its other tracks.
@@ -58,9 +58,8 @@ internal class ScatteredReads(private val ranges: RangeSource, private val stats
         val before = videoBytes()
         val result = try {
             delegate.read(s.input, holder)
-        } catch (e: InterruptedIOException) {
-            throw e  // the load was cancelled
         } catch (e: IOException) {
+            if (interrupted(e)) throw e  // the load was cancelled
             XrLog.w(COMPONENT, "scattered reads off", "requests" to stats.rangeRequests, "error" to e.javaClass.simpleName)
             off = true
             return moveMain(s.input.position, holder)
@@ -79,6 +78,7 @@ internal class ScatteredReads(private val ranges: RangeSource, private val stats
     /** The player seeked: its next input starts elsewhere. What is in memory stays (positions in the file do not change). */
     fun onSeek() {
         side = null
+        off = false  // a range that failed before may work from here
     }
 
     fun release() {
@@ -174,9 +174,8 @@ internal class ScatteredReads(private val ranges: RangeSource, private val stats
             val known = resolved ?: return fetch(uri, position, length)
             return try {
                 fetch(known, position, length)
-            } catch (e: InterruptedIOException) {
-                throw e
             } catch (e: IOException) {
+                if (interrupted(e)) throw e
                 resolved = null  // a link that ran out: ask the addon again
                 fetch(uri, position, length)
             }

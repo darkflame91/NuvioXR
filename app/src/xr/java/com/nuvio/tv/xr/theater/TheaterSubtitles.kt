@@ -214,11 +214,13 @@ internal class TheaterSubtitles(
                 val rect = TheaterSubtitlePlacement.cueRectPx(window?.width ?: 0, window?.height ?: 0, l.widthPx, l.heightPx,
                     video, bitmap = cues.any { it.bitmap != null })
                 v.configure(rect, ui.effectiveSubtitleStyle,
-                    PlayerSubtitleUtils.isAssOrSsaSelected(player?.currentTracks, vm.controller.activeSidecarSubtitleKey), lift)
+                    PlayerSubtitleUtils.isAssOrSsaSelected(player?.currentTracks, vm.controller.activeSidecarSubtitleKey,
+                        hasExternalLibassTrack = vm.controller.activeLibassExternalSubtitleKey != null), lift)
             }
             if (v.show(cues) && cues.isNotEmpty()) watchdog.onCue(texture?.framesShown ?: 0L, SystemClock.elapsedRealtime())
         }
-        ass?.update(player, wanted = ui != null && wantsAssOverlay(ui))
+        ass?.update(player, wanted = ui != null && wantsAssOverlay(ui) &&
+            vm?.postPlayRecommendationUiState?.value?.isVisible != true)
         pushLayer()
         checkPanel()
         checkLayer()

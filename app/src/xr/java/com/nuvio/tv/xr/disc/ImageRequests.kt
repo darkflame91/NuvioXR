@@ -154,10 +154,6 @@ internal class ImageRequests(
         fun waitMs(retryAfter: String?, waits: Int): Long =
             retryAfter?.trim()?.toLongOrNull()?.let { (it * 1000).coerceIn(1_000L, MAX_WAIT_MS) } ?: if (waits == 0) 2_000L else 5_000L
 
-        /** The reader gave up (a seek), which says nothing about the link. Media3 wraps it; a timeout is a subclass, but a real failure. */
-        private fun interrupted(e: Throwable) =
-            generateSequence(e) { it.cause }.take(8).any { it is InterruptedIOException && it !is SocketTimeoutException }
-
         private fun sleep(ms: Long) = try {
             Thread.sleep(ms)
         } catch (e: InterruptedException) {
@@ -166,6 +162,10 @@ internal class ImageRequests(
         }
     }
 }
+
+/** The reader gave up (a seek), which says nothing about the link. Media3 wraps it; a timeout is a subclass, but a real failure. */
+internal fun interrupted(e: Throwable) =
+    generateSequence(e) { it.cause }.take(8).any { it is InterruptedIOException && it !is SocketTimeoutException }
 
 /** Tells hosts apart in a log without naming them. */
 internal fun hostTag(url: String?): String {

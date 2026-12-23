@@ -1,7 +1,7 @@
 package com.nuvio.tv.xr
 
 /**
- * NuvioXR User-Agent naming (PM.2): addons see `Nuvio/<ver>/NuvioXR` from the xr build. Identity in
+ * NuvioXR User-Agent naming (PM.2): addons see `NuvioTV/<ver>/NuvioXR` from the xr build. Identity in
  * every other flavor. Hook H24 (`NetworkModule.kt`, shared first-party/addon client interceptor).
  */
 object XrUserAgent {

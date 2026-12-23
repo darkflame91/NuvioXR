@@ -2109,6 +2109,7 @@ fun PlayerScreen(
         )
         } // NuvioXR H27
 
+        com.nuvio.tv.xr.player.XrPlayerControlsLink.PublishOverlay(viewModel, "subtitlesSync") { // NuvioXR H27
         var lastSubtitleSyncPanel by remember { mutableStateOf<SubtitleSyncPanelState?>(null) }
         uiState.subtitleSyncPanel?.let { lastSubtitleSyncPanel = it }
         AnimatedVisibility(
@@ -2135,6 +2136,7 @@ fun PlayerScreen(
                 }
             }
         }
+        } // NuvioXR H27
 
         PlayerOverlayScaffold(
             visible = uiState.showSubtitleTimingDialog &&

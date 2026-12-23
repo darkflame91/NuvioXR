@@ -149,7 +149,9 @@ internal class TheaterPlaybackMeter(
         // A hidden theater (session not visible) takes no pictures, and the decoder waits for it.
         val steady = visible() && player.playWhenReady && !seeking && now.output >= second.output &&
             (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING)
-        if (overload.add(steady, XrPlaybackStats.bufferedMs, (now.rendered - second.rendered) * 1000f / dt, XrPlaybackStats.neededFps)) {
+        val fetching = player.playbackState == Player.STATE_BUFFERING && player.isLoading
+        if (overload.add(steady, XrPlaybackStats.bufferedMs, (now.rendered - second.rendered) * 1000f / dt, XrPlaybackStats.neededFps,
+                fetching)) {
             XrLog.w(COMPONENT, "decoder too slow", "shownFps" to (now.rendered - second.rendered) * 1000f / dt, "neededFps" to XrPlaybackStats.neededFps)
             onOverload()
         }

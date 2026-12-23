@@ -7,10 +7,14 @@ import androidx.media3.extractor.ExtractorInput
 import androidx.media3.extractor.ExtractorOutput
 import androidx.media3.extractor.PositionHolder
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /** HF17: jumps between the tracks of an MP4 are answered from short ranges; the bytes stay the ones of the file. */
@@ -133,6 +137,57 @@ class ScatteredReadsTest {
         assertTrue(load(reader) > 2)
         check(pieces, reader)
         assertEquals(2, fetches)
+    }
+
+    /** Audio far behind the video: the first jump asks for a range, which [error] fails once. */
+    private class Failing(val error: IOException) {
+        var fetches = 0
+    }
+
+    private fun failingOnce(failing: Failing): Pair<ScatteredReads, () -> Int> {
+        val scattered = ScatteredReads({ position, length ->
+            if (++failing.fetches == 1) throw failing.error
+            file.copyOfRange(position.toInt(), minOf(file.size, position.toInt() + length))
+        }, LoaderStats())
+        val reader = Reader(listOf(Piece(8_000_000L, 1000, false)))
+        val main = input(0)
+        val holder = PositionHolder()
+        // The jump, then the read through the range; answers the extractor's last result.
+        val step = {
+            reader.next = 0
+            scattered.read(reader, main, holder) { reader.videoBytes }
+            scattered.read(reader, main, holder) { reader.videoBytes }
+        }
+        return scattered to step
+    }
+
+    @Test
+    fun aWrappedCancelDoesNotTurnItOff() {
+        val failing = Failing(IOException("wrapped", InterruptedIOException()))
+        val (scattered, step) = failingOnce(failing)
+        assertSame(failing.error, assertFailsWith<IOException> { step() })
+        scattered.onSeek()
+        assertEquals(Extractor.RESULT_CONTINUE, step())
+        assertEquals(2, failing.fetches)
+
+        // Also without a seek in between.
+        val again = Failing(IOException("wrapped", InterruptedIOException()))
+        val (_, next) = failingOnce(again)
+        assertFailsWith<IOException> { next() }
+        assertTrue(next() != Extractor.RESULT_SEEK)
+        assertEquals(2, again.fetches)
+    }
+
+    @Test
+    fun aWrappedTimeoutTurnsItOffUntilASeek() {
+        val failing = Failing(IOException("wrapped", SocketTimeoutException()))
+        val (scattered, step) = failingOnce(failing)
+        assertEquals(Extractor.RESULT_SEEK, step())  // back to the main request
+        assertEquals(Extractor.RESULT_SEEK, step())  // and no more ranges
+        assertEquals(1, failing.fetches)
+        scattered.onSeek()
+        assertEquals(Extractor.RESULT_CONTINUE, step())
+        assertEquals(2, failing.fetches)
     }
 
     @Test
