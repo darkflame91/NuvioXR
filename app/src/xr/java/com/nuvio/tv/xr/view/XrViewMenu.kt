@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -78,8 +79,9 @@ fun XrViewMenu(settings: TheaterViewSettings) {
         runCatching { firstFocus.requestFocus() }
     }
     // P4.5h: the row that goes off may have the focus, and a lost focus would leave the sticks without a target.
+    var depthRowFocused by remember { mutableStateOf(false) }
     LaunchedEffect(state.discSubtitleDepth) {
-        if (open && state.discSubtitleDepth) runCatching { firstFocus.requestFocus() }
+        if (open && state.discSubtitleDepth && depthRowFocused) runCatching { firstFocus.requestFocus() }
     }
 
     PlayerOverlayScaffold(
@@ -102,7 +104,8 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                         val byDisc = XrViewMenuModel.setByDisc(control, state)  // P4.5h
                         StepRow(
                             label = stringResource(control.labelRes()),
-                            value = if (byDisc || !flat && control != XrViewControl.SUBTITLE_DEPTH) NOT_USED else control.format(defaults),
+                            value = if (byDisc || !flat && control != XrViewControl.SUBTITLE_DEPTH) NOT_USED
+                            else control.format(XrViewMenuModel.value(control, state)),
                             note = if (byDisc) stringResource(R.string.xr_view_subtitle_depth_disc) else null,
                             decIcon = Icons.Default.Remove,
                             incIcon = Icons.Default.Add,
@@ -111,6 +114,10 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                             onDec = { XrViewMenuActions.step(settings, control, up = false) },
                             onInc = { XrViewMenuActions.step(settings, control, up = true) },
                             firstFocus = if (i == 0 && flat) firstFocus else null,
+                            modifier = if (control != XrViewControl.SUBTITLE_DEPTH) Modifier else Modifier.onFocusChanged {
+                                // Not the loss that the row going off causes itself.
+                                if (it.hasFocus || !settings.state.value.discSubtitleDepth) depthRowFocused = it.hasFocus
+                            },
                         )
                     }
                     // HF20: under the screen rows because this column has room for one more row above the video.
@@ -311,6 +318,7 @@ private fun StepRow(
     note: String? = null,
     firstFocus: FocusRequester? = null,
     valueWidth: Dp = 150.dp,
+    modifier: Modifier = Modifier,
 ) {
     // At the end of the range the pressed arrow goes off (subtitle depth: at 0, its default); focus moves to the other one.
     val decFocus = remember { FocusRequester() }
@@ -323,7 +331,7 @@ private fun StepRow(
         if (!up && !canDec && canInc) runCatching { incFocus.requestFocus() }
     }
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+        modifier = modifier.fillMaxWidth().heightIn(min = 46.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {

@@ -126,12 +126,23 @@ class SubtitleDepthTest {
         assertEquals(0, d.update(t, time(500), pgs, true))
         t.second(500, List(24) { 7 })
         assertEquals(7, d.update(t, time(500), pgs, true))
-        // The next clip of the title starts at its own zero and has no value yet: on the screen, still the disc's.
+        // The next clip of the title starts at its own zero and has no value yet: the last one stays briefly.
         val next = disc(0x1200 to 0).second(0, none)
-        assertEquals(0, d.update(next, time(0), pgs, true))
+        assertEquals(7, d.update(next, time(0), pgs, true))
+        assertEquals(0, d.update(next, time(5), pgs, true))
         assertTrue(d.inUse)
         assertNull(d.update(next, time(11), pgs, true), "but not for ever")
         assertEquals(State.NO_VALUES, d.state)
+    }
+
+    @Test
+    fun `a clip change does not drop to the screen before the new clip's zero`() {
+        val first = disc(0x1200 to 0).second(100, List(24) { 6 })
+        // The next clip names another sequence for the same track.
+        val next = disc(0x1200 to 1).second(0, none, List(24) { 8 })
+        val d = DiscSubtitleDepth()
+        assertEquals(6, d.update(first, time(100), pgs, true))
+        assertEquals(listOf<Int?>(6, 6, 8), listOf(-80_000L, -40_000L, 0L).map { d.update(next, it, pgs, true) })
     }
 
     @Test

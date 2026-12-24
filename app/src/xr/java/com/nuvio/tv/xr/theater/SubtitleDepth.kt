@@ -71,13 +71,17 @@ internal class DiscSubtitleDepth {
             return null
         }
         this.track = track
-        if (timeline !== this.timeline) {
+        val newClip = timeline !== this.timeline
+        if (newClip) {
             this.timeline = timeline
             timelineFromUs = timeUs
-            value = null
+            // The value stays: the clip's first picture is taken a little before its zero, where nothing is known yet.
+            // Its hold starts again here, as the times of the two clips cannot be compared.
+            valueUs = timeUs
         }
         val found = timeline.sequenceFor(SubtitleDepth.pidOf(track))
-        if (found != sequence) value = null
+        // Within a clip another sequence means other values; at a clip change the number may differ for the same track.
+        if (!newClip && found != sequence) value = null
         sequence = found
         state = when {
             found == null -> if (timeline.groupCount == 0) State.NO_METADATA else State.NO_SEQUENCE

@@ -162,9 +162,19 @@ internal class MvStereoTrackOutput(
         if (mode == Mode.BASE_VIEW) return writeBaseView(nals, timeUs, flags)
         if (codec != MvCodec.MVC) return rewrite(Original { writeDownstream(buffer, size, timeUs, flags) }, nals, timeUs, flags)
         for (au in reframeMvc(nals, timeUs, flags)) {
-            if (mode == Mode.REWRITE) offsets.onAccessUnit(au.nals, au.timeUs)
+            if (mode == Mode.REWRITE) readOffsets(au)
             val original = Original { writeBaseView(au.nals, au.timeUs, au.flags) }
             if (mode == Mode.REWRITE) rewrite(original, au.nals, au.timeUs, au.flags) else original.write()
+        }
+    }
+
+    private var offsetsFailed = false
+
+    /** P4.5h: the subtitle depth values are optional, so reading them must never stop playback. */
+    private fun readOffsets(au: Access) {
+        runCatching { offsets.onAccessUnit(au.nals, au.timeUs) }.onFailure {
+            if (!offsetsFailed) XrLog.w(COMPONENT, "subtitle depth values unreadable", throwable = it)
+            offsetsFailed = true
         }
     }
 

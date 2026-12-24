@@ -67,13 +67,16 @@ enum class XrViewControl(val step: Float, val min: Float) {
         }.clamped()
     }
 
-    /** One step up or down, snapped to the step grid (108.4 in + → 110 in). */
-    fun stepped(s: XrViewSettings, up: Boolean): XrViewSettings =
-        write(s, XrViewMenuModel.snapStep(read(s), step, min, max(s), up))
+    /**
+     * One step up or down, snapped to the step grid (108.4 in + → 110 in). [limit]: the upper end if the menu shows a
+     * nearer one than [max] ([XrViewMenuModel.max]); a value above it counts as the limit.
+     */
+    fun stepped(s: XrViewSettings, up: Boolean, limit: Float = max(s)): XrViewSettings =
+        write(s, XrViewMenuModel.snapStep(read(s).coerceAtMost(limit), step, min, limit, up))
 
-    fun canStep(s: XrViewSettings, up: Boolean): Boolean {
-        val v = read(s)
-        return if (up) v < max(s) - EPS_DISPLAY else v > min + EPS_DISPLAY
+    fun canStep(s: XrViewSettings, up: Boolean, limit: Float = max(s)): Boolean {
+        val v = read(s).coerceAtMost(limit)
+        return if (up) v < limit - EPS_DISPLAY else v > min + EPS_DISPLAY
     }
 
     /** Display text, e.g. `110 in`, `2.50 m`, `40 %`, `-5°`, `+0.3 m`, `2 cm`. Units are not translated (XR fork). */
@@ -161,7 +164,21 @@ object XrViewMenuModel {
     /** Whether a row's arrow does something. VR video has no screen: only the subtitles in front of it can be moved. */
     fun canStep(control: XrViewControl, state: TheaterViewSettings.State, up: Boolean): Boolean =
         !setByDisc(control, state) && (state.effective.projection == null || control == XrViewControl.SUBTITLE_DEPTH) &&
-            control.canStep(state.defaults, up)
+            control.canStep(state.defaults, up, max(control, state))
+
+    /**
+     * Upper end of a row as the menu shows it. In VR video the subtitles float in front of the near rig of
+     * [XrEffectiveView.rig], not of the profile's screen, so their depth ends half way to that one.
+     */
+    fun max(control: XrViewControl, state: TheaterViewSettings.State): Float {
+        val stored = control.max(state.defaults)
+        if (control != XrViewControl.SUBTITLE_DEPTH || state.effective.projection == null) return stored
+        return minOf(stored, XrViewSettings.maxSubtitleDepthM(state.effective.rig.distanceM) * 100f)
+    }
+
+    /** What a row shows: what is applied. The stored value may be more (in VR video), until the user steps it. */
+    fun value(control: XrViewControl, state: TheaterViewSettings.State): Float =
+        control.read(state.defaults).coerceAtMost(max(control, state))
 
     /** Order of the stereo row (the arrows cycle and wrap). */
     val STEREO_MODES: List<XrStereoMode> = listOf(
@@ -243,7 +260,7 @@ object XrViewMenuModel {
 object XrViewMenuActions {
 
     fun step(settings: TheaterViewSettings, control: XrViewControl, up: Boolean) =
-        settings.updateDefaults { control.stepped(it, up) }
+        settings.updateDefaults { control.stepped(it, up, XrViewMenuModel.max(control, settings.state.value)) }
 
     fun set(settings: TheaterViewSettings, control: XrViewControl, value: Float) =
         settings.updateDefaults { control.write(it, value) }

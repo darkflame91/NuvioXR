@@ -69,6 +69,26 @@ class XrViewMenuModelTest {
     }
 
     @Test
+    fun subtitleDepthInVrVideoEndsHalfWayToItsNearRig() {
+        val row = XrViewControl.SUBTITLE_DEPTH
+        val d = XrViewSettings(distanceM = 5f, subtitleDepthM = 2f)
+        val flat = TheaterViewSettings.State(defaults = d)
+        val vr = flat.copy(effective = flat.effective.copy(projection = com.nuvio.xr.runtime.math.VrProjection.ERP_180,
+            rig = XrVrPanel.rig(0f)))
+        assertEquals(250f, XrViewMenuModel.max(row, flat))
+        assertEquals(200f, XrViewMenuModel.value(row, flat))
+        assertEquals(100f, XrViewMenuModel.max(row, vr))
+        assertEquals(100f, XrViewMenuModel.value(row, vr))
+        assertFalse(XrViewMenuModel.canStep(row, vr, up = true))
+        assertTrue(XrViewMenuModel.canStep(row, vr, up = false))
+        assertEquals(2f, vr.defaults.subtitleDepthM, "looking changes nothing")
+        assertEquals(0.9f, row.stepped(vr.defaults, up = false, XrViewMenuModel.max(row, vr)).subtitleDepthM, 1e-5f)
+        // A near screen still limits what can be stored.
+        val near = vr.copy(defaults = XrViewSettings(distanceM = 1f, subtitleDepthM = 0.5f))
+        assertFalse(XrViewMenuModel.canStep(row, near, up = true))
+    }
+
+    @Test
     fun depthStrengthStepsIn25PercentWithinRange() {
         assertEquals(125, XrViewMenuActions.steppedStrength(100, up = true))
         assertEquals(75, XrViewMenuActions.steppedStrength(100, up = false))
