@@ -32,7 +32,8 @@ import java.io.IOException
  * - What was read through is thrown away first.
  *
  * If the video itself goes on somewhere else, the main request moves there (a normal RESULT_SEEK). When a range request
- * fails, everything goes back to the player's own way of reading.
+ * fails, everything goes back to the player's own way of reading, and ranges are tried again [RETRY_AFTER] video bytes
+ * later (or after a seek); after [MAX_FAILURES] failures in a row, never again.
  *
  * Loader thread only, like the extractor.
  */
@@ -78,7 +79,9 @@ internal class ScatteredReads(
     private val fetched = ArrayDeque<LongRange>()
     private var uses = 0L
     private var side: SideInput? = null
-    private var off = false
+    /** Range requests that failed since the last one that worked, and the [clock] from which to ask again. */
+    private var failures = 0
+    private var retryAt = 0L
 
     /** The extractor reads somewhere else than the main request. */
     val away: Boolean get() = side != null
@@ -94,7 +97,8 @@ internal class ScatteredReads(
         } catch (e: IOException) {
             if (interrupted(e)) throw e  // the load was cancelled
             XrLog.w(COMPONENT, "scattered reads off", "requests" to stats.rangeRequests, "error" to e.javaClass.simpleName)
-            off = true
+            failures++
+            retryAt = clock + RETRY_AFTER
             return moveMain(s.input.position, holder)
         }
         if (result == Extractor.RESULT_SEEK) return jump(main, holder)
@@ -111,7 +115,7 @@ internal class ScatteredReads(
     /** The player seeked: its next input starts elsewhere. What is in memory stays (positions in the file do not change). */
     fun onSeek() {
         side = null
-        off = false  // a range that failed before may work from here
+        retryAt = 0  // a range that failed before may work from here
     }
 
     fun release() {
@@ -130,7 +134,7 @@ internal class ScatteredReads(
 
     private fun jump(main: ExtractorInput, holder: PositionHolder): Int {
         val target = holder.position
-        if (off) return moveMain(target, holder)
+        if (failures >= MAX_FAILURES || clock < retryAt) return moveMain(target, holder)
         val gap = target - main.position
         side = null
         when {
@@ -250,6 +254,7 @@ internal class ScatteredReads(
                 val piece = piece(at, length, l, main, gap)
                 val started = System.nanoTime()
                 val data = ranges.fetch(piece.first, (piece.last + 1 - piece.first).toInt())
+                failures = 0
                 stats.rangeRequests++
                 stats.rangeBytes += data.size
                 stats.rangeBytesAgain += fetched.sumOf { maxOf(0L, minOf(it.last + 1, piece.first + data.size) - maxOf(it.first, piece.first)) }
@@ -309,6 +314,9 @@ internal class ScatteredReads(
 
     companion object {
         private const val COMPONENT = "mvstereo"
+        /** After a failed range request: video bytes until the next try, and the failures in a row that end it. */
+        const val RETRY_AFTER = 64L shl 20
+        const val MAX_FAILURES = 3
         /** The largest piece (uneven sizes may add half of it), and the first one of a [Lane]. */
         const val RANGE_BYTES = 2L shl 20
         const val FIRST_BYTES = 256L shl 10

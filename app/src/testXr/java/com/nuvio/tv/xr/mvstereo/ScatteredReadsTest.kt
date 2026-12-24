@@ -190,6 +190,56 @@ class ScatteredReadsTest {
         assertEquals(2, failing.fetches)
     }
 
+    /** RV10: one failed range is tried again later; three in a row end it for good. */
+    @Test
+    fun aFailedRangeIsRetriedAfterMoreVideoButNotForEver() {
+        var asked = 0
+        var refuse = true
+        val scattered = ScatteredReads({ position, length ->
+            asked++
+            if (refuse) throw IOException("503")
+            file.copyOfRange(position.toInt(), minOf(file.size, position.toInt() + length))
+        }, LoaderStats())
+        // Far apart, so that each jump needs a range of its own.
+        val reader = Reader((0 until 4).map { Piece(3_000_000L + it * 2_500_000L, 1000, false) })
+        val main = input(0)
+        val holder = PositionHolder()
+        fun step(piece: Int): Int {
+            reader.next = piece
+            scattered.read(reader, main, holder) { reader.videoBytes }
+            return scattered.read(reader, main, holder) { reader.videoBytes }
+        }
+        fun later() { reader.videoBytes += ScatteredReads.RETRY_AFTER }
+
+        step(0)
+        assertEquals(1, asked)
+        reader.videoBytes += ScatteredReads.RETRY_AFTER - 1
+        step(0)
+        assertEquals(1, asked, "too early")
+        reader.videoBytes += 1
+        step(0)
+        assertEquals(2, asked)
+        later()
+        refuse = false
+        assertEquals(Extractor.RESULT_CONTINUE, step(0))
+        assertEquals(3, asked)
+
+        // A success in between: the count starts over, then the third failure in a row is the last request.
+        refuse = true
+        scattered.onSeek()
+        step(1)
+        later()
+        step(2)
+        later()
+        step(3)
+        assertEquals(6, asked)
+        later()
+        scattered.onSeek()
+        refuse = false
+        assertEquals(Extractor.RESULT_SEEK, step(1))
+        assertEquals(6, asked)
+    }
+
     @Test
     fun anyOrderReadsTheRightBytes() {
         val rnd = Random(9)
