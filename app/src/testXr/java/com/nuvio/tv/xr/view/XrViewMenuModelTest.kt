@@ -1,8 +1,11 @@
 package com.nuvio.tv.xr.view
 
 import com.nuvio.xr.runtime.math.StereoLayout
+import com.nuvio.tv.xr.env.EnvironmentCatalog
+import com.nuvio.tv.xr.env.EnvironmentProblem
 import com.nuvio.tv.xr.detect.StereoLayout as DetectedLayout
 import com.nuvio.xr.runtime.math.StereoPacking
+import com.nuvio.xr.runtime.math.VrProjection
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -122,7 +125,6 @@ class XrViewMenuModelTest {
         assertEquals(XrStereoMode.TB_FULL, XrViewMenuModel.nextStereo(XrStereoMode.AUTO, up = false), "wraps")
         assertEquals(XrStereoMode.AUTO, XrViewMenuModel.nextStereo(XrStereoMode.TB_FULL, up = true))
         assertEquals(XrStereoMode.entries.toSet(), XrViewMenuModel.STEREO_MODES.toSet(), "every mode is offered")
-        assertEquals(listOf(XrEnvironmentMode.BLACK), XrViewMenuModel.ENVIRONMENTS, "passthrough hidden until P2.8")
         assertEquals(XrStereoMode.AUTO, XrViewMenuActions.parseStereo("Auto"))
         assertEquals(XrStereoMode.MONO, XrViewMenuActions.parseStereo("2d"))
         assertEquals(XrStereoMode.SBS_HALF, XrViewMenuActions.parseStereo("hsbs"))
@@ -196,5 +198,71 @@ class XrViewMenuModelTest {
             title = XrTitleOverride(stereoMode = XrStereoMode.MONO)), "forced 2D")
         assertEquals(XrRenderedType.SBS_FULL,
             rendered(StereoPacking.MONO, debug = StereoLayout(StereoPacking.SBS_FULL)), "debug override")
+    }
+
+    // --- P7.1: surroundings -----------------------------------------------------------------------------------------
+
+    private fun surrounded(mode: XrEnvironmentMode, settings: XrViewSettings = XrViewSettings(distanceM = 2f, subtitleDepthM = 0.2f),
+                           failed: Map<XrEnvironmentMode, EnvironmentProblem> = emptyMap(), vr: VrProjection? = null): TheaterViewSettings.State {
+        val d = settings.copy(environment = mode)
+        return TheaterViewSettings.State(defaults = d, environments = XrEnvironmentMode.entries, failedEnvironments = failed,
+            effective = XrViewResolver.resolve(d, detectedProjection = vr, unavailable = failed.keys))
+    }
+
+    @Test
+    fun aSceneSetsTheScreenAndKeepsTheUsersValues() {
+        val s = surrounded(XrEnvironmentMode.HOME_THEATER)
+        val scene = s.effective.scene!!
+        assertEquals(scene.rig(0f), s.effective.rig)
+        for (c in XrViewControl.entries) {
+            val fixed = c != XrViewControl.SUBTITLE_DEPTH
+            assertEquals(fixed, XrViewMenuModel.setByScene(c, s), "$c")
+            if (fixed) assertFalse(XrViewMenuModel.canStep(c, s, up = true) || XrViewMenuModel.canStep(c, s, up = false), "$c")
+        }
+        // 20 cm at 2 m are 36 cm at 3.6 m, and the row shows and steps that.
+        assertEquals(0.36f, s.effective.subtitleDepthM, 1e-4f)
+        assertEquals(36f, XrViewMenuModel.value(XrViewControl.SUBTITLE_DEPTH, s), 1e-2f)
+        assertTrue(XrViewMenuModel.canStep(XrViewControl.SUBTITLE_DEPTH, s, up = true))
+        // Back in the black void everything is as it was.
+        val black = surrounded(XrEnvironmentMode.BLACK, s.defaults)
+        assertNull(black.effective.scene)
+        assertEquals(2f, black.effective.rig.distanceM)
+        assertEquals(0.2f, black.effective.subtitleDepthM)
+        assertTrue(XrViewControl.entries.none { XrViewMenuModel.setByScene(it, black) })
+        assertNull(surrounded(XrEnvironmentMode.PASSTHROUGH).effective.scene, "the user's own screen in passthrough")
+    }
+
+    @Test
+    fun theEnvironmentRowStepsThroughWhatIsOffered() {
+        val offered = EnvironmentCatalog.offered { true } - XrEnvironmentMode.TEST_ROOM
+        fun at(mode: XrEnvironmentMode) = surrounded(mode).copy(environments = offered)
+        // Along the whole row in both directions: passthrough (a bright room) is never between two others (review L2).
+        val up = generateSequence(offered.first()) { m -> XrViewMenuModel.nextEnvironment(at(m), up = true).takeIf { it != m } }.toList()
+        assertEquals(offered, up)
+        assertEquals(XrEnvironmentMode.PASSTHROUGH, up.last())
+        val down = generateSequence(offered.last()) { m -> XrViewMenuModel.nextEnvironment(at(m), up = false).takeIf { it != m } }.toList()
+        assertEquals(offered.reversed(), down)
+        assertEquals(XrViewMenuModel.EnvironmentRow(XrEnvironmentMode.PASSTHROUGH, null, canDec = true, canInc = false),
+            XrViewMenuModel.environmentRow(at(XrEnvironmentMode.PASSTHROUGH)))
+        assertEquals(XrViewMenuModel.EnvironmentRow(XrEnvironmentMode.BLACK, null, canDec = false, canInc = true),
+            XrViewMenuModel.environmentRow(at(XrEnvironmentMode.BLACK)))
+        // Stored by a build that had the scene: shown and stepped as black.
+        val gone = surrounded(XrEnvironmentMode.TEST_ROOM).copy(environments = offered)
+        assertEquals(XrEnvironmentMode.BLACK, XrViewMenuModel.environmentRow(gone).chosen)
+        assertEquals(offered[1], XrViewMenuModel.nextEnvironment(gone, up = true))
+    }
+
+    @Test
+    fun whatCannotBeShownIsBlackAndSaysWhy() {
+        val failed = surrounded(XrEnvironmentMode.CAMP, failed = mapOf(XrEnvironmentMode.CAMP to EnvironmentProblem.TOO_SLOW))
+        assertEquals(XrEnvironmentMode.BLACK, failed.effective.environment)
+        assertEquals(2f, failed.effective.rig.distanceM, "the user's own screen")
+        assertEquals(EnvironmentProblem.TOO_SLOW, XrViewMenuModel.environmentRow(failed).problem)
+        assertTrue(XrViewMenuModel.environmentRow(failed).canDec)
+        val vr = surrounded(XrEnvironmentMode.CAMP, vr = VrProjection.ERP_360)
+        assertEquals(XrEnvironmentMode.BLACK, vr.effective.environment, "VR video replaces the surroundings")
+        assertNull(vr.effective.scene)
+        assertEquals(XrViewMenuModel.EnvironmentRow(XrEnvironmentMode.CAMP, EnvironmentProblem.VR_VIDEO, canDec = false, canInc = false),
+            XrViewMenuModel.environmentRow(vr))
     }
 }

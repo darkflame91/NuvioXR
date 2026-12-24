@@ -11,6 +11,11 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.nuvio.tv.xr.env.EnvironmentCatalog
+import com.nuvio.tv.xr.env.EnvironmentSpec
+import com.nuvio.tv.xr.env.EnvironmentProblem
+import com.nuvio.tv.xr.env.LoadGuard
+import com.nuvio.tv.xr.env.TheaterEnvironment
 import com.nuvio.tv.xr.player.PlayerSessionBroker
 import com.nuvio.tv.xr.player.XrHmdMenu
 import com.nuvio.tv.xr.player.XrPlayerControlsLink
@@ -22,6 +27,7 @@ import com.nuvio.tv.xr.stats.TheaterStatsOverlay
 import com.nuvio.tv.xr.view.TheaterViewSettings
 import com.nuvio.tv.xr.view.XrDepthModel
 import com.nuvio.tv.xr.view.XrEffectiveView
+import com.nuvio.tv.xr.view.XrEnvironmentMode
 import com.nuvio.tv.xr.view.XrViewMenu
 import com.nuvio.tv.xr.view.XrViewSettingsRepository
 import com.nuvio.tv.xr.view.XrViewSettingsStore
@@ -106,6 +112,16 @@ class XrTheater(
     /** HF20: device stats in the corner of the screen; does nothing while the view setting is off. */
     private val stats = TheaterStatsOverlay(activity, session) { shownPlayer() }
 
+    /** P7.1 (D98): black, passthrough or a scene around the screen; [scene] = that scene's fixed screen. */
+    private val environment = TheaterEnvironment(session, onTooSlow = { step, mode ->
+        when (step) {
+            LoadGuard.Step.GLOW_OFF -> viewSettings.onGlowTooSlow()
+            LoadGuard.Step.LIGHTER_SCENE -> Unit
+            LoadGuard.Step.SCENE_OFF -> viewSettings.onEnvironmentFailed(mode, EnvironmentProblem.TOO_SLOW)
+        }
+    }) { shownPlayer()?.exoPlayer }
+    private var scene: EnvironmentSpec? = null
+
     /** P3.3a: effective view settings; the P3.3b menu reaches it through [TheaterViewSettings.current]. */
     private val viewSettings = TheaterViewSettings(
         repository,
@@ -177,6 +193,8 @@ class XrTheater(
     /** P3.5c: the ZipDepth model and the parallax scale (1 = comfort-limited) from the view settings. */
     private var depth3dModel = XrDepthModel.FP32
     private var depth3dStrength = 1f
+    /** P7.2: the light behind the screen. */
+    private var glow: XrQuad.Glow? = null
     /** P3.5: the texture that currently carries a depth map (null = none set). */
     private var depthTexture: XrExternalTexture? = null
     /** P3.5b: ZipDepth worker for [depthTexture] (null while off). */
@@ -246,6 +264,7 @@ class XrTheater(
         XrPlayerControlsLink.exitHandler = exit
         TheaterStereoOverride.listener = stereoListener
         TheaterViewSettings.current = viewSettings
+        viewSettings.onEnvironments(EnvironmentCatalog.offered(activity.assets))
         viewSettings.start()
         input.start()
         updateScreenQuad()
@@ -273,6 +292,9 @@ class XrTheater(
     /** P3.3a: applies resolved view settings live (rig: screen, panel layer and hit surface; stereo layout). */
     private fun applyView(view: XrEffectiveView) {
         if (closed) return
+        environment.setMode(view.environment)
+        val sceneChanged = view.scene != scene
+        scene = view.scene
         val rigChanged = view.rig.clamped() != rig.settings
         if (rigChanged) rig = ScreenRig(view.rig)
         stats.setRig(rig)
@@ -289,7 +311,10 @@ class XrTheater(
         val projectionChanged = view.projection != projection
         projection = view.projection
         stereoLayout = view.stereo
-        if ((depthChanged || projectionChanged) && !rigChanged) updateScreenQuad()
+        val glowChanged = view.glow != glow  // P7.2
+        glow = view.glow
+        environment.setGlow(glow != null)
+        if ((depthChanged || projectionChanged || sceneChanged || glowChanged) && !rigChanged) updateScreenQuad()
         if (rigChanged) {
             updateScreenQuad()
             updatePanelLayer()
@@ -316,7 +341,7 @@ class XrTheater(
         // P4.3: pair tagged eye frames only on a frame-sequential screen (otherwise the left view plays in 2D).
         videoTexture?.stereoFrames = stereo.packing == StereoPacking.FRAME_SEQUENTIAL
         val aspect = StereoMath.eyeAspect(videoAspect, stereo.packing, videoWidthPx, videoHeightPx)
-        val rect = if (aspect > 0f) ScreenRig.fitContent(aspect, rig.settings.aspect) else UvRect.FULL
+        val rect = scene?.filmRect(aspect) ?: if (aspect > 0f) ScreenRig.fitContent(aspect, rig.settings.aspect) else UvRect.FULL
         if (stereo != loggedStereo) {
             loggedStereo = stereo
             XrLog.i(COMPONENT, "screen stereo layout", "packing" to stereo.packing, "swapEyes" to stereo.swapEyes,
@@ -337,11 +362,13 @@ class XrTheater(
         // P2.11: on the recommendation page the film plays in upstream's small window, above the page (VR video stays put).
         val window = panelLayout?.takeIf { filmInWindow && projection == null }
             ?.let { TheaterFilmWindow.rect(it.widthDp, it.heightDp, aspect) }
+        environment.setFilm(rig.settings.yawDeg, rect.takeIf { videoAspect > 0f }, covers = window == null)  // P7.1
         session.setQuad(
             // BL32: hidden until the film's size is known, so no layer is made for a guessed size.
             XrQuad(SCREEN_QUAD, Pose.IDENTITY, 1f, 1f, XrQuad.Content.EXTERNAL_TEXTURE, videoTextureId,
                 zOrder = if (window != null) TheaterQuad.FILM_WINDOW_Z else SCREEN_Z, visible = videoAspect > 0f,
                 contentWidthPx = videoWidthPx, contentHeightPx = videoHeightPx, stereo = stereo,
+                film = true, glow = glow.takeIf { window == null },  // P7.2; no room for it around the small window
                 synthStereo = synth, vrProjection = projection, vrYawDeg = rig.settings.yawDeg,
                 layerFilter = if (projection == null) XrQuad.LayerFilter.SUPER_SAMPLING else XrQuad.LayerFilter.NONE)
                 .onSurface(if (window != null) rig.surface(window, ScreenRig.CONTROLS_RAISE_M) else rig.surface(rect)),
@@ -427,6 +454,18 @@ class XrTheater(
         setContentActive(phase == XrSessionLifecycle.Phase.VISIBLE || phase == XrSessionLifecycle.Phase.FOCUSED)
         updateInputTarget()
         updatePanelLayer()
+    }
+
+    /** Main thread, P7.1: the runtime could not give passthrough. */
+    fun onPassthroughUnavailable() {
+        if (!closed) viewSettings.onEnvironmentFailed(XrEnvironmentMode.PASSTHROUGH)
+    }
+
+    /** Main thread, P7.1. */
+    fun onSceneChanged(folder: String, status: XrImmersiveSession.SceneStatus) {
+        if (closed) return
+        if (status == XrImmersiveSession.SceneStatus.READY) environment.onSceneReady(folder)
+        if (status == XrImmersiveSession.SceneStatus.FAILED) XrEnvironmentMode.entries.firstOrNull { EnvironmentSpec.of(it)?.folder == folder }?.let { viewSettings.onEnvironmentFailed(it) }
     }
 
     /** Main thread: a system BACK reached the activity (de-duplicated against B/Y, [XrTheaterInput.onSystemBack]). */
@@ -541,6 +580,7 @@ class XrTheater(
         XrHmdMenu.close(showControls = false)
         viewSettings.close()
         input.close()
+        environment.close()
         // P2.6b: the video goes back to the 2D view (if the broker has not done it) before its texture is released.
         video.close()
         if (PlayerSessionBroker.video === video) PlayerSessionBroker.video = null

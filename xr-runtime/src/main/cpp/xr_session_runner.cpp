@@ -10,6 +10,7 @@
 #include <cstring>
 #include <mutex>
 
+#include <android/asset_manager_jni.h>
 #include <openxr/openxr_reflection.h>
 
 #include "resource_counters.h"
@@ -237,6 +238,25 @@ void XrSessionRunner::ThreadMain() {
             XR_LOGW("compositor-layer path unavailable; quads are drawn into the projection layer");
         }
     }
+    if (ok) {  // P7.1
+        jclass contextClass = env->GetObjectClass(appContext_);
+        jmethodID getAssets = env->GetMethodID(contextClass, "getAssets", "()Landroid/content/res/AssetManager;");
+        jobject assets = getAssets != nullptr ? env->CallObjectMethod(appContext_, getAssets) : nullptr;
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        if (assets != nullptr) {
+            assetManager_ = env->NewGlobalRef(assets);
+            env->DeleteLocalRef(assets);
+        }
+        env->DeleteLocalRef(contextClass);
+        environment_.Init(egl_.display(), egl_.config(), egl_.context(),
+                          assetManager_ != nullptr ? AAssetManager_fromJava(env, assetManager_) : nullptr,
+                          [this](const std::string& name, XrEnvironment::Status status, size_t bytes) {
+                              if (callbacks_ != nullptr) {
+                                  callbacks_->OnSceneChanged(name, status, static_cast<int64_t>(bytes));
+                              }
+                          });
+        BindEnvironment();
+    }
     if (!ok) {
         // CreateInstance keeps its own reason when exit was requested before setup started.
         if (strcmp(endReason_, "exit requested before setup") != 0) endReason_ = "setup failed";
@@ -299,6 +319,8 @@ void XrSessionRunner::ThreadMain() {
             static_cast<unsigned long long>(frameCount_));
     if (callbacks_ != nullptr) callbacks_->OnSessionEnded(lastResult_, endReason_);
     Teardown();
+    if (assetManager_ != nullptr) env->DeleteGlobalRef(assetManager_);
+    assetManager_ = nullptr;
     threadRunning_ = false;
 
     std::function<void(JNIEnv*)> cleanup;
@@ -1031,6 +1053,21 @@ void XrSessionRunner::SetPassthrough(bool enable) {
     });
 }
 
+void XrSessionRunner::SetScene(const std::string& name) {
+    Post([this, name]() { environment_.SetScene(name); });
+}
+
+void XrSessionRunner::SetSceneQuality(const XrEnvironment::Quality& quality) {
+    Post([this, quality]() { environment_.SetQuality(quality); });
+}
+
+void XrSessionRunner::BindEnvironment() {
+    if (configViews_.empty()) return;
+    environment_.Bind(session_, swapchainFormat_, configViews_[0].recommendedImageRectWidth,
+                      configViews_[0].recommendedImageRectHeight, &foveation_,
+                      multiviewSupported_ ? framebufferTextureMultiview_ : nullptr);
+}
+
 int64_t XrSessionRunner::ToMonotonicNs(XrTime time) {
     if (convertTimeToTimespec_ != nullptr) {
         timespec ts{};
@@ -1185,6 +1222,7 @@ void XrSessionRunner::DestroySessionObjects() {
     // Session-scoped objects: eye swapchains and their per-image framebuffers (P2.1a) are destroyed here;
     // other GL objects (renderers, external textures) stay.
     layers_.Rebind(XR_NULL_HANDLE, XR_NULL_HANDLE);
+    environment_.Unbind();  // P7.1: the scene itself stays loaded
     DestroyEyeSwapchains();
     passthrough_.Destroy();
     input_.DestroySessionObjects();  // the action set is kept for the next session of this instance
@@ -1211,6 +1249,7 @@ bool XrSessionRunner::RecreateSession() {
     bool ok = GetSystem() && CreateSession() && CreateEyeSwapchains();
     if (ok) {
         layers_.Rebind(session_, appSpace_);
+        BindEnvironment();
         if (passthroughDesired_) {
             const XrResult r = passthrough_.SetEnabled(session_, true);
             if (callbacks_ != nullptr) callbacks_->OnPassthroughChanged(true, passthrough_.enabled(), r);
@@ -1298,7 +1337,15 @@ bool XrSessionRunner::RenderFrame() {
         }
         if ((viewState.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT) != 0 && viewCount == EyeViewCount()) {
             if (layerPath) {
-                // passthrough -> quad layers (zOrder) -> top projection layer (cursor / laser) if needed.
+                // P7.1: the surroundings go below everything but passthrough.
+                float screenLight[3] = {0, 0, 0};
+                if (environment_.active()) layers_.MeanPictureColor(screenLight);  // P7.2; keeps black while unknown
+                XrResult sceneResult = XR_SUCCESS;
+                const XrCompositionLayerBaseHeader* sceneLayer =
+                        environment_.Render(appSpace_, views_, frameState.predictedDisplayTime, screenLight, &sceneResult);
+                if (!FrameCallOk(sceneResult, "environment")) return recreatePending_;
+                if (sceneLayer != nullptr) frameLayers_.push_back(sceneLayer);
+                // passthrough -> scene -> quad layers (zOrder) -> top projection layer (cursor / laser) if needed.
                 const std::vector<QuadDesc> quads = scene_.Snapshot(/*includeHidden=*/true);
                 projectionQuads_.clear();
                 const size_t before = frameLayers_.size();
@@ -1309,9 +1356,10 @@ bool XrSessionRunner::RenderFrame() {
                                             projectionQuads_);
                 if (!FrameCallOk(r, "layer update")) return recreatePending_;
                 const bool haveQuadLayers = frameLayers_.size() > before;
-                // Without any quad layer the projection layer is the (black) scene itself, as on the P0.6 path.
-                if (!projectionQuads_.empty() || !haveQuadLayers) {
-                    if (!RenderProjection(projectionQuads_, viewCount, passthroughOn || haveQuadLayers)) {
+                // Without any other layer the projection layer is the (black) scene itself, as on the P0.6 path.
+                const bool haveScene = sceneLayer != nullptr;
+                if (!projectionQuads_.empty() || (!haveQuadLayers && !haveScene)) {
+                    if (!RenderProjection(projectionQuads_, viewCount, passthroughOn || haveQuadLayers || haveScene)) {
                         return recreatePending_;
                     }
                     frameLayers_.push_back(reinterpret_cast<const XrCompositionLayerBaseHeader*>(&projectionLayer_));
@@ -1457,6 +1505,7 @@ bool XrSessionRunner::RenderEye(EyeSwapchain& eye, int eyeIndex, const XrView& v
 }
 
 void XrSessionRunner::Teardown() {
+    environment_.Destroy();  // P7.1: waits for a running load, which was told to stop
     layers_.Destroy();
     quads_.Destroy();
     quadsMv_.Destroy();

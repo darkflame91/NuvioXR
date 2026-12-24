@@ -1,5 +1,7 @@
 package com.nuvio.tv.xr.view
 
+import com.nuvio.tv.xr.env.EnvironmentProblem
+import com.nuvio.tv.xr.theater.XrGlowMode
 import com.nuvio.xr.runtime.math.Pose
 import com.nuvio.xr.runtime.math.Quat
 import com.nuvio.xr.runtime.math.StereoLayout
@@ -249,6 +251,56 @@ class TheaterViewSettingsTest {
         advanceUntilIdle()
         assertEquals(XrTitleOverride(XrStereoMode.SBS_HALF, swapEyes = true), repo.titles.value["t"])
         assertTrue(repo.stored.value.deviceStats, "for every title, not only this one")
+        c.close()
+    }
+
+    /** P7.1 */
+    @Test
+    fun surroundingsSwitchLiveAreStoredAndFallBackToBlack() = runTest {
+        val repo = FakeRepo(XrViewSettings(distanceM = 4f, environment = XrEnvironmentMode.TEST_ROOM))
+        val applied = mutableListOf<XrEffectiveView>()
+        val c = controller(repo, applied)
+        c.onEnvironments(listOf(XrEnvironmentMode.BLACK, XrEnvironmentMode.PASSTHROUGH, XrEnvironmentMode.CAMP))
+        c.start()
+        assertEquals(XrEnvironmentMode.BLACK, applied.last().environment, "stored, but not in this APK")
+        c.setEnvironment(XrEnvironmentMode.CAMP)
+        advanceUntilIdle()
+        assertEquals(XrEnvironmentMode.CAMP, applied.last().environment)
+        assertEquals(applied.last().scene!!.distanceM, applied.last().rig.distanceM)
+        assertEquals(XrEnvironmentMode.CAMP, repo.stored.value.environment)
+        assertEquals(4f, repo.stored.value.distanceM, "the user's own screen stays stored")
+        c.onEnvironmentFailed(XrEnvironmentMode.CAMP)
+        assertEquals(XrEnvironmentMode.BLACK, applied.last().environment)
+        assertEquals(4f, applied.last().rig.distanceM)
+        assertEquals(XrEnvironmentMode.CAMP, repo.stored.value.environment, "a failure does not change the choice")
+        c.setEnvironment(XrEnvironmentMode.PASSTHROUGH)
+        c.setEnvironment(XrEnvironmentMode.CAMP)
+        assertEquals(XrEnvironmentMode.CAMP, applied.last().environment, "chosen again: tried again")
+        c.close()
+    }
+
+    /** Review M2: giving something up changes what is shown, never what is stored. */
+    @Test
+    fun tooSlowSwitchesOffButKeepsTheChoice() = runTest {
+        val wanted = XrViewSettings(environment = XrEnvironmentMode.HOME_THEATER, glow = XrGlowMode.NEUTRAL)
+        val repo = FakeRepo(wanted)
+        val applied = mutableListOf<XrEffectiveView>()
+        val c = controller(repo, applied)
+        c.onEnvironments(XrEnvironmentMode.entries)
+        c.start()
+        assertTrue(applied.last().glow != null)
+        c.onGlowTooSlow()
+        assertEquals(null, applied.last().glow)
+        assertEquals(XrEnvironmentMode.HOME_THEATER, applied.last().environment, "one step at a time")
+        c.updateDefaults { it.copy(glowBrightnessPct = 40) }
+        assertEquals(null, applied.last().glow)
+        c.onEnvironmentFailed(XrEnvironmentMode.HOME_THEATER, EnvironmentProblem.TOO_SLOW)
+        assertEquals(XrEnvironmentMode.BLACK, applied.last().environment)
+        assertEquals(null, applied.last().glow, "not back by itself")
+        advanceUntilIdle()
+        assertEquals(wanted.copy(glowBrightnessPct = 40), repo.stored.value)
+        c.updateDefaults { it.copy(glow = XrGlowMode.PICTURE) }
+        assertTrue(applied.last().glow != null, "chosen again")
         c.close()
     }
 }

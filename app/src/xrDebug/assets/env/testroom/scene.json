@@ -1,0 +1,10 @@
+{
+  "screen": {
+    "centerYM": 0.15,
+    "distanceM": 3.6,
+    "maxWidthM": 3.4,
+    "maxHeightM": 1.92,
+    "curvature": 0.0
+  },
+  "licence": "made by env_convert.py"
+}

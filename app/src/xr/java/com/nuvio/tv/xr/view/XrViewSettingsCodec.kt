@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.nuvio.tv.xr.theater.XrGlowMode
 import com.nuvio.xr.runtime.math.ScreenRigSettings
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -48,6 +49,8 @@ object XrViewSettingsCodec {
     val KEY_DEPTH3D_MODEL = stringPreferencesKey("view.depth3dModel")  // P3.5c
     val KEY_DEPTH3D_STRENGTH = intPreferencesKey("view.depth3dStrengthPct")  // P3.5c
     val KEY_DEVICE_STATS = booleanPreferencesKey("view.deviceStats")  // HF20
+    val KEY_GLOW = stringPreferencesKey("view.glow")  // P7.2
+    val KEY_GLOW_BRIGHTNESS = intPreferencesKey("view.glowBrightnessPct")
     val KEY_TITLE_OVERRIDES = stringPreferencesKey("title.overrides")
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -68,6 +71,8 @@ object XrViewSettingsCodec {
             depth3dModel = XrDepthModel.parse(prefs[KEY_DEPTH3D_MODEL]) ?: d.depth3dModel,
             depth3dStrengthPct = prefs[KEY_DEPTH3D_STRENGTH] ?: d.depth3dStrengthPct,
             deviceStats = prefs[KEY_DEVICE_STATS] ?: d.deviceStats,
+            glow = XrGlowMode.parse(prefs[KEY_GLOW]) ?: d.glow,
+            glowBrightnessPct = prefs[KEY_GLOW_BRIGHTNESS] ?: d.glowBrightnessPct,
         ).clamped()
     }
 
@@ -88,6 +93,8 @@ object XrViewSettingsCodec {
         prefs[KEY_DEPTH3D_MODEL] = s.depth3dModel.name
         prefs[KEY_DEPTH3D_STRENGTH] = s.depth3dStrengthPct
         prefs[KEY_DEVICE_STATS] = s.deviceStats
+        prefs[KEY_GLOW] = s.glow.name
+        prefs[KEY_GLOW_BRIGHTNESS] = s.glowBrightnessPct
     }
 
     fun readTitleOverride(prefs: Preferences, key: String): XrTitleOverride =

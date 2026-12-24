@@ -1,5 +1,6 @@
 package com.nuvio.tv.xr.view
 
+import com.nuvio.tv.xr.env.EnvironmentProblem
 import com.nuvio.xr.runtime.XrLog
 import com.nuvio.xr.runtime.math.Pose
 import com.nuvio.xr.runtime.math.StereoLayout
@@ -59,6 +60,11 @@ class TheaterViewSettings(
         val recenterYawDeg: Float = 0f,
         /** P4.5h: the disc sets the depth of the subtitles that show now; the user's setting waits. */
         val discSubtitleDepth: Boolean = false,
+        /** P7.1: the surroundings this APK has, in menu order, and those that could not be shown when last chosen. */
+        val environments: List<XrEnvironmentMode> = listOf(XrEnvironmentMode.BLACK, XrEnvironmentMode.PASSTHROUGH),
+        val failedEnvironments: Map<XrEnvironmentMode, EnvironmentProblem> = emptyMap(),
+        /** P7.1: the glow was switched off because the headset could not keep up; until the user chooses it again. */
+        val glowTooSlow: Boolean = false,
         val effective: XrEffectiveView = XrViewResolver.resolve(XrViewSettings.DEFAULT),
     )
 
@@ -120,6 +126,15 @@ class TheaterViewSettings(
         if (inUse != _state.value.discSubtitleDepth) update { it.copy(discSubtitleDepth = inUse) }
     }
 
+    /** P7.1: the surroundings this APK can show ([com.nuvio.tv.xr.env.EnvironmentCatalog]). */
+    fun onEnvironments(offered: List<XrEnvironmentMode>) = update { it.copy(environments = offered) }
+
+    /** P7.1: [mode] could not be shown (no passthrough, a scene that did not load): black until it is chosen again. */
+    fun onEnvironmentFailed(mode: XrEnvironmentMode, problem: EnvironmentProblem = EnvironmentProblem.FAILED) =
+        update { it.copy(failedEnvironments = it.failedEnvironments + (mode to problem)) }
+
+    fun onGlowTooSlow() = update { it.copy(glowTooSlow = true) }
+
     /** Re-resolves (the debug override changed). */
     fun refresh() = resolveAndApply()
 
@@ -130,10 +145,21 @@ class TheaterViewSettings(
         if (closed) return
         val next = transform(_state.value.defaults).clamped()
         if (next == _state.value.defaults) return
-        update { it.copy(defaults = next) }
+        update { it.copy(defaults = next, glowTooSlow = it.glowTooSlow && next.glow == it.defaults.glow) }
+        storeDefaults(next)
+    }
+
+    private fun storeDefaults(next: XrViewSettings) {
         if (pendingDefaults == null) defaultsWrites++
         pendingDefaults = next
         if (pendingDefaultsJob == null) pendingDefaultsJob = scope.launch { delay(writeDelayMs); pendingDefaultsJob = null; flushDefaults() }
+    }
+
+    /** P7.1: the surroundings of all titles of this profile; choosing one that failed tries it again. */
+    fun setEnvironment(mode: XrEnvironmentMode) {
+        if (closed || mode == _state.value.defaults.environment) return
+        update { it.copy(failedEnvironments = it.failedEnvironments - mode, defaults = it.defaults.copy(environment = mode)) }
+        storeDefaults(_state.value.defaults)
     }
 
     /** This title's stereo mode; null = follow the profile default. */
@@ -242,7 +268,9 @@ class TheaterViewSettings(
         if (closed) return
         val s = _state.value
         val effective = XrViewResolver.resolve(s.defaults, s.titleOverride, s.detected, debugLayout(), s.recenterYawDeg,
-            s.detectedProjection, s.frameAspect)
+            s.detectedProjection, s.frameAspect,
+            unavailable = s.failedEnvironments.keys + (XrEnvironmentMode.entries - s.environments.toSet()))
+            .let { if (s.glowTooSlow) it.copy(glow = null) else it }
         if (effective != s.effective) _state.value = s.copy(effective = effective)
         if (effective == lastApplied) return
         lastApplied = effective

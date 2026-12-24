@@ -86,6 +86,11 @@ struct QuadDesc {
     bool eyePoses = false;
     XrPosef eyePose[2] = {{{0, 0, 0, 1}, {0, 0, 0}}, {{0, 0, 0, 1}, {0, 0, 0}}};
     const XrPosef& poseFor(int32_t eye) const { return eyePoses ? eyePose[eye == 1 ? 1 : 0] : pose; }
+    // P7.2 back-glow (glow_layer.h). film: this quad is the film; the glow and the scene's light come from it.
+    bool film = false;
+    int32_t glowMode = 0;       // GlowMode
+    float glowStrength = 0.0f;  // light at the picture's edge for a white picture, linear, 1 = as bright as the screen
+    float glowGap = 0.05f;      // metres behind the film
     // Texture eye tag shown by the layer with eyeVisibility LEFT (0) or RIGHT (1).
     int32_t taggedEyeFor(int32_t layerEye) const { return frameSequential == 2 ? 1 - layerEye : layerEye; }
     bool stereo() const {

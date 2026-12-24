@@ -50,8 +50,12 @@ class XrLayerStatsTest {
     @Test
     fun `quad native params keep their layout`() {
         val quad = XrQuad(1, com.nuvio.xr.runtime.math.Pose(), 2f, 1f, contentWidthPx = 1920, contentHeightPx = 1080)
-        assertEquals(45, quad.nativeParams().size)
+        assertEquals(49, quad.nativeParams().size)
         assertEquals(0f, quad.nativeParams()[13])
+        // P7.2: film, glow mode, strength, gap
+        assertEquals(listOf(0f, 0f, 0f, 0f), quad.nativeParams().drop(45))
+        val glowing = quad.copy(film = true, glow = XrQuad.Glow(XrQuad.Glow.Mode.PICTURE, 0.25f, gapM = 0.5f))
+        assertEquals(listOf(1f, 2f, 0.25f, 0.5f), glowing.nativeParams().drop(45))
         assertEquals(1.5f, quad.copy(curveRadius = 1.5f).nativeParams()[13])
         // P2.4: 15th float = texture alpha (UI panels).
         assertEquals(0f, quad.nativeParams()[14])

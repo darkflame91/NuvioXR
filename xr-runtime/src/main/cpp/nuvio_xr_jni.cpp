@@ -80,6 +80,8 @@ public:
         if (ClearPending(env, "onNativeSessionRecreated")) onRecreated_ = nullptr;
         onFoveation_ = env->GetMethodID(cls, "onNativeFoveationApplied", "(II)V");
         if (ClearPending(env, "onNativeFoveationApplied")) onFoveation_ = nullptr;
+        onScene_ = env->GetMethodID(cls, "onNativeSceneChanged", "(Ljava/lang/String;IJ)V");  // P7.1
+        if (ClearPending(env, "onNativeSceneChanged")) onScene_ = nullptr;
         onReleased_ = env->GetMethodID(cls, "onNativeReleased", "()V");
         if (ClearPending(env, "onNativeReleased")) onReleased_ = nullptr;
         env->DeleteLocalRef(cls);
@@ -226,6 +228,15 @@ public:
         ClearException(env);
     }
 
+    void OnSceneChanged(const std::string& name, int32_t status, int64_t gpuBytes) override {
+        JNIEnv* env = Env();
+        if (env == nullptr || onScene_ == nullptr) return;
+        jstring jName = env->NewStringUTF(name.c_str());
+        env->CallVoidMethod(target_, onScene_, jName, static_cast<jint>(status), static_cast<jlong>(gpuBytes));
+        env->DeleteLocalRef(jName);
+        ClearException(env);
+    }
+
     // Last call into Kotlin, from the release cleanup (render thread after teardown, or the releasing thread).
     void OnReleased(JNIEnv* env) {
         if (env == nullptr || target_ == nullptr || onReleased_ == nullptr) return;
@@ -284,6 +295,7 @@ private:
     jmethodID onPresence_ = nullptr;
     jmethodID onRecreated_ = nullptr;
     jmethodID onFoveation_ = nullptr;
+    jmethodID onScene_ = nullptr;
     jmethodID onReleased_ = nullptr;
 };
 
@@ -482,6 +494,17 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetQuad(JNIEnv* 
             }
         }
     }
+    // P7.2: optional floats 45..48 = this is the film, glow mode, strength, gap (XrQuad.film / glow).
+    if (env->GetArrayLength(params) >= 49) {
+        float g[4];
+        env->GetFloatArrayRegion(params, 45, 4, g);
+        quad.film = g[0] > 0.5f;
+        if (quad.film && (g[1] == 1.0f || g[1] == 2.0f) && g[2] > 0.0f && g[2] <= 1.0f && g[3] >= 0.0f && g[3] <= 5.0f) {
+            quad.glowMode = static_cast<int32_t>(g[1]);
+            quad.glowStrength = g[2];
+            quad.glowGap = g[3];
+        }
+    }
     quad.content = static_cast<nuvioxr::QuadContent>(content);
     quad.textureId = textureId;
     quad.zOrder = zOrder;
@@ -633,6 +656,44 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetPassthrough(J
                                                                                jboolean enabled) {
     NativeSession* session = FromHandle(handle);
     if (session != nullptr) session->runner->SetPassthrough(enabled == JNI_TRUE);
+}
+
+// P7.1 surroundings: scene folder in assets/env, "" = none.
+JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetScene(JNIEnv* env, jclass, jlong handle,
+                                                                         jstring name) {
+    NativeSession* session = FromHandle(handle);
+    if (session == nullptr || name == nullptr) return;
+    const char* chars = env->GetStringUTFChars(name, nullptr);
+    if (chars == nullptr) return;
+    session->runner->SetScene(chars);
+    env->ReleaseStringUTFChars(name, chars);
+}
+
+// Layout: com.nuvio.xr.runtime.SceneState.toFloats.
+JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetSceneState(JNIEnv* env, jclass, jlong handle,
+                                                                              jfloatArray values) {
+    constexpr jsize kCount = 10;
+    NativeSession* session = FromHandle(handle);
+    if (session == nullptr || env->GetArrayLength(values) != kCount) return;
+    float v[kCount];
+    env->GetFloatArrayRegion(values, 0, kCount, v);
+    nuvioxr::XrEnvironment::State state;
+    state.yawRad = v[0];
+    state.paused = v[1];
+    state.screen.visible = v[2] > 0.5f;
+    state.filmCovers = v[3] > 0.5f;
+    for (int i = 0; i < 3; ++i) state.screen.center[i] = v[4 + i];
+    state.screen.width = v[7];
+    state.screen.height = v[8];
+    state.screen.curveRadius = v[9];
+    session->runner->SetSceneState(state);
+}
+
+JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetSceneQuality(JNIEnv*, jclass, jlong handle,
+                                                                                jint samples, jfloat scale,
+                                                                                jint foveation) {
+    NativeSession* session = FromHandle(handle);
+    if (session != nullptr) session->runner->SetSceneQuality({samples, scale, foveation});
 }
 
 JNIEXPORT jint JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeGetFeatures(JNIEnv*, jclass, jlong handle) {

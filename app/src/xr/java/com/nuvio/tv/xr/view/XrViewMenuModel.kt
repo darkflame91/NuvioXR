@@ -1,6 +1,9 @@
 package com.nuvio.tv.xr.view
 
+import com.nuvio.tv.xr.env.EnvironmentProblem
 import com.nuvio.tv.xr.detect.StereoLayout as DetectedLayout
+import com.nuvio.tv.xr.theater.TheaterGlow
+import com.nuvio.tv.xr.theater.XrGlowMode
 import com.nuvio.xr.runtime.math.StereoPacking
 import com.nuvio.xr.runtime.math.VrProjection
 import java.util.Locale
@@ -161,24 +164,43 @@ object XrViewMenuModel {
     fun setByDisc(control: XrViewControl, state: TheaterViewSettings.State): Boolean =
         control == XrViewControl.SUBTITLE_DEPTH && state.discSubtitleDepth
 
+    /** P7.1: the scene around the viewer has a fixed screen; the user's own values wait for black or passthrough. */
+    fun setByScene(control: XrViewControl, state: TheaterViewSettings.State): Boolean =
+        control != XrViewControl.SUBTITLE_DEPTH && state.effective.scene != null
+
     /** Whether a row's arrow does something. VR video has no screen: only the subtitles in front of it can be moved. */
     fun canStep(control: XrViewControl, state: TheaterViewSettings.State, up: Boolean): Boolean =
-        !setByDisc(control, state) && (state.effective.projection == null || control == XrViewControl.SUBTITLE_DEPTH) &&
-            control.canStep(state.defaults, up, max(control, state))
+        !setByDisc(control, state) && !setByScene(control, state) &&
+            (state.effective.projection == null || control == XrViewControl.SUBTITLE_DEPTH) &&
+            control.canStep(inScene(state), up, max(control, state))
 
     /**
      * Upper end of a row as the menu shows it. In VR video the subtitles float in front of the near rig of
-     * [XrEffectiveView.rig], not of the profile's screen, so their depth ends half way to that one.
+     * [XrEffectiveView.rig], not of the profile's screen, so their depth ends half way to that one. The same goes for
+     * the screen of a scene (P7.1).
      */
     fun max(control: XrViewControl, state: TheaterViewSettings.State): Float {
         val stored = control.max(state.defaults)
-        if (control != XrViewControl.SUBTITLE_DEPTH || state.effective.projection == null) return stored
-        return minOf(stored, XrViewSettings.maxSubtitleDepthM(state.effective.rig.distanceM) * 100f)
+        if (control != XrViewControl.SUBTITLE_DEPTH) return stored
+        val here = XrViewSettings.maxSubtitleDepthM(state.effective.rig.distanceM) * 100f
+        return when {
+            state.effective.scene != null -> minOf(stored * subtitleScale(state), here)
+            state.effective.projection != null -> minOf(stored, here)
+            else -> stored
+        }
     }
 
     /** What a row shows: what is applied. The stored value may be more (in VR video), until the user steps it. */
     fun value(control: XrViewControl, state: TheaterViewSettings.State): Float =
-        control.read(state.defaults).coerceAtMost(max(control, state))
+        control.read(inScene(state)).coerceAtMost(max(control, state))
+
+    /** P7.1: from the stored subtitle depth to the one in this scene ([XrViewResolver.subtitleDepthScale]). */
+    fun subtitleScale(state: TheaterViewSettings.State): Float =
+        state.effective.scene?.let { XrViewResolver.subtitleDepthScale(state.defaults, it) } ?: 1f
+
+    /** The defaults as the rows show them: the subtitle depth of the scene. */
+    private fun inScene(state: TheaterViewSettings.State): XrViewSettings =
+        state.defaults.copy(subtitleDepthM = state.defaults.subtitleDepthM * subtitleScale(state))
 
     /** Order of the stereo row (the arrows cycle and wrap). */
     val STEREO_MODES: List<XrStereoMode> = listOf(
@@ -194,8 +216,31 @@ object XrViewMenuModel {
         return PROJECTION_MODES[(PROJECTION_MODES.indexOf(mode) + (if (up) 1 else -1) + n) % n]
     }
 
-    /** Environments offered now: passthrough stays hidden until P2.8 applies it. */
-    val ENVIRONMENTS: List<XrEnvironmentMode> = listOf(XrEnvironmentMode.BLACK)
+    /** P7.2: whether the back-glow rows do anything here. */
+    fun glowAllowed(state: TheaterViewSettings.State): Boolean =
+        TheaterGlow.allowed(state.effective.environment, vrVideo = state.effective.projection != null)
+
+    /** P7.1: the environment row: the user's choice, and what stands against it now. */
+    data class EnvironmentRow(val chosen: XrEnvironmentMode, val problem: EnvironmentProblem?, val canDec: Boolean, val canInc: Boolean)
+
+    fun environmentRow(state: TheaterViewSettings.State): EnvironmentRow {
+        // One this APK no longer has (a scene of a later or a debug build) is shown as what it is: black.
+        val chosen = state.defaults.environment.takeIf { it in state.environments } ?: XrEnvironmentMode.BLACK
+        val problem = when {
+            state.effective.projection != null -> EnvironmentProblem.VR_VIDEO
+            else -> state.failedEnvironments[chosen]
+        }
+        val flat = state.effective.projection == null
+        return EnvironmentRow(chosen, problem, canDec = flat && chosen != state.environments.firstOrNull(),
+            canInc = flat && chosen != state.environments.lastOrNull())
+    }
+
+    fun nextEnvironment(state: TheaterViewSettings.State, up: Boolean): XrEnvironmentMode {
+        val offered = state.environments
+        if (offered.isEmpty()) return XrEnvironmentMode.BLACK
+        val i = offered.indexOf(environmentRow(state).chosen).coerceAtLeast(0)
+        return offered[(i + if (up) 1 else -1).coerceIn(offered.indices)]
+    }
 
     /**
      * Next grid value (multiples of [step]) above / below [value], within [min] … [max]. A value already on the grid
@@ -259,8 +304,28 @@ object XrViewMenuModel {
  */
 object XrViewMenuActions {
 
-    fun step(settings: TheaterViewSettings, control: XrViewControl, up: Boolean) =
-        settings.updateDefaults { control.stepped(it, up, XrViewMenuModel.max(control, settings.state.value)) }
+    fun step(settings: TheaterViewSettings, control: XrViewControl, up: Boolean) {
+        val state = settings.state.value
+        if (XrViewMenuModel.setByScene(control, state)) return  // P7.1; the menu's arrows are off, the debug hook's are not
+        val limit = XrViewMenuModel.max(control, state)
+        val scale = if (control == XrViewControl.SUBTITLE_DEPTH) XrViewMenuModel.subtitleScale(state) else 1f
+        if (scale == 1f) return settings.updateDefaults { control.stepped(it, up, limit) }
+        settings.updateDefaults {
+            val shown = (control.read(it) * scale).coerceAtMost(limit)
+            control.write(it, XrViewMenuModel.snapStep(shown, control.step, control.min, limit, up) / scale)
+        }
+    }
+
+    /** P7.2: the back-glow rows. */
+    fun stepGlow(settings: TheaterViewSettings, up: Boolean) =
+        settings.updateDefaults { it.copy(glow = TheaterGlow.steppedMode(it.glow, up)) }
+
+    fun stepGlowBrightness(settings: TheaterViewSettings, up: Boolean) =
+        settings.updateDefaults { it.copy(glowBrightnessPct = TheaterGlow.steppedBrightness(it.glowBrightnessPct, up)) }
+
+    /** P7.1: the environment row's arrows. */
+    fun stepEnvironment(settings: TheaterViewSettings, up: Boolean) =
+        settings.setEnvironment(XrViewMenuModel.nextEnvironment(settings.state.value, up))
 
     fun set(settings: TheaterViewSettings, control: XrViewControl, value: Float) =
         settings.updateDefaults { control.write(it, value) }
@@ -323,7 +388,7 @@ object XrViewMenuActions {
      * Debug hook (`--es view "<key>=<value>[,…]"`): `size|distance|curve|tilt|height|subdepth` = `+`, `-` or a number
      * (display units); `stereo` = `+`, `-`, `auto` or a layout name / token (`mono`, `hsbs`, `SBS_FULL`, …);
      * `swap` = `on`, `off`, `toggle`; `depth3d` = `on`, `off`, `toggle`; `depthmodel` = `fp32`, `int8`, `toggle`;
-     * `depthstrength` = `+`, `-` or a percent (25 … 200); `stats` = `on`, `off`, `toggle`; `projection` = `+`, `-`, `auto`, `flat` or a projection (`180`, `360`, `fisheye200`, `eac`, `cubemap`, …); `recenter`, `reset`, `default` (no value); `factory` (debug only: profile defaults
+     * `depthstrength` = `+`, `-` or a percent (25 … 200); `stats` = `on`, `off`, `toggle`; `glow` = `+`, `-`, `off`, `neutral` or `picture`; `glowbrightness` = `+`, `-` or a percent; `projection` = `+`, `-`, `auto`, `flat` or a projection (`180`, `360`, `fisheye200`, `eac`, `cubemap`, …); `environment` = `+`, `-` or a name (`black`, `passthrough`, `test_room`, …); `recenter`, `reset`, `default` (no value); `factory` (debug only: profile defaults
      * back to [XrViewSettings.DEFAULT]). Separate commands with `,` (the parser also accepts `;`, but `adb shell` splits on it, so use `,`). Returns one
      * result line per command.
      */
@@ -388,6 +453,31 @@ object XrViewMenuActions {
                     else -> return "$command: bad value"
                 }
                 return "$command: ${settings.state.value.defaults.deviceStats}"
+            }
+            "environment", "env" -> {  // P7.1: +, - or a name (black, passthrough, test_room, …)
+                when (value) {
+                    "+" -> stepEnvironment(settings, up = true)
+                    "-" -> stepEnvironment(settings, up = false)
+                    else -> settings.setEnvironment(XrEnvironmentMode.parse(value.uppercase(Locale.ROOT)) ?: return "$command: bad value")
+                }
+                val state = settings.state.value
+                return "$command: chosen=${state.defaults.environment} shown=${state.effective.environment} offered=${state.environments}"
+            }
+            "glow", "glowbrightness" -> {  // P7.2: glow = +, -, off, neutral, picture; glowbrightness = +, - or a percent
+                when {
+                    value != "+" && value != "-" && key == "glow" -> {
+                        val mode = XrGlowMode.parse(value.uppercase(Locale.ROOT)) ?: return "$command: bad value"
+                        settings.updateDefaults { it.copy(glow = mode) }
+                    }
+                    value != "+" && value != "-" -> {
+                        val pct = value.toIntOrNull() ?: return "$command: bad value"
+                        settings.updateDefaults { it.copy(glowBrightnessPct = pct) }
+                    }
+                    key == "glow" -> stepGlow(settings, up = value == "+")
+                    else -> stepGlowBrightness(settings, up = value == "+")
+                }
+                val state = settings.state.value
+                return "$command: chosen=${state.defaults.glow} ${state.defaults.glowBrightnessPct} % shown=${state.effective.glow}"
             }
             "recenter" -> return "$command: ${settings.recenter()}"
             "yaw" -> {  // debug only: look at the sides and the back of VR video

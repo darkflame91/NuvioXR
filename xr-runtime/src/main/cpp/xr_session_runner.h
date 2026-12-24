@@ -45,6 +45,7 @@
 #include "quad_layers.h"
 #include "quad_renderer.h"
 #include "xr_common.h"
+#include "xr_environment.h"
 #include "xr_input.h"
 #include "xr_passthrough.h"
 
@@ -108,6 +109,8 @@ public:
     virtual void OnUserPresenceChanged(bool /*present*/) {}
     // P2.1: a LOSS_PENDING recreation finished (attempt 1..n).
     virtual void OnSessionRecreated(int32_t /*attempt*/, XrResult /*result*/) {}
+    // P7.1: a scene is shown (kReady), was freed (kOff) or could not be shown (kFailed: black instead).
+    virtual void OnSceneChanged(const std::string& /*name*/, int32_t /*status*/, int64_t /*gpuBytes*/) {}
     // P2.1: a foveation level was applied to the eye swapchains (or failed).
     virtual void OnFoveationApplied(int32_t /*level*/, XrResult /*result*/) {}
 };
@@ -186,6 +189,11 @@ public:
     void DeleteExternalTexture(int32_t id);
     void RequestRefreshRate(float hz);
     void SetPassthrough(bool enable);
+    // P7.1 (D98) surroundings: scene folder in assets/env ("" = none); the outcome arrives in OnSceneChanged.
+    void SetScene(const std::string& name);
+    // Any thread; read when the next frame is drawn.
+    void SetSceneState(const XrEnvironment::State& state) { environment_.SetState(state); }
+    void SetSceneQuality(const XrEnvironment::Quality& quality);
     // P2.1: multiview eye buffers on/off (default on; falls back to per-eye swapchains when unsupported). Before
     // Start() it only sets the preference; later it recreates the eye swapchains if the active mode changes.
     void SetMultiview(bool enabled);
@@ -236,6 +244,7 @@ private:
     bool MultiviewFramebufferComplete();
     void ReconcileMultiview();
     void ApplyFoveation();
+    void BindEnvironment();
     void DestroySessionObjects();
     bool RecreateSession();
     void PollEvents();
@@ -310,6 +319,8 @@ private:
     ControllerInput input_;
     Passthrough passthrough_;
     bool passthroughDesired_ = false;  // render thread; re-applied after a session recreation / reinit
+    XrEnvironment environment_;  // P7.1
+    jobject assetManager_ = nullptr;  // global ref while the environment may load
     FrameStatsBuffer frameStats_;
     const std::shared_ptr<PerfMetrics> perfMetrics_ = std::make_shared<PerfMetrics>();
     std::mutex commandMutex_;

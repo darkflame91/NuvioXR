@@ -62,6 +62,9 @@ class XrImmersiveSession(private val listener: Listener) {
         /** Main thread. What surrounds the screen now; [effective] falls back to BLACK if passthrough failed. */
         fun onEnvironmentChanged(requested: XrEnvironment, effective: XrEnvironment, xrResultCode: Int) {}
 
+        /** Main thread, P7.1. A scene set with [setScene] is shown, was freed, or failed (the surroundings are black then). */
+        fun onSceneChanged(name: String, status: SceneStatus, gpuBytes: Long) {}
+
         /** Main thread. A reference space is about to change (recenter); quads follow the LOCAL space by themselves. */
         fun onReferenceSpaceChanged(referenceSpaceType: Int, poseValid: Boolean) {}
 
@@ -74,6 +77,9 @@ class XrImmersiveSession(private val listener: Listener) {
         /** Main thread. Foveation level applied to the eye buffers (or the error). */
         fun onFoveationApplied(level: FoveationLevel, xrResultCode: Int) {}
     }
+
+    /** P7.1, [Listener.onSceneChanged]. */
+    enum class SceneStatus { FAILED, OFF, READY }
 
     /** Called on the render thread for every frame, after textures were latched and before drawing. Keep it short. */
     fun interface FrameListener {
@@ -233,6 +239,14 @@ class XrImmersiveSession(private val listener: Listener) {
 
     @Volatile var frameListener: FrameListener? = null
 
+    /** P7.1: the scene folder in assets/env shown now or being loaded; empty = none. */
+    @Volatile var scene: String = ""
+        private set
+    private var sceneQuality: Triple<Int, Float, Int>? = null
+
+    /** P7.1: called on the render thread every frame; visible = drawn for a viewer who is not in a system menu. */
+    @Volatile var surroundingsClock: ((displayNs: Long, periodNs: Long, visible: Boolean) -> Unit)? = null
+
     private val textures = ConcurrentHashMap<Int, XrExternalTexture>()
     private val pendingTextures = ConcurrentHashMap<Int, PendingTexture>()
     /** Textures to free on the render thread at the next frame ([releaseExternalTexture]). */
@@ -275,6 +289,8 @@ class XrImmersiveSession(private val listener: Listener) {
         XrNative.nativeSetMultiview(newHandle, multiviewEnabled)
         sendFoveation(newHandle)
         if (environment == XrEnvironment.PASSTHROUGH) XrNative.nativeSetPassthrough(newHandle, true)
+        sceneQuality?.let { (samples, scale, foveation) -> XrNative.nativeSetSceneQuality(newHandle, samples, scale, foveation) }
+        if (scene.isNotEmpty()) XrNative.nativeSetScene(newHandle, scene)
         if (!XrNative.nativeStartSession(newHandle)) {
             synchronized(lock) { handle = 0L }
             closed = true
@@ -404,6 +420,28 @@ class XrImmersiveSession(private val listener: Listener) {
     fun setEnvironment(value: XrEnvironment) {
         environment = value
         withHandle { XrNative.nativeSetPassthrough(it, value == XrEnvironment.PASSTHROUGH) }
+    }
+
+    /**
+     * P7.1 (D98): surroundings drawn below every quad layer; [name] = folder in assets/env, empty = none. Loads in the
+     * background and fades; the outcome arrives in [Listener.onSceneChanged]. Kept across sleep/wake and recreation.
+     */
+    fun setScene(name: String) {
+        if (scene == name) return
+        scene = name
+        withHandle { XrNative.nativeSetScene(it, name) }
+    }
+
+    /** Any thread; used from the next frame on. */
+    fun setSceneState(state: SceneState) {
+        val values = state.toFloats()
+        withHandle { XrNative.nativeSetSceneState(it, values) }
+    }
+
+    /** Debug tuning of the scene's own buffer: MSAA [samples] (1, 2, 4), [scale] of the recommended size, foveation 0 … 3. */
+    fun setSceneQuality(samples: Int, scale: Float, foveation: Int) {
+        sceneQuality = Triple(samples, scale, foveation)
+        withHandle { XrNative.nativeSetSceneQuality(it, samples, scale, foveation) }
     }
 
     /**
@@ -566,6 +604,7 @@ class XrImmersiveSession(private val listener: Listener) {
             XrLog.i(COMPONENT, "texture colour", "id" to texture.id, "color" to color.describe(),
                 "toneMapping" to toneMapping.describe())
         }
+        surroundingsClock?.invoke(displayNs, periodNs, (flags and 3) == 3)  // P7.1
         val frameListener = frameListener ?: return
         val frame = XrFrame(
             index = index,
@@ -648,6 +687,13 @@ class XrImmersiveSession(private val listener: Listener) {
             listener.onPassthroughChanged(requested, enabled, result)
             listener.onEnvironmentChanged(requestedEnv, effective, result)
         }
+    }
+
+    @Suppress("unused")
+    private fun onNativeSceneChanged(name: String, status: Int, gpuBytes: Long) {
+        val s = SceneStatus.entries.getOrElse(status + 1) { SceneStatus.FAILED }
+        XrLog.i(COMPONENT, "scene", "name" to name, "status" to s, "gpuMB" to gpuBytes / 1_048_576)
+        post { listener.onSceneChanged(name, s, gpuBytes) }
     }
 
     @Suppress("unused")

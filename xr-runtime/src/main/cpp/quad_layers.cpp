@@ -28,6 +28,7 @@ bool QuadLayers::Init(const Config& config) {
         XR_LOGE("quad layers: copy shaders unavailable");
         return false;
     }
+    glow_.Configure(config.session, config.space, config.format, config.linearOutput, config.cylinderExt);
     glGenFramebuffers(1, &framebuffer_);
     Resources().glFramebuffers++;
     XR_LOGI("quad layers ready (format 0x%llx, max %dx%d, composition_layer_settings=%d, GL_EXT_YUV_target "
@@ -58,6 +59,7 @@ void QuadLayers::Rebind(XrSession session, XrSpace space) {
     DestroyLayers();
     config_.session = session;
     config_.space = space;
+    glow_.Configure(session, space, config_.format, config_.linearOutput, config_.cylinderExt);
 }
 
 void QuadLayers::DestroyLayers() {
@@ -65,6 +67,7 @@ void QuadLayers::DestroyLayers() {
     layers_.clear();
     for (auto& entry : rightLayers_) DestroySwapchain(entry.second);
     rightLayers_.clear();
+    glow_.Release();
     std::lock_guard<std::mutex> lock(statsMutex_);
     stats_.clear();
 }
@@ -206,6 +209,9 @@ XrResult QuadLayers::Copy(Layer& layer, const QuadDesc& quad, const ExternalText
         glGenerateMipmap(GL_TEXTURE_2D);
         glBindTexture(GL_TEXTURE_2D, 0);
     }
+    if (quad.film && !layer.sphere && texture != nullptr && texture->hasFrame && &layer == &layers_[quad.id]) {  // P7.2
+        glow_.OnFilmImage(image, layer.width, layer.height, layer.border, layer.mipLevels);
+    }
     if (layer.stats.copies == 0) {
         const GLenum err = glGetError();
         if (err != GL_NO_ERROR) XR_LOGE("layer %d: GL error 0x%x after first copy/mipmap generation", layer.id, err);
@@ -279,7 +285,8 @@ QuadLayers::Prepared QuadLayers::PrepareLayer(Layer& layer, const QuadDesc& quad
                          layer.textureAlpha != quad.textureAlpha || !SameRect(layer.srcRect, srcRect) ||
                          layer.synthShift != synthShift || layer.synthConvergence != synthConvergence ||
                          layer.sourceDepthGeneration != depthGeneration || layer.vrKind != quad.vrKind ||
-                         layer.vrFisheyeFov != quad.vrFisheyeFov;
+                         layer.vrFisheyeFov != quad.vrFisheyeFov ||
+                         (quad.film && hasFrame && !sphere && &layer == &layers_[quad.id] && glow_.NeedsFilmImage());
     if (changed && mayCopy) {
         XrResult r = Copy(layer, quad, texture, srcRect, contentWidth, contentHeight, synth ? synthEye : -1);
         if (XR_FAILED(r)) {
@@ -457,6 +464,7 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
     const float pixelsPerTangent = PixelsPerTangent(eyeWidthPx, eye.fov.angleLeft, eye.fov.angleRight);
     uint32_t submitted = 0;
     size_t slot = 0;
+    bool film = false;  // P7.2
 
     for (const QuadDesc& quad : quads) {
         // HF17: a solid quad with a content size (laser, cursor) is a small layer of its own; without one it is drawn into
@@ -490,7 +498,19 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
         layer.id = quad.id;
         layer.stats.id = quad.id;
         layer.stats.visible = quad.visible;
-        if (!quad.visible) continue;  // keep the swapchains, submit nothing
+        if (!quad.visible) {  // keep the swapchains, submit nothing
+            if (quad.film && !film) {  // P7.2: the glow fades out
+                film = true;
+                XrResult glowError = XR_SUCCESS;
+                const auto* glow = glow_.Frame(quad, false, false, glowError);
+                if (XR_FAILED(glowError)) return glowError;
+                if (glow != nullptr && submitted < maxQuadLayers) {
+                    out.push_back(glow);
+                    ++submitted;
+                }
+            }
+            continue;
+        }
 
         const bool perEye = stereo || quad.eyePoses;  // BL21: mono content at another place for each eye
         const uint32_t needed = perEye ? 2 : 1;
@@ -539,6 +559,16 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
             right = &r;
         }
 
+        if (quad.film && !film) {  // P7.2: right below the film
+            film = true;
+            const bool hasFrame = texture != nullptr && texture->hasFrame;
+            const auto* glow = glow_.Frame(quad, /*shown=*/!layer.sphere, hasFrame, error);
+            if (XR_FAILED(error)) return error;
+            if (glow != nullptr && submitted + needed < maxQuadLayers) {
+                out.push_back(glow);
+                ++submitted;
+            }
+        }
         bool cylinder = false;
         out.push_back(BuildLayer(slot++, layer, quad, fit, perEye ? XR_EYE_VISIBILITY_LEFT : XR_EYE_VISIBILITY_BOTH,
                                  cylinder));
@@ -569,6 +599,7 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
         layer.stats.texelsPerPixel = TexelsPerPixel(fit.inner.width, layer.stats.footprintPx);
         layer.stats.settingsFlags = SettingsFlags(quad.layerFilter);
     }
+    if (!film) glow_.Release();  // P7.2
 
     std::lock_guard<std::mutex> lock(statsMutex_);
     stats_.clear();

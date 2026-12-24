@@ -206,6 +206,13 @@ object XrProbes {
             session.setMultiview(on)
             applied["multiview"] = on
         }
+        // P7.1: `--es sceneQuality 2:0.8:3` = MSAA samples : scale of the recommended size : foveation level.
+        intent.getStringExtra("sceneQuality")?.split(':')?.let { q ->
+            val samples = q.getOrNull(0)?.toIntOrNull() ?: 4
+            val scale = q.getOrNull(1)?.toFloatOrNull()?.coerceIn(0.3f, 1.5f) ?: 0.9f
+            session.setSceneQuality(samples, scale, q.getOrNull(2)?.toIntOrNull() ?: 2)
+            applied["sceneQuality"] = "$samples:$scale"
+        }
         XrEnvironment.parse(intent.getStringExtra(EXTRA_ENVIRONMENT))?.let { session.setEnvironment(it); applied["environment"] = it }
         toneMapping(intent, session.toneMapping)?.let { session.toneMapping = it; applied["toneMapping"] = it.describe() }
         XrColorSpace.parse(intent.getStringExtra(EXTRA_COLOR_SPACE))?.let { session.colorSpace = it; applied["colorSpace"] = it }

@@ -233,6 +233,11 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
     override fun onEnvironmentChanged(requested: XrEnvironment, effective: XrEnvironment, xrResultCode: Int) {
         XrLog.i(COMPONENT, "environment", "requested" to requested, "effective" to effective, "result" to xrResultCode)
         probe?.onLifecycleEvent("environment", "requested=$requested effective=$effective result=$xrResultCode")
+        if (requested == XrEnvironment.PASSTHROUGH && effective == XrEnvironment.BLACK) theater?.onPassthroughUnavailable()  // P7.1
+    }
+
+    override fun onSceneChanged(name: String, status: XrImmersiveSession.SceneStatus, gpuBytes: Long) {  // P7.1
+        theater?.onSceneChanged(name, status)
     }
 
     override fun onReferenceSpaceChanged(referenceSpaceType: Int, poseValid: Boolean) {

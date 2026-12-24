@@ -8,7 +8,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # Provides OpenXR::openxr_loader (libopenxr_loader.so) and the OpenXR headers.
 find_package(OpenXR REQUIRED CONFIG)
 
+# P7.1 surroundings: every scene source in env/ (also compiled on the Mac by xr-scripts/envpreview/build.sh).
+file(GLOB NUVIO_ENV_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/env/*.cpp)
+
 add_library(nuvio_xr SHARED
+        ${NUVIO_ENV_SOURCES}
         nuvio_xr_jni.cpp
         xr_session_runner.cpp
         egl_context.cpp
@@ -16,11 +20,17 @@ add_library(nuvio_xr SHARED
         xr_capabilities.cpp
         quad_renderer.cpp
         quad_layers.cpp
+        glow_layer.cpp
+        glow_renderer.cpp
         xr_input.cpp
         xr_passthrough.cpp
+        xr_environment.cpp
         foveation.cpp
         perf_metrics.cpp
         zipdepth_ort.cpp)
+
+# P7.2: the glow's light is computed on the render thread; unoptimised (debug builds) that would take milliseconds.
+set_source_files_properties(glow_layer.cpp PROPERTIES COMPILE_OPTIONS "-O2")
 
 # P3.5b: ONNX Runtime C API headers (1.28.2, MIT), downloaded SHA-pinned by xr-runtime/build.gradle.kts (ortHeaders).
 # Header only: libonnxruntime.so (from the app's sherpa-onnx AAR) is dlopen()ed at run time, never linked.

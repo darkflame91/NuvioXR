@@ -49,6 +49,22 @@
     <string translatable="false" name="xr_view_on">On</string>
     <string translatable="false" name="xr_view_off">Off</string>
     <string translatable="false" name="xr_view_env_black">Black</string>
+    <string translatable="false" name="xr_view_env_passthrough">Passthrough</string>
+    <string translatable="false" name="xr_view_env_grand_theater">Grand theater</string>
+    <string translatable="false" name="xr_view_env_home_theater">Home theater</string>
+    <string translatable="false" name="xr_view_env_camp">Camp projector</string>
+    <!-- Debug builds only -->
+    <string translatable="false" name="xr_view_env_test_room">Test room</string>
+    <string translatable="false" name="xr_view_env_sets">Set by the environment</string>
+    <string translatable="false" name="xr_view_env_vr">Not with VR video</string>
+    <string translatable="false" name="xr_view_env_failed">Not available: black is shown</string>
+    <string translatable="false" name="xr_view_env_too_slow">Too slow for this headset: black is shown</string>
+    <string translatable="false" name="xr_view_glow_too_slow">Too slow for this headset: switched off</string>
+    <string translatable="false" name="xr_view_glow">Back-glow</string>
+    <string translatable="false" name="xr_view_glow_brightness">Glow brightness</string>
+    <string translatable="false" name="xr_view_glow_neutral">Neutral</string>
+    <string translatable="false" name="xr_view_glow_picture">Follow picture</string>
+    <string translatable="false" name="xr_view_glow_not_here">Not used here</string>
     <string translatable="false" name="xr_view_from_title">this title</string>
     <string translatable="false" name="xr_view_from_default">default</string>
     <string translatable="false" name="xr_view_recenter">Recenter</string>

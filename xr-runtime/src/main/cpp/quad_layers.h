@@ -42,6 +42,7 @@
 #include <set>
 #include <vector>
 
+#include "glow_layer.h"
 #include "layer_math.h"
 #include "quad_renderer.h"
 #include "xr_common.h"
@@ -113,6 +114,10 @@ public:
     // showing textureId (creating the swapchain if needed). Update then copies the other eye from the second buffer.
     XrResult FlushEye(const std::vector<QuadDesc>& quads, const std::map<int32_t, ExternalTexture>& textures,
                       int32_t textureId);
+
+    // P7.2, render thread: mean linear colour of the film's picture (0..1, smoothed, a few frames old); false if unknown.
+    // Asking for it keeps it up to date for half a second, also while the glow is off.
+    bool MeanPictureColor(float rgb[3]) { return glow_.MeanColor(rgb); }
 
     // Thread-safe snapshot of the current layers.
     std::vector<LayerStats> Stats() const;
@@ -222,6 +227,7 @@ private:
     int32_t captureResultHeight_ = 0;
     std::vector<uint8_t> captureResult_;
 
+    GlowLayer glow_;  // P7.2
     Config config_;
     bool ready_ = false;
     QuadRenderer copy_;  // highp variant of the projection-path shaders

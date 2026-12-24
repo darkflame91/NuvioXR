@@ -1,6 +1,10 @@
 package com.nuvio.tv.xr.view
 
 import com.nuvio.tv.xr.detect.StereoLayoutMapping
+import com.nuvio.tv.xr.env.EnvironmentSpec
+import com.nuvio.tv.xr.theater.TheaterGlow
+import com.nuvio.tv.xr.theater.XrGlowMode
+import com.nuvio.xr.runtime.XrQuad
 import com.nuvio.xr.runtime.math.ScreenRigSettings
 import com.nuvio.xr.runtime.math.StereoLayout
 import com.nuvio.xr.runtime.math.StereoPacking
@@ -65,10 +69,20 @@ enum class XrDepthModel {
     }
 }
 
-/** Environment behind the screen. [PASSTHROUGH] is stored but not applied until P2.8 (the theater stays black). */
-enum class XrEnvironmentMode {
-    BLACK,
-    PASSTHROUGH;
+/**
+ * P7.1 (D98): what surrounds the screen. The scenes have a fixed screen ([com.nuvio.tv.xr.env.EnvironmentSpec]) and are
+ * offered only when their files are in the APK ([com.nuvio.tv.xr.env.EnvironmentCatalog]).
+ * [allowsGlow]: the back-glow may be used there (P7.2).
+ */
+enum class XrEnvironmentMode(val allowsGlow: Boolean = false) {
+    BLACK(allowsGlow = true),
+    GRAND_THEATER,
+    HOME_THEATER(allowsGlow = true),
+    CAMP,
+    /** Debug builds only (its files are in src/xrDebug): plain boxes to test everything around the scenes. */
+    TEST_ROOM(allowsGlow = true),
+    /** Last, and the menu stops at both ends: no way from one dark place to another leads through a bright room. */
+    PASSTHROUGH(allowsGlow = true);
 
     companion object {
         fun parse(name: String?): XrEnvironmentMode? = entries.firstOrNull { it.name == name }
@@ -99,6 +113,9 @@ data class XrViewSettings(
     val depth3dStrengthPct: Int = DEFAULT_DEPTH_STRENGTH_PCT,
     /** HF20: live device stats in the top-left corner of the screen. Default off. */
     val deviceStats: Boolean = false,
+    /** P7.2: light behind the screen ([TheaterGlow]). Default off. */
+    val glow: XrGlowMode = XrGlowMode.OFF,
+    val glowBrightnessPct: Int = TheaterGlow.DEFAULT_BRIGHTNESS_PCT,
 ) {
     /** Ranges of [ScreenRigSettings.clamped]; non-finite values fall back to the defaults. Subtitle depth: see [maxSubtitleDepthM]. */
     fun clamped(): XrViewSettings {
@@ -106,7 +123,8 @@ data class XrViewSettings(
         val depth = finiteOr(subtitleDepthM, DEFAULT_SUBTITLE_DEPTH_M).coerceIn(0f, maxSubtitleDepthM(rig.distanceM))
         return copy(screenWidthM = rig.widthM, distanceM = rig.distanceM, curvature = rig.curvature, tiltDeg = rig.tiltDeg,
             heightM = rig.heightM, subtitleDepthM = depth,
-            depth3dStrengthPct = depth3dStrengthPct.coerceIn(MIN_DEPTH_STRENGTH_PCT, MAX_DEPTH_STRENGTH_PCT))
+            depth3dStrengthPct = depth3dStrengthPct.coerceIn(MIN_DEPTH_STRENGTH_PCT, MAX_DEPTH_STRENGTH_PCT),
+            glowBrightnessPct = TheaterGlow.clampBrightness(glowBrightnessPct))
     }
 
     /** The screen rig for these settings; [yawDeg] comes from recenter (transient). Aspect stays the 16:9 default. */
@@ -157,7 +175,7 @@ data class XrTitleOverride(
 /** Where the effective stereo layout came from (for the menu and the log). */
 enum class XrStereoSource { DEBUG, TITLE, PROFILE, DETECTION, NONE }
 
-/** What the theater applies. [environment] is the requested one; the theater stays black until P2.8. */
+/** What the theater applies. [environment] is what is really shown (P7.1, [XrViewResolver.environmentFor]). */
 data class XrEffectiveView(
     val rig: ScreenRigSettings,
     val stereo: StereoLayout,
@@ -173,7 +191,12 @@ data class XrEffectiveView(
     val deviceStats: Boolean = false,
     /** P5.1: VR video around the viewer (null = the flat screen); [rig] then only carries the controls and subtitles. */
     val projection: VrProjection? = null,
-)
+    /** P7.2: the light behind the screen as it is shown here (null = none, or not allowed here). */
+    val glow: XrQuad.Glow? = null,
+) {
+    /** P7.1: the fixed screen while a scene surrounds the viewer; null = the user's own screen. */
+    val scene: EnvironmentSpec? get() = EnvironmentSpec.of(environment)
+}
 
 /**
  * P5.1: where the subtitles and device stats float in front of VR video (controls and menus: P5.2 `VrPanelPlace`). The
@@ -200,9 +223,12 @@ object XrViewResolver {
         yawDeg: Float = 0f,
         detectedProjection: VrProjection? = null,
         frameAspect: Float = 0f,
+        unavailable: Set<XrEnvironmentMode> = emptySet(),
     ): XrEffectiveView {
         val d = defaults.clamped()
         val vr = projectionFor(title, detectedProjection)
+        val environment = environmentFor(d.environment, vr, unavailable)
+        val scene = EnvironmentSpec.of(environment)
         // Detection that took the frame for a flat 2D video says nothing about its eyes once the user names a projection.
         val auto = if (vr != null && detectedProjection == null && detected?.stereo == false) {
             StereoLayout(StereoLayoutMapping.guessVrPacking(vr, frameAspect))
@@ -210,9 +236,22 @@ object XrViewResolver {
             detected
         }
         val (stereo, source) = stereoFor(d, title, auto, debug)
-        return XrEffectiveView(if (vr != null) XrVrPanel.rig(yawDeg) else d.toRig(yawDeg), stereo, source, d.subtitleDepthM,
-            d.environment, d.depth3d && vr == null, d.depth3dModel, d.depth3dStrengthPct / 100f, d.deviceStats, vr)
+        val rig = if (vr != null) XrVrPanel.rig(yawDeg) else scene?.rig(yawDeg) ?: d.toRig(yawDeg)
+        val subtitleDepthM = if (scene != null) d.subtitleDepthM * subtitleDepthScale(d, scene) else d.subtitleDepthM
+        return XrEffectiveView(rig, stereo, source, subtitleDepthM, environment, d.depth3d && vr == null, d.depth3dModel,
+            d.depth3dStrengthPct / 100f, d.deviceStats, vr,
+            TheaterGlow.forFilm(d.glow, d.glowBrightnessPct, environment, vr != null))
     }
+
+    /** P7.1: VR video replaces the surroundings; what this device or APK cannot show is black. */
+    fun environmentFor(chosen: XrEnvironmentMode, vr: VrProjection?, unavailable: Set<XrEnvironmentMode>): XrEnvironmentMode =
+        if (vr != null || chosen in unavailable) XrEnvironmentMode.BLACK else chosen
+
+    /**
+     * P7.1: the stored subtitle depth belongs to the user's own screen distance; in a scene the same share of the way
+     * to the (often much farther) screen is used, so it looks alike.
+     */
+    fun subtitleDepthScale(settings: XrViewSettings, scene: EnvironmentSpec): Float = scene.distanceM / settings.distanceM
 
     /** P5.1: this title's choice, else the detected projection; null = flat. */
     fun projectionFor(title: XrTitleOverride, detected: VrProjection?): VrProjection? =

@@ -79,7 +79,24 @@ data class XrQuad(
      * both eyes' layers show the same swapchain: one more compositor layer, no more copies.
      */
     val eyeShiftM: Float = 0f,
+    /** P7.2: this quad is the film: [glow] and the light on the surroundings come from its picture. At most one quad. */
+    val film: Boolean = false,
+    /** P7.2 back-glow of the [film] (layer path only); null = off. It fades by itself when it changes. */
+    val glow: Glow? = null,
 ) {
+    /**
+     * P7.2 (D99): soft light around the film, on its own compositor layer [gapM] behind it. [strength]: how bright the light is at
+     * the edge of a white picture, linear, 1 = as bright as the screen. Not shown with VR video.
+     */
+    data class Glow(val mode: Mode, val strength: Float, val gapM: Float = DEFAULT_GAP_M) {
+        /** NEUTRAL: steady white (D65). PICTURE: follows the colours at the picture's edges. */
+        enum class Mode(val nativeValue: Int) { NEUTRAL(1), PICTURE(2) }
+
+        companion object {
+            const val DEFAULT_GAP_M = 0.05f
+        }
+    }
+
     enum class Content(val nativeValue: Int) { CHECKER(0), EXTERNAL_TEXTURE(1), SOLID(2) }
 
     /**
@@ -149,6 +166,8 @@ data class XrQuad(
             Math.toRadians(vrYawDeg.toDouble()).toFloat(),
             // BL21: float 30 = the eyes see it at different places, 31..44 the left and right eye's pose, QuadDesc::eyePose.
             if (eyeShiftM != 0f) 1f else 0f, *eyePose(0).floats(), *eyePose(1).floats(),
+            // P7.2: floats 45..48 = film, glow mode (0 = off), strength, gap, QuadDesc::film.
+            if (film) 1f else 0f, glow?.mode?.nativeValue?.toFloat() ?: 0f, glow?.strength ?: 0f, glow?.gapM ?: 0f,
         )
     }
 }

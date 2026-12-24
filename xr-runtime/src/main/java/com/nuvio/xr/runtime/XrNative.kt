@@ -68,6 +68,15 @@ internal object XrNative {
 
     @JvmStatic external fun nativeSetPassthrough(handle: Long, enabled: Boolean)
 
+    /** P7.1 (D98) surroundings: folder in assets/env, empty = none. */
+    @JvmStatic external fun nativeSetScene(handle: Long, name: String)
+
+    /** Layout: [SceneState.toFloats]. */
+    @JvmStatic external fun nativeSetSceneState(handle: Long, values: FloatArray)
+
+    /** Debug tuning: MSAA samples, scale of the recommended resolution, foveation level. */
+    @JvmStatic external fun nativeSetSceneQuality(handle: Long, samples: Int, scale: Float, foveation: Int)
+
     @JvmStatic external fun nativeGetFeatures(handle: Long): Int
 
     /** [com.nuvio.xr.runtime.diag.FrameStatsAggregator.LONGS_PER_SAMPLE] longs per sample (layout: fromNative). */
