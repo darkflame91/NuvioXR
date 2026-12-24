@@ -4,7 +4,6 @@ app/build.gradle.kts	H2	1
 app/src/main/java/com/nuvio/tv/MainActivity.kt	-	2
 app/src/main/java/com/nuvio/tv/MainActivity.kt	H10	1
 app/src/main/java/com/nuvio/tv/MainActivity.kt	H21	1
-app/src/main/java/com/nuvio/tv/MainActivity.kt	H26	2
 app/src/main/java/com/nuvio/tv/MainActivity.kt	H5	1
 app/src/main/java/com/nuvio/tv/core/cloud/PremiumizeCloudLibraryProviderApi.kt	H45	1
 app/src/main/java/com/nuvio/tv/core/cloud/TorboxCloudLibraryProviderApi.kt	H45	1
@@ -36,9 +35,9 @@ app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerMediaSourceFactory.kt	H38
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerMediaSourceFactory.kt	H42	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerMediaSourceFactory.kt	H46	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerMediaSourceFactory.kt	H57	1
+app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerAutomaticSubtitleSync.kt	H25	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerChapters.kt	H59	3
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerDiscTitles.kt	H60	1
-app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerInitialization.kt	H25	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerInitialization.kt	H35	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerInitialization.kt	H56	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H20	1
@@ -46,7 +45,7 @@ app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H22	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H27	24
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H31	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H4	2
-app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H40	1
+app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H40	3
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H41	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H48	2
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H6	1

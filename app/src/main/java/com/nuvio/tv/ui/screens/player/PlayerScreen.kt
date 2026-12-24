@@ -222,7 +222,6 @@ fun PlayerScreen(
     onOpenPartyMedia: (PartyMedia) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    com.nuvio.tv.xr.pointer.XrPlayerPointerBridge.Bind(viewModel, uiState) // NuvioXR H20
     val playerBadges = rememberPlayerBadges(viewModel, uiState)
     val partyState by viewModel.party.state.collectAsState()
     val partyPlayback by viewModel.party.playback.collectAsState()
@@ -432,6 +431,7 @@ fun PlayerScreen(
         }
     }
 
+    com.nuvio.tv.xr.pointer.XrPlayerPointerBridge.Bind(viewModel, uiState) // NuvioXR H20
     com.nuvio.tv.xr.player.XrPlayerControlsLink.PublishBack(handleBackPress, returnToDetailsFromEndPrompt) { exitDispatched } // NuvioXR H22
     BackHandler {
         handleBackPress()
@@ -1583,12 +1583,15 @@ fun PlayerScreen(
 
         // Controls overlay
         com.nuvio.tv.xr.player.XrPlayerControlsLink.Publish(viewModel) { // NuvioXR H7b
+        val upstreamControlsVisible = playerControlsVisible // NuvioXR H40
+        val playerControlsVisible = upstreamControlsVisible || com.nuvio.tv.xr.player.XrPlayerControlsSlot.LocalInXrPanel.current // NuvioXR H40
         AnimatedVisibility(
-            visible = playerControlsVisible || com.nuvio.tv.xr.player.XrPlayerControlsSlot.LocalInXrPanel.current, // NuvioXR H40
+            visible = playerControlsVisible,
             enter = fadeIn(animationSpec = tween(PLAYER_CONTROLS_FADE_DURATION_MS)),
             exit = fadeOut(animationSpec = tween(PLAYER_CONTROLS_FADE_DURATION_MS)),
             modifier = playerControlsDim
         ) {
+            val playerControlsVisible = upstreamControlsVisible // NuvioXR H40
             val context = LocalContext.current
             PlayerControlsOverlay(
                 uiState = uiState,

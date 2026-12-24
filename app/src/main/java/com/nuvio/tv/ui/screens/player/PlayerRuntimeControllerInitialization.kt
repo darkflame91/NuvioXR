@@ -1046,7 +1046,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                         zeroDoviLevel5 = zeroDoviLevel5,
                         inspectDolbyVisionRpu = DoviBridge.isInspectionAvailable(),
                         statsGeneration = dvStatsGeneration
-                    ).let { autoSyncExtractorsFactory(it, url, headers) }.let(com.nuvio.tv.xr.player.XrMediaHooks::wrapExtractors) // AutoSync hook; NuvioXR H25
+                    ).let { autoSyncExtractorsFactory(it, url, headers) } // AutoSync hook
             configureBdavAutoSync() // AutoSync hook for Blu-ray clips
 
             setLoadingStatus(

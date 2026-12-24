@@ -51,7 +51,7 @@ private const val SHARED_PROVIDER_GRACE_BUDGET_MS = 10_000L
  * Wraps Nuvio's extractors so AutoSync can observe embedded subtitle timing (output is forwarded
  * unchanged), and starts AutoSync's embedded subtitle index download while the stream opens.
  */
-internal fun PlayerRuntimeController.autoSyncExtractorsFactory(
+internal fun PlayerRuntimeController.upstreamAutoSyncExtractorsFactory( // NuvioXR H25
     delegate: ExtractorsFactory,
     url: String,
     headers: Map<String, String>,
