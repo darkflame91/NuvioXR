@@ -12,7 +12,8 @@ import com.nuvio.xr.runtime.XrLog
 /**
  * P3.5b estimated depth for one video texture (notes:ARCHITECTURE-render-zipdepth ZD-3, ZD-7): a single background
  * worker thread loads ZipDepth (ONNX Runtime C API, [ZipDepthNative]) from the APK asset [modelAsset], then loops
- * capture (render thread, [XrImmersiveSession.requestDepthCapture]) → RGBA to planar RGB → inference → [DepthPostProcess]
+ * capture (render thread, [XrImmersiveSession.requestDepthCapture]) → [SceneCutDetector] (P6.7c) → RGBA to planar RGB
+ * → inference → [DepthPostProcess]
  * → [XrImmersiveSession.setTextureDepth], paced by [DepthPacer]. Never touches the render or main thread's time.
  *
  * - The caller sets [fallback] (the ground-plane prior) first; it stays whenever the model or the runtime is missing or
@@ -149,12 +150,15 @@ class DepthEstimator(
         val input = FloatArray(3 * width * height)
         val output = FloatArray(width * height)
         val post = DepthPostProcess()
+        val cuts = SceneCutDetector(width, height)
+        var shown: DepthMap? = null  // the last estimated map, while it is the one on screen
         val pacer = DepthPacer()
         var lastSeq = 0L
         var failures = 0
         var degraded = false
         var windowStart = SystemClock.elapsedRealtime()
         var windowRuns = 0
+        var windowCuts = 0
         var windowRunMs = 0f
         var windowTotalMs = 0f
         while (!stopped) {
@@ -164,6 +168,12 @@ class DepthEstimator(
             if (seq <= 0) return true  // model change while waiting (paused video)
             lastSeq = seq
             val t0 = SystemClock.elapsedRealtimeNanos()
+            // P6.7c: on a new shot the old depth would warp the wrong picture: hold it weakened until the new map.
+            val cut = cuts.isCut(rgba)
+            if (cut) {
+                windowCuts++
+                shown?.let { publish(it.weakened(CUT_HOLD)) }
+            }
             DepthTensor.rgbaToPlanarRgb(rgba, width, height, input)
             val runUs = ZipDepthNative.nativeRun(engine, input, output)
             if (runUs < 0) {
@@ -175,7 +185,7 @@ class DepthEstimator(
                 continue
             }
             failures = 0
-            val map = post.process(output, width, height)
+            val map = post.process(output, width, height, cut)
             val totalMs = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6f
             val runMs = runUs / 1000f
             val thermal = thermalStatus()
@@ -187,7 +197,9 @@ class DepthEstimator(
                 }
                 degraded = true
                 publish(fallback)
+                shown = null
                 post.reset()
+                cuts.reset()
                 pacer.reset()
                 Thread.sleep(pacer.cooldownMs)
                 continue
@@ -195,6 +207,7 @@ class DepthEstimator(
             if (degraded) XrLog.i(COMPONENT, "[depth3d] recovered", "meanMs" to pacer.meanMs)
             degraded = false
             publish(map)
+            shown = map
             inferences++
             windowRuns++
             windowRunMs += runMs
@@ -205,9 +218,10 @@ class DepthEstimator(
                     "hz" to "%.1f".format(windowRuns * 1000f / (now - windowStart)),
                     "inferMs" to "%.0f".format(windowRunMs / windowRuns),
                     "totalMs" to "%.0f".format(windowTotalMs / windowRuns),
-                    "mode" to mode, "thermal" to thermal, "size" to "${width}x$height")
+                    "cuts" to windowCuts, "mode" to mode, "thermal" to thermal, "size" to "${width}x$height")
                 windowStart = now
                 windowRuns = 0
+                windowCuts = 0
                 windowRunMs = 0f
                 windowTotalMs = 0f
             }
@@ -247,6 +261,8 @@ class DepthEstimator(
         /** The cores left free for the decoder, audio and the compositor (Quest 2: 3 big cores for apps, D84). */
         const val DEFAULT_THREADS = 2
         private const val MAX_FAILURES = 3
+        /** P6.7c: share of the old shot's depth kept while the first map of a new shot is computed. */
+        private const val CUT_HOLD = 0.25f
         private const val FAST_POLL_MS = 8L
         private const val FAST_POLL_FOR_MS = 2_000L
         private const val SLOW_POLL_MS = 100L

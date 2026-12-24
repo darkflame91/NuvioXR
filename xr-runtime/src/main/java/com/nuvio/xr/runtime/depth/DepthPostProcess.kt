@@ -19,6 +19,14 @@ class DepthMap(val width: Int, val height: Int, val bytes: ByteArray) {
         for (y in 0 until height) System.arraycopy(bytes, y * width, out, (height - 1 - y) * width, width)
         return out
     }
+
+    /** P6.7c: the same map with its depth range scaled by [factor] around the screen plane (0 = flat, 1 = as is). */
+    fun weakened(factor: Float): DepthMap {
+        val middle = SynthStereo.DEFAULT_CONVERGENCE * 255f
+        return DepthMap(width, height, ByteArray(width * height) {
+            (middle + ((bytes[it].toInt() and 0xFF) - middle) * factor).roundToInt().coerceIn(0, 255).toByte()
+        })
+    }
 }
 
 /**
@@ -42,13 +50,14 @@ class DepthPostProcess(
 
     /**
      * One model output ([raw] = relative inverse depth, larger = nearer, row 0 = top) to the smoothed 8-bit map.
-     * Non-finite values count as the far end.
+     * Non-finite values count as the far end. [cut] (P6.7c, [SceneCutDetector]): the input starts a new shot, so the
+     * map is taken as it is; a depth change above the threshold does the same.
      */
-    fun process(raw: FloatArray, width: Int, height: Int): DepthMap {
+    fun process(raw: FloatArray, width: Int, height: Int, cut: Boolean = false): DepthMap {
         require(width > 0 && height > 0 && raw.size >= width * height)
         val normalized = boxBlur(normalize(raw, width * height), width, height, blurRadius)
         val previous = state
-        val smoothed = if (previous == null || stateW != width || stateH != height ||
+        val smoothed = if (cut || previous == null || stateW != width || stateH != height ||
             meanAbsDiff(previous, normalized) > cutThreshold
         ) {
             normalized
@@ -63,7 +72,8 @@ class DepthPostProcess(
 
     companion object {
         const val DEFAULT_ALPHA = 0.35f
-        const val DEFAULT_CUT_THRESHOLD = 0.25f
+        /** P6.7c: the second net behind [SceneCutDetector]; at 0.25 fast pans restarted the smoothing all the time. */
+        const val DEFAULT_CUT_THRESHOLD = 0.4f
         const val DEFAULT_BLUR_RADIUS = 2
         const val LOW_PERCENTILE = 0.02f
         const val HIGH_PERCENTILE = 0.98f
