@@ -6,11 +6,14 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ts.TsPayloadReader
 import com.nuvio.tv.BuildConfig
+import com.nuvio.tv.ui.screens.player.BlurayPlaylistResolver.DiscProbe
 import com.nuvio.tv.ui.screens.player.BlurayPlaylistResolver.RemoteLayout
+import com.nuvio.tv.ui.screens.player.PlayerRuntimeController
+import com.nuvio.tv.ui.screens.player.showDiscTitles
 import kotlinx.coroutines.CancellationException
 
 /**
- * NuvioXR hooks H35 to H38, H45 and H46 (notes:UPSTREAM_HOOKS): Blu-ray disc images as a stream (P4.5b,
+ * NuvioXR hooks H35 to H38, H45, H46, H56 and H57 (notes:UPSTREAM_HOOKS): Blu-ray disc images as a stream (P4.5b,
  * notes:ARCHITECTURE-iso I7).
  *
  * A disc image is presented to the player as what it already plays: a [RemoteLayout.Playlist] of the main title's
@@ -31,6 +34,12 @@ internal object XrDiscHooks {
 
         /** Whether [layout] is a title from the image at [url] that can still be read; null when it is no image title. */
         fun belongsTo(layout: RemoteLayout, url: String): Boolean?
+
+        /** The titles of the disc [layout] is from, its film named as the current one; null when there is nothing to choose. */
+        fun titles(layout: RemoteLayout): DiscProbe?
+
+        /** A title's audio and subtitle languages; null when it is no image title. Blocking. */
+        fun titleLanguages(title: RemoteLayout.Playlist): Pair<List<String>, List<String>>?
 
         /** Adds the addresses inside images to what [upstream] can open. */
         fun wrap(upstream: DataSource.Factory): DataSource.Factory
@@ -85,6 +94,22 @@ internal object XrDiscHooks {
     /** H36: after a stream failed to parse, for images whose address does not say what they are. */
     suspend fun afterParsingError(url: String, headers: Map<String, String>): RemoteLayout? =
         images?.let { guarded { it.probe(url, headers, named = false) } }
+
+    /**
+     * H56: after H35, offers the titles of the image that [PlayerRuntimeController.currentStreamBluray] is from in
+     * upstream's title list, once per disc: a later start, of a title picked there, leaves the list and the film's
+     * position alone.
+     */
+    fun showTitles(controller: PlayerRuntimeController) {
+        val disc = images?.titles(controller.currentStreamBluray ?: return) ?: return
+        val first = disc.titles.firstOrNull() ?: return
+        if (controller.discTitlePlaylists[first.name] == first) return
+        controller.showDiscTitles(disc)
+    }
+
+    /** H57: the languages of an image's title; null for any other title. Blocking. */
+    @JvmStatic
+    fun titleLanguages(title: RemoteLayout.Playlist): Pair<List<String>, List<String>>? = images?.titleLanguages(title)
 
     /** H37: the data source of a playlist's clips. */
     @JvmStatic

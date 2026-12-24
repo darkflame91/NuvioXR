@@ -8,6 +8,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import com.nuvio.tv.R
+import com.nuvio.tv.ui.screens.player.BlurayClipInfo
+import com.nuvio.tv.ui.screens.player.BlurayPlaylistResolver.DiscProbe
 import com.nuvio.tv.ui.screens.player.BlurayPlaylistResolver.RemoteLayout
 import com.nuvio.tv.ui.screens.player.PlayerMediaSourceFactory
 import com.nuvio.tv.ui.screens.player.PlayerPlaybackNetworking
@@ -35,6 +37,9 @@ internal class StereoClip(val dependentPath: String, val baseIsRight: Boolean, v
 internal class IsoDisc(val id: String, val address: ImageAddress, val cache: BlockCache, private val image: UdfImage, private val stereo: Map<String, StereoClip> = emptyMap()) {
     private val files = HashMap<String, UdfFile>()
 
+    /** A whole small file of the disc, such as a clip's information. Blocking. */
+    fun bytes(path: String, limit: Int): ByteArray? = file(path)?.let { image.readBytes(it, limit) }
+
     /** For the path of a base view clip in 3D. */
     fun stereo(path: String): StereoClip? = stereo[path.trimStart('/')]
 
@@ -50,7 +55,7 @@ internal class IsoDisc(val id: String, val address: ImageAddress, val cache: Blo
  */
 @UnstableApi
 internal class XrDisc(private val context: Context) : XrDiscHooks.DiscImages {
-    private class Opened(val disc: IsoDisc, val layout: RemoteLayout.Playlist)
+    private class Opened(val disc: IsoDisc, val layout: RemoteLayout.Playlist, val titles: DiscProbe?)
 
     private val nextId = AtomicInteger()
     private val opened = object : LinkedHashMap<String, Opened>(8, 0.75f, true) {
@@ -78,6 +83,22 @@ internal class XrDisc(private val context: Context) : XrDiscHooks.DiscImages {
         if (!first.startsWith("$SCHEME://")) return null
         // A refusal has no disc: asked again on the next start, the server may answer differently.
         return disc(Uri.parse(first).host.orEmpty())?.address?.original == url
+    }
+
+    override fun titles(layout: RemoteLayout): DiscProbe? {
+        val first = (layout as? RemoteLayout.Playlist)?.segmentUrls?.firstOrNull() ?: return null
+        if (!first.startsWith("$SCHEME://")) return null
+        val id = Uri.parse(first).host.orEmpty()
+        return synchronized(opened) { opened.values.firstOrNull { it.disc.id == id }?.titles }
+    }
+
+    override fun titleLanguages(title: RemoteLayout.Playlist): Pair<List<String>, List<String>>? {
+        val uri = Uri.parse(title.segmentUrls.firstOrNull() ?: return null)
+        if (uri.scheme != SCHEME) return null
+        val none = emptyList<String>() to emptyList<String>()
+        val info = BlurayClipInfo.clipInfoPath(uri.path.orEmpty()) ?: return none
+        val bytes = runCatching { disc(uri.host.orEmpty())?.bytes(info, BlurayClipInfo.MAX_BYTES) }.getOrNull() ?: return none
+        return trackLanguages(BlurayClipInfo.parseLanguages(bytes))
     }
 
     override fun clipStereo(uri: Uri, sources: DataSource.Factory): XrDiscHooks.ClipStereo {
@@ -120,22 +141,27 @@ internal class XrDisc(private val context: Context) : XrDiscHooks.DiscImages {
             if (kind != UdfImage.Kind.UDF) throw IsoRefusedException(IsoRefusal.NOT_BLURAY, "ISO 9660 only")
             val image = UdfImage.open(cache)
             val title = IsoTitleFinder.find(image, cache, opener)
-            val stereo = title.clips.mapNotNull { clip ->
-                clip.dependent?.let { "$STREAMS/${clip.fileName}" to StereoClip("$STREAMS/$it", title.baseIsRight, clip.durationMs) }
-            }.toMap()
+            // The second views by base clip, for all titles; where two titles share a clip the film's wins.
+            val stereo = HashMap<String, StereoClip>()
+            for (each in listOf(title) + title.titles) for (clip in each.clips) {
+                val dependent = clip.dependent ?: continue
+                stereo.getOrPut("$STREAMS/${clip.fileName}") { StereoClip("$STREAMS/$dependent", each.baseIsRight, clip.durationMs) }
+            }
             val disc = IsoDisc("d${nextId.incrementAndGet()}", address, cache, image, stereo)
-            val layout = RemoteLayout.Playlist(
-                name = title.playlist,
-                segmentUrls = title.clips.map { "$SCHEME://${disc.id}/$STREAMS/${Uri.encode(it.fileName)}" },
-                durationsMs = title.clips.map { it.durationMs }
+            fun playlist(of: IsoTitle) = RemoteLayout.Playlist(
+                name = of.playlist,
+                segmentUrls = of.clips.map { "$SCHEME://${disc.id}/$STREAMS/${Uri.encode(it.fileName)}" },
+                durationsMs = of.clips.map { it.durationMs }
             )
-            synchronized(opened) { opened[key] = Opened(disc, layout) }
+            val layout = playlist(title)
+            val titles = title.titles.takeIf { it.isNotEmpty() }?.let { all -> DiscProbe(layout, title.playlist, all.map(::playlist)) }
+            synchronized(opened) { opened[key] = Opened(disc, layout, titles) }
             XrLog.i(
                 "iso",
                 "opened ${disc.id}: size=${opener.imageSize} title=${title.playlist} clips=${title.clips.size} " +
                     "stereo=${title.clips.count { it.dependent != null }}${if (title.baseIsRight) " (base view right)" else ""} " +
                     "extents=${disc.file("$STREAMS/${title.clips.first().fileName}")?.extents?.size} " +
-                    "durationMs=${layout.durationsMs.sum()} requests=${address.requests} ms=${android.os.SystemClock.elapsedRealtime() - startedAt}"
+                    "durationMs=${layout.durationsMs.sum()} titles=${titles?.titles?.size ?: 1} requests=${address.requests} ms=${android.os.SystemClock.elapsedRealtime() - startedAt}"
             )
             layout
         } catch (e: IsoRefusedException) {

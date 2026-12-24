@@ -131,6 +131,76 @@ class IsoTitleTest {
         assertEquals(IsoRefusal.UNREADABLE, assertFailsWith<IsoRefusedException> { find(junk) }.refusal)
     }
 
+    private fun extrasDisc(vararg playlists: Pair<Int, ByteArray>): TestUdfImage {
+        val test = TestUdfImage()
+        for ((number, data) in playlists) test.file("BDMV/PLAYLIST/%05d.mpls".format(number), data)
+        for (id in 1..4) test.file("BDMV/STREAM/%05d.m2ts".format(id), clip(20_000_000L * (5 - id)))
+        return test
+    }
+
+    @Test
+    fun `the title list has the film and the extras, without duplicates, short ones, loops and incomplete ones`() {
+        val test = extrasDisc(
+            0 to mpls("00002" to 8 * minute),
+            1 to mpls("00001" to 100 * minute),
+            2 to mpls("00001" to 100 * minute), // The film again: upstream's choice of the two is the film.
+            3 to mpls("00003" to minute / 2),
+            4 to mpls(*Array(5) { "00004" to 5 * minute }),
+            5 to mpls("00777" to 30 * minute),
+            6 to mpls("00004" to minute),
+        ).build()
+        val opener = test.opener()
+        val title = find(test, opener)
+        assertEquals("00002.mpls", title.playlist)
+        assertEquals(listOf("00002.mpls", "00000.mpls", "00006.mpls"), title.titles.map { it.playlist })
+        assertEquals(listOf(listOf("00001.m2ts"), listOf("00002.m2ts"), listOf("00004.m2ts")), title.titles.map { list -> list.clips.map { it.fileName } })
+        assertEquals(3, opener.requests.size, opener.requests.toString()) // The list costs no request of its own.
+    }
+
+    @Test
+    fun `a disc with one title offers no list, and a film under a minute stays in a list`() {
+        assertTrue(find(extrasDisc(1 to mpls("00001" to 100 * minute), 2 to mpls("00002" to minute / 2))).titles.isEmpty())
+        val short = find(extrasDisc(1 to mpls("00001" to minute / 2), 2 to mpls("00002" to minute / 4)))
+        assertTrue(short.titles.isEmpty()) // Upstream's minute: only the film itself is left.
+    }
+
+    @Test
+    fun `of several equally long titles one is the film, and it plays without a choice`() {
+        val test = extrasDisc(*Array(3) { it to mpls("0000${it + 1}" to 100 * minute) })
+        val title = find(test)
+        assertEquals("00002.mpls", title.playlist) // Upstream's tie rule: the last by name.
+        assertEquals(listOf("00003.m2ts"), title.clips.map { it.fileName })
+        assertEquals(listOf("00000.mpls", "00001.mpls", "00002.mpls"), title.titles.map { it.playlist })
+        assertEquals(title.playlist, title.titles.single { it.clips === title.clips }.playlist)
+    }
+
+    @Test
+    fun `each title has its own second view`() {
+        val views = TestUdfImage()
+            .file("BDMV/PLAYLIST/00001.mpls", TestClip.mpls(listOf("00001" to 100 * minute), mapOf(0 to "00002"), baseIsRight = false))
+            .file("BDMV/PLAYLIST/00002.mpls", TestClip.mpls(listOf("00005" to 10 * minute), emptyMap(), baseIsRight = false)) // A 2D extra.
+            .file("BDMV/PLAYLIST/00003.mpls", TestClip.mpls(listOf("00003" to 5 * minute), mapOf(0 to "00004"), baseIsRight = true))
+        for (id in 1..5) views.file("BDMV/STREAM/0000$id.m2ts", h264(if (id == 2 || id == 4) 0x20 else 0x1B, 0x1011, 20))
+        val title = find(views)
+        assertEquals(listOf("00001.mpls", "00002.mpls", "00003.mpls"), title.titles.map { it.playlist })
+        assertEquals(listOf<String?>("00002.m2ts", null, "00004.m2ts"), title.titles.map { it.clips.single().dependent })
+        assertEquals(listOf(false, false, true), title.titles.map { it.baseIsRight })
+
+        // No playlist names a second view: guessed for the film, and then for the other titles too.
+        val bare = TestUdfImage()
+            .file("BDMV/PLAYLIST/00001.mpls", mpls("00001" to 100 * minute))
+            .file("BDMV/PLAYLIST/00002.mpls", mpls("00005" to 10 * minute))
+            .file("BDMV/PLAYLIST/00003.mpls", mpls("00003" to 5 * minute))
+        for (id in 1..5) bare.file("BDMV/STREAM/0000$id.m2ts", h264(if (id == 2 || id == 4) 0x20 else 0x1B, 0x1011, if (id == 2 || id == 4) 12 else 20))
+        assertEquals(listOf<String?>("00002.m2ts", null, "00004.m2ts"), find(bare).titles.map { it.clips.single().dependent })
+    }
+
+    @Test
+    fun `track languages by their PID ranges`() {
+        val byPid = mapOf(0x1200 to "fra", 0x1101 to "deu", 0x1011 to "xxx", 0x1100 to "eng", 0x1800 to "spa", 0x1201 to "fra")
+        assertEquals(listOf("eng", "deu") to listOf("fra", "spa"), trackLanguages(byPid))
+    }
+
     @Test
     fun `names of disc images`() {
         for (name in listOf("Film.iso", "https://host/d/abc/Film%202010.ISO?token=1", "https://host/get?file=Film.iso&x=1", "attachment; filename=\"Film.iso\"", "http://h/Film.iso/")) assertTrue(isDiscImageName(name), name)
@@ -155,6 +225,8 @@ class IsoTitleTest {
         override fun belongsTo(layout: RemoteLayout, url: String) = if (layout === title) url == "http://h/1" else null
         override fun wrap(upstream: androidx.media3.datasource.DataSource.Factory) = upstream
         override fun clipStereo(uri: android.net.Uri, sources: androidx.media3.datasource.DataSource.Factory) = error("not here")
+        override fun titles(layout: RemoteLayout) = null
+        override fun titleLanguages(title: RemoteLayout.Playlist) = null
     }
 
     @After

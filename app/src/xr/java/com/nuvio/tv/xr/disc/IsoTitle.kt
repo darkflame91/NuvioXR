@@ -18,13 +18,22 @@ internal fun isDiscImageName(text: String): Boolean = IMAGE_NAME.containsMatchIn
 
 private val IMAGE_NAME = Regex("\\.iso(?![\\p{L}\\p{N}._-])", RegexOption.IGNORE_CASE)
 
+/** The audio and subtitle languages of a clip's information, by the PID ranges of a Blu-ray. */
+internal fun trackLanguages(byPid: Map<Int, String>): Pair<List<String>, List<String>> {
+    fun among(vararg pids: IntRange) = byPid.filterKeys { pid -> pids.any { pid in it } }.toSortedMap().values.distinct()
+    return among(0x1100..0x111F) to among(0x1200..0x12FF, 0x1800..0x181F)
+}
+
 /** Why a disc image is not played. */
 internal enum class IsoRefusal { NO_RANGES, NOT_BLURAY, ENCRYPTED, UNREADABLE, REPLACED, PREPARING, REFUSED }
 
 internal class IsoRefusedException(val refusal: IsoRefusal, message: String) : java.io.IOException(message)
 
-/** The title to play: its playlist, and the clips of it that the disc has, with the time each is shown. */
-internal class IsoTitle(val playlist: String, val clips: List<Clip>, val baseIsRight: Boolean = false) {
+/**
+ * A title of the disc: its playlist, and the clips of it that the disc has, with the time each is shown. For the film,
+ * [titles] is what the title list offers (P4.5f), the film's own entry among them; empty when the disc has nothing else.
+ */
+internal class IsoTitle(val playlist: String, val clips: List<Clip>, val baseIsRight: Boolean = false, val titles: List<IsoTitle> = emptyList()) {
     /** [dependent]: the clip with the second view of a 3D title, null for 2D. */
     class Clip(val fileName: String, val durationMs: Long, val dependent: String? = null)
 }
@@ -63,16 +72,39 @@ internal object IsoTitleFinder {
 
         val present = main.clipIds.withIndex().mapNotNull { (index, id) -> streams[id]?.let { index to it } }
         checkReadable(image, cache, opener, present.map { it.second }.distinct())
-        val named = stereo[main.name]?.dependentClips.orEmpty().filterValues { it in streams }
         val used = playlists.flatMapTo(HashSet()) { it.clipIds }
-        val clips = present.map { (index, entry) ->
-            val dependent = if (named.isNotEmpty()) named[index] else guessDependent(image, cache, entry, streams, used)
-            IsoTitle.Clip(entry.name, main.itemDurationMs(index), dependent?.let { streams.getValue(it).name })
+        fun named(list: ParsedMpls) = stereo[list.name]?.dependentClips.orEmpty().filterValues { it in streams }
+        fun clipsOf(list: ParsedMpls, guess: Boolean): List<IsoTitle.Clip> {
+            val named = named(list)
+            return list.clipIds.withIndex().mapNotNull { (index, id) ->
+                val entry = streams[id] ?: return@mapNotNull null
+                val dependent = if (named.isNotEmpty()) named[index] else if (guess) guessDependent(image, cache, entry, streams, used) else null
+                IsoTitle.Clip(entry.name, list.itemDurationMs(index), dependent?.let { streams.getValue(it).name })
+            }
+        }
+        val clips = clipsOf(main, guess = true)
+        val baseIsRight = stereo[main.name]?.baseIsRight == true
+        // Guessing can cost a read: for the other titles only on a disc whose playlists leave the film's second view out.
+        val guess = named(main).isEmpty() && clips.any { it.dependent != null }
+        val offered = menuTitles(main, complete)
+        val titles = if (offered.size < 2) emptyList() else offered.map { list ->
+            if (list === main) IsoTitle(main.name, clips, baseIsRight)
+            else IsoTitle(list.name, clipsOf(list, guess), stereo[list.name]?.baseIsRight == true)
         }
         // The player asks for each clip's information as it reaches the clip: with it here, that takes no request.
         val clipIds = main.clipIds + clips.mapNotNull { it.dependent?.substringBeforeLast('.') }
         prefetch(cache, clipIds.distinct().mapNotNull { clipInfo[it] }.mapNotNull { image.fileOrNull(it) }, MAX_CLIP_INFO_BYTES)
-        return IsoTitle(main.name, clips, baseIsRight = stereo[main.name]?.baseIsRight == true)
+        return IsoTitle(main.name, clips, baseIsRight, titles)
+    }
+
+    /**
+     * Upstream's rule for a Blu-ray folder's titles ([BlurayPlaylistResolver.selectTitles]: no loops, a minute or longer,
+     * one per run of clips, longest first), with [main] always among them and in place of its duplicates.
+     */
+    fun menuTitles(main: ParsedMpls, complete: List<ParsedMpls>): List<ParsedMpls> {
+        fun ParsedMpls.content() = clipIds to durationMs / 1000
+        val others = BlurayPlaylistResolver.selectTitles(complete.filter { it.content() != main.content() })
+        return (others + main).sortedWith(compareByDescending<ParsedMpls> { it.duration90kHz }.thenBy { it.name })
     }
 
     /**

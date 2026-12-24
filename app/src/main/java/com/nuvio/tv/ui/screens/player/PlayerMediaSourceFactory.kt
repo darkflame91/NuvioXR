@@ -1096,6 +1096,7 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
             headers: Map<String, String> = emptyMap()
         ): Pair<List<String>, List<String>> = withContext(Dispatchers.IO) {
             runCatching {
+                com.nuvio.tv.xr.player.XrDiscHooks.titleLanguages(title) ?: // NuvioXR H57
                 BlurayPlaylistResolver.titleLanguages(title, sanitizeHeaders(headers), PlayerPlaybackNetworking.playbackHttpClient)
             }.getOrDefault(emptyList<String>() to emptyList())
         }
