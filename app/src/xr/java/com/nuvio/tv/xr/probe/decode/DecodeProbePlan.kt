@@ -7,7 +7,7 @@ package com.nuvio.tv.xr.probe.decode
  * as `http://127.0.0.1:8765/`). Most are catalog items (`xr-scripts/catalog.json`); `probe/...` are realistic-bitrate
  * files made from real content for this probe (see notes:TESTING section 3). A missing file is reported as skipped.
  *
- * [doubleRate] items simulate the output of the MV-HEVC / MVC rewrite (PLAN.md P4.1): one single-layer stream with
+ * [doubleRate] items simulate the output of the MV-HEVC / MVC rewrite (ARCHITECTURE-bitstream.md): one single-layer stream with
  * both views, i.e. twice the frames per second at about twice the bitrate. The probe decodes them unpaced (how fast
  * can the hardware go) and paced at 2x the nominal frame rate (does a player keep up without drops).
  */

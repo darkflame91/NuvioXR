@@ -805,7 +805,7 @@ fun AdvancedSettingsContent(
             }
         }
 
-        if (!com.nuvio.tv.xr.XrFeaturePolicy.hideTvVideoSection && (dvPlayerSettings.internalPlayerEngine == InternalPlayerEngine.EXOPLAYER ||
+        if (!com.nuvio.tv.xr.XrFeaturePolicy.hideTvVideoSection && (dvPlayerSettings.internalPlayerEngine == InternalPlayerEngine.EXOPLAYER || // NuvioXR H17
             dvPlayerSettings.internalPlayerEngine == InternalPlayerEngine.AUTO)) {
             item(key = "dv_conversion_mode") {
                 val overrideEnabled = dvPlayerSettings.dv7HandlingMode == Dv7HandlingMode.DV81_LIBDOVI

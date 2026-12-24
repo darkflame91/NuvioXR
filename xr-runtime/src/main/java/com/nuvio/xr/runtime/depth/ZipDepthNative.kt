@@ -13,7 +13,7 @@ internal object ZipDepthNative {
     /** {height, width} of the model input. */
     @JvmStatic external fun nativeInputSize(handle: Long): IntArray?
 
-    /** "XNNPACK" or "CPU". */
+    /** "XNNPACK" or "CPU" (always "CPU" with the ONNX Runtime the app ships). */
     @JvmStatic external fun nativeProvider(handle: Long): String
 
     /** [input] 3 × H × W planar RGB in 0 … 1 → [output] H × W relative inverse depth; µs, or -1 on failure. */

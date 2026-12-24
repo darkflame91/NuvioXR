@@ -7,11 +7,11 @@ import com.nuvio.tv.data.local.InternalPlayerEngine
 import com.nuvio.tv.data.local.PlayerSettings
 
 /**
- * NuvioXR feature policy (notes:FEATURE_INVENTORY): which TV-only features are hidden or forced
+ * NuvioXR feature policy (F1-F19: notes:FEATURE_INVENTORY): which TV-only features are hidden or forced
  * off on VR headsets. Everything is keyed on `BuildConfig.IS_XR_BUILD`; in every other flavor the flags
  * keep upstream behaviour and [adjustPlayerSettings] is the identity.
  *
- * Lives in `src/main` so the one-line upstream hooks (H11-H18 in notes:UPSTREAM_HOOKS) can
+ * Lives in `src/main` so the one-line upstream hooks (H11-H19 in notes:UPSTREAM_HOOKS) can
  * reference it from every flavor.
  */
 object XrFeaturePolicy {
@@ -20,9 +20,9 @@ object XrFeaturePolicy {
     val isXr: Boolean = BuildConfig.IS_XR_BUILD
 
     /**
-     * How Dolby Vision streams are handled in xr: ignore DV and play the base layer (F9). Starting
-     * choice per FEATURE_INVENTORY §8 decision 6; to be confirmed with real DV files in P1.4
-     * (alternative: [Dv7HandlingMode.HDR10_BASE_LAYER]).
+     * How Dolby Vision streams are handled in xr: drop the DV data and play the base layer (F9, D9).
+     * Profiles 5 and 20 have no usable base layer: they keep their DV data (hook H30) and our own
+     * picture stage turns them into SDR (D86).
      */
     val XR_DV_HANDLING_MODE: Dv7HandlingMode = Dv7HandlingMode.STRIP_DV
 

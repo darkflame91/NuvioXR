@@ -118,7 +118,7 @@ OrtSession* CreateSession(ZipDepthEngine* e, const void* model, size_t size, int
     if (e->options != nullptr) api->ReleaseSessionOptions(e->options);
     e->options = nullptr;
     if (!Ok(api, api->CreateSessionOptions(&e->options), "CreateSessionOptions")) return nullptr;
-    // XNNPACK runs its own pool (intra_op_num_threads below); ORT's pool then only needs the calling thread.
+    // The shipped library has no XNNPACK (Create falls back to the CPU provider). With it: XNNPACK runs its own pool (intra_op_num_threads below); ORT's pool then only needs the calling thread.
     // No spinning: idle pool threads must not burn the cores the decoder and the compositor need.
     Ok(api, api->SetIntraOpNumThreads(e->options, xnnpack ? 1 : threads), "SetIntraOpNumThreads");
     Ok(api, api->SetInterOpNumThreads(e->options, 1), "SetInterOpNumThreads");

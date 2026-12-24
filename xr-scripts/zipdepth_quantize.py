@@ -5,8 +5,8 @@ Input : app/src/xr/assets/zipdepth/zipdepth_base_npu_384x224.onnx   (made by zip
 Output: app/src/xr/assets/zipdepth/zipdepth_base_npu_384x224_int8.onnx
 
 Method: onnxruntime static post-training quantisation, QDQ format (QuantizeLinear / DequantizeLinear pairs around the
-Conv nodes), per-channel int8 weights, uint8 activations, calibrated on natural frames. XNNPACK (the execution provider
-the app uses) runs QDQ graphs as int8 kernels; the dynamic path (ConvInteger) is not supported by XNNPACK.
+Conv nodes), per-channel int8 weights, uint8 activations, calibrated on natural frames. The app runs them on ONNX
+Runtime's CPU provider (the shipped library has no XNNPACK).
 The opset (17) and IR version (8) of the fp32 model are kept, and the input / output names and shapes are unchanged.
 
 Calibration frames: PNG files of 384x224 (the model input; the app squeezes every video frame to this size with a

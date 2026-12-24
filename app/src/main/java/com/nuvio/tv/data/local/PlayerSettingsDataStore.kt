@@ -1310,7 +1310,7 @@ class PlayerSettingsDataStore @Inject constructor(
             Log.w("PlayerSettingsDataStore", "Corrupt preference value, using defaults", e)
             PlayerSettings()
         }
-        }.map(com.nuvio.tv.xr.XrFeaturePolicy::adjustPlayerSettings)
+        }.map(com.nuvio.tv.xr.XrFeaturePolicy::adjustPlayerSettings) // NuvioXR H11
 
     val useLibass: Flow<Boolean> = profileManager.activeProfileId.flatMapLatest { pid ->
         factory.get(pid, FEATURE).data.onStart { migrateProfile(pid) }

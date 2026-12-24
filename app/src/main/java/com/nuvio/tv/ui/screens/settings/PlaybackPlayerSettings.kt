@@ -34,7 +34,7 @@ internal fun PlaybackPlayerSection(
     // Excludes falling back to the next source: both react to the same failure. Only the switch
     // that is off is locked, so both stay reachable if both ended up on.
     val blockedBySourceFallback = settings.streamAutoPlayFallbackActive && !settings.autoSwitchInternalPlayerOnError
-    if (!com.nuvio.tv.xr.XrFeaturePolicy.hideAutoEngine) SettingsToggleRow(
+    if (!com.nuvio.tv.xr.XrFeaturePolicy.hideAutoEngine) SettingsToggleRow( // NuvioXR H19
         title = stringResource(R.string.playback_auto_switch_internal_player_on_error),
         subtitle = stringResource(
             if (blockedBySourceFallback) {
@@ -263,7 +263,7 @@ internal fun InternalPlayerEngineDialog(
             stringResource(R.string.playback_player_auto),
             stringResource(R.string.playback_player_auto_desc)
         )
-    ).filter { it.value != InternalPlayerEngine.AUTO || !com.nuvio.tv.xr.XrFeaturePolicy.hideAutoEngine }
+    ).filter { it.value != InternalPlayerEngine.AUTO || !com.nuvio.tv.xr.XrFeaturePolicy.hideAutoEngine } // NuvioXR H14
 
     SettingsSingleChoiceDialog(
         title = stringResource(R.string.playback_internal_player_engine),

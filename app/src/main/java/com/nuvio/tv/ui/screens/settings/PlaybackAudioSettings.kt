@@ -22,7 +22,7 @@ internal fun PlaybackAudioSection(
     val enabled = settings.playerPreference != PlayerPreference.EXTERNAL
     val isExoEngine = settings.usesExoPlayerEngine
 
-    if (!com.nuvio.tv.xr.XrFeaturePolicy.hideTvAudioOptions) SettingsNote(text = stringResource(R.string.audio_passthrough_info))
+    if (!com.nuvio.tv.xr.XrFeaturePolicy.hideTvAudioOptions) SettingsNote(text = stringResource(R.string.audio_passthrough_info)) // NuvioXR H12
 
     SettingsActionRow(
         title = stringResource(R.string.audio_preferred_lang),
@@ -106,7 +106,7 @@ internal fun PlaybackAudioSection(
             onClick = { onOpenDialog(PlaybackDialog.DOWNMIX_LFE_LEVEL) }
         )
     }
-    if (com.nuvio.tv.xr.XrFeaturePolicy.hideTvAudioOptions) return
+    if (com.nuvio.tv.xr.XrFeaturePolicy.hideTvAudioOptions) return // NuvioXR H12
     SettingsToggleRow(
         title = stringResource(R.string.audio_tunneled),
         subtitle = stringResource(R.string.audio_tunneled_sub),

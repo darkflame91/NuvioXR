@@ -23,7 +23,7 @@ class SettingsStructureTest {
                 PlaybackSection.VIDEO,
                 PlaybackSection.BUFFER_NETWORK,
                 PlaybackSection.P2P
-            ).filter { it != PlaybackSection.VIDEO || !com.nuvio.tv.xr.XrFeaturePolicy.hideTvVideoSection },
+            ).filter { it != PlaybackSection.VIDEO || !com.nuvio.tv.xr.XrFeaturePolicy.hideTvVideoSection }, // NuvioXR H18
             visiblePlaybackSections(PlayerSettings(internalPlayerEngine = InternalPlayerEngine.EXOPLAYER))
         )
     }
@@ -39,7 +39,7 @@ class SettingsStructureTest {
     fun `audio and video are separate sections`() {
         val sections = visiblePlaybackSections(PlayerSettings())
         assertTrue(PlaybackSection.AUDIO in sections)
-        assertEquals(!com.nuvio.tv.xr.XrFeaturePolicy.hideTvVideoSection, PlaybackSection.VIDEO in sections)
+        assertEquals(!com.nuvio.tv.xr.XrFeaturePolicy.hideTvVideoSection, PlaybackSection.VIDEO in sections) // NuvioXR H18
     }
 
     @Test
