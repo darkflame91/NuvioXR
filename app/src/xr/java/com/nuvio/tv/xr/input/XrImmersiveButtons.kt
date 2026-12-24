@@ -4,10 +4,9 @@ import android.view.KeyEvent
 import com.nuvio.tv.xr.pointer.XrStickRepeater
 import com.nuvio.xr.runtime.input.ActiveHand.Hand
 
-/** One hand's buttons for a frame (OpenXR actions, P2.5b): A or X = [primary], B or Y = [secondary], stick −1..1 (y up). */
+/** One hand's buttons for a frame (OpenXR actions, P2.5b): A or X = [primary], stick −1..1 (y up). B and Y: [XrFaceButtons]. */
 data class XrHandButtons(
     val primary: Boolean = false,
-    val secondary: Boolean = false,
     val stickX: Float = 0f,
     val stickY: Float = 0f,
     /** This hand's ray is on the controls panel (`PanelHitMapper.Target.Inside`). */
@@ -33,7 +32,7 @@ data class XrKeyOut(
  * - A / X: a press whose hand's ray is on the panel belongs to the pointer ([pointerButton]: the gesture presses
  *   there, and the tap layer turns it into a click, long press or focus-select); otherwise DPAD_CENTER DOWN, a DOWN
  *   repeat 1 with FLAG_LONG_PRESS after [longPressTimeoutMs], UP on release (a TV remote's OK).
- * - B / Y: BACK DOWN on press, UP on release.
+ * - B / Y are not here: [XrFaceButtons] (P6.6).
  * - Stick: a held D-pad key per hand from [XrStickRepeater] (fed every frame, full scale 1): DOWN repeat 0 when a
  *   direction engages, DOWN repeat n at each repeat, UP on release or direction change.
  * [cancelAll] ends every held key with FLAG_CANCELED (session unfocused, theater left); a button still held then
@@ -48,8 +47,6 @@ class XrImmersiveButtons(
         var primaryToPointer = false
         var centerDownAt = NONE
         var centerLongSent = false
-        var secondaryDown = false
-        var backDownAt = NONE
         var dpadKey = 0
         var dpadDownAt = NONE
         var dpadRepeat = 0
@@ -77,11 +74,9 @@ class XrImmersiveButtons(
         val out = ArrayList<XrKeyOut>(2)
         for (s in listOf(left, right)) {
             if (s.centerDownAt != NONE) out += up(KeyEvent.KEYCODE_DPAD_CENTER, s.centerDownAt, timeMs, canceled = true)
-            if (s.backDownAt != NONE) out += up(KeyEvent.KEYCODE_BACK, s.backDownAt, timeMs, canceled = true)
             if (s.dpadKey != 0) out += up(s.dpadKey, s.dpadDownAt, timeMs, canceled = true)
             s.centerDownAt = NONE
             s.centerLongSent = false
-            s.backDownAt = NONE
             s.dpadKey = 0
             s.dpadDownAt = NONE
             s.primaryToPointer = false
@@ -114,16 +109,6 @@ class XrImmersiveButtons(
             if (s.centerDownAt != NONE) out += up(KeyEvent.KEYCODE_DPAD_CENTER, s.centerDownAt, timeMs)
             s.centerDownAt = NONE
             s.centerLongSent = false
-        }
-        // B / Y
-        if (b.secondary && !s.secondaryDown) {
-            s.secondaryDown = true
-            s.backDownAt = timeMs
-            out += XrKeyOut(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK, 0, 0, timeMs, timeMs)
-        } else if (!b.secondary && s.secondaryDown) {
-            s.secondaryDown = false
-            if (s.backDownAt != NONE) out += up(KeyEvent.KEYCODE_BACK, s.backDownAt, timeMs)
-            s.backDownAt = NONE
         }
         // Stick → held D-pad key
         val fired = s.repeater.onScroll(b.stickX, b.stickY, timeMs)

@@ -146,7 +146,6 @@ class XrTheaterInputModel(
 
     private fun buttonsOf(input: HandInput, target: Target) = XrHandButtons(
         primary = input.primary,
-        secondary = input.secondary,
         stickX = input.stickX,
         stickY = input.stickY,
         rayOnPanel = target is Target.Inside,

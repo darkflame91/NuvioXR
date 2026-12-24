@@ -7,6 +7,7 @@ import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.ViewConfiguration
 import com.nuvio.tv.xr.input.XrBackDedup
+import com.nuvio.tv.xr.input.XrFaceButtons
 import com.nuvio.tv.xr.input.XrKeyOut
 import com.nuvio.tv.xr.input.XrTheaterInputModel
 import com.nuvio.tv.xr.player.XrPlayerControlsLink
@@ -29,8 +30,9 @@ import java.util.concurrent.atomic.AtomicInteger
  *   once on the main thread (panel disposed, phase not FOCUSED, close) and makes the render thread reset its state on
  *   the next frame; outputs computed before that are dropped (epoch).
  * - Keys while the controls are hidden show them first (the key is swallowed until its UP), unless a prompt or overlay
- *   takes them ([XrPlayerControlsLink.panelTakesKey]). BACK (B/Y) is not sent to the panel: on release it runs the 2D player's back logic (hook H22) via
- *   [onBack], de-duplicated against a system KEYCODE_BACK ([onSystemBack]).
+ *   takes them ([XrPlayerControlsLink.panelTakesKey]). BACK (B/Y, [XrFaceButtons]) is not sent to the panel and
+ *   needs none (P6.6): on release it runs the 2D player's back logic (hook H22) via [onBack], de-duplicated against a
+ *   system KEYCODE_BACK ([onSystemBack]). The log names the hand and button of every A/B/X/Y press.
  */
 class XrTheaterInput(
     private val session: XrImmersiveSession,
@@ -53,6 +55,9 @@ class XrTheaterInput(
     @Volatile private var target: Target? = null
     @Volatile private var closed = false
 
+    /** P6.6, main thread: the theater is being left ([endInput]); a second BACK must not reach the 2D player. */
+    private var ending = false
+
     /** P3.3a: the last head pose the runtime reported (render thread writes, recenter reads on the main thread). */
     @Volatile var headPose: com.nuvio.xr.runtime.math.Pose? = null
         private set
@@ -67,6 +72,7 @@ class XrTheaterInput(
     private var laserShown = true
     private var cursorShown = true
     private var lastHand: Any? = null
+    private val faceButtons = XrFaceButtons()
 
     // --- main thread ---
     private var touchOpen = false
@@ -108,14 +114,30 @@ class XrTheaterInput(
         swallowedKeys.clear()
     }
 
+    /** Main thread: the theater is being left: [cancel], and no BACK from here on. */
+    fun endInput() {
+        ending = true
+        cancel("exit")
+    }
+
     /** Main thread: the activity got a system BACK (KEYCODE_BACK) while the theater runs. */
     fun onSystemBack() {
+        if (ending) return
         if (backDedup.accept(XrBackDedup.Source.SYSTEM_KEY, SystemClock.uptimeMillis())) {
             XrLog.i(COMPONENT, "back", "source" to "system")
             onBack()
         } else {
             XrLog.i(COMPONENT, "back deduplicated", "source" to "system")
         }
+    }
+
+    /** Main thread: B or Y was released (P6.6: independent of the panel, the pointer hand and [cancel]). */
+    private fun onControllerBack(button: XrFaceButtons.Button) {
+        if (closed || ending) return
+        val accepted = backDedup.accept(XrBackDedup.Source.XR_ACTION, SystemClock.uptimeMillis())
+        XrLog.i(COMPONENT, if (accepted) "back" else "back deduplicated", "source" to "xr", "hand" to button.hand,
+            "button" to button)
+        if (accepted) onBack()
     }
 
     fun close() {
@@ -138,6 +160,9 @@ class XrTheaterInput(
         val nowNs = System.nanoTime()
         val t = target
         val controllers = TheaterPointerOverride.apply(frame.controllers, t?.scene?.surface?.pose?.position, t?.scene?.surface)
+        val face = faceButtons.update(controllers, frame.focused)
+        for (b in face.pressed) XrLog.i(COMPONENT, "button", "hand" to b.hand, "button" to b, "pointer" to lastHand)
+        for (b in face.backs) main.post { onControllerBack(b) }
         val m = modelFor(t)
         val currentEpoch = epoch.get()
         if (currentEpoch != seenEpoch) {
@@ -242,18 +267,6 @@ class XrTheaterInput(
     }
 
     private fun deliverKey(p: XrPanel, k: XrKeyOut) {
-        if (k.keyCode == KeyEvent.KEYCODE_BACK) {
-            // B / Y: acts on release (like a remote's BACK), never sent to the panel window.
-            if (k.action == KeyEvent.ACTION_UP && (k.flags and KeyEvent.FLAG_CANCELED) == 0) {
-                if (backDedup.accept(XrBackDedup.Source.XR_ACTION, SystemClock.uptimeMillis())) {
-                    XrLog.i(COMPONENT, "back", "source" to "xr")
-                    onBack()
-                } else {
-                    XrLog.i(COMPONENT, "back deduplicated", "source" to "xr")
-                }
-            }
-            return
-        }
         val down = k.action == KeyEvent.ACTION_DOWN
         if (down && k.repeatCount == 0 && !XrPlayerControlsLink.panelTakesKey(k.keyCode)) {
             // Nothing takes keys on the panel while the controls are hidden: the first key shows them.

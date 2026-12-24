@@ -232,7 +232,7 @@ class XrTheater(
             if (XrPlayerControlsLink.exitHandler === exit) XrPlayerControlsLink.exitHandler = null
             XrHmdMenu.close(showControls = false)
             setContentActive(false)
-            input.cancel("exit")
+            input.endInput()  // P6.6: cancel, and no BACK while leaving
             session.requestExit()
         }
     }

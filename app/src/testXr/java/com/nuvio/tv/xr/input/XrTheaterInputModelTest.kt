@@ -112,15 +112,11 @@ class XrTheaterInputModelTest {
     }
 
     @Test
-    fun `B or Y is BACK and the stick a held D-pad key`() {
+    fun `B or Y sends the panel nothing and the stick is a held D-pad key`() {
         val m = XrTheaterInputModel(pressSlopPx = 30f)
-        val back = m.step(frame(left = hand(secondary = true)), true, scene, 0).keys.single()
-        assertEquals(KeyEvent.ACTION_DOWN to KeyEvent.KEYCODE_BACK, back.action to back.keyCode)
+        assertTrue(m.step(frame(left = hand(secondary = true)), true, scene, 0).keys.isEmpty())
         val stick = m.step(frame(left = hand(stickX = 1f)), true, scene, 11 * ms).keys
-        assertEquals(
-            listOf(KeyEvent.ACTION_UP to KeyEvent.KEYCODE_BACK, KeyEvent.ACTION_DOWN to KeyEvent.KEYCODE_DPAD_RIGHT),
-            stick.map { it.action to it.keyCode },
-        )
+        assertEquals(listOf(KeyEvent.ACTION_DOWN to KeyEvent.KEYCODE_DPAD_RIGHT), stick.map { it.action to it.keyCode })
         assertEquals(Hand.LEFT, m.hand, "B/Y and the stick never switch hands (only the left is tracked here)")
     }
 

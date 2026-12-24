@@ -47,16 +47,6 @@ class XrImmersiveButtonsTest {
     }
 
     @Test
-    fun `B and Y are BACK down and up, from either hand`() {
-        val b = XrImmersiveButtons()
-        val back = XrHandButtons(secondary = true)
-        assertEquals(listOf(Triple(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK, 0)), b.update(back, none, 0).map { it.short() })
-        assertEquals(emptyList(), b.update(back, none, 500))
-        assertEquals(listOf(Triple(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, 0)), b.update(none, none, 600).map { it.short() })
-        assertEquals(KeyEvent.ACTION_DOWN, b.update(none, back, 700).single().action)
-    }
-
-    @Test
     fun `stick holds a D-pad key with repeats and releases it`() {
         val b = XrImmersiveButtons()
         val up = XrHandButtons(stickY = 0.9f)
@@ -91,15 +81,15 @@ class XrImmersiveButtonsTest {
     @Test
     fun `cancelAll ends held keys with FLAG_CANCELED and a held button does not press again`() {
         val b = XrImmersiveButtons()
-        val held = XrHandButtons(primary = true, secondary = true, stickX = -0.9f)
-        assertEquals(3, b.update(held, none, 0).size)
+        val held = XrHandButtons(primary = true, stickX = -0.9f)
+        assertEquals(2, b.update(held, none, 0).size)
         val canceled = b.cancelAll(100)
-        assertEquals(setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_DPAD_LEFT),
+        assertEquals(setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_DPAD_LEFT),
             canceled.map { it.keyCode }.toSet())
         assertTrue(canceled.all { it.action == KeyEvent.ACTION_UP && it.flags == KeyEvent.FLAG_CANCELED })
         val after = b.update(held.copy(stickX = 0f), none, 200)
-        assertEquals(emptyList(), after, "A and B still held: no new press, no stray UP")
+        assertEquals(emptyList(), after, "A still held: no new press, no stray UP")
         assertEquals(emptyList(), b.update(none, none, 300))
-        assertEquals(KeyEvent.ACTION_DOWN, b.update(XrHandButtons(secondary = true), none, 400).single().action)
+        assertEquals(KeyEvent.ACTION_DOWN, b.update(XrHandButtons(primary = true), none, 400).single().action)
     }
 }

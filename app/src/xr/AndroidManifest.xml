@@ -66,6 +66,12 @@
             android:authorities="${applicationId}.xr.disc"
             android:exported="false" />
 
+        <!-- P6.6: puts the 2D window's button log into nuvioxr.log (not exported). -->
+        <provider
+            android:name="com.nuvio.tv.xr.input.XrWindowInputLogInstaller"
+            android:authorities="${applicationId}.xr.input"
+            android:exported="false" />
+
         <!-- F3: boot / INITIALIZE_PROGRAMS receiver that schedules the TV channel refresh (exported). -->
         <receiver
             android:name=".core.sync.androidtv.TvChannelBootReceiver"
