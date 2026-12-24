@@ -1,0 +1,14 @@
+# Upstream files the XR build depends on without a hook in them: path (a trailing / covers the folder) | what to check when upstream changes it.
+app/src/full/ | used in place by the xr flavor (plugins, updater, manifest)
+app/src/testFull/ | used in place by the xr unit tests
+app/src/main/AndroidManifest.xml | merged into the xr manifest
+app/src/main/java/com/nuvio/tv/updater/ | how the updater finds releases, compares versions and picks the APK
+app/src/main/java/com/nuvio/tv/core/player/PlayerSessionTracker.kt | the theater closes when this tracker says the player was left
+app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt | copied rules: controls visibility, prompts, loading, exit (XrPlayerControlsLink, XrPlayerPrompts)
+app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerStreams.kt | copied: streamFilenameFromUrl (XrTitleKey)
+app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerSidecarSubtitles.kt | copied: sidecar cue steps and subtitle style (TheaterCues)
+app/src/main/java/com/nuvio/tv/ui/screens/player/StyledSubtitleOverlay.kt | called by the headset subtitle panel (TheaterSubtitles)
+app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerAspectScaleUtils.kt | libass overlay size and margins (TheaterAss)
+app/src/main/java/com/nuvio/tv/ui/screens/player/SubtitleCueTracker.kt | decides when the headset subtitle layer shows (TheaterSubtitles)
+app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerOverlayScaffold.kt | called by the headset view menu (XrViewMenu)
+app/src/main/java/com/nuvio/tv/ui/util/LongPressKeyTracker.kt | long press by trigger (XrKeyLongPress)

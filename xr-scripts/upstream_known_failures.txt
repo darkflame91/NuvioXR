@@ -1,0 +1,8 @@
+# Upstream tests that fail without our changes too (class#test). A failure that is not in this list stops an XR release.
+com.nuvio.tv.data.local.PlayerSettingsDiagnosticsIsolationTest#setLastPlaybackDiagnostics does not trigger playerSettings or sibling player flows
+com.nuvio.tv.data.repository.TraktAuthServiceTest#refresh token 400 clears credentials and prevents another refresh
+com.nuvio.tv.data.repository.TraktAuthServiceTest#refresh token server error keeps credentials and allows a later retry
+com.nuvio.tv.data.simkl.SimklLibraryServiceTest#dropped titles do not count as saved for the library badge
+com.nuvio.tv.ui.components.PlaybackAvailabilityViewModelTest#ready usenet sources make movies playable and a failed read does not
+com.nuvio.tv.ui.components.PlaybackAvailabilityViewModelTest#source changes update availability without fetching metadata or executing sources
+com.nuvio.tv.ui.screens.player.autosync.AutoSyncReliabilityAndEdgeCasesTest#forcedPgsAndUnflaggedForcedEmbeddedTracksLockForcedExternals
