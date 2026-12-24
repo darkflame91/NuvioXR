@@ -44,6 +44,9 @@ class BlockCache(
     }
     private val fetchLock = Any()
 
+    /** The requests the current thread may still make, while it is inside [limited]. */
+    private val allowance = ThreadLocal<IntArray?>()
+
     @Volatile
     private var endOfImage = -1L
 
@@ -79,6 +82,21 @@ class BlockCache(
                 if (copied == 0) throw EOFException("Position $position is past the end of the image")
             }
             done += copied
+        }
+    }
+
+    /**
+     * Runs [action] with reads on this thread allowed [requests] requests; a read that needs more throws [IOException].
+     * For work that is only worth that much, such as something to log (BL41a). An inner limit replaces the outer one
+     * while it runs.
+     */
+    fun <T> limited(requests: Int, action: () -> T): T {
+        val outer = allowance.get()
+        allowance.set(intArrayOf(requests))
+        try {
+            return action()
+        } finally {
+            allowance.set(outer)
         }
     }
 
@@ -131,6 +149,7 @@ class BlockCache(
     private fun fetchMissing(index: Long) = synchronized(fetchLock) {
         // Another thread may have loaded it while this one waited for the lock.
         if (!isCached(index)) {
+            allowance.get()?.let { if (it[0]-- <= 0) throw IOException("No request left for block $index") }
             // The whole aligned group around it: directories are read in no particular direction.
             val group = index - index % missBlocks
             var first = index

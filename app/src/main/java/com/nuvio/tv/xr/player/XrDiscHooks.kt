@@ -11,6 +11,10 @@ import com.nuvio.tv.ui.screens.player.BlurayPlaylistResolver.RemoteLayout
 import com.nuvio.tv.ui.screens.player.PlayerRuntimeController
 import com.nuvio.tv.ui.screens.player.showDiscTitles
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * NuvioXR hooks H35 to H38, H45, H46, H56 and H57 (notes:UPSTREAM_HOOKS): Blu-ray disc images as a stream (P4.5b,
@@ -37,6 +41,9 @@ internal object XrDiscHooks {
 
         /** The titles of the disc [layout] is from, its film named as the current one; null when there is nothing to choose. */
         fun titles(layout: RemoteLayout): DiscProbe?
+
+        /** The first time for the disc of [layout]: what logs its menu type (BL41a), blocking. Null otherwise. */
+        fun menuLog(layout: RemoteLayout): (() -> Unit)? = null
 
         /** A title's audio and subtitle languages; null when it is no image title. Blocking. */
         fun titleLanguages(title: RemoteLayout.Playlist): Pair<List<String>, List<String>>?
@@ -101,7 +108,16 @@ internal object XrDiscHooks {
      * position alone.
      */
     fun showTitles(controller: PlayerRuntimeController) {
-        val disc = images?.titles(controller.currentStreamBluray ?: return) ?: return
+        val images = images ?: return
+        val layout = controller.currentStreamBluray ?: return
+        // BL41a: only once the picture runs, so that the start never waits for it.
+        images.menuLog(layout)?.let { log ->
+            controller.scope.launch {
+                controller.uiState.first { it.isPlaying }
+                withContext(Dispatchers.IO) { log() }
+            }
+        }
+        val disc = images.titles(layout) ?: return
         val first = disc.titles.firstOrNull() ?: return
         if (controller.discTitlePlaylists[first.name] == first) return
         controller.showDiscTitles(disc)

@@ -22,6 +22,7 @@ import com.nuvio.xr.bitstream.disc.UdfImage
 import com.nuvio.xr.runtime.XrLog
 import java.io.EOFException
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
@@ -36,6 +37,12 @@ internal class StereoClip(val dependentPath: String, val baseIsRight: Boolean, v
 @UnstableApi
 internal class IsoDisc(val id: String, val address: ImageAddress, val cache: BlockCache, private val image: UdfImage, private val stereo: Map<String, StereoClip> = emptyMap()) {
     private val files = HashMap<String, UdfFile>()
+
+    /** Set once the menu type is being logged (BL41a). */
+    val menuLogged = AtomicBoolean()
+
+    /** See [DiscMenu.describe]. Blocking. */
+    fun menuLine(): String? = DiscMenu.describe(image, cache)
 
     /** A whole small file of the disc, such as a clip's information. Blocking. */
     fun bytes(path: String, limit: Int): ByteArray? = file(path)?.let { image.readBytes(it, limit) }
@@ -90,6 +97,18 @@ internal class XrDisc(private val context: Context) : XrDiscHooks.DiscImages {
         if (!first.startsWith("$SCHEME://")) return null
         val id = Uri.parse(first).host.orEmpty()
         return synchronized(opened) { opened.values.firstOrNull { it.disc.id == id }?.titles }
+    }
+
+    override fun menuLog(layout: RemoteLayout): (() -> Unit)? {
+        val first = (layout as? RemoteLayout.Playlist)?.segmentUrls?.firstOrNull() ?: return null
+        if (!first.startsWith("$SCHEME://")) return null
+        val disc = disc(Uri.parse(first).host.orEmpty())?.takeIf { it.menuLogged.compareAndSet(false, true) } ?: return null
+        // The class of a failure only: a network error's message can hold the address.
+        return {
+            runCatching { disc.menuLine() }
+                .onSuccess { if (it != null) XrLog.i("iso", it) else XrLog.w("iso", "menu type not read: index.bdmv not understood") }
+                .onFailure { XrLog.w("iso", "menu type not read: ${it.javaClass.simpleName}") }
+        }
     }
 
     override fun titleLanguages(title: RemoteLayout.Playlist): Pair<List<String>, List<String>>? {
