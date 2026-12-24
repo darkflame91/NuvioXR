@@ -529,6 +529,21 @@ class PlayerHandoffTest {
     }
 
     @Test
+    fun `the same player back before the theater is gone does not end leaving as gone`() {
+        enterImmersive()
+        m.requestWindow()
+        m.onPlayerDetached(vm)
+        m.onPlayerAttached(vm)
+        immersive(Event.ON_DESTROY)
+        assertEquals(State.LEAVING, m.state, "waits for the window")
+        window(Event.ON_CREATE)
+        window(Event.ON_START)
+        window(Event.ON_RESUME)
+        settle()
+        assertEquals(State.WINDOW, m.state)
+    }
+
+    @Test
     fun `another player's events and ON_CREATE or ON_DESTROY are never held`() {
         enterImmersive()
         assertTrue(m.onWindowEvent(Any(), Event.ON_PAUSE) {}.any { it is Effect.Run }, "not the session player")

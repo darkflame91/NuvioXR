@@ -191,6 +191,7 @@ class PlayerHandoff(
         player = key
         window = Lifecycle.State.INITIALIZED
         bodies.clear()
+        if (key === sessionPlayer) sessionGone = false  // RV12: the same player is back
         if (state != State.ENTERING && state != State.IMMERSIVE) return emptyList()
         // HF14: another player opened behind the theater (next episode as a new screen). Quest has stopped the window, so
         // the old screen is not disposed yet and its player would go on: pause it and give the theater to the new one.
