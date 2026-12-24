@@ -24,9 +24,8 @@ class Unsupported3dTest {
     }
 
     @Test
-    fun `nothing is said while 3D plays or when the overload notice already told`() {
+    fun `nothing is said while 3D plays`() {
         assertNull(Unsupported3d.of(null))
-        assertNull(Unsupported3d.of(Unsupported3d.TOO_SLOW))
     }
 
     @Test

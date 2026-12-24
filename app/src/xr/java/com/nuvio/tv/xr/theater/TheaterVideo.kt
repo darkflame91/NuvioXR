@@ -358,7 +358,7 @@ class TheaterVideo(
     /** P4.4: a recognised 3D film whose second view cannot be used plays in 2D; say why, once per film. */
     private fun noticeUnsupported3d(format: Format?) {
         if (exo == null || format == null || com.nuvio.tv.xr.mvstereo.MvStereoInfo.from(format) != null) return
-        val why = Unsupported3d.of(com.nuvio.tv.xr.mvstereo.MvStereoStatus.fallbackReason) ?: return
+        val why = Unsupported3d.of(com.nuvio.tv.xr.mvstereo.MvFallback.reason(format)) ?: return
         val key = exo?.currentMediaItem?.localConfiguration?.uri to why
         if (key == noticed3d) return
         noticed3d = key
@@ -371,7 +371,6 @@ class TheaterVideo(
         val mv = com.nuvio.tv.xr.mvstereo.MvStereoInfo.from(exo?.videoFormat)
         if (mv?.codec != com.nuvio.tv.xr.mvstereo.MvCodec.MV_HEVC || com.nuvio.tv.xr.mvstereo.MvBaseOnly.active) return
         com.nuvio.tv.xr.mvstereo.MvBaseOnly.active = true
-        com.nuvio.tv.xr.mvstereo.MvStereoStatus.fallbackReason = Unsupported3d.TOO_SLOW
         XrLog.w(COMPONENT, "3D off: the decoder cannot keep up with both views", "video" to exo?.videoFormat?.run { "${width}x$height" })
         detection.recheck()
         notice.show(com.nuvio.tv.R.string.xr_notice_3d_too_heavy)

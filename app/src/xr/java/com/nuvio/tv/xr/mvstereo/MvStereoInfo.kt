@@ -10,9 +10,29 @@ import kotlin.math.roundToLong
 /** P4.3: the stereo bitstream a rewritten video track came from. */
 enum class MvCodec { MV_HEVC, MVC }
 
-/** HF10: why the last MV-HEVC / MVC track plays as 2D (null: it is in 3D, or there was none); for logs and the view menu. */
-object MvStereoStatus {
-    @Volatile var fallbackReason: String? = null
+/**
+ * HF10: why an MV-HEVC / MVC track plays as 2D. Carried in that track's `Format.metadata`, so it cannot outlive the film
+ * (RV8).
+ */
+@UnstableApi
+data class MvFallback(val reason: String) : Metadata.Entry {
+    companion object {
+        fun reason(format: Format?): String? {
+            val metadata = format?.metadata ?: return null
+            for (i in 0 until metadata.length()) {
+                val entry = metadata.get(i)
+                if (entry is MvFallback) return entry.reason
+            }
+            return null
+        }
+
+        /** [format] marked with [reason]; unchanged without one. */
+        fun mark(format: Format, reason: String?): Format {
+            if (reason == null) return format
+            val entry = MvFallback(reason)
+            return format.buildUpon().setMetadata(format.metadata?.copyWithAppendedEntries(entry) ?: Metadata(entry)).build()
+        }
+    }
 }
 
 /**

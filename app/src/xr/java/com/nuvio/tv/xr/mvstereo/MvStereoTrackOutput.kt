@@ -41,6 +41,8 @@ internal class MvStereoTrackOutput(
     private var mode = Mode.UNDECIDED
     private var codec: MvCodec? = null
     private var inputFormat: Format? = null
+    /** Why this track is not rewritten (marks the formats passed on); null: it is, or it needs no rewrite. */
+    private var fallbackReason: String? = null
     private var emittedSps: List<ByteArray>? = null
     private var hevc: MvHevcRewriter? = null
     private var mvc: MvcRewriter? = null
@@ -75,8 +77,8 @@ internal class MvStereoTrackOutput(
         val previous = inputFormat
         inputFormat = format
         when (mode) {
-            Mode.PASSTHROUGH -> downstream.format(format)
-            Mode.BASE_VIEW -> downstream.format(baseViewFormat(format))
+            Mode.PASSTHROUGH -> emit(format)
+            Mode.BASE_VIEW -> emit(baseViewFormat(format))
             Mode.REWRITE -> {
                 // A new sample description: its parameter sets go to the rewriter; the output format follows on change.
                 if (previous == null || previous.initializationData != format.initializationData) {
@@ -85,7 +87,7 @@ internal class MvStereoTrackOutput(
                 }
             }
             Mode.PROBE_AVC -> if (format.sampleMimeType != MimeTypes.VIDEO_H264) passThroughFrom(format)
-            Mode.UNDECIDED -> when (format.sampleMimeType.also { MvStereoStatus.fallbackReason = null }) {
+            Mode.UNDECIDED -> when (format.sampleMimeType) {
                 MimeTypes.VIDEO_MV_HEVC -> if (!start(MvCodec.MV_HEVC)) passThroughFrom(format)
                 MimeTypes.VIDEO_H264 -> mode = Mode.PROBE_AVC  // format held until the first sample says MVC or not
                 else -> passThroughFrom(format)
@@ -143,11 +145,11 @@ internal class MvStereoTrackOutput(
             if (format == null || !looksLikeMvc(nals) || !start(MvCodec.MVC)) {
                 if (format != null && looksLikeMvc(nals)) {
                     mode = Mode.BASE_VIEW
-                    downstream.format(baseViewFormat(format))
+                    emit(baseViewFormat(format))
                     writeBaseView(nals, timeUs, flags)
                     return
                 }
-                if (format != null) downstream.format(format)
+                if (format != null) emit(format)
                 mode = Mode.PASSTHROUGH
                 writeDownstream(buffer, size, timeUs, flags)
                 return
@@ -210,13 +212,12 @@ internal class MvStereoTrackOutput(
         codec = c
         val fed = create(c)
         if (fed !is ParseResult.Ok) {
-            MvStereoStatus.fallbackReason = fed.toString()
+            fallbackReason = fed.toString()
             XrLog.w(COMPONENT, "not rewritten: parameter sets", "codec" to c, "track" to trackId, "result" to fed,
                 "sets" to describeSets(inputFormat))
             return false
         }
         mode = Mode.REWRITE
-        MvStereoStatus.fallbackReason = null
         XrLog.i(COMPONENT, "rewriting stereo track", "codec" to c, "track" to trackId,
             "fps" to inputFormat?.frameRate, "size" to "${inputFormat?.width}x${inputFormat?.height}",
             "matrixCoeffs" to hevc?.matrixCoeffs)
@@ -299,7 +300,7 @@ internal class MvStereoTrackOutput(
      * written through.
      */
     private fun fallback(reason: String, pending: Original?, wholeSamples: Boolean = true) {
-        MvStereoStatus.fallbackReason = reason
+        fallbackReason = reason
         XrLog.w(COMPONENT, "stereo rewrite off, 2D base view", "codec" to codec, "track" to trackId, "reason" to reason,
             "accessUnits" to accessUnits)
         val buffered = buffer.copyOf(bufferLength)
@@ -308,7 +309,7 @@ internal class MvStereoTrackOutput(
         mode = if (baseView) Mode.BASE_VIEW else Mode.PASSTHROUGH
         hevc = null
         mvc = null
-        inputFormat?.let { downstream.format(if (baseView) baseViewFormat(it) else it) }
+        inputFormat?.let { emit(if (baseView) baseViewFormat(it) else it) }
         // Whole samples first (the failed one, then a carried MVC base view), then a partial sample's bytes.
         pending?.write()
         carry?.let { writeBaseView(it.nals, it.timeUs, it.flags) }
@@ -323,8 +324,11 @@ internal class MvStereoTrackOutput(
 
     private fun passThroughFrom(format: Format) {
         mode = Mode.PASSTHROUGH
-        downstream.format(format)
+        emit(format)
     }
+
+    /** A format of the stream as it came (or its base view). */
+    private fun emit(format: Format) = downstream.format(MvFallback.mark(format, fallbackReason))
 
     private fun writeDownstream(bytes: ByteArray, size: Int, timeUs: Long, flags: Int) {
         scratch.reset(bytes, size)

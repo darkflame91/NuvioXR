@@ -278,7 +278,8 @@ class MvStereoTrackOutputTest {
         track.sampleData(ParsableByteArray(garbage), garbage.size, TrackOutput.SAMPLE_DATA_PART_MAIN)
         track.sampleMetadata(1234, C.BUFFER_FLAG_KEY_FRAME, garbage.size, 0, null)
         assertTrue(!track.rewriting)
-        assertEquals(input, sink.formats.last())
+        assertEquals(MvFallback.mark(input, MvFallback.reason(sink.formats.last())), sink.formats.last())
+        assertNotNull(MvFallback.reason(sink.formats.last()))
         assertContentEquals(garbage, sink.samples.single().bytes)
         assertEquals(1234L, sink.samples.single().timeUs)
         // Later samples pass through untouched.
@@ -322,7 +323,26 @@ class MvStereoTrackOutputTest {
             .setInitializationData(listOf(byteArrayOf(0, 0, 0, 1, 0x42, 0x01, 0x01))).build()
         track.format(format)
         assertTrue(!track.rewriting)
-        assertEquals(format, sink.formats.single())
+        val reason = assertNotNull(MvFallback.reason(sink.formats.single()))
+        assertEquals(MvFallback.mark(format, reason), sink.formats.single())
+    }
+
+    /** RV8: the reason belongs to the film's format, so a later film (no rewrite stage, or its own track) has none. */
+    @Test
+    fun fallbackReasonStaysWithItsOwnTrack() {
+        val bad = CapturingTrack()
+        val format = Format.Builder().setSampleMimeType(MimeTypes.VIDEO_MV_HEVC)
+            .setInitializationData(listOf(byteArrayOf(0, 0, 0, 1, 0x42, 0x01, 0x01))).build()
+        val track = MvStereoTrackOutput(bad, 1)
+        track.format(format)
+        track.format(format)
+        assertEquals(2, bad.formats.count { MvFallback.reason(it) != null })
+
+        val next = CapturingTrack()
+        val plain = Format.Builder().setSampleMimeType(MimeTypes.VIDEO_H265).build()
+        MvStereoTrackOutput(next, 1).format(plain)
+        assertNull(MvFallback.reason(next.formats.single()))
+        assertNull(MvFallback.reason(plain))
     }
 
     @Test
