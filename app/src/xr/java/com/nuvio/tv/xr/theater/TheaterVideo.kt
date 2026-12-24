@@ -281,7 +281,7 @@ class TheaterVideo(
                 tex.pictureSpeed = player.playbackParameters.speed
                 PictureTotals(tex.pictureChanges, tex.unevenPictures, tex.lostPictures, backwards)
             }, onOverload = ::playBaseViewOnly) {
-                notice.show(com.nuvio.tv.R.string.xr_notice_stream_slow)
+                notice.showStreamSlow()  // HF23
             }
         }.onFailure { XrLog.w(COMPONENT, "handoff video: ExoPlayer attach failed", throwable = it) }
         XrLog.i(COMPONENT, "handoff video: ExoPlayer on the theater", "player" to System.identityHashCode(player),

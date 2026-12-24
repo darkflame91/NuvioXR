@@ -61,6 +61,7 @@ internal class TheaterPlaybackMeter(
         val atMs: Long, val positionMs: Long, val rendered: Int, val output: Int, val dropped: Int, val stalledMs: Long, val loader: LoaderStats?,
         val accessUnits: Long, val videoBytes: Long, val readNs: Long, val rewriteNs: Long, val reopens: Int,
         val ranges: Int, val rangeBytes: Long, val rangeNs: Long, val shown: PictureTotals,
+        val rangeRead: Long, val rangeAgain: Long,  // HF23
     )
 
     private val recentChanges = RecentDrops()
@@ -195,10 +196,11 @@ internal class TheaterPlaybackMeter(
             "filmMs" to (b.positionMs - a.positionMs), "wallMs" to wall, "jumped" to moved.takeIf { it },
             "bufferedMs" to player.totalBufferedDuration, "stalledMs" to (b.stalledMs - a.stalledMs), "rebuffers" to rebuffers,
             "net" to "${mbps(XrPlaybackStats.bandwidthBps.toDouble())} Mbps",
-            "loader" to if (!same) "none" else "au/s=%.1f video=%s Mbps busy=%d%% rewriteMs=%.1f reopens=%d ranges=%d/%dKB/%dms".format(
+            "loader" to if (!same) "none" else "au/s=%.1f video=%s Mbps busy=%d%% rewriteMs=%.1f reopens=%d ranges=%d/%dKB/%dms read=%dKB again=%dKB".format(
                 aus * 1000.0 / wall, mbps((b.videoBytes - a.videoBytes) * 8000.0 / wall), (b.readNs - a.readNs) / 10_000 / wall,
                 if (aus > 0) (b.rewriteNs - a.rewriteNs) / 1e6 / aus else 0.0, b.reopens - a.reopens, b.ranges - a.ranges,
-                (b.rangeBytes - a.rangeBytes) / 1024, (b.rangeNs - a.rangeNs) / 1_000_000),
+                (b.rangeBytes - a.rangeBytes) / 1024, (b.rangeNs - a.rangeNs) / 1_000_000,
+                (b.rangeRead - a.rangeRead) / 1024, (b.rangeAgain - a.rangeAgain) / 1024),  // HF23: of the ranges, bytes used and fetched twice
             "decoder" to "%.1f/%.1f fps".format((b.output - a.output).coerceAtLeast(0) * 1000f / wall, XrPlaybackStats.neededFps),
             "dropped" to (b.dropped - a.dropped), "latePairs" to LatePairs.droppedPairs,
             "shown" to "changes=%d uneven=%d lost=%d backwards=%d".format(b.shown.changes - a.shown.changes, b.shown.uneven - a.shown.uneven,
@@ -215,7 +217,8 @@ internal class TheaterPlaybackMeter(
         val l = LoaderStats.current
         return Sample(now, player.currentPosition.takeIf { it != C.TIME_UNSET } ?: 0L, counters?.renderedOutputBufferCount ?: 0, output, droppedBefore + dropped,
             stalledMs + (if (stallSince != 0L) now - stallSince else 0L), l, l?.accessUnits ?: 0, l?.videoBytes ?: 0, l?.readNs ?: 0,
-            l?.rewriteNs ?: 0, l?.reopens ?: 0, l?.rangeRequests ?: 0, l?.rangeBytes ?: 0, l?.rangeNs ?: 0, pictures())
+            l?.rewriteNs ?: 0, l?.reopens ?: 0, l?.rangeRequests ?: 0, l?.rangeBytes ?: 0, l?.rangeNs ?: 0, pictures(),
+            l?.rangeBytesRead ?: 0, l?.rangeBytesAgain ?: 0)
     }
 
     private fun mbps(bps: Double): String = if (bps < 0) "?" else "%.1f".format(bps / 1e6)

@@ -67,6 +67,7 @@
     <string translatable="false" name="xr_notice_error_refused">The stream provider sent a short notice video instead of this film: your debrid account has no access to it or has reached a limit.</string>
     <string translatable="false" name="xr_notice_3d_too_heavy">The headset can\'t decode this film\'s 3D picture fast enough, so it now plays in 2D. Open the film again to retry 3D.</string>
     <string translatable="false" name="xr_notice_stream_slow">Playback keeps stopping because this stream arrives too slowly. Another source or a smaller file may play better.</string>
+    <string translatable="false" name="xr_notice_stream_scattered">Playback keeps stopping. This file stores its audio and subtitles far away from the picture, so it needs a faster connection than its size suggests. Another version of the film may play better.</string>
     <!-- P4.4: a recognised 3D film that plays in 2D; %1$s = one of the reasons below -->
     <string translatable="false" name="xr_notice_3d_unsupported">This film\'s 3D can\'t be shown, so it plays in 2D: %1$s.</string>
     <string translatable="false" name="xr_notice_3d_reason_interlaced">its 3D picture is interlaced</string>

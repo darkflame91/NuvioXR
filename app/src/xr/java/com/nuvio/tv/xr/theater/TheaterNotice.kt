@@ -12,6 +12,7 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import androidx.annotation.StringRes
 import com.nuvio.tv.R
+import com.nuvio.tv.xr.mvstereo.LoaderStats
 import com.nuvio.xr.runtime.XrExternalTexture
 import com.nuvio.xr.runtime.XrImmersiveSession
 import com.nuvio.xr.runtime.XrLog
@@ -42,6 +43,10 @@ internal class TheaterNotice(private val context: Context, private val session: 
     }
 
     fun show(@StringRes message: Int) = show(context.getString(message))
+
+    /** Playback keeps stopping for data; HF23: with the file as the reason if our own range requests took much of the time. */
+    fun showStreamSlow() =
+        show(if (LoaderStats.current?.scattered == true) R.string.xr_notice_stream_scattered else R.string.xr_notice_stream_slow)
 
     /** P4.4: the notice about 3D that cannot be shown, with its reason. */
     fun showUnsupported3d(why: Unsupported3d) =

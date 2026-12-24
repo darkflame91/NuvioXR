@@ -52,10 +52,14 @@ internal object MvHevcStriPatch {
     }
 }
 
-/** Forwards to [delegate]; `readFully` results go through [MvHevcStriPatch] (the MP4 parsers read sample entries with `readFully`). */
+/**
+ * Forwards to [delegate]; `readFully` results go through [MvHevcStriPatch] (the MP4 parsers read sample entries with
+ * `readFully`) and to [onRead] (HF23).
+ */
 @UnstableApi
 internal class StriPatchingExtractorInput(
     private val delegate: ExtractorInput,
+    private val onRead: (ByteArray, Int, Int) -> Unit = { _, _, _ -> },
     private val onReversed: () -> Unit = {},
 ) : ExtractorInput by delegate {
     val wrapped: ExtractorInput get() = delegate
@@ -63,11 +67,15 @@ internal class StriPatchingExtractorInput(
     override fun readFully(target: ByteArray, offset: Int, length: Int) {
         delegate.readFully(target, offset, length)
         MvHevcStriPatch.patch(target, offset, length, onReversed)
+        onRead(target, offset, length)
     }
 
     override fun readFully(target: ByteArray, offset: Int, length: Int, allowEndOfInput: Boolean): Boolean {
         val ok = delegate.readFully(target, offset, length, allowEndOfInput)
-        if (ok) MvHevcStriPatch.patch(target, offset, length, onReversed)
+        if (ok) {
+            MvHevcStriPatch.patch(target, offset, length, onReversed)
+            onRead(target, offset, length)
+        }
         return ok
     }
 }

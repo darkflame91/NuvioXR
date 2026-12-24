@@ -80,8 +80,9 @@ internal class MvStereoExtractor(
     /** BL28: the container's `stri` box says the base view is the right eye (the patch hides that from the parser). */
     private var eyeViewsReversed = false
     private val scattered: ScatteredReads? by lazy(LazyThreadSafetyMode.NONE) {
-        ranges?.takeIf { delegate.underlyingImplementation is Mp4Extractor }?.let { ScatteredReads(it, stats) }
+        ranges?.takeIf { delegate.underlyingImplementation is Mp4Extractor }?.let { ScatteredReads(it, stats, chunks) }
     }
+    private val chunks = VideoChunks()
 
     override val wrappedExtractor: Extractor get() = delegate
     override fun rewrap(inner: Extractor): Extractor = MvStereoExtractor(inner, ranges)
@@ -110,7 +111,7 @@ internal class MvStereoExtractor(
     private fun patching(input: ExtractorInput): ExtractorInput {
         val cached = patchingInput
         if (cached != null && cached.wrapped === input) return cached
-        return StriPatchingExtractorInput(input) { eyeViewsReversed = true }.also { patchingInput = it }
+        return StriPatchingExtractorInput(input, chunks::onRead) { eyeViewsReversed = true }.also { patchingInput = it }
     }
 
     override fun seek(position: Long, timeUs: Long) {

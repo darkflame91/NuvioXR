@@ -24,6 +24,13 @@ internal class LoaderStats {
     @Volatile var rangeBytes = 0L
     @Volatile var rangeNs = 0L
 
+    /** HF23: of [rangeBytes], what the extractor read or skipped over, and what had been fetched before and thrown away unread. */
+    @Volatile var rangeBytesRead = 0L
+    @Volatile var rangeBytesAgain = 0L
+
+    /** The file's tracks lie far apart: short ranges took a large share of the loading time. */
+    val scattered: Boolean get() = rangeNs > readNs * 4 / 10
+
     companion object {
         /** The stats of the extractor that opened a video track last (the playing stream). */
         @Volatile var current: LoaderStats? = null

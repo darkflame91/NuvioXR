@@ -58,6 +58,7 @@ internal object XrPlayerStateDebug {
             "episodes" -> ui { it.copy(showEpisodesPanel = true) }
             "sources" -> ui { it.copy(showSourcesPanel = true) }
             "speed" -> vm.onEvent(PlayerEvent.OnShowSpeedDialog)
+            "audio" -> vm.onEvent(PlayerEvent.OnSelectAudioTrack((vm.uiState.value.selectedAudioTrackIndex + 1) % vm.uiState.value.audioTracks.size.coerceAtLeast(1)))  // HF23: the next one
             "nearEnd" -> vm.exoPlayer?.let { it.seekTo((it.duration - 8_000).coerceAtLeast(0)) }
             "clear" -> {
                 ui { it.copy(nextEpisode = null, postPlayMode = null, error = null, showEpisodesPanel = false, showSourcesPanel = false, showSpeedDialog = false) }
