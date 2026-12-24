@@ -188,7 +188,8 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
         if (released) return null
         val latch = latchFrame(displayNs, periodNs, flushEye, apply)
         if (stereoFrames && eyeTags.hasTags) eyeTrace.endFrame()
-        if (latch != null && isVideoSource) cadence.onPicture(displayNs, periodNs, pictureFps * pictureSpeed)
+        // RV11: the late eye of a picture already on screen is not a picture change.
+        if (latch != null && isVideoSource && !(pairing && pairs.completedOnly)) cadence.onPicture(displayNs, periodNs, pictureFps * pictureSpeed)
         return latch
     }
 

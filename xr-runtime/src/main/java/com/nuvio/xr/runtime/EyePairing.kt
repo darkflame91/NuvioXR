@@ -80,6 +80,9 @@ class EyePairSequencer(private val port: Port) {
     /** Frames discarded because their other eye never came. */
     @Volatile var orphans = 0L
         private set
+    /** The last [step] only added the late eye to a picture already shown to both eyes: no new picture. Render thread. */
+    var completedOnly = false
+        private set
     /** Frames shown to both eyes (no partner in time). */
     @Volatile var solos = 0L
         private set
@@ -96,6 +99,7 @@ class EyePairSequencer(private val port: Port) {
 
     /** Shows at most one picture; true if something was shown. */
     fun step(displayNs: Long, periodNs: Long, nowNs: Long, leadEye: Int): Boolean {
+        completedOnly = false
         var acquires = 0
         while (true) {
             val h = held
@@ -118,6 +122,7 @@ class EyePairSequencer(private val port: Port) {
                     soloPair = EyeTagRing.NO_PAIR
                     lastShownNs = nowNs
                     pairs++
+                    completedOnly = true
                     return true
                 }
                 if (aged || port.queued() > 0 && starved(nowNs)) return showAlone(h, nowNs)

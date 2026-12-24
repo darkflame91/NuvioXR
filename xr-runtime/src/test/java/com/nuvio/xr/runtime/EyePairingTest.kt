@@ -147,9 +147,15 @@ class EyePairingTest {
             s.queue.clear()
             frames.drop(1).forEach(s::release)
             var t = START + 2_000_000_000L
-            repeat(6) { s.seq.step(t, 13_888_889L, t, left); t += 13_888_889L }
+            var completions = 0
+            repeat(6) {
+                if (s.seq.step(t, 13_888_889L, t, left) && s.seq.completedOnly) completions++
+                t += 13_888_889L
+            }
             val rest = s.shown.drop(1).map { it.first }
             assertEquals(if (eye == left) listOf(right, left, right) else listOf(left, right), rest)
+            // RV11: completing the picture that both eyes already show is not a new picture.
+            assertEquals(if (eye == left) 1 else 0, completions)
         }
     }
 
