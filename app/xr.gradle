@@ -23,6 +23,8 @@ android {
         // Release ID. The benchmark build type appends ".debug"; debug is set in onVariants below (hook H3).
         applicationId = xrApplicationId
         buildConfigField "boolean", "IS_XR_BUILD", "true"
+        // P6.7a: R8 keep rules for xr's by-name lookups; applies to every minified xr build type.
+        proguardFile "src/xr/proguard-rules-xr.pro"
         // Same FEATURE_* flags as full, unchanged (copied, so new upstream flags follow automatically), including
         // FEATURE_IN_APP_UPDATES_ENABLED=true: xr ships full's in-app updater.
         fullFeatureFields.each { buildConfigField it.type, it.name, it.value }

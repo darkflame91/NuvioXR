@@ -19,7 +19,8 @@ import com.nuvio.xr.runtime.XrLog
  */
 internal object XrAssLink {
     private const val COMPONENT = "theater-subs"
-    @Volatile private var warned = false
+    @Volatile private var marginsWarned = false
+    @Volatile private var listenerWarned = false
 
     fun handler(player: ExoPlayer?): AssHandler? = player?.getAssHandlerCompat()
 
@@ -28,20 +29,28 @@ internal object XrAssLink {
     }
 
     /** The margins the handler holds (private int[] top, bottom, left, right; no getter), or null when unknown. */
-    fun margins(handler: AssHandler): IntArray? = runCatching { marginsField?.get(handler) as? IntArray }.getOrNull()
+    fun margins(handler: AssHandler): IntArray? {
+        val margins = runCatching { marginsField?.get(handler) as? IntArray }.getOrNull()
+        if (margins == null && !marginsWarned) {
+            marginsWarned = true
+            XrLog.w(COMPONENT, "libass margins not readable; the 2D window taking them back is not detected")
+        }
+        return margins
+    }
 
     /**
      * The handler's own frame-metadata listener (private field; ExoPlayer has one listener slot, which the theater
      * takes for refresh rate, colour and MV eye tags, D70). [TheaterVideo] forwards to it while attached and puts it
      * back on detach, so libass keeps frame-accurate timing in the theater and after it. Null when the field is not
-     * there (other AAR version, minified build): libass then uses its 500 ms position-renderer fallback, as before.
+     * there (other AAR version): libass then uses its 500 ms position-renderer fallback, as before. Minified builds
+     * keep both reflected names (src/xr/proguard-rules-xr.pro).
      */
     fun frameListener(handler: AssHandler): VideoFrameMetadataListener? = runCatching {
         AssHandler::class.java.getDeclaredField("videoFrameMetadataListener").apply { isAccessible = true }
             .get(handler) as? VideoFrameMetadataListener
     }.getOrNull().also {
-        if (it == null && !warned) {
-            warned = true
+        if (it == null && !listenerWarned) {
+            listenerWarned = true
             XrLog.w(COMPONENT, "libass frame listener not found; libass uses its position fallback in the theater")
         }
     }

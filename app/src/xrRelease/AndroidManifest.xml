@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- NuvioXR, release only (P6.7a): the diagnostics and probe activities are not part of a release APK. Debug builds
+     keep them (declared in src/xr, exported by src/xrDebug). Their sources stay in src/xr. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application>
+        <activity
+            android:name="com.nuvio.tv.xr.XrDiagnosticsActivity"
+            tools:node="remove" />
+        <activity
+            android:name="com.nuvio.tv.xr.probe.input.XrInputProbeActivity"
+            tools:node="remove" />
+        <activity
+            android:name="com.nuvio.tv.xr.probe.decode.XrDecodeProbeActivity"
+            tools:node="remove" />
+    </application>
+</manifest>

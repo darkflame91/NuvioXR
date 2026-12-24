@@ -149,8 +149,8 @@
             </intent-filter>
         </activity>
 
-        <!-- Diagnostics (P0.3): a normal 2D panel that writes capability reports to xr-diag/. Not exported in release
-             (only the app itself may start it); src/xrDebug/AndroidManifest.xml exports it in debug builds so
+        <!-- Diagnostics (P0.3): a normal 2D panel that writes capability reports to xr-diag/. Removed from release,
+             like probes f and g below (src/xrRelease, P6.7a); src/xrDebug/AndroidManifest.xml exports it in debug builds so
              `adb shell am start` / xr-scripts/device.sh diag can launch it. singleTop: a new launch intent re-runs
              the probes in the existing screen. -->
         <activity
@@ -167,7 +167,7 @@
         </activity>
 
         <!-- Feasibility probes f (2D input) and g (decoder throughput), P0.6: 2D panels that write
-             xr-diag/probe-f|g-<runId>.json. Not exported in release; src/xrDebug exports them for adb
+             xr-diag/probe-f|g-<runId>.json. Removed from release; src/xrDebug exports them for adb
              (xr-scripts/device.sh probe f|g). -->
         <activity
             android:name="com.nuvio.tv.xr.probe.input.XrInputProbeActivity"
