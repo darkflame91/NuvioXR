@@ -5,6 +5,8 @@ import android.content.Context
 import android.util.Log
 import com.nuvio.tv.data.local.InternalPlayerEngine
 import com.nuvio.tv.data.local.PlayerSettingsDataStore
+import com.nuvio.tv.xr.player.PlayerHandoff
+import com.nuvio.tv.xr.player.PlayerSessionBroker
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -12,9 +14,12 @@ import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * NuvioXR hook H10 (notes:UPSTREAM_HOOKS): lets the debug-only `XrTestLaunchActivity`
@@ -41,10 +46,16 @@ object DebugLaunchRequests {
     /** Collected by MainActivity (hook H10); `null` means nothing to do. */
     val pending: StateFlow<DebugPlayerLaunch?> = _pending
 
-    /** Applies the engine (if any), then publishes the request so the player reads the new setting. */
+    private const val LEAVE_THEATER_TIMEOUT_MS = 8_000L
+
+    /**
+     * Applies the engine (if any), then publishes the request so the player reads the new setting. While the theater is
+     * up it goes back to the window first (BL38).
+     */
     fun submit(context: Context, request: DebugPlayerLaunch) {
         val appContext = context.applicationContext
         scope.launch {
+            leaveTheater()
             request.engine?.let { engine ->
                 runCatching {
                     EntryPointAccessors.fromApplication(appContext, SettingsEntryPoint::class.java)
@@ -54,6 +65,20 @@ object DebugLaunchRequests {
             }
             _pending.value = request
         }
+    }
+
+    /**
+     * BL38: the request replaces a player entry with a new one (hook H10). Behind the theater, Compose then re-creates the
+     * old entry's content with the new entry's ViewModelStoreOwner and the NavHost's saveable state holder throws "Key …
+     * was used multiple times". Only this debug path navigates from player to player.
+     */
+    private suspend fun leaveTheater() = withContext(Dispatchers.Main) {
+        if (PlayerSessionBroker.state == PlayerHandoff.State.WINDOW) return@withContext
+        PlayerSessionBroker.requestWindow()
+        val back = withTimeoutOrNull(LEAVE_THEATER_TIMEOUT_MS) {
+            while (PlayerSessionBroker.state != PlayerHandoff.State.WINDOW) delay(100)
+        }
+        if (back == null) Log.w(TAG, "Debug launch: the theater did not close within ${LEAVE_THEATER_TIMEOUT_MS} ms")
     }
 
     /** True for the one [window] that should open [request]; clears it. */
