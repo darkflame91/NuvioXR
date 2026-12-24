@@ -3,7 +3,10 @@ package com.nuvio.tv.xr.player
 import com.nuvio.tv.ui.screens.player.NextEpisodeInfo
 import com.nuvio.tv.ui.screens.player.PlayerUiState
 import com.nuvio.tv.ui.screens.player.PostPlayMode
+import com.nuvio.tv.ui.screens.player.PostPlayRecommendationUiState
 import com.nuvio.tv.ui.screens.player.TrackInfo
+import com.nuvio.tv.data.local.StreamAutoPlayMode
+import com.nuvio.tv.xr.pointer.XrPlayerPointerBridge
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -17,6 +20,25 @@ class XrPlayerControlsLinkTest {
         videoId = "v", season = 1, episode = 2, title = "t", thumbnail = null, overview = null, released = null,
         hasAired = true, unairedMessage = null,
     )
+
+    @Test
+    fun `RV7 back means no to the end question, whatever the controls flag, and the pointer leaves the controls alone`() {
+        val asking = PlayerUiState(
+            showLoadingOverlay = false, playbackEnded = true, nextEpisode = next,
+            streamAutoPlayMode = StreamAutoPlayMode.FIRST_STREAM, streamAutoPlayNextEpisodeEnabled = false,
+        )
+        val none = PostPlayRecommendationUiState()
+        for (s in listOf(asking, asking.copy(showControls = true))) {
+            assertTrue(XrPlayerControlsLink.endPromptRefused(s, none))
+            assertTrue(XrPlayerPointerBridge.overlayOpen(s))
+        }
+        // Upstream's recommendation page comes before the question in `handleBackPress`.
+        assertFalse(XrPlayerControlsLink.endPromptRefused(asking, none.copy(isVisible = true)))
+        assertFalse(XrPlayerControlsLink.endPromptRefused(asking, none.copy(isLoadingRecommendation = true)))
+        val playing = asking.copy(playbackEnded = false)
+        assertFalse(XrPlayerControlsLink.endPromptRefused(playing, none))
+        assertFalse(XrPlayerPointerBridge.overlayOpen(playing))
+    }
 
     @Test
     fun `controls show when the player shows them and nothing covers them`() {

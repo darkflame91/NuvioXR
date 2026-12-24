@@ -58,7 +58,8 @@ object XrPlayerPointerBridge {
             s.showAudioOverlay || s.showSubtitleOverlay || s.showSubtitleStylePanel ||
             s.showSpeedDialog || s.showDiscTitlesDialog || s.showSubtitleDelayOverlay ||
             s.showSubtitleTimingDialog || s.showMoreDialog || s.showStreamInfoOverlay ||
-            s.error != null
+            s.error != null ||
+            com.nuvio.tv.xr.player.XrPlayerPrompts.endPromptEpisode(s) != null  // RV7: the question covers the controls
 
     /** Hook H20 (one line in `PlayerScreen`). No-op outside xr. */
     @Composable
