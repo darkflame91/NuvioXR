@@ -130,6 +130,9 @@ object XrPlayerControlsSlot {
     internal fun vrHitTop(controlsShown: Boolean, wholePanel: Boolean, barTop: Float): Float =
         if (wholePanel) 0f else if (controlsShown) barTop else NO_HIT
 
+    /** BL40: behind whole-panel content over VR video; upstream's scrims leave a bright picture showing through the text. */
+    private val VR_BACKING = Color.Black.copy(alpha = 0.92f)
+
     /** Content of unbounded height: upstream's full-screen overlay shrinks to its controls. Its dark gradients vanish on black. */
     private fun Modifier.vrBar(onTop: (Float) -> Unit) = fillMaxSize()
         .wrapContentHeight(Alignment.Bottom, unbounded = true)
@@ -177,7 +180,8 @@ object XrPlayerControlsSlot {
         LaunchedEffect(filmPlace) { reportFilmPlace(filmPlace) }
         LaunchedEffect(visible) { reportVisible(visible) }
         var barTop by remember { mutableFloatStateOf(0.6f) }
-        val hitTop = vrHitTop(controlsShown, menuOpen || XrPlayerControlsLink.overlayVisible(uiState, recommendation) ||
+        val modal = XrPlayerControlsLink.overlayVisible(uiState, recommendation)
+        val hitTop = vrHitTop(controlsShown, menuOpen || modal ||
             XrPlayerPrompts.cardMode(uiState, recommendation) != null, barTop)
         LaunchedEffect(vrBar, hitTop) { vrBar?.onHitTop?.invoke(hitTop) }
         LaunchedEffect(vrBar, controlsShown) { if (controlsShown) vrBar?.onShown?.invoke() }
@@ -190,6 +194,14 @@ object XrPlayerControlsSlot {
         CompositionLocalProvider(source.locals ?: own) {
             CompositionLocalProvider(own) {
                 CompositionLocalProvider(LocalInXrPanel provides true) {
+                    // BL40 (R7b, D90): menus, pages and prompts over VR video get a dark backing over the panel's own area.
+                    AnimatedVisibility(
+                        visible = vrBar != null && (menuOpen || modal),
+                        enter = fadeIn(animationSpec = tween(FADE_MS)),
+                        exit = fadeOut(animationSpec = tween(FADE_MS)),
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)).background(VR_BACKING))
+                    }
                     AnimatedVisibility(
                         visible = controlsShown,
                         enter = fadeIn(animationSpec = tween(FADE_MS)),
