@@ -100,20 +100,20 @@ object LayerMath {
         )
     }
 
-    /** HF17: largest per-eye picture of stereo video layers (see `kStereoEyeWidth` in layer_math.h for the reasons). */
-    const val STEREO_EYE_WIDTH = 2560
-    const val STEREO_EYE_HEIGHT = 1440
+    /** HF17, HF22: largest picture (per eye) of flat and curved video layers (see `kVideoLayerWidth` in layer_math.h for the reasons). */
+    const val VIDEO_LAYER_WIDTH = 2560
+    const val VIDEO_LAYER_HEIGHT = 1440
 
     /**
-     * Swapchain limits for one eye of stereo video: [STEREO_EYE_WIDTH] x [STEREO_EYE_HEIGHT] plus the border when the
+     * Swapchain limits for one eye's layer of video: [VIDEO_LAYER_WIDTH] x [VIDEO_LAYER_HEIGHT] plus the border when the
      * eye's picture is larger in both directions (half-width or half-height eyes keep all their texels), else
      * [maxWidth] x [maxHeight].
      */
-    fun stereoEyeLimit(contentWidth: Int, contentHeight: Int, maxWidth: Int, maxHeight: Int, borderPx: Int): Size {
-        if (contentWidth <= STEREO_EYE_WIDTH || contentHeight <= STEREO_EYE_HEIGHT) return Size(maxWidth, maxHeight)
+    fun videoLayerLimit(contentWidth: Int, contentHeight: Int, maxWidth: Int, maxHeight: Int, borderPx: Int): Size {
+        if (contentWidth <= VIDEO_LAYER_WIDTH || contentHeight <= VIDEO_LAYER_HEIGHT) return Size(maxWidth, maxHeight)
         val border = 2 * max(0, borderPx)
-        val w = STEREO_EYE_WIDTH + border
-        val h = STEREO_EYE_HEIGHT + border
+        val w = VIDEO_LAYER_WIDTH + border
+        val h = VIDEO_LAYER_HEIGHT + border
         return Size(if (maxWidth > 0) min(w, maxWidth) else w, if (maxHeight > 0) min(h, maxHeight) else h)
     }
 

@@ -354,6 +354,32 @@ class MvHevcRewriterTest {
         assertEquals(18, reported(9, copies = false))
     }
 
+    /**
+     * HF22: a 4K film that declares max_num_reorder 3 and max_latency_increase_plus1 5 (a picture waits for at most 7 others).
+     * The copy pictures count as well, so a doubled limit put one picture in eight out before its turn. No limit is written.
+     */
+    @Test fun outputLatencyIsNotLimited() {
+        val sets = listOf(
+            "40010c11ffff022000000300b00000030000030096988605700000030010000003018f9620002116939311000003005ec400000300004b4687800438" +
+                "522431887e9080",
+            "420101022000000300b00000030000030096a001e020021c4d94621a490a5d9bfff9220b087fffffffffffffff9bfffffffffffffff90820b087ffff" +
+                "fffffffffffcdfffffffffffffffe42082c21fffffffffffffffe4af014612201f6c9f3c78f4",
+            "4401c5724d8eda8050",
+            "4e01b004040d002080",
+            "42090e85924296b37fff2441610ffffffffffffffff37fffffffffffffff21041610ffffffffffffffff9bfffffffffffffffc84105843ffffffffff" +
+                "fffffc95a808",
+            "4409485724d8eda805",
+        ).map { h -> h.chunked(2).map { it.toInt(16).toByte() }.toByteArray() }
+        val input = HevcParameterSets()
+        sets.map { HevcNalUnit.parse(it) }.filter { it.header.type in 32..34 }.forEach { input.accept(it).getOrThrow() }
+        val (base, second) = input.sps.values.sortedBy { it.nuhLayerId }
+        assertEquals(listOf(3) to listOf(5L), base.maxNumReorderPics to base.maxLatencyIncreasePlus1)
+        val o = MvHevcRewriter(MvHevcRewriter.Options(frameRate = 24.0)).buildOutput(input.vps.values.single(), base, second)
+        assertEquals(listOf(6), o.sps.maxNumReorderPics)
+        assertEquals(listOf(0L), o.sps.maxLatencyIncreasePlus1)
+        assertEquals(listOf(0L), o.vps.maxLatencyIncreasePlus1)
+    }
+
     @Test fun secondViewSpsDifferenceAffectingSliceDataIsUnsupported() {
         val (config, aus) = mutate(fixture(0), { if (it.nuhLayerId > 0) it.copy(ampEnabled = !it.ampEnabled) else it })
         val rw = MvHevcRewriter()

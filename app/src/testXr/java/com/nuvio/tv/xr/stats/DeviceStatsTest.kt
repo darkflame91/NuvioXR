@@ -119,7 +119,7 @@ class DeviceStatsTest {
                 "TEMP battery 38°C  throttle none, heat 62%",
                 "VIEW 72 of 72 fps  missed 0  compositor dropped 0",
                 "PLAY buffer 28.4 s  decode 48/48 fps  dropped 3  stalls 0",
-                "VID  HEVC 3840x2160 10-bit  3D rewrite 2.1 ms",
+                "VID  HEVC 3840x2160 10-bit  lost 0  uneven 1%  3D rewrite 2.1 ms",
             ),
             StatFormat.lines(s).map(::text),
         )
@@ -144,6 +144,11 @@ class DeviceStatsTest {
         assertEquals(StatLevel.HOT, level(s, "PLAY", "buffer"))
         assertEquals(StatLevel.HOT, level(s, "PLAY", "decode"))
         assertEquals(StatLevel.HOT, level(s, "PLAY", "dropped"))
+        s.lostTotal = 7
+        s.lostRecent = 2
+        s.unevenPct = 40f
+        assertEquals(StatLevel.HOT, level(s, "VID", "lost"))
+        assertEquals(StatLevel.HOT, level(s, "VID", "uneven"))
         assertEquals(StatLevel.HOT, level(s, "NET", "of video"))
         assertEquals(StatLevel.HOT, level(s, "NET", "link"))
         assertEquals(StatLevel.HOT, level(s, "TEMP", "throttle"))
@@ -191,6 +196,7 @@ class DeviceStatsTest {
         batteryTempC = 38.1f; thermalStatus = 0; thermalHeadroom = 0.62f; batteryPct = 85; batteryDrainPctPerHour = 12f
         fps = 72f; refreshHz = 72f; missedFrames = 0; compositorDropped = 0
         playing = true; bufferedMs = 28_400; decodedFps = 48f; neededFps = 48f; droppedTotal = 3; stalls = 0
+        lostTotal = 0; unevenPct = 1f
         video = "HEVC 3840x2160 10-bit"; rewriteMs = 2.1f
     }
 }

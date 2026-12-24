@@ -117,6 +117,17 @@ class EyePairingTest {
     }
 
     @Test
+    fun `lost counts pictures, not eyes`() {
+        fun lost(frames: List<Frame>) = Screen().also { it.run(frames, 72.0, 9_000_000_000L) }.let { it.seq.lost to it.seq.orphans }
+        val all = stream(400, 72.0)
+        assertEquals(0L to 0L, lost(all))
+        assertEquals(1L to 1L, lost(all.filterIndexed { i, _ -> i != 101 }))
+        // HF22: the decoder puts out both eyes of one picture two pictures apart: neither can be matched.
+        val moved = all.toMutableList().apply { add(205, removeAt(201)) }
+        assertEquals(1L to 2L, lost(moved.mapIndexed { i, f -> Frame(f.ptsNs, all[i].releaseNs, all[i].arrivalNs, f.eye) }))
+    }
+
+    @Test
     fun `a stream that only delivers one eye keeps playing in 2D`() {
         for (eye in 0..1) {
             val s = Screen()

@@ -229,8 +229,8 @@ QuadLayers::Prepared QuadLayers::PrepareLayer(Layer& layer, const QuadDesc& quad
     const int32_t border = edgeAa ? kEdgeBorderPx : 0;
     LayerSize limit{config_.maxWidth, config_.maxHeight};
     const bool sphere = SphereLayer(quad);
-    if (!sphere && quad.stereo() && quad.content == QuadContent::kExternalTexture) {  // HF17
-        limit = StereoEyeLimit(contentWidth, contentHeight, limit.width, limit.height, border);
+    if (!sphere && !quad.textureAlpha && quad.content == QuadContent::kExternalTexture) {  // HF17; HF22: 2D video too
+        limit = VideoLayerLimit(contentWidth, contentHeight, limit.width, limit.height, border);
     }
     if (sphere) {
         LayerSize picture = SphereLayerSize(static_cast<VrKind>(quad.vrKind), contentWidth, contentHeight,

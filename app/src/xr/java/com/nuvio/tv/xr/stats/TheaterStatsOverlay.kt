@@ -86,6 +86,7 @@ internal class TheaterStatsOverlay(
         private lateinit var sampler: DeviceStatsSampler
         private val needed = NeededRate()
         private val drops = RecentDrops()
+        private val losses = RecentDrops()
         private val log = StatsLog()
         private val painter = StatsPainter()
         private var shown: List<List<StatText>>? = null
@@ -188,6 +189,9 @@ internal class TheaterStatsOverlay(
             s.neededFps = if (stats.active && stats.neededFps > 0f) stats.neededFps else Float.NaN
             s.droppedTotal = if (stats.active) stats.droppedFrames else -1
             s.droppedRecent = drops.add(s.droppedTotal)
+            s.lostTotal = if (stats.active) stats.lostPictures else -1
+            s.lostRecent = losses.add(s.lostTotal)
+            s.unevenPct = if (stats.active && stats.unevenPct >= 0f) stats.unevenPct else Float.NaN
             s.stalls = if (stats.active) stats.rebufferCount else -1
             s.rewriteMs = if (stats.active && stats.loaderMsPerAu >= 0f) stats.loaderMsPerAu else Float.NaN
             val measured = needed.add(sampler.receivedBytes, p.bufferEndMs)

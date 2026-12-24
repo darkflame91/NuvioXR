@@ -53,6 +53,9 @@ class DeviceStats {
     var neededFps = Float.NaN
     var droppedTotal = -1
     var droppedRecent = 0            // last DROP_WINDOW_S seconds
+    var lostTotal = -1               // HF22: pictures that never reached the display
+    var lostRecent = 0               // last DROP_WINDOW_S seconds
+    var unevenPct = Float.NaN        // HF22: pictures shown too short or too long, last DROP_WINDOW_S seconds
     var stalls = -1
     var rewriteMs = Float.NaN
     var video = ""                   // e.g. "HEVC 3840x2160 10-bit"
@@ -110,6 +113,7 @@ object StatLevels {
     fun batteryTemp(c: Float) = atLeast(c, 42f, 46f)
     fun chipTemp(c: Float) = atLeast(c, 80f, 90f)
     fun fps(fps: Float, hz: Float): StatLevel = below(fps / hz, 0.98f, 0.9f)
+    fun uneven(pct: Float): StatLevel = atLeast(pct, 5f, 15f)
     /** A second holds one picture more or less than the average, so 23 of 24 is normal. */
     fun decode(fps: Float, needed: Float): StatLevel = if (needed <= 0f) StatLevel.NORMAL else below(fps / needed, 0.93f, 0.85f)
 }
@@ -342,6 +346,8 @@ object StatFormat {
         ),
         listOf(
             label("VID  "), StatText(s.video.ifEmpty { NA }),
+            StatText("  lost ${count(s.lostTotal)}", if (s.lostRecent > 0) StatLevel.HOT else StatLevel.NORMAL),
+            StatText("  uneven ${percent(s.unevenPct)}", StatLevels.uneven(s.unevenPct)),
             StatText(if (s.rewriteMs.isNaN() || s.rewriteMs < 0.05f) "" else "  3D rewrite ${ms(s.rewriteMs)}"),
         ),
     )
@@ -451,7 +457,8 @@ class StatsLog {
             "headroom" to s.thermalHeadroom, "batt" to s.batteryPct, "drainPctH" to s.batteryDrainPctPerHour,
             "fps" to fps.avgMin(), "hz" to s.refreshHz, "missed" to missed, "compDropped" to compositorDropped,
             "bufMinMs" to if (minBufferMs == Long.MAX_VALUE) null else minBufferMs, "decFps" to decoded.avgMin(),
-            "needFps" to s.neededFps, "dropped" to s.droppedTotal, "stalls" to s.stalls, "rewriteMs" to s.rewriteMs,
+            "needFps" to s.neededFps, "dropped" to s.droppedTotal, "lost" to s.lostTotal,
+            "unevenPct" to s.unevenPct, "stalls" to s.stalls, "rewriteMs" to s.rewriteMs,
             "playing" to s.playing, "video" to s.video,
         )
         reset()

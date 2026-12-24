@@ -130,6 +130,17 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
     private val pairs = EyePairSequencer(port)
     private var pairing = false
 
+    /** HF22: pictures per second of the playing video (one per eye pair), 0 = unknown, and its playback speed. Any thread. */
+    @Volatile var pictureFps: Float = 0f
+    @Volatile var pictureSpeed: Float = 1f
+    private val cadence = PictureCadence()
+
+    /** HF22, any thread: video pictures that reached the theater but were never shown. */
+    val lostPictures: Long get() = pairs.lost + pacer.skipped
+    /** HF22: picture changes judged by [PictureCadence], and those that came too early or too late. */
+    val pictureChanges: Long get() = cadence.pictures
+    val unevenPictures: Long get() = cadence.uneven
+
     /** Latch counters for probes: shown, latched, duplicates, skipped, holds, max hold. */
     fun latchStats(): Map<String, Any?> = linkedMapOf(
         "pacing" to pacer.pacing.name,
@@ -142,6 +153,7 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
         "drainedBuffers" to pacer.drained,
         "eyeSeq" to "pairs=${pairs.pairs} orphans=${pairs.orphans} solos=${pairs.solos} skipped=${pairs.skipped}",
         "eyeTrace" to eyeTrace.summary(),
+        "pictures" to "changes=$pictureChanges uneven=$unevenPictures lost=$lostPictures",
         "rightEyeDropped" to rightEyeDropped,
         "dataSpace" to "0x%08x".format(dataSpace),
         "color" to effectiveColor.describe(),
@@ -176,6 +188,7 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
         if (released) return null
         val latch = latchFrame(displayNs, periodNs, flushEye, apply)
         if (stereoFrames && eyeTags.hasTags) eyeTrace.endFrame()
+        if (latch != null && isVideoSource) cadence.onPicture(displayNs, periodNs, pictureFps * pictureSpeed)
         return latch
     }
 

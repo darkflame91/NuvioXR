@@ -86,6 +86,13 @@ class EyePairSequencer(private val port: Port) {
     /** Pairs skipped to catch up. */
     @Volatile var skipped = 0L
         private set
+    @Volatile private var orphanLeads = 0L
+
+    /**
+     * HF22: source pictures that were never shown. A picture whose eyes could not be matched leaves two [orphans], a skipped
+     * one its second eye, a picture the player dropped one eye of a single one: the larger count per eye is the number.
+     */
+    val lost: Long get() = maxOf(orphanLeads + skipped, orphans - orphanLeads)
 
     /** Shows at most one picture; true if something was shown. */
     fun step(displayNs: Long, periodNs: Long, nowNs: Long, leadEye: Int): Boolean {
@@ -124,6 +131,7 @@ class EyePairSequencer(private val port: Port) {
             if (next != null && (next.eye == h.eye || next.pair != h.pair)) {  // its partner was dropped
                 if (starved(nowNs)) return showAlone(h, nowNs)
                 orphans++
+                orphanLeads++
                 held = null
                 continue
             }

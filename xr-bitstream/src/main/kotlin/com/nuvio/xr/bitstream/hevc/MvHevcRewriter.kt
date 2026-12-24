@@ -59,7 +59,7 @@ class MvHevcRewriteStats {
  * unchanged; what is rewritten:
  *
  * - **Parameter sets:** the base VPS / SPS (two more POC LSB bits, DPB sizes of both layers summed plus the copy,
- *   reorder and latency doubled, level raised for the double rate, VUI / VPS timing at twice the rate, HRD and the
+ *   reorder doubled, no latency limit, level raised for the double rate, VUI / VPS timing at twice the rate, HRD and the
  *   multi-layer extensions removed, no SPS RPS sets, long_term_ref_pics_present_flag 1); every PPS with
  *   nuh_layer_id 0, its SPS id mapped to the base SPS, lists_modification_present_flag 1, no extra slice header bits,
  *   no slice header extension; the copy PPS ([HevcCopyPicture.PPS_ID]).
@@ -544,7 +544,7 @@ class MvHevcRewriter(private val options: Options = Options()) {
         return HevcNalUnit.toBytes(nal.header, HevcSei.join(kept))
     }
 
-    private fun buildOutput(vps: HevcVps, spsB: HevcSps, spsE: HevcSps): OutputSets {
+    internal fun buildOutput(vps: HevcVps, spsB: HevcSps, spsE: HevcSps): OutputSets {
         val ext = vps.extension ?: unsupported("VPS ${vps.vpsId} has no usable vps_extension(): ${vps.extensionIssue ?: "absent"}")
         if (!vps.baseLayerInternal || !vps.baseLayerAvailable) unsupported("base layer not internal / not available")
         if (ext.maxLayersMinus1 != 1) unsupported("${ext.maxLayersMinus1 + 1} layers (only two-view MV-HEVC is supported)")
@@ -573,21 +573,22 @@ class MvHevcRewriter(private val options: Options = Options()) {
         val ols = ext.outputLayerSets.firstOrNull { it.layerIds == listOf(0, layerE) && it.maxVpsDecPicBufferingMinus1.isNotEmpty() }
         val dpb = ArrayList<Int>()
         val reorder = ArrayList<Int>()
-        val latency = ArrayList<Long>()
+        // HF22 (D91): no latency limit. It counts decoded pictures, and the copies count too although they are never output:
+        // doubled for two views, it made the Quest 2's decoder put out one picture of each group of 7 or 8 before its turn.
+        // The reorder count, which only output pictures enter, keeps the order by itself.
+        val latency = List(maxSub + 1) { 0L }
         for (i in 0..maxSub) {
             val j = minOf(i, (ols?.maxVpsDecPicBufferingMinus1?.size ?: 0) - 1)
             val olsDpb = if (j >= 0) ols?.maxVpsDecPicBufferingMinus1?.get(j) else null
             val dB = (olsDpb?.getOrNull(0) ?: spsB.maxDecPicBufferingMinus1[i]) + 1
             val dE = (olsDpb?.getOrNull(1) ?: spsE.maxDecPicBufferingMinus1.getOrNull(i) ?: (dB - 1)) + 1
             val r = (if (j >= 0) ols?.maxVpsNumReorderPics?.getOrNull(j) else null) ?: spsB.maxNumReorderPics[i]
-            val l = (if (j >= 0) ols?.maxVpsLatencyIncreasePlus1?.getOrNull(j) else null) ?: spsB.maxLatencyIncreasePlus1[i]
             val declared = dB + dE + (if (options.interLayerCopies) 1 else 0)
             // BL15: files often declare more than they use, so the stream is still rewritten; only recorded.
             if (declared > 16) stats.dpbDeclaredOver16 = maxOf(stats.dpbDeclaredOver16, declared)
             val d = minOf(16, declared)
             dpb += d - 1
             reorder += minOf(2 * r, d - 1)
-            latency += if (l == 0L) 0L else 2 * l - 1
         }
         val ptlB = spsB.profileTierLevel ?: malformed("base SPS without profile_tier_level")
         val picSize = fB.picWidthInLumaSamples.toLong() * fB.picHeightInLumaSamples

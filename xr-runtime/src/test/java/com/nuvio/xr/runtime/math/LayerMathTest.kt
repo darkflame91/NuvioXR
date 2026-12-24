@@ -161,9 +161,9 @@ class LayerMathTest {
     }
 
     @Test
-    fun stereoEyesAreCappedOnlyWhenLargerInBothDirections() {
+    fun videoLayersAreCappedOnlyWhenLargerInBothDirections() {
         fun eye(w: Int, h: Int): LayerMath.BorderedLayer {
-            val limit = LayerMath.stereoEyeLimit(w, h, 4096, 4096, LayerMath.EDGE_BORDER_PX)
+            val limit = LayerMath.videoLayerLimit(w, h, 4096, 4096, LayerMath.EDGE_BORDER_PX)
             return LayerMath.fitBorderedLayer(w, h, 16f / 9f, limit.width, limit.height, LayerMath.EDGE_BORDER_PX)
         }
         assertEquals(LayerMath.Size(2560, 1440), eye(3840, 2160).inner)
@@ -172,7 +172,7 @@ class LayerMathTest {
         assertEquals(LayerMath.Size(1920, 2160), eye(1920, 2160).inner)  // half side by side
         assertEquals(LayerMath.Size(3840, 1080), eye(3840, 1080).inner)  // half top and bottom
         assertEquals(LayerMath.Size(1920, 1080), eye(1920, 1080).inner)
-        assertEquals(LayerMath.Size(2048, 1472), LayerMath.stereoEyeLimit(3840, 2160, 2048, 2048, 16))
-        assertEquals(LayerMath.Size(2592, 1472), LayerMath.stereoEyeLimit(3840, 2160, 0, 0, 16))
+        assertEquals(LayerMath.Size(2048, 1472), LayerMath.videoLayerLimit(3840, 2160, 2048, 2048, 16))
+        assertEquals(LayerMath.Size(2592, 1472), LayerMath.videoLayerLimit(3840, 2160, 0, 0, 16))
     }
 }

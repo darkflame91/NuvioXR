@@ -95,6 +95,10 @@ class TheaterVideo(
     /** HF12: numbers the source pictures so the texture only shows left and right frames of the same one together. */
     private val eyePairs = EyePairTagger()
 
+    /** HF22: frames released with an earlier time than the one before (not a seek): the decoder put them out in a wrong order. */
+    @Volatile private var backwards = 0L
+    private var lastReleasedUs = Long.MIN_VALUE
+
     /** P2.7: libass's own frame-metadata listener (one slot per player), forwarded while attached and restored. */
     @Volatile private var assFrameListener: VideoFrameMetadataListener? = null
 
@@ -102,6 +106,8 @@ class TheaterVideo(
         assFrameListener?.let { l ->
             runCatching { l.onVideoFrameAboutToBeRendered(presentationTimeUs, releaseTimeNs, format, mediaFormat) }
         }
+        if (presentationTimeUs < lastReleasedUs && lastReleasedUs - presentationTimeUs < MAX_REORDER_US) backwards++
+        lastReleasedUs = presentationTimeUs
         // P4.3: a rewritten MV-HEVC / MVC track alternates eye frames; tag each by its time's parity (MV3) and match
         // the display to the input rate, not the doubled one.
         val mv = com.nuvio.tv.xr.mvstereo.MvStereoInfo.from(format)
@@ -118,6 +124,7 @@ class TheaterVideo(
                 EyeTagRing.LEFT, format.frameRate / 2f, "native")
         } else {
             refresh.onContentFps(format.frameRate.takeIf { it > 0f })
+            texture?.pictureFps = format.frameRate.coerceAtLeast(0f)
         }
         val tex = texture ?: return@VideoFrameMetadataListener
         // HF10: the Dolby Vision stage already drew SDR; the format still says PQ.
@@ -130,6 +137,7 @@ class TheaterVideo(
         refresh.onContentFps(pairFps)
         val tex = texture ?: return
         tex.pairLeadEye = leadEye
+        tex.pictureFps = pairFps ?: 0f
         tex.eyeTags.put(releaseTimeNs, eye, eyePairs.pairOf(presentationTimeUs, eye, leadEye, pairFps ?: 0f))
         // Eye pairing evidence for device checks (MV7); the counters are written by the render thread.
         if (++mvFrames % MV_STATS_EVERY == 0L) {
@@ -269,7 +277,10 @@ class TheaterVideo(
             detection.refresh()
             applySize(player.videoSize)
             player.setVideoSurface(tex.surface)
-            meter = TheaterPlaybackMeter(player, visible = { session.state.isVisible }, onOverload = ::playBaseViewOnly) {
+            meter = TheaterPlaybackMeter(player, visible = { session.state.isVisible }, pictures = {
+                tex.pictureSpeed = player.playbackParameters.speed
+                PictureTotals(tex.pictureChanges, tex.unevenPictures, tex.lostPictures, backwards)
+            }, onOverload = ::playBaseViewOnly) {
                 notice.show(com.nuvio.tv.R.string.xr_notice_stream_slow)
             }
         }.onFailure { XrLog.w(COMPONENT, "handoff video: ExoPlayer attach failed", throwable = it) }
@@ -472,5 +483,6 @@ class TheaterVideo(
         const val MPV_MAX_WAITS = 50
         const val MPV_FPS_DELAY_MS = 1_500L
         const val MV_STATS_EVERY = 480L
+        const val MAX_REORDER_US = 500_000L
     }
 }

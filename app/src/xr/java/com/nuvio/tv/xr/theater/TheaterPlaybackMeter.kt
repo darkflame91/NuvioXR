@@ -12,8 +12,12 @@ import com.nuvio.tv.xr.mvstereo.DecoderOverload
 import com.nuvio.tv.xr.mvstereo.LatePairs
 import com.nuvio.tv.xr.mvstereo.LoaderStats
 import com.nuvio.tv.xr.mvstereo.MvBaseOnly
+import com.nuvio.tv.xr.stats.RecentDrops
 import com.nuvio.tv.xr.stats.XrPlaybackStats
 import com.nuvio.xr.runtime.XrLog
+
+/** HF22: what became of the pictures that reached the theater; running totals. */
+internal data class PictureTotals(val changes: Long, val uneven: Long, val lost: Long, val backwards: Long)
 
 /**
  * HF17: how the player keeps up while the theater shows its video: once per second into [XrPlaybackStats] (the stats
@@ -22,7 +26,9 @@ import com.nuvio.xr.runtime.XrLog
  * - `loader`: `au/s` read from the file against the film's, the share of time the loader was `busy` (near 100 % = it never
  *   caught up), `rewriteMs` of our own work per picture, new requests (`reopens`) and short ones (`ranges`);
  * - `net`: the throughput while data was coming in, against the video's own `Mbps`;
- * - `decoder`: pictures per second against what the film needs, and frames dropped.
+ * - `decoder`: pictures per second against what the film needs, and frames dropped;
+ * - `shown` (HF22): what the viewer sees of them. All other values can be perfect while pictures are `lost` (never shown),
+ *   `uneven` (on screen for too few or too many display frames) or `backwards` (put out before an earlier one).
  *
  * Main thread only.
  */
@@ -30,6 +36,7 @@ import com.nuvio.xr.runtime.XrLog
 internal class TheaterPlaybackMeter(
     private val player: ExoPlayer,
     private val visible: () -> Boolean,
+    private val pictures: () -> PictureTotals,
     /** The decoder has been too slow for a while although the film was loaded. */
     private val onOverload: () -> Unit,
     /** Playback keeps stopping for data (once per film). */
@@ -53,8 +60,12 @@ internal class TheaterPlaybackMeter(
     private class Sample(
         val atMs: Long, val positionMs: Long, val rendered: Int, val output: Int, val dropped: Int, val stalledMs: Long, val loader: LoaderStats?,
         val accessUnits: Long, val videoBytes: Long, val readNs: Long, val rewriteNs: Long, val reopens: Int,
-        val ranges: Int, val rangeBytes: Long, val rangeNs: Long,
+        val ranges: Int, val rangeBytes: Long, val rangeNs: Long, val shown: PictureTotals,
     )
+
+    private val recentChanges = RecentDrops()
+    private val recentUneven = RecentDrops()
+    private var shownAtStart: PictureTotals
 
     private var second: Sample
     private var tenth: Sample
@@ -65,6 +76,7 @@ internal class TheaterPlaybackMeter(
     init {
         second = sample()
         tenth = second
+        shownAtStart = second.shown
         XrLog.i(COMPONENT, "at the start", "output" to second.output, "rendered" to second.rendered, "dropped" to second.dropped)
         XrPlaybackStats.reset()
         XrPlaybackStats.active = true
@@ -142,6 +154,10 @@ internal class TheaterPlaybackMeter(
         val format = player.videoFormat
         XrPlaybackStats.bufferedMs = player.totalBufferedDuration
         XrPlaybackStats.droppedFrames = now.dropped
+        XrPlaybackStats.lostPictures = (now.shown.lost - shownAtStart.lost).toInt()
+        val changes = recentChanges.add(now.shown.changes.toInt())
+        val uneven = recentUneven.add(now.shown.uneven.toInt())
+        XrPlaybackStats.unevenPct = if (changes > 0) uneven * 100f / changes else XrPlaybackStats.NONE.toFloat()
         val shown = if (MvBaseOnly.active) 0.5f else 1f  // of the stream's two eyes
         XrPlaybackStats.neededFps = (format?.frameRate ?: 0f).takeIf { it > 0f }?.times(player.playbackParameters.speed * shown) ?: 0f
         if (player.isPlaying) XrPlaybackStats.decodedFps = (now.output - second.output).coerceAtLeast(0) * 1000f / dt
@@ -184,7 +200,9 @@ internal class TheaterPlaybackMeter(
                 if (aus > 0) (b.rewriteNs - a.rewriteNs) / 1e6 / aus else 0.0, b.reopens - a.reopens, b.ranges - a.ranges,
                 (b.rangeBytes - a.rangeBytes) / 1024, (b.rangeNs - a.rangeNs) / 1_000_000),
             "decoder" to "%.1f/%.1f fps".format((b.output - a.output).coerceAtLeast(0) * 1000f / wall, XrPlaybackStats.neededFps),
-            "dropped" to (b.dropped - a.dropped), "latePairs" to LatePairs.droppedPairs)
+            "dropped" to (b.dropped - a.dropped), "latePairs" to LatePairs.droppedPairs,
+            "shown" to "changes=%d uneven=%d lost=%d backwards=%d".format(b.shown.changes - a.shown.changes, b.shown.uneven - a.shown.uneven,
+                b.shown.lost - a.shown.lost, b.shown.backwards - a.shown.backwards))
     }
 
     private fun sample(): Sample {
@@ -197,7 +215,7 @@ internal class TheaterPlaybackMeter(
         val l = LoaderStats.current
         return Sample(now, player.currentPosition.takeIf { it != C.TIME_UNSET } ?: 0L, counters?.renderedOutputBufferCount ?: 0, output, droppedBefore + dropped,
             stalledMs + (if (stallSince != 0L) now - stallSince else 0L), l, l?.accessUnits ?: 0, l?.videoBytes ?: 0, l?.readNs ?: 0,
-            l?.rewriteNs ?: 0, l?.reopens ?: 0, l?.rangeRequests ?: 0, l?.rangeBytes ?: 0, l?.rangeNs ?: 0)
+            l?.rewriteNs ?: 0, l?.reopens ?: 0, l?.rangeRequests ?: 0, l?.rangeBytes ?: 0, l?.rangeNs ?: 0, pictures())
     }
 
     private fun mbps(bps: Double): String = if (bps < 0) "?" else "%.1f".format(bps / 1e6)
