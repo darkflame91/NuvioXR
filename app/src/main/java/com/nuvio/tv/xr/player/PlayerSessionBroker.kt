@@ -88,13 +88,19 @@ object PlayerSessionBroker {
         if (XrFeaturePolicy.isXr) execute(machine.onPlayerDetached(viewModel))
     }
 
-    /** VR/window toggle in the 2D window. Returns false when refused (already entering / immersive, or leaving). */
+    /**
+     * VR/window toggle in the 2D window. Returns false when refused (already entering / immersive); a request made while
+     * leaving is queued and counts as accepted (BL39).
+     */
     fun requestImmersive(context: Context): Boolean {
         if (!XrFeaturePolicy.isXr) return false
         appContext = context.applicationContext
         window = context.findActivity()?.let { WeakReference(it) }
         val effects = machine.requestImmersive()
-        if (effects.isEmpty()) Log.i(TAG, "handoff: VR request ignored in ${machine.state} (handoff active or theater still closing)")
+        if (effects.isEmpty()) Log.i(TAG, "handoff: VR request ignored in ${machine.state} (handoff active or already queued)")
+        if (effects.any { it is PlayerHandoff.Effect.Arm && it.timer == PlayerHandoff.Timer.QUEUED }) {
+            Log.i(TAG, "handoff: VR request queued in ${machine.state} until leaving is finished")
+        }
         execute(effects)
         return effects.isNotEmpty()
     }
@@ -104,7 +110,7 @@ object PlayerSessionBroker {
         if (XrFeaturePolicy.isXr) execute(machine.onPlayerExited())
     }
 
-    /** Panel toggle / B-Y without a player. Returns false when there is no handoff to leave. */
+    /** Panel toggle / B-Y without a player. Returns false when there is no handoff to leave and nothing queued. */
     fun requestWindow(): Boolean {
         if (!XrFeaturePolicy.isXr) return false
         val effects = machine.requestWindow()

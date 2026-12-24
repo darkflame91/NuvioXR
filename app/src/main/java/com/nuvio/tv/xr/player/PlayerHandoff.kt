@@ -9,7 +9,8 @@ import com.nuvio.tv.ui.screens.player.PostPlayRecommendationUiState
  * calls: every input returns the [Effect]s that [PlayerSessionBroker] executes in order, so the logic is JVM-tested.
  *
  * - [State]: WINDOW (no handoff) → ENTERING (immersive activity starting) → IMMERSIVE (theater up) → LEAVING (window
- *   coming back) → WINDOW.
+ *   coming back) → WINDOW. LEAVING also ends when the theater is destroyed and the player is gone; a VR request made
+ *   meanwhile is queued (BL39).
  * - Lifecycle gate (hook H4): while a handoff is active the 2D player's lifecycle observer bodies are kept and run only
  *   when the merged foreground lifecycle max(window, immersive) crosses their level, so a VR ↔ window round trip runs
  *   no pause/stop at all and the app leaving the foreground from the theater pauses as upstream does.
@@ -45,9 +46,11 @@ class PlayerHandoff(
         WINDOW_RESUMED,
         /** The window did not come back within the leave timeout. */
         LEAVE_TIMEOUT,
+        /** BL39: the theater is destroyed and the session player was exited or is gone: nothing left to wait for. */
+        PLAYER_GONE,
     }
 
-    enum class Timer { ENTER, LEAVE, CLOSE, SETTLE }
+    enum class Timer { ENTER, LEAVE, CLOSE, SETTLE, QUEUED }
 
     sealed interface Effect {
         data class Transition(val from: State, val to: State, val reason: Reason) : Effect
@@ -129,6 +132,16 @@ class PlayerHandoff(
     /** A theater that may still come (or is closing) was told to close after the handoff left: do not adopt it. */
     private var closePending = false
 
+    /**
+     * BL39: a VR request for [queuedPlayer] that arrived while the theater could not start (LEAVING, or the old theater
+     * activity not yet destroyed, D57). It runs as soon as leaving is finished; [Timer.QUEUED] drops it.
+     */
+    private var queued = false
+    private var queuedPlayer: Any? = null
+
+    /** BL39: LEAVING and the session player was exited or detached: there is no lifecycle body left to hold. */
+    private var sessionGone = false
+
     /** Latest observer body per event (ON_START, ON_RESUME, ON_PAUSE, ON_STOP) of [player]. */
     private val bodies = HashMap<Lifecycle.Event, () -> Unit>()
 
@@ -136,25 +149,32 @@ class PlayerHandoff(
 
     // --- requests ---
 
-    /** VR/window toggle in the window. No effects = refused or already entering / immersive. */
+    /**
+     * VR/window toggle in the window. While leaving (or the old theater is still closing) the request is kept and runs
+     * once that is finished (BL39). No effects = refused: already entering / immersive, or already queued.
+     */
     fun requestImmersive(): List<Effect> {
-        // A theater activity that has not reported ON_DESTROY would drop the ENTER intent (D57).
-        if (immersiveInstance != null) return emptyList()
+        if (state == State.ENTERING || state == State.IMMERSIVE) return emptyList()
         val out = ArrayList<Effect>()
-        if (settling && window == Lifecycle.State.RESUMED) toWindow(Reason.WINDOW_RESUMED, out)
-        if (state != State.WINDOW) return emptyList()
-        begin(Reason.REQUESTED, out)
-        out += Effect.Arm(Timer.ENTER, enterTimeoutMs)
-        deliver(out)
-        // Last: a start failure feeds onStartFailed() back in while these effects run.
-        out += Effect.StartImmersive
+        // A theater activity that has not reported ON_DESTROY would drop the ENTER intent (D57).
+        if (immersiveInstance == null) {
+            if (settling && window == Lifecycle.State.RESUMED) toWindow(Reason.WINDOW_RESUMED, out)
+            if (state == State.WINDOW) {
+                enter(out)
+                return out
+            }
+        }
+        if (player == null || (queued && queuedPlayer === player)) return out
+        queued = true
+        queuedPlayer = player
+        out += Effect.Arm(Timer.QUEUED, leaveTimeoutMs)
         return out
     }
 
-    /** Panel toggle (or B/Y without a player). No effects = nothing to leave. */
+    /** Panel toggle (or B/Y without a player); also takes back a queued VR request. No effects = nothing to leave. */
     fun requestWindow(): List<Effect> = when (state) {
         State.ENTERING, State.IMMERSIVE -> leave(Reason.WINDOW_REQUESTED)
-        else -> emptyList()
+        else -> ArrayList<Effect>().also { dropQueued(it) }
     }
 
     /** `startActivity` for the immersive activity threw. */
@@ -196,7 +216,8 @@ class PlayerHandoff(
         if (sessionPlayer !== key) return emptyList()
         return when (state) {
             State.ENTERING, State.IMMERSIVE -> leave(Reason.PLAYER_LOST)
-            else -> emptyList()
+            State.LEAVING -> playerGone()
+            State.WINDOW -> emptyList()
         }
     }
 
@@ -216,12 +237,14 @@ class PlayerHandoff(
                     settling = true
                     out += Effect.Arm(Timer.SETTLE, settleMs)
                 }
+                proceed(out)
                 return out
             }
             // A player attached during LEAVING (2D side recreated) runs its own resume; the session player's
             // lifecycle never dropped (the window counted as resumed), so nothing to run for it.
             if (key !== sessionPlayer) out += Effect.Run(event, body)
             toWindow(Reason.WINDOW_RESUMED, out)
+            proceed(out)
             return out
         }
         if (state == State.WINDOW || key !== sessionPlayer || event !in GATED) return listOf(Effect.Run(event, body))
@@ -276,6 +299,7 @@ class PlayerHandoff(
             State.IMMERSIVE -> if (destroyed) toWindow(Reason.IMMERSIVE_CLOSED, out) else deliver(out)
             State.LEAVING -> deliver(out)
         }
+        if (destroyed) proceed(out)
         return out
     }
 
@@ -304,7 +328,8 @@ class PlayerHandoff(
     /** Upstream's player session closed (back chain or error exit). */
     fun onPlayerExited(): List<Effect> = when (state) {
         State.ENTERING, State.IMMERSIVE -> leave(Reason.PLAYER_EXITED)
-        else -> emptyList()
+        State.LEAVING -> playerGone()
+        State.WINDOW -> emptyList()
     }
 
     /** [needsWindow] turned true for the session player. */
@@ -313,21 +338,69 @@ class PlayerHandoff(
         else -> emptyList()
     }
 
-    fun onTimeout(timer: Timer): List<Effect> = when {
-        timer == Timer.ENTER && state == State.ENTERING && !immersiveCreated -> leave(Reason.ENTER_FAILED)
-        timer == Timer.LEAVE && state == State.LEAVING -> ArrayList<Effect>().also { toWindow(Reason.LEAVE_TIMEOUT, it) }
-        // Still bouncing: the next ON_RESUME settles again, or the leave timeout ends it.
-        timer == Timer.SETTLE && state == State.LEAVING -> ArrayList<Effect>().also {
-            settling = false
-            if (window == Lifecycle.State.RESUMED) toWindow(Reason.WINDOW_RESUMED, it)
+    fun onTimeout(timer: Timer): List<Effect> {
+        val out = ArrayList<Effect>()
+        when {
+            timer == Timer.ENTER && state == State.ENTERING && !immersiveCreated -> return leave(Reason.ENTER_FAILED)
+            timer == Timer.LEAVE && state == State.LEAVING -> toWindow(Reason.LEAVE_TIMEOUT, out)
+            // Still bouncing: the next ON_RESUME settles again, or the leave timeout ends it.
+            timer == Timer.SETTLE && state == State.LEAVING -> {
+                settling = false
+                if (window == Lifecycle.State.RESUMED) toWindow(Reason.WINDOW_RESUMED, out)
+            }
+            timer == Timer.CLOSE -> closePending = false
+            timer == Timer.QUEUED -> {
+                queued = false
+                queuedPlayer = null
+            }
         }
-        timer == Timer.CLOSE -> emptyList<Effect>().also { closePending = false }
-        else -> emptyList()
+        proceed(out)
+        return out
     }
 
     // --- internals ---
 
+    private fun enter(out: MutableList<Effect>) {
+        begin(Reason.REQUESTED, out)
+        out += Effect.Arm(Timer.ENTER, enterTimeoutMs)
+        deliver(out)
+        // Last: a start failure feeds onStartFailed() back in while these effects run.
+        out += Effect.StartImmersive
+    }
+
+    private fun playerGone(): List<Effect> {
+        sessionGone = true
+        return ArrayList<Effect>().also { proceed(it) }
+    }
+
+    /**
+     * BL39: ends LEAVING when nothing is left to wait for (the theater is destroyed, and either the session player is gone
+     * or a queued request waits and the window has resumed), then runs the queued request. Call it last: it may start
+     * the theater.
+     */
+    private fun proceed(out: MutableList<Effect>) {
+        if (immersiveInstance != null || closePending) return
+        if (state == State.LEAVING) {
+            if (sessionGone) toWindow(Reason.PLAYER_GONE, out)
+            else if (queued && settling && window == Lifecycle.State.RESUMED) toWindow(Reason.WINDOW_RESUMED, out)
+        }
+        if (queued && state == State.WINDOW) {
+            val stillThere = queuedPlayer === player
+            dropQueued(out)
+            if (stillThere) enter(out)
+        }
+    }
+
+    private fun dropQueued(out: MutableList<Effect>) {
+        if (!queued) return
+        queued = false
+        queuedPlayer = null
+        out += Effect.Cancel(Timer.QUEUED)
+    }
+
     private fun begin(reason: Reason, out: MutableList<Effect>) {
+        dropQueued(out)
+        sessionGone = false
         sessionPlayer = player
         delivered = window
         immersive = Lifecycle.State.DESTROYED
@@ -367,6 +440,7 @@ class PlayerHandoff(
         // activity was created and with the window still resumed, returns at once without bringing it to front.
         val windowInFront = window == Lifecycle.State.RESUMED && sessionPlayer != null && sessionPlayer === player
         val returnAtOnce = windowInFront && wasEntering && !immersiveSeen
+        sessionGone = reason == Reason.PLAYER_EXITED || reason == Reason.PLAYER_LOST
         transition(State.LEAVING, reason, out)
         if (wasEntering) out += Effect.Cancel(Timer.ENTER)
         if (videoAttached) {
@@ -402,10 +476,12 @@ class PlayerHandoff(
             videoAttached = false
             out += Effect.DetachVideo(sessionPlayer)
         }
-        cross(delivered, window, out)
+        // An exited player is released: nothing of it is left to pause or resume.
+        if (!sessionGone) cross(delivered, window, out)
         delivered = window
         out += Effect.Snapshot("window", sessionPlayer)
         sessionPlayer = null
+        sessionGone = false
         leavingForcesResumed = false
     }
 

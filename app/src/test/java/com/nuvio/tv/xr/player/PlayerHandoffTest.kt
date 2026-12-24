@@ -332,7 +332,7 @@ class PlayerHandoffTest {
         assertTrue(m.requestImmersive().isEmpty(), "already immersive")
         assertTrue(m.requestWindow().isNotEmpty())
         assertTrue(m.requestWindow().isEmpty(), "already leaving")
-        assertTrue(m.requestImmersive().isEmpty(), "refused while leaving")
+        assertFalse(m.requestImmersive().has(Effect.StartImmersive), "not started while leaving (queued, BL39)")
         assertEquals(State.LEAVING, m.state)
     }
 
@@ -633,7 +633,8 @@ class PlayerHandoffTest {
         assertEquals(State.WINDOW, m.state, "not adopted")
         assertTrue(late.has(Effect.CloseImmersive) && late.none { it is Effect.Transition }, "$late")
         assertTrue(m.onImmersiveReady().has(Effect.CloseImmersive))
-        assertTrue(m.requestImmersive().isEmpty(), "alive until it reports ON_DESTROY")
+        assertFalse(m.requestImmersive().has(Effect.StartImmersive), "alive until it reports ON_DESTROY")
+        m.requestWindow()  // takes the queued request back
         val gone = immersive(Event.ON_DESTROY)
         assertTrue(gone.has(Effect.Cancel(Timer.CLOSE)))
         assertEquals(State.WINDOW, m.state)
@@ -658,18 +659,124 @@ class PlayerHandoffTest {
     }
 
     @Test
-    fun `a VR request is refused while the previous theater has not been destroyed`() {
+    fun `a VR request waits until the previous theater has been destroyed`() {
         enterImmersive()
         m.requestWindow()
         window(Event.ON_START)
         window(Event.ON_RESUME)
         settle()
         assertEquals(State.WINDOW, m.state)
-        assertTrue(m.requestImmersive().isEmpty(), "D57: an ENTER intent into a dying theater is dropped")
+        assertFalse(m.requestImmersive().has(Effect.StartImmersive), "D57: an ENTER intent into a dying theater is dropped")
         assertEquals(State.WINDOW, m.state)
-        immersive(Event.ON_DESTROY)
-        assertTrue(m.requestImmersive().isNotEmpty())
+        assertEquals(1, immersive(Event.ON_DESTROY).count { it == Effect.StartImmersive })
         assertEquals(State.ENTERING, m.state)
+    }
+
+    // --- BL39: requests and exits around LEAVING ---
+
+    private fun queuedArm() = Effect.Arm(Timer.QUEUED, PlayerHandoff.LEAVE_TIMEOUT_MS)
+
+    /** Panel toggle: the handoff leaves and waits for the window and the theater. */
+    private fun leaveToWindow() {
+        enterImmersive()
+        runBodies(m.requestWindow())
+        ran.clear()
+    }
+
+    @Test
+    fun `a request while leaving runs once the window resumed and the theater is destroyed`() {
+        leaveToWindow()
+        val queued = m.requestImmersive()
+        assertEquals(listOf<Effect>(queuedArm()), queued)
+        assertTrue(m.requestImmersive().isEmpty(), "already queued")
+        assertFalse(window(Event.ON_START).has(Effect.StartImmersive))
+        assertFalse(window(Event.ON_RESUME).has(Effect.StartImmersive), "the theater is still up")
+        immersive(Event.ON_PAUSE)
+        immersive(Event.ON_STOP)
+        val gone = immersive(Event.ON_DESTROY)
+        assertEquals(1, gone.count { it == Effect.StartImmersive }, "$gone")
+        assertEquals(Effect.StartImmersive, gone.last())
+        assertTrue(gone.has(Effect.Cancel(Timer.QUEUED)) && gone.has(Effect.Cancel(Timer.SETTLE)), "$gone")
+        assertEquals(State.ENTERING, m.state)
+        assertEquals(emptyList(), ran, "no pause or stop in the whole round trip")
+    }
+
+    @Test
+    fun `a queued request also runs when the window resumes after the theater is gone`() {
+        leaveToWindow()
+        m.requestImmersive()
+        assertFalse(immersive(Event.ON_DESTROY).has(Effect.StartImmersive), "the window has not come back")
+        assertEquals(State.LEAVING, m.state)
+        window(Event.ON_START)
+        assertTrue(window(Event.ON_RESUME).has(Effect.StartImmersive))
+        assertEquals(State.ENTERING, m.state)
+        assertEquals(emptyList(), ran)
+    }
+
+    @Test
+    fun `exiting the player ends leaving as soon as the theater is destroyed`() {
+        enterImmersive()
+        ran.clear()
+        runBodies(m.onPlayerExited())
+        assertEquals(State.LEAVING, m.state, "the theater is still there")
+        val gone = immersive(Event.ON_DESTROY)
+        assertEquals(State.WINDOW, m.state)
+        assertEquals(Reason.PLAYER_GONE, m.lastReason)
+        assertTrue(gone.has(Effect.Cancel(Timer.LEAVE)))
+        assertEquals(emptyList(), ran, "nothing runs on a released player")
+
+        // The next film can enter at once, no 5 s wait.
+        val next = Any()
+        m.onPlayerDetached(vm)
+        m.onPlayerAttached(next)
+        assertTrue(m.requestImmersive().has(Effect.StartImmersive))
+    }
+
+    @Test
+    fun `a request for the next player before the theater is gone is queued and runs once`() {
+        enterImmersive()
+        m.onPlayerExited()
+        m.onPlayerDetached(vm)
+        val next = Any()
+        m.onPlayerAttached(next)
+        assertEquals(listOf<Effect>(queuedArm()), m.requestImmersive())
+        val gone = immersive(Event.ON_DESTROY)
+        assertEquals(1, gone.count { it == Effect.StartImmersive }, "$gone")
+        assertEquals(State.ENTERING, m.state)
+        assertEquals(next, m.sessionPlayer)
+        assertTrue(m.onTimeout(Timer.LEAVE).none { it == Effect.StartImmersive })
+    }
+
+    @Test
+    fun `a queued request is dropped by its timeout, by the window toggle and with its player`() {
+        leaveToWindow()
+        m.requestImmersive()
+        assertTrue(m.onTimeout(Timer.QUEUED).isEmpty())
+        assertFalse(immersive(Event.ON_DESTROY).has(Effect.StartImmersive))
+
+        val other = PlayerHandoff()
+        other.onPlayerAttached(vm)
+        other.requestImmersive()
+        other.onImmersiveCreated(activity)
+        other.onImmersiveReady()
+        other.requestWindow()
+        other.requestImmersive()
+        assertEquals(listOf<Effect>(Effect.Cancel(Timer.QUEUED)), other.requestWindow())
+        other.requestImmersive()
+        other.onPlayerDetached(vm)
+        val gone = other.onImmersiveEvent(activity, Event.ON_DESTROY)
+        assertFalse(gone.has(Effect.StartImmersive), "$gone")
+        assertEquals(State.WINDOW, other.state)
+    }
+
+    @Test
+    fun `the leave timeout runs a queued request only when the theater is gone`() {
+        leaveToWindow()
+        m.requestImmersive()
+        val late = m.onTimeout(Timer.LEAVE)
+        assertEquals(State.WINDOW, m.state)
+        assertFalse(late.has(Effect.StartImmersive), "the theater never reported its destroy")
+        assertTrue(immersive(Event.ON_DESTROY).has(Effect.StartImmersive))
     }
 
     @Test
