@@ -20,6 +20,7 @@ import com.nuvio.xr.bitstream.disc.UdfException
 import com.nuvio.xr.bitstream.disc.UdfFile
 import com.nuvio.xr.bitstream.disc.UdfImage
 import com.nuvio.xr.bitstream.h264.OffsetTimeline
+import com.nuvio.xr.runtime.XrDiag
 import com.nuvio.xr.runtime.XrLog
 import java.io.EOFException
 import java.io.IOException
@@ -138,7 +139,8 @@ internal class XrDisc(private val context: Context) : XrDiscHooks.DiscImages {
         val disc = if (uri.scheme == SCHEME) disc(uri.host.orEmpty()) else null
         val clip = disc?.stereo(uri.path.orEmpty()) ?: return ClipStereo(null)
         return ClipStereo(runCatching { SeparateView.open(uri, disc, clip, sources) }.getOrElse { e ->
-            Log.w(TAG, "no second view for ${uri.lastPathSegment}: $e")
+            // P6.7b: an exception's message can hold the address: the class only.
+            Log.w(TAG, "no second view for ${uri.lastPathSegment}: ${e.javaClass.simpleName}")
             null
         })
     }
@@ -209,7 +211,8 @@ internal class XrDisc(private val context: Context) : XrDiscHooks.DiscImages {
 
     /** A title that fails when it is opened: the reason then takes the player's own way to the user, or to the next source. */
     private fun refused(refusal: IsoRefusal, cause: Exception): RemoteLayout.Playlist {
-        XrLog.w("iso", "refused: $refusal: ${cause.message}")
+        // P6.7b: messages can hold addresses or names; debug builds only.
+        XrLog.w("iso", "refused: $refusal: ${if (XrDiag.verbose) cause.message else cause.javaClass.simpleName}")
         return RemoteLayout.Playlist(name = refusal.name, segmentUrls = listOf("$SCHEME://$REFUSED_HOST/${refusal.name}"))
     }
 

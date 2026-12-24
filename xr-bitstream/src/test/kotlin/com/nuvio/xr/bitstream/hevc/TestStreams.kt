@@ -10,7 +10,7 @@ import java.nio.ByteBuffer
 /**
  * A test stream as parameter-set NAL units (from hvcC / lhvC, or in-band) plus access units of NAL units, in decode
  * order. The fixtures in src/test/resources/hevc are small excerpts of the test media: the config records and the
- * first samples with every VCL NAL unit cut after its slice header (see [FixtureGenerator]).
+ * first samples with every VCL NAL unit cut after its slice header.
  */
 class TestStream(val name: String, val configNals: List<ByteArray>, val accessUnits: List<List<ByteArray>>, val hvcC: ByteArray?, val lhvC: ByteArray?) {
     val allNals: List<ByteArray> get() = configNals + accessUnits.flatten()
@@ -67,8 +67,6 @@ class TestStream(val name: String, val configNals: List<ByteArray>, val accessUn
 
 /** The three MV-HEVC test streams (notes:TESTING-media §5, rows 3d_mvhevc_*). */
 object MvHevcMedia {
-    val root: File? = System.getProperty("xr.testMedia")?.let(::File)?.takeIf { it.isDirectory }
-
     data class Item(val id: String, val path: String, val fixture: String)
 
     val items = listOf(
@@ -76,11 +74,6 @@ object MvHevcMedia {
         Item("3d_mvhevc_fate", "ext/fate_hevc_multiview.mov", "fate_multiview.xrbs"),
         Item("3d_mvhevc_fate_annexb", "ext/fate_hevc_frame-packing-multiview.hevc", "fate_framepacking.xrbs"),
     )
-
-    fun fullStream(item: Item): TestStream? {
-        val f = root?.resolve(item.path)?.takeIf { it.isFile } ?: return null
-        return if (item.path.endsWith(".hevc")) TestStream.fromAnnexB(item.id, f.readBytes()) else TestStream.fromMp4(item.id, f)
-    }
 
     fun fixtureStream(item: Item): TestStream {
         val res = MvHevcMedia::class.java.getResourceAsStream("/hevc/${item.fixture}") ?: error("missing fixture ${item.fixture}")

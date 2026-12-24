@@ -1,10 +1,6 @@
 package com.nuvio.xr.bitstream.hevc
 
-import com.nuvio.xr.bitstream.NalFraming
-import com.nuvio.xr.bitstream.Rbsp
-import org.junit.Assume.assumeTrue
 import org.junit.Test
-import java.io.File
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -12,8 +8,8 @@ import kotlin.test.assertTrue
 /**
  * The checked-in fixtures (src/test/resources/hevc/<name>.xrbs, a few KB each): hvcC / lhvC records and the first
  * samples of each MV-HEVC test stream, every VCL NAL unit cut a few bytes after its slice segment header. They run in
- * every build; the full media are covered by [HevcMediaTest] when present.
- * Regenerate: XR_BITSTREAM_WRITE_FIXTURES=1 ./gradlew :xr-bitstream:test --tests '*HevcFixtureTest.writeFixtures'
+ * every build. Tests on the full media, and the writer of these fixtures, need files that only the developer's machine
+ * has, so they are not in the repository.
  */
 class HevcFixtureTest {
     private fun analyze(i: Int) = StreamAnalyzer(MvHevcMedia.fixtureStream(MvHevcMedia.items[i])).run().also {
@@ -78,38 +74,23 @@ class HevcFixtureTest {
             assertTrue(lhvC.nalUnits.all { HevcNalHeader.parse(it).layerId == 1 }, "lhvC holds the layer-1 parameter sets")
         }
     }
+}
 
-    /** Writes the fixtures from the full media; runs only with XR_BITSTREAM_WRITE_FIXTURES set. */
-    @Test fun writeFixtures() {
-        val out = System.getProperty("xr.writeFixtures")
-        assumeTrue("fixture writing not requested", out != null)
-        for (item in MvHevcMedia.items) {
-            val full = MvHevcMedia.fullStream(item) ?: error("missing ${item.path}")
-            val sets = HevcParameterSets()
-            fun cut(nal: ByteArray): ByteArray? {
-                val unit = HevcNalUnit.parse(nal)
-                if (!HevcNalType.isVcl(unit.header.type)) {
-                    sets.accept(unit)
-                    return if (unit.header.type in 32..34) nal else null // drop SEI and other non-VCL NAL units
-                }
-                val seg = HevcSliceSegment.parse(unit, sets).getOrThrow()
-                // Smallest prefix whose RBSP holds the header plus 8 data bytes, not ending in 0x00 or 0x000003.
-                var p = 2
-                while (p < nal.size && Rbsp.unescape(nal, 2, p).size < seg.dataOffset + 8) p++
-                while (p < nal.size && (nal[p - 1].toInt() == 0 || (nal[p - 1].toInt() == 3 && nal[p - 2].toInt() == 0 && nal[p - 3].toInt() == 0))) p++
-                return nal.copyOf(p)
-            }
-            val bytes = if (item.path.endsWith(".hevc")) {
-                TestStream.writeFixture(null, null, emptyList(), NalFraming.joinAnnexB(full.accessUnits.flatten().mapNotNull(::cut)))
+object MvHevcChecks {
+    /** In MV-HEVC every access unit has one picture per layer with the same POC (LSBs equal with equal lsb lengths). */
+    fun checkLayerPairing(a: StreamAnalyzer) {
+        var lastBasePocLsb: Int? = null
+        var lastBaseIrap = false
+        for (s in a.slices) {
+            if (!s.header.firstSliceSegmentInPic) continue
+            if (s.nal.layerId == 0) {
+                lastBasePocLsb = s.header.slicePicOrderCntLsb
+                lastBaseIrap = HevcNalType.isIrap(s.nal.type)
             } else {
-                val rec = HevcConfigRecord.parse(full.hvcC!!, false).getOrThrow()
-                full.configNals.forEach { sets.accept(HevcNalUnit.parse(it)) }
-                val samples = full.accessUnits.take(if (item.id == "3d_mvhevc_1080p") 60 else 1000)
-                    .map { au -> NalFraming.joinLengthPrefixed(au.mapNotNull(::cut), rec.nalLengthSize) }
-                TestStream.writeFixture(full.hvcC, full.lhvC, samples, null)
+                assertTrue(lastBasePocLsb != null, "${a.stream.name}: layer ${s.nal.layerId} picture before any base picture")
+                assertEquals(lastBasePocLsb, s.header.slicePicOrderCntLsb, "${a.stream.name} NAL #${s.index}: layer POC LSB")
+                if (lastBaseIrap) assertTrue(HevcNalType.isIrap(s.nal.type) || s.nal.type <= 9, "IRAP alignment")
             }
-            File(out, item.fixture).writeBytes(bytes)
-            println("wrote ${item.fixture}: ${bytes.size} bytes")
         }
     }
 }

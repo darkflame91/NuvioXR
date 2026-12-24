@@ -4,7 +4,6 @@ import com.nuvio.xr.bitstream.BitReader
 import com.nuvio.xr.bitstream.BitWriter
 import com.nuvio.xr.bitstream.BitString
 import com.nuvio.xr.bitstream.ParseResult
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import kotlin.random.Random
 import kotlin.test.assertContentEquals
@@ -23,7 +22,7 @@ class MvHevcRewriterTest {
     /** A reference picture: access unit POC delta from the current access unit, and kind (0 base, 1 copy / inter-layer, 2 second view). */
     private data class Ref(val auDelta: Int, val kind: Int)
 
-    private class Rewrite(val rw: MvHevcRewriter, val config: List<ByteArray>, val input: List<List<ByteArray>>, val output: List<List<List<ByteArray>>>)
+    internal class Rewrite(val rw: MvHevcRewriter, val config: List<ByteArray>, val input: List<List<ByteArray>>, val output: List<List<List<ByteArray>>>)
 
     private fun accessUnits(s: TestStream): List<List<ByteArray>> = if (s.hvcC == null) HevcAccessUnits.split(s.accessUnits.flatten()) else s.accessUnits
 
@@ -33,7 +32,7 @@ class MvHevcRewriterTest {
         return Rewrite(rw, config, aus, aus.map { rw.rewrite(it).getOrThrow() })
     }
 
-    private fun rewrite(s: TestStream, options: MvHevcRewriter.Options = MvHevcRewriter.Options()) = rewrite(s.configNals, accessUnits(s), options)
+    internal fun rewrite(s: TestStream, options: MvHevcRewriter.Options = MvHevcRewriter.Options()) = rewrite(s.configNals, accessUnits(s), options)
 
     private fun fixture(i: Int) = MvHevcMedia.fixtureStream(MvHevcMedia.items[i])
 
@@ -92,7 +91,7 @@ class MvHevcRewriterTest {
      * scale * L + offset; inter slices have the same reference pictures in the same list positions. Returns the
      * number of checked inter slices.
      */
-    private fun checkStructure(r: Rewrite, copies: Boolean = true): Int {
+    internal fun checkStructure(r: Rewrite, copies: Boolean = true): Int {
         val scale = if (copies) 4 else 2
         val inSets = HevcParameterSets()
         r.config.forEach { inSets.accept(HevcNalUnit.parse(it)).getOrThrow() }
@@ -520,36 +519,5 @@ class MvHevcRewriterTest {
         assertEquals(listOf(-1), seg.header.shortTermRefPicSet!!.deltaPocS0.filterIndexed { i, _ -> seg.header.shortTermRefPicSet!!.usedByCurrPicS0[i] })
         // 128x128, CTB 64: four CTUs, each split_cu_flag 0 + cu_skip_flag 1 + end_of_slice_segment_flag: a few bytes.
         assertTrue(seg.rbsp.size - seg.dataOffset in 1..8, "copy slice data ${seg.rbsp.size - seg.dataOffset} bytes")
-    }
-
-    // ---- Full media (skipped when absent) ----
-
-    private fun media(i: Int): Rewrite {
-        val s = MvHevcMedia.fullStream(MvHevcMedia.items[i])
-        assumeTrue("test media ${MvHevcMedia.items[i].path} not present", s != null)
-        return rewrite(s!!)
-    }
-
-    @Test fun mediaMvhevc1080p() {
-        val r = media(0)
-        assertEquals(900 * 2, r.rw.stats.outputPictures)
-        assertEquals(900, r.rw.stats.copyPictures)
-        assertEquals(0, r.rw.stats.ilpCollocatedSlices)
-        assertEquals(0, r.rw.stats.scalingRiskPictures)
-        assertEquals(true, r.rw.views!!.baseIsLeft, "the 1080p sample signals base = left (FFmpeg: view_pos_available 1,2)")
-        assertTrue(checkStructure(r) > 1500)
-    }
-
-    @Test fun mediaFateMultiview() {
-        val r = media(1)
-        assertEquals(22, r.rw.stats.outputPictures)
-        assertEquals(false, r.rw.views!!.baseIsLeft, "FATE multiview.mov signals base = right (FFmpeg: view_pos_available 2,1)")
-        assertTrue(checkStructure(r) > 0)
-    }
-
-    @Test fun mediaFramePackingAnnexB() {
-        val r = media(2)
-        assertEquals(10, r.rw.stats.outputPictures)
-        assertTrue(checkStructure(r) > 0)
     }
 }

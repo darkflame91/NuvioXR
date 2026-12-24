@@ -23,6 +23,18 @@ android {
         // Release ID. The benchmark build type appends ".debug"; debug is set in onVariants below (hook H3).
         applicationId = xrApplicationId
         buildConfigField "boolean", "IS_XR_BUILD", "true"
+        // P6.7b: `-PxrRevision=N` (the release workflow) numbers our N-th build of an upstream release: versionCode =
+        // upstream's * 100 + N, versionName = upstream's + "-xr.N" (".xr.N" after a pre-release part), as our_version in
+        // xr-scripts/upstream_sync.py; the revision must be a pre-release part for the updater to compare it. Without
+        // the property both stay upstream's.
+        def xrRevision = project.findProperty("xrRevision")
+        if (xrRevision != null) {
+            def revision = xrRevision.toString().toInteger()
+            if (revision < 1 || revision > 99) throw new GradleException("xrRevision must be 1..99, not $revision")
+            def upstreamName = android.defaultConfig.versionName
+            versionCode android.defaultConfig.versionCode * 100 + revision
+            versionName upstreamName + (upstreamName.contains("-") ? "." : "-") + "xr." + revision
+        }
         // P6.7a: R8 keep rules for xr's by-name lookups; applies to every minified xr build type.
         proguardFile "src/xr/proguard-rules-xr.pro"
         // Same FEATURE_* flags as full, unchanged (copied, so new upstream flags follow automatically), including
@@ -53,6 +65,9 @@ android.sourceSets.getByName(xrFlavor).java.srcDir("src/full/java")
 android.sourceSets.getByName("test${xrFlavor.capitalize()}").java.srcDir("src/testFull/java")
 // UDF image builder for the disc image tests (P4.5b).
 android.sourceSets.getByName("test${xrFlavor.capitalize()}").java.srcDir("../xr-bitstream/src/testShared/kotlin")
+// P6.7b: tests that need test media only the developer's machine has live in the git-ignored xr-local/ folder.
+def xrLocalTests = rootProject.file("xr-local/app/testXr/java")
+if (xrLocalTests.isDirectory()) android.sourceSets.getByName("test${xrFlavor.capitalize()}").java.srcDir(xrLocalTests)
 
 // Every full-only dependency also applies to xr (and testFull* to testXr*).
 ["Implementation", "Api", "CompileOnly", "RuntimeOnly"].each { suffix ->
@@ -107,5 +122,7 @@ androidComponents {
     // onVariants callback. Callbacks run in registration order and this script is applied after it, so this one wins.
     onVariants(selector().withFlavor(new kotlin.Pair("distribution", xrFlavor)).withBuildType("debug")) { variant ->
         variant.applicationId.set(xrDebugApplicationId)
+        // P6.7b: the XR Test Library and its launcher entry (merged below the app's manifests, so listed after its icons).
+        variant.sources.manifests.addStaticManifestFile("src/xrDebug/launcher-manifest.xml")
     }
 }

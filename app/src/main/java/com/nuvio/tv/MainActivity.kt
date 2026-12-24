@@ -1272,7 +1272,6 @@ open class MainActivity : ComponentActivity() {
                                     iconRes = R.raw.sidebar_settings
                                 )
                             )
-                            addAll(com.nuvio.tv.xr.XrDebugTool.drawerItems(context)) // NuvioXR H26 (temporary)
                         }
                     }
                     val selectedDrawerRoute = drawerItems.firstOrNull { item ->
@@ -2604,7 +2603,6 @@ private fun navigateToDrawerRoute(
     currentRoute: String?,
     targetRoute: String
 ) {
-    if (com.nuvio.tv.xr.XrDebugTool.open(navController.context, targetRoute)) return // NuvioXR H26 (temporary)
     if (currentRoute == targetRoute) {
         if (targetRoute == Screen.Home.route) {
             // Scroll Home to top by clearing saved focus/scroll state on the ViewModel.

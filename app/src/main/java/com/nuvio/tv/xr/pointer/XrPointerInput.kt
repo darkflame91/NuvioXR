@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.window.DialogWindowProvider
+import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.xr.XrFeaturePolicy
 
 /** Semantics a component sets to tell the tap layer it handles pointer input itself. */
@@ -105,6 +106,11 @@ object XrPointerInput {
     }
 }
 
+/** P6.7b: whether log lines may name what is on screen (upstream's debug build type is not debuggable here). */
+private val LOG_PRIVATE = BuildConfig.BUILD_TYPE == "debug"
+
+private fun failure(t: Throwable): String = if (LOG_PRIVATE) t.toString() else t.javaClass.simpleName
+
 /** One per activity: wraps its window and the Compose dialog windows it opens. */
 private class XrPointerSession(private val activity: Activity) {
 
@@ -140,7 +146,7 @@ private class XrPointerSession(private val activity: Activity) {
         val roots = try {
             WindowInspector.getGlobalWindowViews()
         } catch (t: Throwable) {
-            Log.w(XrPointerInput.TAG, "[pointer] cannot list windows: $t")
+            Log.w(XrPointerInput.TAG, "[pointer] cannot list windows: ${failure(t)}")
             return
         }
         for (root in roots) {
@@ -600,7 +606,7 @@ private class XrTapLayer(
             val semanticsRoot = try {
                 root.semanticsOwner.unmergedRootSemanticsNode
             } catch (t: Throwable) {
-                Log.w(XrPointerInput.TAG, "[pointer] semantics unavailable: $t")
+                Log.w(XrPointerInput.TAG, "[pointer] semantics unavailable: ${failure(t)}")
                 continue
             }
             XrFocusSelect.findFocused(
@@ -680,7 +686,7 @@ private class XrTapLayer(
             val semanticsRoot = try {
                 root.semanticsOwner.unmergedRootSemanticsNode
             } catch (t: Throwable) {
-                Log.w(XrPointerInput.TAG, "[pointer] semantics unavailable: $t")
+                Log.w(XrPointerInput.TAG, "[pointer] semantics unavailable: ${failure(t)}")
                 continue
             }
             val path = XrPointerHitTest.hitPath(
@@ -760,6 +766,8 @@ private class XrTapLayer(
     }
 
     private fun describe(node: SemanticsNode): String {
+        // P6.7b: on-screen text (titles, addon names, addresses) goes to logcat in debug builds only.
+        if (!LOG_PRIVATE) return "#${node.id}"
         val c = node.config
         val label = c.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()
             ?: c.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text

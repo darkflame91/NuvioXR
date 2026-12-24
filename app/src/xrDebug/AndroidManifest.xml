@@ -45,17 +45,7 @@
             android:exported="true"
             android:permission="android.permission.DUMP" />
 
-        <!-- Test library: not a launcher icon; started by adb/scripts (explicit component). -->
-        <activity
-            android:name="com.nuvio.tv.xr.debug.XrTestLibraryActivity"
-            android:exported="true"
-            android:label="NuvioXR Test Library"
-            android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity>
+        <!-- The Test Library and its launcher entry are declared in launcher-manifest.xml beside this file. -->
 
     </application>
 

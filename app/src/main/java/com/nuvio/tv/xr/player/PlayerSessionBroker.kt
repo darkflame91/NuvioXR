@@ -62,6 +62,9 @@ object PlayerSessionBroker {
     /** Current handoff state (diagnostics, theater). */
     val state: PlayerHandoff.State get() = machine.state
 
+    /** P6.7b: see [PlayerHandoff.theaterExpected]. */
+    val theaterExpected: Boolean get() = machine.theaterExpected
+
     // --- hook H4 ---
 
     /**

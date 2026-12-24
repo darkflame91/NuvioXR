@@ -29,16 +29,23 @@ kotlin {
 // Test helpers that the app's xr unit tests use too (app/xr.gradle).
 sourceSets.test { kotlin.srcDir("src/testShared/kotlin") }
 
+// Tests that need test media only the developer's machine has are not in the repository: they live in the git-ignored
+// xr-local/ folder and are built and run when it is there.
+val localTests = rootProject.file("xr-local/xr-bitstream/test/kotlin")
+if (localTests.isDirectory) sourceSets.test { kotlin.srcDir(localTests) }
+
 dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation(kotlin("test"))
 }
 
 tasks.withType<Test>().configureEach {
-    // Tests on the full test media (outside the repo) run only when the folder exists; see HevcMediaTest.
-    systemProperty("xr.testMedia", System.getenv("XR_TEST_MEDIA") ?: "${System.getProperty("user.home")}/NuvioXR-test-media/media")
-    // Regenerates the small fixtures in src/test/resources from the test media (FixtureGenerator), only on request.
-    System.getenv("XR_BITSTREAM_WRITE_FIXTURES")?.let { systemProperty("xr.writeFixtures", file("src/test/resources/hevc").absolutePath) }
-    // The test media are an input outside the build; never treat a skipped run as up to date for a later run.
+    if (localTests.isDirectory) {
+        // The local tests skip what is not in the test media folder.
+        systemProperty("xr.testMedia", System.getenv("XR_TEST_MEDIA") ?: "${System.getProperty("user.home")}/NuvioXR-test-media/media")
+        // Regenerates the small fixtures in src/test/resources from the test media, only on request.
+        System.getenv("XR_BITSTREAM_WRITE_FIXTURES")?.let { systemProperty("xr.writeFixtures", file("src/test/resources/hevc").absolutePath) }
+    }
+    // Test media and the image tools' variables are inputs outside the build; never treat an earlier run as up to date.
     outputs.upToDateWhen { false }
 }

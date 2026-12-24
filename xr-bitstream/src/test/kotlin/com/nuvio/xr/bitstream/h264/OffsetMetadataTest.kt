@@ -1,17 +1,13 @@
 package com.nuvio.xr.bitstream.h264
 
-import com.nuvio.xr.bitstream.NalFraming
-import com.nuvio.xr.bitstream.disc.DependentViewDemuxer
 import com.nuvio.xr.bitstream.h264.OffsetTimeline.PgOffset
 import com.nuvio.xr.bitstream.h264.TestOffsets.NONE
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import org.junit.Assume.assumeTrue
 
 class OffsetMetadataTest {
     private val frameUs = 1_001_000 / 24.0
@@ -126,40 +122,5 @@ class OffsetMetadataTest {
         assertNull(t.sequenceFor(null))
         t.group(48, listOf(none, List(12) { 6 }))
         assertNull(t.sequenceFor(null), "stays undecided")
-    }
-
-    /** Real discs: the metadata's own time is that of the first picture shown, and it covers exactly the group. */
-    @Test
-    fun `real 3D clips`() {
-        val media = File(System.getenv("XR_TEST_MEDIA") ?: "${System.getProperty("user.home")}/NuvioXR-test-media/media", "ext/ffmpeg_3D_small-00000.ssif")
-        assumeTrue(media.exists())
-        val demuxer = DependentViewDemuxer()
-        val bytes = media.readBytes()
-        val t = timeline()
-        var checked = 0
-        var expected: OffsetMetadata? = null
-        var times = ArrayList<Long>()
-        fun check() = expected?.let { m ->
-            assertEquals(m.pts, times.min())
-            assertEquals(m.frames, times.size)
-            for (pts in times) assertEquals(4, t.offsetAt(0, pts * 100 / 9), "at $pts")
-            checked++
-        }
-        demuxer.push(bytes, 0, bytes.size)
-        demuxer.finish()
-        while (true) {
-            val unit = demuxer.poll() ?: break
-            val nals = NalFraming.splitAnnexB(unit.data)
-            nals.firstNotNullOfOrNull(OffsetMetadata::parse)?.let { m ->
-                check()
-                expected = m
-                times = ArrayList()
-            }
-            times += unit.pts
-            t.onAccessUnit(nals, unit.pts * 100 / 9)
-        }
-        assertTrue(checked >= 2, "groups checked: $checked")
-        assertEquals(2, t.sequences)
-        assertEquals(0, t.sequenceFor(null))
     }
 }

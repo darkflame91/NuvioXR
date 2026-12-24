@@ -8,6 +8,7 @@ import com.nuvio.tv.xr.detect.FormatDetector
 import com.nuvio.tv.xr.detect.Media3DetectionAdapter
 import com.nuvio.tv.xr.detect.StereoLayoutMapping
 import com.nuvio.tv.xr.view.XrTitleKey
+import com.nuvio.xr.runtime.XrDiag
 import com.nuvio.xr.runtime.XrLog
 import com.nuvio.xr.runtime.math.StereoLayout
 import com.nuvio.xr.runtime.math.StereoPacking
@@ -46,6 +47,7 @@ class TheaterStereoDetection(
     private var lastInput: DetectionInput? = null
     private var lastResult: DetectedFormat? = null
     private var lastTitleParts: List<String?>? = null
+    private var titleKey: String? = null
 
     fun attach(viewModel: PlayerViewModel) {
         this.viewModel = viewModel
@@ -58,6 +60,7 @@ class TheaterStereoDetection(
         viewModel = null
         lastInput = null
         lastTitleParts = null
+        titleKey = null
         onTitle(null)
     }
 
@@ -77,7 +80,8 @@ class TheaterStereoDetection(
             val parts = listOf(controller.contentId, controller.currentVideoId, controller.currentFilename, controller.currentStreamUrl)
             if (parts != lastTitleParts) {
                 lastTitleParts = parts
-                onTitle(XrTitleKey.of(parts[0], parts[1], parts[2], parts[3]))
+                titleKey = XrTitleKey.of(parts[0], parts[1], parts[2], parts[3])
+                onTitle(titleKey)
             }
         }
         val input = runCatching {
@@ -110,7 +114,9 @@ class TheaterStereoDetection(
                 "projectionSource" to result.projectionSource, "eyes" to result.eyeOrder,
                 "mapped" to "${mapped.packing}${if (mapped.swapEyes) "+swap" else ""}",
                 "video" to "${input.metadata?.width}x${input.metadata?.height}",
-                "stereoMode" to input.metadata?.stereoMode, "file" to input.names.firstOrNull()?.text,
+                "stereoMode" to input.metadata?.stereoMode, "title" to titleKey,
+                // P6.7b: the file's name is private; debug builds only.
+                "file" to if (XrDiag.verbose) input.names.firstOrNull()?.text else "hidden",
                 "hints" to result.hints.takeIf { it.isNotEmpty() }, "conflicts" to result.conflicts.takeIf { it.isNotEmpty() })
         }
         val w = input.metadata?.width ?: 0

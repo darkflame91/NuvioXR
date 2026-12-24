@@ -6,7 +6,6 @@ import com.nuvio.xr.bitstream.NalFraming
 import com.nuvio.xr.bitstream.ParseResult
 import com.nuvio.xr.bitstream.SyntaxWriter
 import org.junit.Test
-import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -212,28 +211,5 @@ class MvcRewriterTest {
             nonAnchorRefsL1 = mvcExt.nonAnchorRefsL1 + listOf(emptyList())))
         val au0 = aus[0].toMutableList().also { it[1] = nal(H264NalHeader(3, H264NalType.SUBSET_SPS), three.toRbsp()) }
         assertIs<ParseResult.Unsupported>(MvcRewriter().rewrite(au0))
-    }
-
-    /** The ITU-T H.264.1 MVC conformance streams, when present (not in the repo; xr-scripts/fetch_test_sources.sh). */
-    @Test
-    fun conformanceStreams() {
-        val dir = File(System.getProperty("xr.testMedia") ?: return, "ext/mvc")
-        if (!dir.isDirectory) return
-        val expect = mapOf("MVCDS-4" to "ok", "MVCSPS-1" to "unsupported", "MVCICT-1" to "unsupported", "MVCRP_3" to "ok",
-            "MVCNV-2" to "unsupported", "MVCNV-3" to "unsupported", "MVCNV1" to "unsupported")
-        for ((name, want) in expect) {
-            val f = File(dir, "$name.264").takeIf { it.isFile } ?: continue
-            val rw = MvcRewriter()
-            var r: ParseResult<*> = ParseResult.Ok(Unit)
-            var pictures = 0
-            for (au in H264AccessUnits.split(NalFraming.splitAnnexB(f.readBytes()))) {
-                r = rw.rewrite(au)
-                if (r !is ParseResult.Ok) break
-                pictures += (r.value as List<*>).size
-            }
-            val got = when (r) { is ParseResult.Ok -> "ok"; is ParseResult.Unsupported -> "unsupported"; is ParseResult.Malformed -> "malformed: ${r.reason}" }
-            assertEquals(want, got, name)
-            if (want == "ok") assertEquals(2 * rw.stats.accessUnits, pictures, name)
-        }
     }
 }

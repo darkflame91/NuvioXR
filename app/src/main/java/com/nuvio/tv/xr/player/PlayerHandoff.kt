@@ -147,6 +147,9 @@ class PlayerHandoff(
 
     val handoffActive: Boolean get() = state != State.WINDOW
 
+    /** P6.7b: a theater that was asked for is still to come (to be closed: the request was taken back meanwhile). */
+    val theaterExpected: Boolean get() = closePending
+
     // --- requests ---
 
     /**

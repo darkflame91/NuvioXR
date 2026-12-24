@@ -156,7 +156,7 @@
         <activity
             android:name="com.nuvio.tv.xr.XrDiagnosticsActivity"
             android:exported="false"
-            android:label="@string/xr_diagnostics_activity_label"
+            android:label="NuvioXR Diagnostics"
             android:launchMode="singleTop"
             android:theme="@android:style/Theme.Material.NoActionBar">
             <intent-filter>

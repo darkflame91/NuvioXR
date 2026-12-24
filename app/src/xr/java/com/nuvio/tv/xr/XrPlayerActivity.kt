@@ -1,5 +1,6 @@
 package com.nuvio.tv.xr
 
+import android.app.ActivityManager
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
@@ -8,6 +9,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.lifecycle.Lifecycle
+import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.xr.probe.ExoTextureProbe
 import com.nuvio.tv.xr.probe.HybridSwitchProbe
 import com.nuvio.tv.xr.probe.ImmersiveProbe
@@ -32,6 +34,7 @@ import com.nuvio.xr.runtime.XrSessionState
  * Meta Quest / Khronos and the Android XR full-space start mode; runs in its own task so MainActivity (the 2D panel)
  * stays alive behind it.
  *
+ * Release builds start VR only for the app's own request ([XrLaunchGate], P6.7b).
  * Today: hosts the session from :xr-runtime (black frames) and finishes when the session ends. In debug builds an
  * extra `probe=<a..e|s>` (P0.6, P2.1 soak; see [XrProbes]) runs a probe in the session and leaves when it is done, and
  * `render` / `foveation` / `multiview` / `environment` extras set the render-core options ([XrProbes.applySessionOptions]).
@@ -67,6 +70,7 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
             finish()  // exit request while not running: nothing to do
             return
         }
+        if (refuseStrayLaunch(intent)) return  // P6.7b
         if (intent?.action == XrPlayerControlsLink.ACTION_ENTER_THEATER && XrProbes.immersiveRequest(intent) == null) {
             // Before the session starts: a failed start finishes and reports ON_DESTROY (ENTER_FAILED).
             theaterSession = true
@@ -135,6 +139,7 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
             session?.requestExit() ?: finish()
             return
         }
+        if (theater == null && probe == null && refuseStrayLaunch(intent)) return  // P6.7b: a running theater stays
         if (intent.action == XrPlayerControlsLink.ACTION_ENTER_THEATER) {
             val current = session
             if (current != null && probe == null && theater == null) {
@@ -166,6 +171,29 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
                 }
             }
         }
+    }
+
+    /**
+     * P6.7b: outside debug builds only the app's own VR request may start VR. Anything else (another app, the system
+     * bringing this activity back after the process died) finishes here and brings the app's window to the front.
+     */
+    private fun refuseStrayLaunch(intent: Intent?): Boolean {
+        val stray = XrLaunchGate.isStrayLaunch(
+            BuildConfig.BUILD_TYPE == "debug", intent?.action, PlayerSessionBroker.state, PlayerSessionBroker.theaterExpected,
+        )
+        if (!stray) return false
+        XrLog.i(COMPONENT, "launch without a VR request; back to the app", "action" to intent?.action)
+        runCatching {
+            val window = getSystemService(ActivityManager::class.java).appTasks.firstOrNull { task ->
+                val info = task.taskInfo
+                @Suppress("DEPRECATION")
+                info.id != taskId && info.baseIntent.component?.className != javaClass.name
+            }
+            if (window != null) window.moveToFront()
+            else packageManager.getLaunchIntentForPackage(packageName)?.let(::startActivity)
+        }.onFailure { XrLog.w(COMPONENT, "could not return to the app", throwable = it) }
+        finish()
+        return true
     }
 
     override fun onStart() {
