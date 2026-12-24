@@ -174,6 +174,20 @@ class IsoTitleTest {
         assertEquals(title.playlist, title.titles.single { it.clips === title.clips }.playlist)
     }
 
+    /** P4.5h */
+    @Test
+    fun `clips of a 3D title know their depth values by subtitle stream`() {
+        val subtitles = listOf(TestClip.Subtitle(0x1200, 3), TestClip.Subtitle(0x1201, 0xFF))
+        fun disc(playlist: ByteArray) = TestUdfImage().file("BDMV/PLAYLIST/00001.mpls", playlist)
+            .let { (1..4).fold(it) { all, n -> all.file("BDMV/STREAM/0000$n.m2ts", clip(200_000)) } }
+        val items = listOf("00001" to 60 * minute, "00003" to 40 * minute)
+        val title = find(disc(TestClip.mpls(items, mapOf(0 to "00002", 1 to "00004"), subtitles = subtitles)))
+        assertEquals(listOf(3, 3), title.clips.map { it.subtitleOffsets?.get(0x1200)?.sequence })
+        assertEquals(0xFF, title.clips[0].subtitleOffsets?.get(0x1201)?.sequence)
+        assertTrue(find(disc(TestClip.mpls(items, mapOf(0 to "00002", 1 to "00004")))).clips.all { it.subtitleOffsets == null })
+        assertTrue(find(disc(mpls(*items.toTypedArray()))).clips.all { it.subtitleOffsets == null })
+    }
+
     @Test
     fun `each title has its own second view`() {
         val views = TestUdfImage()

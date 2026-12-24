@@ -19,6 +19,7 @@ import com.nuvio.xr.bitstream.disc.SkippedData
 import com.nuvio.xr.bitstream.disc.UdfException
 import com.nuvio.xr.bitstream.disc.UdfFile
 import com.nuvio.xr.bitstream.disc.UdfImage
+import com.nuvio.xr.bitstream.h264.OffsetTimeline
 import com.nuvio.xr.runtime.XrLog
 import java.io.EOFException
 import java.io.IOException
@@ -29,7 +30,11 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** The second view of a 3D title's clip (P4.5d). [skipped] is where the base view's reader leaves what it passes of it. */
-internal class StereoClip(val dependentPath: String, val baseIsRight: Boolean, val durationMs: Long) {
+internal class StereoClip(
+    val dependentPath: String, val baseIsRight: Boolean, val durationMs: Long,
+    /** The clip's depth values by PGS PID; null when the playlist has no such table (P4.5h). */
+    val subtitleOffsets: Map<Int, OffsetTimeline.PgOffset>? = null
+) {
     val skipped = SkippedData()
 }
 
@@ -37,6 +42,9 @@ internal class StereoClip(val dependentPath: String, val baseIsRight: Boolean, v
 @UnstableApi
 internal class IsoDisc(val id: String, val address: ImageAddress, val cache: BlockCache, private val image: UdfImage, private val stereo: Map<String, StereoClip> = emptyMap()) {
     private val files = HashMap<String, UdfFile>()
+
+    /** By playlist name, for the titles that can be played (P4.5g). Set once, before the disc is shared. */
+    var chapterStartsMs: Map<String, List<Long>> = emptyMap()
 
     /** Set once the menu type is being logged (BL41a). */
     val menuLogged = AtomicBoolean()
@@ -120,6 +128,12 @@ internal class XrDisc(private val context: Context) : XrDiscHooks.DiscImages {
         return trackLanguages(BlurayClipInfo.parseLanguages(bytes))
     }
 
+    override fun chapterStartsMs(title: RemoteLayout.Playlist): List<Long>? {
+        val uri = Uri.parse(title.segmentUrls.firstOrNull() ?: return null)
+        if (uri.scheme != SCHEME) return null
+        return disc(uri.host.orEmpty())?.chapterStartsMs?.get(title.name).orEmpty()
+    }
+
     override fun clipStereo(uri: Uri, sources: DataSource.Factory): XrDiscHooks.ClipStereo {
         val disc = if (uri.scheme == SCHEME) disc(uri.host.orEmpty()) else null
         val clip = disc?.stereo(uri.path.orEmpty()) ?: return ClipStereo(null)
@@ -164,9 +178,10 @@ internal class XrDisc(private val context: Context) : XrDiscHooks.DiscImages {
             val stereo = HashMap<String, StereoClip>()
             for (each in listOf(title) + title.titles) for (clip in each.clips) {
                 val dependent = clip.dependent ?: continue
-                stereo.getOrPut("$STREAMS/${clip.fileName}") { StereoClip("$STREAMS/$dependent", each.baseIsRight, clip.durationMs) }
+                stereo.getOrPut("$STREAMS/${clip.fileName}") { StereoClip("$STREAMS/$dependent", each.baseIsRight, clip.durationMs, clip.subtitleOffsets) }
             }
             val disc = IsoDisc("d${nextId.incrementAndGet()}", address, cache, image, stereo)
+            disc.chapterStartsMs = (title.titles + title).associate { it.playlist to it.chapterStartsMs } // P4.5g
             fun playlist(of: IsoTitle) = RemoteLayout.Playlist(
                 name = of.playlist,
                 segmentUrls = of.clips.map { "$SCHEME://${disc.id}/$STREAMS/${Uri.encode(it.fileName)}" },

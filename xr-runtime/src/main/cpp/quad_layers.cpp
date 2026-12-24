@@ -335,7 +335,8 @@ const XrCompositionLayerBaseHeader* QuadLayers::BuildLayer(size_t slot, const La
     q.subImage.imageRect.offset = {0, 0};
     q.subImage.imageRect.extent = {layer.width, layer.height};
     q.subImage.imageArrayIndex = 0;
-    q.pose = quad.pose;
+    const XrPosef& pose = quad.poseFor(eye == XR_EYE_VISIBILITY_RIGHT ? 1 : 0);  // BL21
+    q.pose = pose;
     // The scene quad spans the inner (content) rectangle; the layer also covers the border around it.
     q.size = {quad.width * fit.scaleX, quad.height * fit.scaleY};
     const uint32_t flags = SettingsFlags(quad.layerFilter);
@@ -381,10 +382,9 @@ const XrCompositionLayerBaseHeader* QuadLayers::BuildLayer(size_t slot, const La
             c.space = q.space;
             c.eyeVisibility = q.eyeVisibility;
             c.subImage = q.subImage;
-            c.pose.orientation = quad.pose.orientation;
-            float position[3] = {quad.pose.position.x, quad.pose.position.y, quad.pose.position.z};
-            float orientation[4] = {quad.pose.orientation.x, quad.pose.orientation.y, quad.pose.orientation.z,
-                                    quad.pose.orientation.w};
+            c.pose.orientation = pose.orientation;
+            float position[3] = {pose.position.x, pose.position.y, pose.position.z};
+            float orientation[4] = {pose.orientation.x, pose.orientation.y, pose.orientation.z, pose.orientation.w};
             float center[3];
             CylinderCenter(position, orientation, params.radius, center);
             c.pose.position = {center[0], center[1], center[2]};
@@ -492,7 +492,8 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
         layer.stats.visible = quad.visible;
         if (!quad.visible) continue;  // keep the swapchains, submit nothing
 
-        const uint32_t needed = stereo ? 2 : 1;
+        const bool perEye = stereo || quad.eyePoses;  // BL21: mono content at another place for each eye
+        const uint32_t needed = perEye ? 2 : 1;
         if (submitted + needed > maxQuadLayers) {
             projectionQuads.push_back(quad);
             continue;
@@ -539,12 +540,16 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
         }
 
         bool cylinder = false;
-        out.push_back(BuildLayer(slot++, layer, quad, fit, stereo ? XR_EYE_VISIBILITY_LEFT : XR_EYE_VISIBILITY_BOTH,
+        out.push_back(BuildLayer(slot++, layer, quad, fit, perEye ? XR_EYE_VISIBILITY_LEFT : XR_EYE_VISIBILITY_BOTH,
                                  cylinder));
         ++submitted;
         if (right != nullptr) {
             bool rightCylinder = false;
             out.push_back(BuildLayer(slot++, *right, quad, rightFit, XR_EYE_VISIBILITY_RIGHT, rightCylinder));
+            ++submitted;
+        } else if (perEye) {
+            bool rightCylinder = false;
+            out.push_back(BuildLayer(slot++, layer, quad, fit, XR_EYE_VISIBILITY_RIGHT, rightCylinder));
             ++submitted;
         }
         layer.stats.cylinder = cylinder;

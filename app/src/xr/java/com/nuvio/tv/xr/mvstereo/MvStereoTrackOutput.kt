@@ -10,6 +10,7 @@ import androidx.media3.extractor.TrackOutput
 import com.nuvio.xr.bitstream.NalFraming
 import com.nuvio.xr.bitstream.ParseResult
 import com.nuvio.xr.bitstream.h264.MvcRewriter
+import com.nuvio.xr.bitstream.h264.OffsetTimeline
 import com.nuvio.xr.bitstream.hevc.MvHevcRewriter
 import com.nuvio.xr.runtime.XrLog
 import java.io.EOFException
@@ -31,6 +32,8 @@ internal class MvStereoTrackOutput(
     private val downstream: TrackOutput,
     private val trackId: Int,
     private val loader: LoaderStats = LoaderStats(),
+    /** P4.5h: collects the subtitle depth values of an MVC stream; knows the playlist's table for a disc. */
+    private val offsets: OffsetTimeline = OffsetTimeline(),
     /** BL28: known once the container's sample entry was read, so asked late. */
     private val eyeViewsReversed: () -> Boolean = { false },
 ) : TrackOutput {
@@ -38,6 +41,7 @@ internal class MvStereoTrackOutput(
     /** [BASE_VIEW]: an MVC stream that cannot be rewritten; samples pass without the second view. */
     private enum class Mode { UNDECIDED, PASSTHROUGH, PROBE_AVC, REWRITE, BASE_VIEW }
 
+    private val subtitleOffsets = MvSubtitleOffsets(offsets)
     private var mode = Mode.UNDECIDED
     private var codec: MvCodec? = null
     private var inputFormat: Format? = null
@@ -158,6 +162,7 @@ internal class MvStereoTrackOutput(
         if (mode == Mode.BASE_VIEW) return writeBaseView(nals, timeUs, flags)
         if (codec != MvCodec.MVC) return rewrite(Original { writeDownstream(buffer, size, timeUs, flags) }, nals, timeUs, flags)
         for (au in reframeMvc(nals, timeUs, flags)) {
+            if (mode == Mode.REWRITE) offsets.onAccessUnit(au.nals, au.timeUs)
             val original = Original { writeBaseView(au.nals, au.timeUs, au.flags) }
             if (mode == Mode.REWRITE) rewrite(original, au.nals, au.timeUs, au.flags) else original.write()
         }
@@ -270,7 +275,8 @@ internal class MvStereoTrackOutput(
             if (csd.isEmpty() || sps.isEmpty()) return fallback("no output parameter sets", original)
             emittedSps = sps
             val info = MvStereoInfo(c, fps.coerceAtLeast(0f), baseIsLeft)
-            downstream.format(MvStereoInfo.rewrittenFormat(format, info, csd))
+            val rewritten = MvStereoInfo.rewrittenFormat(format, info, csd)
+            downstream.format(if (c == MvCodec.MVC) subtitleOffsets.addTo(rewritten) else rewritten)
             XrLog.i(COMPONENT, "rewritten format", "codec" to c, "track" to trackId, "baseIsLeft" to baseIsLeft,
                 "views" to (hevc?.views ?: mvc?.views), "level" to outputLevel(c), "fps" to fps,
                 // HF5: decoder load (MV-HEVC decodes base + copy + second view per access unit); Quest 2's

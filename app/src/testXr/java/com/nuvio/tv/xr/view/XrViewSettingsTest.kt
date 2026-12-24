@@ -2,7 +2,6 @@ package com.nuvio.tv.xr.view
 
 import com.nuvio.xr.runtime.math.Pose
 import com.nuvio.xr.runtime.math.Quat
-import com.nuvio.xr.runtime.math.ScreenRig
 import com.nuvio.xr.runtime.math.ScreenRigSettings
 import com.nuvio.xr.runtime.math.StereoLayout
 import com.nuvio.xr.runtime.math.StereoPacking
@@ -22,7 +21,7 @@ class XrViewSettingsTest {
         assertEquals(ScreenRigSettings.DEFAULT, d.toRig(), "default rig = the rig before P3.3")
         assertEquals(XrStereoMode.AUTO, d.stereoMode)
         assertEquals(false, d.swapEyes)
-        assertEquals(ScreenRig.SUBTITLE_RAISE_M, d.subtitleDepthM)
+        assertEquals(0f, d.subtitleDepthM, "on the screen")
         assertEquals(XrEnvironmentMode.BLACK, d.environment)
         assertEquals(d, d.clamped())
         val e = XrViewResolver.resolve(d)
@@ -46,7 +45,7 @@ class XrViewSettingsTest {
         assertEquals(ScreenRigSettings.DEFAULT_DISTANCE_M, n.distanceM)
         assertEquals(XrViewSettings.DEFAULT_SUBTITLE_DEPTH_M, n.subtitleDepthM)
         assertEquals(0f, XrViewSettings(subtitleDepthM = -1f).clamped().subtitleDepthM)
-        assertEquals(XrViewSettings.MAX_SUBTITLE_DEPTH_M, XrViewSettings(distanceM = 10f, subtitleDepthM = 3f).clamped().subtitleDepthM)
+        assertEquals(XrViewSettings.MAX_SUBTITLE_DEPTH_M, XrViewSettings(distanceM = 10f, subtitleDepthM = 9f).clamped().subtitleDepthM)
     }
 
     @Test

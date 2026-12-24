@@ -467,6 +467,21 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetQuad(JNIEnv* 
             quad.vrYaw = vr[3];
         }
     }
+    // BL21: optional float 30 = own pose per eye, 31..44 = left / right (position, orientation).
+    if (env->GetArrayLength(params) >= 45) {
+        float e[15];
+        env->GetFloatArrayRegion(params, 30, 15, e);
+        bool valid = e[0] > 0.5f;
+        for (int i = 1; i < 15; ++i) valid = valid && std::isfinite(e[i]);
+        if (valid) {
+            quad.eyePoses = true;
+            for (int eye = 0; eye < 2; ++eye) {
+                const float* v = e + 1 + eye * 7;
+                quad.eyePose[eye].position = {v[0], v[1], v[2]};
+                quad.eyePose[eye].orientation = {v[3], v[4], v[5], v[6]};
+            }
+        }
+    }
     quad.content = static_cast<nuvioxr::QuadContent>(content);
     quad.textureId = textureId;
     quad.zOrder = zOrder;

@@ -21,7 +21,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -75,6 +77,10 @@ fun XrViewMenu(settings: TheaterViewSettings) {
         delay(120)
         runCatching { firstFocus.requestFocus() }
     }
+    // P4.5h: the row that goes off may have the focus, and a lost focus would leave the sticks without a target.
+    LaunchedEffect(state.discSubtitleDepth) {
+        if (open && state.discSubtitleDepth) runCatching { firstFocus.requestFocus() }
+    }
 
     PlayerOverlayScaffold(
         visible = open,
@@ -93,13 +99,15 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                 Column(modifier = Modifier.width(410.dp)) {
                     SectionHeader(stringResource(R.string.xr_view_section_screen))
                     XrViewMenuModel.MENU_CONTROLS.forEachIndexed { i, control ->
+                        val byDisc = XrViewMenuModel.setByDisc(control, state)  // P4.5h
                         StepRow(
                             label = stringResource(control.labelRes()),
-                            value = if (flat) control.format(defaults) else NOT_IN_VR,
+                            value = if (byDisc || !flat && control != XrViewControl.SUBTITLE_DEPTH) NOT_USED else control.format(defaults),
+                            note = if (byDisc) stringResource(R.string.xr_view_subtitle_depth_disc) else null,
                             decIcon = Icons.Default.Remove,
                             incIcon = Icons.Default.Add,
-                            canDec = flat && control.canStep(defaults, up = false),
-                            canInc = flat && control.canStep(defaults, up = true),
+                            canDec = XrViewMenuModel.canStep(control, state, up = false),
+                            canInc = XrViewMenuModel.canStep(control, state, up = true),
                             onDec = { XrViewMenuActions.step(settings, control, up = false) },
                             onInc = { XrViewMenuActions.step(settings, control, up = true) },
                             firstFocus = if (i == 0 && flat) firstFocus else null,
@@ -221,8 +229,8 @@ fun XrViewMenu(settings: TheaterViewSettings) {
     }
 }
 
-/** P5.1: value of a screen row while VR video surrounds the viewer. */
-private const val NOT_IN_VR = "–"
+/** Value of a screen row while VR video surrounds the viewer (P5.1), or while the disc sets it. */
+private const val NOT_USED = "–"
 
 /** P5.1: the projection's name; "Auto" goes above what Auto shows, as in the stereo row. */
 @Composable
@@ -304,6 +312,16 @@ private fun StepRow(
     firstFocus: FocusRequester? = null,
     valueWidth: Dp = 150.dp,
 ) {
+    // At the end of the range the pressed arrow goes off (subtitle depth: at 0, its default); focus moves to the other one.
+    val decFocus = remember { FocusRequester() }
+    val incFocus = remember { FocusRequester() }
+    var pressed by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(value, canDec, canInc) {
+        val up = pressed ?: return@LaunchedEffect
+        pressed = null
+        if (up && !canInc && canDec) runCatching { decFocus.requestFocus() }
+        if (!up && !canDec && canInc) runCatching { incFocus.requestFocus() }
+    }
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -321,9 +339,9 @@ private fun StepRow(
             textAlign = TextAlign.End,
             modifier = Modifier.width(valueWidth).padding(end = 12.dp),
         )
-        StepCard(decIcon, stringResource(R.string.cd_decrease), canDec, onDec, if (canDec) firstFocus else null)
+        StepCard(decIcon, stringResource(R.string.cd_decrease), canDec, { pressed = false; onDec() }, if (canDec) firstFocus else null, Modifier.focusRequester(decFocus))
         Spacer(modifier = Modifier.width(6.dp))
-        StepCard(incIcon, stringResource(R.string.cd_increase), canInc, onInc, if (!canDec) firstFocus else null)
+        StepCard(incIcon, stringResource(R.string.cd_increase), canInc, { pressed = true; onInc() }, if (!canDec) firstFocus else null, Modifier.focusRequester(incFocus))
     }
 }
 
@@ -335,8 +353,9 @@ private fun StepCard(
     enabled: Boolean,
     onClick: () -> Unit,
     focusRequester: FocusRequester?,
+    modifier: Modifier = Modifier,
 ) {
-    MenuCard(enabled = enabled, onClick = onClick, focusRequester = focusRequester, modifier = Modifier.width(52.dp)) {
+    MenuCard(enabled = enabled, onClick = onClick, focusRequester = focusRequester, modifier = modifier.width(52.dp)) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,

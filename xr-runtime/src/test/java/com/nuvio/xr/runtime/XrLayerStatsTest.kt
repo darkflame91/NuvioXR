@@ -50,7 +50,7 @@ class XrLayerStatsTest {
     @Test
     fun `quad native params keep their layout`() {
         val quad = XrQuad(1, com.nuvio.xr.runtime.math.Pose(), 2f, 1f, contentWidthPx = 1920, contentHeightPx = 1080)
-        assertEquals(30, quad.nativeParams().size)
+        assertEquals(45, quad.nativeParams().size)
         assertEquals(0f, quad.nativeParams()[13])
         assertEquals(1.5f, quad.copy(curveRadius = 1.5f).nativeParams()[13])
         // P2.4: 15th float = texture alpha (UI panels).
@@ -68,5 +68,12 @@ class XrLayerStatsTest {
         assertEquals(1f, quad.copy(stereo = fs).nativeParams()[23])
         assertEquals(2f, quad.copy(stereo = fs.copy(swapEyes = true)).nativeParams()[23])
         assertEquals(listOf(0f, 0f, 1f, 1f, 0f, 0f, 1f, 1f), quad.copy(stereo = fs).nativeParams().drop(15).take(8))
+        // BL21: float 30 = own places per eye, 31..37 / 38..44 the left / right eye's pose. The left eye's goes right.
+        assertEquals(0f, quad.nativeParams()[30])
+        val near = quad.copy(eyeShiftM = 0.02f).nativeParams()
+        assertEquals(1f, near[30])
+        listOf(0.02f, 0f, 0f, 0f, 0f, 0f, 1f).forEachIndexed { i, v -> assertEquals(v, near[31 + i], 1e-6f) }
+        assertEquals(-0.02f, near[38], 1e-6f)
+        assertEquals(quad.nativeParams().take(30), near.take(30))
     }
 }

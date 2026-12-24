@@ -50,8 +50,18 @@ object TestClip {
      * A playlist of [items] (clip, ticks of 1/45000 s). [dependents]: the second view's clips by item, in the 3D
      * extension block after one of another kind.
      */
-    fun mpls(items: List<Pair<String, Long>>, dependents: Map<Int, String> = emptyMap(), baseIsRight: Boolean = false): ByteArray {
-        val playItems = items.fold(ByteArray(0)) { all, (clip, ticks) -> all + u16(20) + "${clip}M2TS".toByteArray() + byteArrayOf(0, 1, 0) + u32(0) + u32(ticks) }
+    fun mpls(
+        items: List<Pair<String, Long>>, dependents: Map<Int, String> = emptyMap(), baseIsRight: Boolean = false,
+        /** P4.5h: for every item, its PGS streams and what the 3D table says about them (left out when empty). */
+        subtitles: List<Subtitle> = emptyList(), angles: Int = 1
+    ): ByteArray {
+        val streams = if (subtitles.isEmpty()) ByteArray(0) else streamTable(subtitles)
+        val playItems = items.fold(ByteArray(0)) { all, (clip, ticks) ->
+            val fields = "${clip}M2TS".toByteArray() + byteArrayOf(0, if (angles > 1) 0x11 else 1, 0) + u32(0) + u32(ticks) +
+                if (streams.isEmpty()) ByteArray(0)
+                else ByteArray(12) + (if (angles > 1) byteArrayOf(angles.toByte(), 0) + ByteArray(10 * (angles - 1)) else ByteArray(0)) + streams
+            all + u16(fields.size) + fields
+        }
         val list = u32(6L + playItems.size) + u16(0) + u16(items.size) + u16(0) + playItems
         val app = u32(14) + byteArrayOf(0, 1, 0, 0) + ByteArray(8) + byteArrayOf(if (baseIsRight) 0x10 else 0, 0)
         val listAt = 40 + app.size
@@ -62,11 +72,32 @@ object TestClip {
         }
         val subPath = byteArrayOf(0, 8, 0, 0, 0, dependents.size.toByte()) + subItems
         val block = u32(2L + 4 + subPath.size) + u16(1) + u32(subPath.size.toLong()) + subPath
-        val other = ByteArray(8)
+        val other = if (subtitles.isEmpty()) ByteArray(8) else items.fold(ByteArray(0)) { all, _ -> all + stereoStreamTable(subtitles) }
         val extension = u32(8L + 24 + other.size + block.size) + u32(36) + byteArrayOf(0, 0, 0, 2) +
-            u16(2) + u16(1) + u32(36) + u32(8) + u16(2) + u16(2) + u32(44) + u32(block.size.toLong()) + other + block
+            u16(2) + u16(1) + u32(36) + u32(other.size.toLong()) + u16(2) + u16(2) + u32(36L + other.size) + u32(block.size.toLong()) + other + block
         val header = "MPLS0200".toByteArray() + u32(listAt.toLong()) + u32(0) + u32(if (dependents.isEmpty()) 0 else extensionAt.toLong()) + ByteArray(20)
         return header + app + list + if (dependents.isEmpty()) ByteArray(0) else extension
+    }
+
+    /** A PGS stream: [flags] as in STN_table_SS: 4 = left / right streams follow, 2 / 1 = one for the top / bottom. */
+    class Subtitle(val pid: Int, val sequence: Int, val flags: Int = 0)
+
+    private fun stream(pid: Int, codec: Int) = byteArrayOf(9, 1) + u16(pid) + ByteArray(6) + byteArrayOf(5, codec.toByte(), 0, 0, 0, 0)
+
+    private fun streamTable(subtitles: List<Subtitle>): ByteArray {
+        val streams = stream(0x1011, 0x1B) + stream(0x1100, 0x81) + stream(0x1101, 0x81) + subtitles.fold(ByteArray(0)) { all, s -> all + stream(s.pid, 0x90) }
+        val fields = byteArrayOf(0, 0, 1, 2, subtitles.size.toByte()) + ByteArray(9) + streams
+        return u16(fields.size) + fields
+    }
+
+    private fun stereoStreamTable(subtitles: List<Subtitle>): ByteArray {
+        val entry = byteArrayOf(9, 2) + ByteArray(8)
+        val streams = subtitles.fold(ByteArray(0)) { all, s ->
+            all + byteArrayOf(s.sequence.toByte(), s.flags.toByte()) + (if (s.flags and 4 != 0) entry + entry + byteArrayOf(0, 7) else ByteArray(0)) +
+                (if (s.flags and 2 != 0) entry + byteArrayOf(0, 8) else ByteArray(0)) + (if (s.flags and 1 != 0) entry + byteArrayOf(0, 9) else ByteArray(0))
+        }
+        val fields = byteArrayOf(0, 0) + stream(0x1012, 0x20) + byteArrayOf(0, 32) + streams
+        return u16(fields.size) + fields
     }
 
     private fun u16(v: Int) = byteArrayOf((v shr 8).toByte(), v.toByte())

@@ -17,6 +17,7 @@
     <string translatable="false" name="xr_view_tilt">Tilt</string>
     <string translatable="false" name="xr_view_height">Height</string>
     <string translatable="false" name="xr_view_subtitle_depth">Subtitle depth</string>
+    <string translatable="false" name="xr_view_subtitle_depth_disc">Set by the disc</string>
     <string translatable="false" name="xr_view_device_stats">Device stats</string>
     <string translatable="false" name="xr_view_projection">Projection</string>
     <string translatable="false" name="xr_view_projection_flat">Flat</string>

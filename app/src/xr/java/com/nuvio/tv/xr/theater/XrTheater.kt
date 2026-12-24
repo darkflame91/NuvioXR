@@ -100,7 +100,8 @@ class XrTheater(
     private fun shownPlayer() = video.sessionViewModel ?: XrPlayerControlsLink.current?.viewModel
 
     /** P2.7: the subtitle layer on the screen (ARCHITECTURE-render-subtitles.md). */
-    private val subtitles = TheaterSubtitles(activity, session) { shownPlayer() }
+    private val subtitles = TheaterSubtitles(activity, session, discOffsets = { video.subtitleOffsets }, shownTimeUs = { video.shownTimeUs() },
+        onDiscDepth = { viewSettings.onDiscSubtitleDepth(it) }) { shownPlayer() }  // P4.5h
 
     /** HF20: device stats in the corner of the screen; does nothing while the view setting is off. */
     private val stats = TheaterStatsOverlay(activity, session) { shownPlayer() }
@@ -277,6 +278,7 @@ class XrTheater(
         stats.setRig(rig)
         video.setRig(rig)
         stats.setEnabled(view.deviceStats)
+        subtitles.setUserDepth(view.subtitleDepthM, view.rig.distanceM)  // BL21
         val depthChanged = view.depth3d != depth3d || view.depth3dStrength != depth3dStrength
         depth3d = view.depth3d
         depth3dStrength = view.depth3dStrength

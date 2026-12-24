@@ -15,6 +15,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.media3.common.C
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.Tracks
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.nuvio.tv.data.local.LibassRenderMode
@@ -26,6 +29,7 @@ import com.nuvio.tv.ui.screens.player.PlayerSubtitleUtils
 import com.nuvio.tv.ui.screens.player.isSidecarAddonSubtitleActive
 import com.nuvio.tv.ui.screens.player.usesStyledRenderer
 import com.nuvio.tv.xr.player.XrPlayerControlsLink
+import com.nuvio.xr.bitstream.h264.OffsetTimeline
 import com.nuvio.xr.runtime.XrExternalTexture
 import com.nuvio.xr.runtime.XrImmersiveSession
 import com.nuvio.xr.runtime.XrLog
@@ -56,9 +60,15 @@ import com.nuvio.xr.runtime.panel.XrPanel
  * Main thread only. No upstream change (reads upstream internals of the
  * same module, listed in UPSTREAM_HOOKS.md "Upstream inputs reused in place").
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class TheaterSubtitles(
     private val activity: ComponentActivity,
     private val session: XrImmersiveSession,
+    /** P4.5h: the depth values of the 3D disc's clip on the screen (null = none), and the time of the picture shown. */
+    private val discOffsets: () -> OffsetTimeline? = { null },
+    private val shownTimeUs: () -> Long = { 0L },
+    /** Whether the disc sets the depth of the selected subtitles now; called on changes. */
+    private val onDiscDepth: (Boolean) -> Unit = {},
     /** The player whose video the theater shows (null = none yet). */
     private val sessionViewModel: () -> PlayerViewModel?,
 ) {
@@ -77,6 +87,10 @@ internal class TheaterSubtitles(
     private var eyeAspect = 0f
     private var videoW = 0
     private var videoH = 0
+    /** SU-9: the user's depth and the one that applies now, as [XrQuad.eyeShiftM]. */
+    private var userShiftM = 0f
+    private var shiftM = 0f
+    private val discDepth = DiscSubtitleDepth()
     private var started = false
     private var closed = false
     private var active = false
@@ -111,6 +125,11 @@ internal class TheaterSubtitles(
         this.videoH = videoH
         applyAssGeometry()
         pushLayer(force = true)
+    }
+
+    /** BL21: the user's subtitle depth, for a screen [distanceM] away. Live, at the next tick. */
+    fun setUserDepth(depthM: Float, distanceM: Float) {
+        userShiftM = SubtitleDepth.shiftForDepth(depthM, distanceM)
     }
 
     /** Session shows frames (VISIBLE / FOCUSED) and the theater is not leaving. */
@@ -221,11 +240,69 @@ internal class TheaterSubtitles(
         }
         ass?.update(player, wanted = ui != null && wantsAssOverlay(ui) &&
             vm?.postPlayRecommendationUiState?.value?.isVisible != true)
+        updateDepth(vm, ui)
         pushLayer()
         checkPanel()
         checkLayer()
         if (vm != null && ui != null) logSource(vm, ui)
         Choreographer.getInstance().postFrameCallback(tick)
+    }
+
+    private var knownTracks: Tracks? = null
+    private var pgsTrack: String? = null
+    private var discInUse = false
+
+    /** P4.5h, BL21: the disc's own depth for its PGS track in 3D, else the user's setting. */
+    private fun updateDepth(vm: PlayerViewModel?, ui: PlayerUiState?) {
+        val tracks = vm?.exoPlayer?.currentTracks
+        if (tracks !== knownTracks) {
+            knownTracks = tracks
+            pgsTrack = tracks?.let(::selectedPgsTrack)
+        }
+        val embedded = pgsTrack.takeIf { ui != null && ui.selectedAddonSubtitle == null }
+        val offsets = discOffsets()
+        val timeUs = shownTimeUs()
+        val px = discDepth.update(offsets, timeUs, embedded, packing == StereoPacking.FRAME_SEQUENTIAL)
+        if (discDepth.inUse != discInUse) {
+            discInUse = discDepth.inUse
+            onDiscDepth(discInUse)
+        }
+        val next = if (px != null) SubtitleDepth.shiftForOffset(px, videoW, videoRect.width * (surface?.width ?: 0f)) else userShiftM
+        if (next != shiftM) {
+            shiftM = next
+            if (layerVisible) pushLayer(force = true)
+        }
+        logDepth(offsets, embedded, px)
+    }
+
+    private var loggedDepth: Any? = null
+    private var nextDepthLogMs = 0L
+    private var minPx = Int.MAX_VALUE
+    private var maxPx = Int.MIN_VALUE
+
+    /** For a 3D stream with two views: what it says about subtitle depth and what is done with it; the values once a minute. */
+    private fun logDepth(offsets: OffsetTimeline?, track: String?, px: Int?) {
+        if (px != null) {
+            minPx = minOf(minPx, px)
+            maxPx = maxOf(maxPx, px)
+        }
+        if (offsets == null) return
+        val now = SystemClock.elapsedRealtime()
+        val key = listOf(System.identityHashCode(offsets), track, discDepth.state, discDepth.sequence)
+        if (key != loggedDepth) {
+            loggedDepth = key
+            nextDepthLogMs = now + DEPTH_LOG_MS
+            val pid = SubtitleDepth.pidOf(track)
+            XrLog.i(COMPONENT, "disc subtitle depth", "state" to discDepth.state, "track" to pid?.let { "0x%x".format(it) }, "sequence" to discDepth.sequence,
+                "sequencesFound" to offsets.sequences, "withValues" to (0 until offsets.sequences).filter(offsets::hasValues), "groups" to offsets.groupCount,
+                "playlist" to (offsets.table?.entries?.joinToString(" ") { (p, o) -> "0x%x:%d%s".format(p, o.sequence, if (o.stereoPair) "+pair" else "") } ?: "no table"),
+                "px" to px, "eyeShiftMm" to shiftM * 1_000f)
+        } else if (px != null && now >= nextDepthLogMs) {
+            nextDepthLogMs = now + SUMMARY_MS
+            XrLog.i(COMPONENT, "disc subtitle depth values", "min" to minPx, "max" to maxPx, "now" to px, "eyeShiftMm" to shiftM * 1_000f)
+            minPx = Int.MAX_VALUE
+            maxPx = Int.MIN_VALUE
+        }
     }
 
     private val watchdog = PanelFrameWatchdog()
@@ -334,7 +411,7 @@ internal class TheaterSubtitles(
         session.setQuad(
             XrQuad(SUBTITLE_QUAD, Pose.IDENTITY, 1f, 1f, XrQuad.Content.EXTERNAL_TEXTURE, tex.id, zOrder = SUBTITLE_Z,
                 visible = visible, contentWidthPx = l.widthPx, contentHeightPx = l.heightPx,
-                layerFilter = XrQuad.LayerFilter.SUPER_SAMPLING, textureAlpha = true).onSurface(s),
+                layerFilter = XrQuad.LayerFilter.SUPER_SAMPLING, textureAlpha = true, eyeShiftM = shiftM).onSurface(s),
         )
     }
 
@@ -378,14 +455,26 @@ internal class TheaterSubtitles(
         private val SUBTITLE_Z = TheaterQuad.SUBTITLES.z
         /**
          * Raise over the screen: 2 mm, only so the projection-path fallback never z-fights; compositor layers are
-         * ordered by [SUBTITLE_Z]. Subtitle depth / float-forward is BL21.
+         * ordered by [SUBTITLE_Z]. Their depth is a shift per eye, not this ([SubtitleDepth]).
          */
         const val SUBTITLE_SURFACE_RAISE_M = 0.002f
         /** Bottom part of the panel covered by the title, seek bar and buttons while the controls show. */
         private const val CONTROLS_LIFT_DP = 170f
         private const val SUMMARY_MS = 60_000L
+        private const val DEPTH_LOG_MS = 10_000L
         private const val LAYER_LOOK_MS = 1_000L
         private const val MISSING_LOG_MS = 10_000L
+
+        /** The id of the selected embedded PGS track; null when another kind or none is selected. */
+        fun selectedPgsTrack(tracks: Tracks): String? {
+            for (group in tracks.groups) if (group.type == C.TRACK_TYPE_TEXT) for (i in 0 until group.length) {
+                if (!group.isTrackSelected(i)) continue
+                val format = group.getTrackFormat(i)
+                // Media3 passes parsed subtitles on as cues, with the original type in `codecs`.
+                if (format.sampleMimeType == MimeTypes.APPLICATION_PGS || format.codecs == MimeTypes.APPLICATION_PGS) return format.id ?: "pgs"
+            }
+            return null
+        }
 
         /** Mirrors upstream's 2D condition for the libass overlay (`ExoPlayerSurface` → `syncLibassOverlay`). */
         fun wantsAssOverlay(ui: PlayerUiState): Boolean =

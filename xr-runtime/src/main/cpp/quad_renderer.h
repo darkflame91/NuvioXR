@@ -81,6 +81,11 @@ struct QuadDesc {
     float vrFisheyeFov = 0.0f;  // rad, fisheye only
     float vrYaw = 0.0f;
     bool vr() const { return vrKind != 0; }
+    // BL21 subtitle depth: the eyes see the quad at different places (left, right). Mono content is
+    // still copied once; both eyes' layers show the same swapchain.
+    bool eyePoses = false;
+    XrPosef eyePose[2] = {{{0, 0, 0, 1}, {0, 0, 0}}, {{0, 0, 0, 1}, {0, 0, 0}}};
+    const XrPosef& poseFor(int32_t eye) const { return eyePoses ? eyePose[eye == 1 ? 1 : 0] : pose; }
     // Texture eye tag shown by the layer with eyeVisibility LEFT (0) or RIGHT (1).
     int32_t taggedEyeFor(int32_t layerEye) const { return frameSequential == 2 ? 1 - layerEye : layerEye; }
     bool stereo() const {

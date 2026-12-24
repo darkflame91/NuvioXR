@@ -31,7 +31,7 @@ enum class XrViewControl(val step: Float, val min: Float) {
     /** Height offset in meters. */
     HEIGHT(0.1f, -1.5f),
     /** Subtitle layer in front of the screen, in cm (max: [XrViewSettings.maxSubtitleDepthM] of the distance). */
-    SUBTITLE_DEPTH(5f, 0f);
+    SUBTITLE_DEPTH(10f, 0f);
 
     /** Upper end of the menu range; [SUBTITLE_DEPTH] depends on the distance. */
     fun max(s: XrViewSettings): Float = when (this) {
@@ -151,8 +151,17 @@ object XrViewMenuModel {
         }
     }
 
-    /** Numeric rows the menu shows. Subtitle depth is stored but not drawn yet, so it has no row until BL21. */
-    val MENU_CONTROLS: List<XrViewControl> = XrViewControl.entries - XrViewControl.SUBTITLE_DEPTH
+    /** Numeric rows the menu shows. */
+    val MENU_CONTROLS: List<XrViewControl> = XrViewControl.entries
+
+    /** P4.5h: the disc's own subtitle depth is used, so the row shows that instead of the user's value. */
+    fun setByDisc(control: XrViewControl, state: TheaterViewSettings.State): Boolean =
+        control == XrViewControl.SUBTITLE_DEPTH && state.discSubtitleDepth
+
+    /** Whether a row's arrow does something. VR video has no screen: only the subtitles in front of it can be moved. */
+    fun canStep(control: XrViewControl, state: TheaterViewSettings.State, up: Boolean): Boolean =
+        !setByDisc(control, state) && (state.effective.projection == null || control == XrViewControl.SUBTITLE_DEPTH) &&
+            control.canStep(state.defaults, up)
 
     /** Order of the stereo row (the arrows cycle and wrap). */
     val STEREO_MODES: List<XrStereoMode> = listOf(

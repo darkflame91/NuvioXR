@@ -6,12 +6,14 @@ import com.nuvio.xr.bitstream.disc.BdavScrambling
 import com.nuvio.xr.bitstream.disc.BlockCache
 import com.nuvio.xr.bitstream.disc.DependentViewDemuxer
 import com.nuvio.xr.bitstream.disc.StereoPlaylist
+import com.nuvio.xr.bitstream.disc.SubtitleOffsetTable
 import com.nuvio.xr.bitstream.disc.UdfEntry
 import com.nuvio.xr.bitstream.disc.UdfException
 import com.nuvio.xr.bitstream.disc.UdfFile
 import com.nuvio.xr.bitstream.disc.UdfFileStream
 import com.nuvio.xr.bitstream.disc.UdfImage
 import com.nuvio.xr.bitstream.disc.RangeOpener
+import com.nuvio.xr.bitstream.h264.OffsetTimeline
 
 /** ".iso" at the end of a name in the text: a path, a query value or a header can hold it. */
 internal fun isDiscImageName(text: String): Boolean = IMAGE_NAME.containsMatchIn(text)
@@ -32,10 +34,14 @@ internal class IsoRefusedException(val refusal: IsoRefusal, message: String) : j
 /**
  * A title of the disc: its playlist, and the clips of it that the disc has, with the time each is shown. For the film,
  * [titles] is what the title list offers (P4.5f), the film's own entry among them; empty when the disc has nothing else.
+ * [chapterStartsMs]: the playlist's chapter marks as times of the title (P4.5g).
  */
-internal class IsoTitle(val playlist: String, val clips: List<Clip>, val baseIsRight: Boolean = false, val titles: List<IsoTitle> = emptyList()) {
-    /** [dependent]: the clip with the second view of a 3D title, null for 2D. */
-    class Clip(val fileName: String, val durationMs: Long, val dependent: String? = null)
+internal class IsoTitle(
+    val playlist: String, val clips: List<Clip>, val baseIsRight: Boolean = false, val titles: List<IsoTitle> = emptyList(),
+    val chapterStartsMs: List<Long> = emptyList()
+) {
+    /** [dependent]: the clip with the second view of a 3D title, null for 2D. [subtitleOffsets]: [SubtitleOffsetTable] (P4.5h). */
+    class Clip(val fileName: String, val durationMs: Long, val dependent: String? = null, val subtitleOffsets: Map<Int, OffsetTimeline.PgOffset>? = null)
 }
 
 /**
@@ -63,7 +69,13 @@ internal object IsoTitleFinder {
 
         val clipInfo = image.list("BDMV/CLIPINF").orEmpty().filesWith(".clpi").associateBy { it.clipId() }
         val stereo = HashMap<String, StereoPlaylist>()
-        val playlists = readPlaylists(image, cache, playlistFiles, clipInfo.values) { name, data -> stereo[name] = StereoPlaylist.parse(data) }
+        val marks = HashMap<String, List<PlaylistChapters.Mark>>()
+        val subtitleOffsets = HashMap<String, Map<Int, Map<Int, OffsetTimeline.PgOffset>>>()
+        val playlists = readPlaylists(image, cache, playlistFiles, clipInfo.values) { name, data ->
+            stereo[name] = StereoPlaylist.parse(data)
+            marks[name] = PlaylistChapters.parse(data)
+            if (stereo[name]?.dependentClips?.isNotEmpty() == true) subtitleOffsets[name] = SubtitleOffsetTable.parse(data) // P4.5h
+        }
         // Discs with decoy playlists name clips that are not there; a complete playlist wins over any of those.
         val complete = playlists.filter { list -> list.clipIds.all { it in streams } }
         val main = selectMain(complete) { list -> list.dependentShare { stereo[list.name]?.dependentClips?.get(it)?.takeIf(streams::containsKey) } }
@@ -79,22 +91,24 @@ internal object IsoTitleFinder {
             return list.clipIds.withIndex().mapNotNull { (index, id) ->
                 val entry = streams[id] ?: return@mapNotNull null
                 val dependent = if (named.isNotEmpty()) named[index] else if (guess) guessDependent(image, cache, entry, streams, used) else null
-                IsoTitle.Clip(entry.name, list.itemDurationMs(index), dependent?.let { streams.getValue(it).name })
+                IsoTitle.Clip(entry.name, list.itemDurationMs(index), dependent?.let { streams.getValue(it).name }, subtitleOffsets[list.name]?.get(index))
             }
         }
+        fun chaptersOf(list: ParsedMpls) =
+            PlaylistChapters.startsMs(marks[list.name].orEmpty(), List(list.clipIds.size, list::itemDurationMs)) { list.clipIds[it] in streams }
         val clips = clipsOf(main, guess = true)
         val baseIsRight = stereo[main.name]?.baseIsRight == true
         // Guessing can cost a read: for the other titles only on a disc whose playlists leave the film's second view out.
         val guess = named(main).isEmpty() && clips.any { it.dependent != null }
         val offered = menuTitles(main, complete)
         val titles = if (offered.size < 2) emptyList() else offered.map { list ->
-            if (list === main) IsoTitle(main.name, clips, baseIsRight)
-            else IsoTitle(list.name, clipsOf(list, guess), stereo[list.name]?.baseIsRight == true)
+            if (list === main) IsoTitle(main.name, clips, baseIsRight, chapterStartsMs = chaptersOf(main))
+            else IsoTitle(list.name, clipsOf(list, guess), stereo[list.name]?.baseIsRight == true, chapterStartsMs = chaptersOf(list))
         }
         // The player asks for each clip's information as it reaches the clip: with it here, that takes no request.
         val clipIds = main.clipIds + clips.mapNotNull { it.dependent?.substringBeforeLast('.') }
         prefetch(cache, clipIds.distinct().mapNotNull { clipInfo[it] }.mapNotNull { image.fileOrNull(it) }, MAX_CLIP_INFO_BYTES)
-        return IsoTitle(main.name, clips, baseIsRight, titles)
+        return IsoTitle(main.name, clips, baseIsRight, titles, chaptersOf(main))
     }
 
     /**

@@ -525,16 +525,15 @@ void QuadRenderer::Draw(const Mat4& viewProjection, const QuadDesc& quad, const 
                         int eye) {
     if (multiview_) return;  // a multiview program needs a multiview framebuffer (DrawMultiview)
     // Z scaled by the width: the curve mesh bends in units of the width (flat quads have z = 0).
-    const Mat4 mvp = viewProjection * ModelMatrix(quad.pose, quad.width, quad.height, quad.width);
+    const Mat4 mvp = viewProjection * ModelMatrix(quad.poseFor(eye), quad.width, quad.height, quad.width);
     DrawWith(mvp.m, 1, quad, externalTexture, quad.eyeSrcRect[eye == 1 ? 1 : 0], true, CurveAngle(quad));
 }
 
 void QuadRenderer::DrawMultiview(const Mat4 viewProjection[2], const QuadDesc& quad,
                                  const ExternalTexture* externalTexture) {
     if (!multiview_) return;
-    const Mat4 model = ModelMatrix(quad.pose, quad.width, quad.height, quad.width);
-    const Mat4 left = viewProjection[0] * model;
-    const Mat4 right = viewProjection[1] * model;
+    const Mat4 left = viewProjection[0] * ModelMatrix(quad.poseFor(0), quad.width, quad.height, quad.width);
+    const Mat4 right = viewProjection[1] * ModelMatrix(quad.poseFor(1), quad.width, quad.height, quad.width);
     float mvps[32];
     std::copy(left.m, left.m + 16, mvps);
     std::copy(right.m, right.m + 16, mvps + 16);

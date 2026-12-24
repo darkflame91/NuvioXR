@@ -131,6 +131,7 @@ internal fun PlayerRuntimeController.selectDiscTitle(name: String) {
         // The title switches only once the player is released: the release must not save the
         // extra's position as the feature's, or the reverse.
         releasePlayer(flushPlaybackState = false)
+        com.nuvio.tv.xr.player.XrDiscHooks.clearChapters(this@selectDiscTitle) // NuvioXR H60
         // The clip itself needs no playlist; the probe already ran for it.
         currentStreamBluray = playlist.takeUnless { it.segmentUrls == listOf(currentStreamUrl) }
         clipPlaylistProbedUrl = currentStreamUrl

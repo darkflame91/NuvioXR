@@ -40,8 +40,8 @@ class XrViewMenuModelTest {
         assertEquals("0°", XrViewControl.TILT.format(0f))
         assertEquals("+0.3 m", XrViewControl.HEIGHT.format(0.3f))
         assertEquals("0.0 m", XrViewControl.HEIGHT.format(-0.01f), "no negative zero")
-        assertEquals("2 cm", XrViewControl.SUBTITLE_DEPTH.format(d))
-        assertEquals(0.05f, XrViewControl.SUBTITLE_DEPTH.stepped(d, up = true).subtitleDepthM, 1e-5f)
+        assertEquals("0 cm", XrViewControl.SUBTITLE_DEPTH.format(d))
+        assertEquals(0.1f, XrViewControl.SUBTITLE_DEPTH.stepped(d, up = true).subtitleDepthM, 1e-5f)
         assertEquals(0f, XrViewControl.SUBTITLE_DEPTH.stepped(d, up = false).subtitleDepthM)
         // Only the row's field changes.
         val tilted = XrViewControl.TILT.stepped(d, up = true)
@@ -49,11 +49,23 @@ class XrViewMenuModelTest {
     }
 
     @Test
-    fun menuHidesSubtitleDepthUntilItIsDrawn() {
-        assertEquals(
-            listOf(XrViewControl.SIZE, XrViewControl.DISTANCE, XrViewControl.CURVE, XrViewControl.TILT, XrViewControl.HEIGHT),
-            XrViewMenuModel.MENU_CONTROLS,
-        )
+    fun subtitleDepthRowIsOffWhileTheDiscSetsIt() {
+        assertTrue(XrViewControl.SUBTITLE_DEPTH in XrViewMenuModel.MENU_CONTROLS)
+        val d = XrViewSettings(subtitleDepthM = 0.1f)
+        val free = TheaterViewSettings.State(defaults = d)
+        val byDisc = free.copy(discSubtitleDepth = true)
+        for (up in listOf(true, false)) {
+            assertTrue(XrViewMenuModel.canStep(XrViewControl.SUBTITLE_DEPTH, free, up))
+            assertFalse(XrViewMenuModel.canStep(XrViewControl.SUBTITLE_DEPTH, byDisc, up))
+            assertTrue(XrViewMenuModel.canStep(XrViewControl.SIZE, byDisc, up), "the other rows stay")
+        }
+        assertTrue(XrViewMenuModel.setByDisc(XrViewControl.SUBTITLE_DEPTH, byDisc))
+        assertFalse(XrViewMenuModel.setByDisc(XrViewControl.DISTANCE, byDisc))
+        assertFalse(XrViewMenuModel.canStep(XrViewControl.SUBTITLE_DEPTH, TheaterViewSettings.State(), up = false), "0 cm is the least")
+        // In front of VR video there is no screen to set up, but the subtitles still have a depth.
+        val vr = free.copy(effective = free.effective.copy(projection = com.nuvio.xr.runtime.math.VrProjection.ERP_180))
+        assertTrue(XrViewMenuModel.canStep(XrViewControl.SUBTITLE_DEPTH, vr, up = true))
+        assertFalse(XrViewMenuModel.canStep(XrViewControl.SIZE, vr, up = true))
     }
 
     @Test

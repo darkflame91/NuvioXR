@@ -97,7 +97,15 @@ class TheaterVideo(
 
     /** HF22: frames released with an earlier time than the one before (not a seek): the decoder put them out in a wrong order. */
     @Volatile private var backwards = 0L
-    private var lastReleasedUs = Long.MIN_VALUE
+    @Volatile private var lastReleasedUs = Long.MIN_VALUE
+
+    /** P4.5h: the disc's subtitle depth values of the clip on the screen, and when its last picture was due. */
+    @Volatile var subtitleOffsets: com.nuvio.xr.bitstream.h264.OffsetTimeline? = null
+        private set
+    @Volatile private var lastReleaseNs = 0L
+
+    /** The time of the picture that shows now. */
+    fun shownTimeUs(): Long = SubtitleDepth.shownTimeUs(lastReleasedUs, lastReleaseNs, System.nanoTime())
 
     /** P2.7: libass's own frame-metadata listener (one slot per player), forwarded while attached and restored. */
     @Volatile private var assFrameListener: VideoFrameMetadataListener? = null
@@ -108,6 +116,8 @@ class TheaterVideo(
         }
         if (presentationTimeUs < lastReleasedUs && lastReleasedUs - presentationTimeUs < MAX_REORDER_US) backwards++
         lastReleasedUs = presentationTimeUs
+        lastReleaseNs = releaseTimeNs
+        subtitleOffsets = com.nuvio.tv.xr.mvstereo.MvSubtitleOffsets.from(format)
         // P4.3: a rewritten MV-HEVC / MVC track alternates eye frames; tag each by its time's parity (MV3) and match
         // the display to the input rate, not the doubled one.
         val mv = com.nuvio.tv.xr.mvstereo.MvStereoInfo.from(format)
@@ -321,6 +331,7 @@ class TheaterVideo(
     private fun unbindExo(restoreWindow: Boolean) {
         val player = exo ?: return
         exo = null
+        subtitleOffsets = null
         meter?.close()
         meter = null
         notice.clear()

@@ -27,6 +27,7 @@ import com.nuvio.tv.xr.player.XrDiscHooks
 import com.nuvio.xr.bitstream.disc.DependentViewDemuxer
 import com.nuvio.xr.bitstream.disc.DependentViewReader
 import com.nuvio.xr.bitstream.disc.withoutDelimiters
+import com.nuvio.xr.bitstream.h264.OffsetTimeline
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
 
@@ -171,7 +172,7 @@ internal class ClipStereo(private val separate: SeparateView?) : XrDiscHooks.Cli
             if (!paired && !holdsSecondView(first)) return false
             mode = Mode.STEREO
             // A track that ends up in 2D must not say that its pictures are interleaved.
-            stereo = MvStereoTrackOutput(PlainWhen2D(track), trackId).also { it.format(withBaseEye(format)) }
+            stereo = MvStereoTrackOutput(PlainWhen2D(track), trackId, offsets = OffsetTimeline(separate?.subtitleOffsets)).also { it.format(withBaseEye(format)) }
             Log.i(TAG, "3D clip: second view ${if (separate != null) "in ${separate.name}" else if (paired) "on its own PID" else "in the same stream"}")
             return true
         }
@@ -316,6 +317,8 @@ internal class ClipStereo(private val separate: SeparateView?) : XrDiscHooks.Cli
 internal class SeparateView private constructor(
     val name: String,
     val baseIsRight: Boolean,
+    /** P4.5h, see [StereoClip.subtitleOffsets]. */
+    val subtitleOffsets: Map<Int, OffsetTimeline.PgOffset>?,
     private val reader: DependentViewReader,
     private val baseLength: Long,
     private val baseEntries: BlurayClipInfo.EntryPoints?,
@@ -380,6 +383,7 @@ internal class SeparateView private constructor(
             return SeparateView(
                 name = file.name,
                 baseIsRight = clip.baseIsRight,
+                subtitleOffsets = clip.subtitleOffsets,
                 reader = DependentViewReader(file, disc.cache, opener, clip.skipped),
                 baseLength = base.length,
                 baseEntries = BlurayClipInfo.info(uri, sources).entryPoints,

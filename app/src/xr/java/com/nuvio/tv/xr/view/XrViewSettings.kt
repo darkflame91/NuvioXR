@@ -1,7 +1,6 @@
 package com.nuvio.tv.xr.view
 
 import com.nuvio.tv.xr.detect.StereoLayoutMapping
-import com.nuvio.xr.runtime.math.ScreenRig
 import com.nuvio.xr.runtime.math.ScreenRigSettings
 import com.nuvio.xr.runtime.math.StereoLayout
 import com.nuvio.xr.runtime.math.StereoPacking
@@ -16,7 +15,7 @@ import kotlin.math.min
  * - [XrViewResolver]: debug override > title override > profile default > detection (AUTO) > MONO.
  *
  * The defaults equal the theater before P3.3 (default [ScreenRigSettings], AUTO = P3.2b detection, no swap,
- * subtitles [ScreenRig.SUBTITLE_RAISE_M] in front of the screen, black environment).
+ * subtitles on the screen, black environment).
  */
 
 /** Stereo mode of the HMD menu: [AUTO] follows detection, every other value forces a frame-packed layout. */
@@ -80,7 +79,7 @@ enum class XrEnvironmentMode {
  * Per-profile defaults. Rig fields as [ScreenRigSettings] uses them (meters / degrees, LOCAL space, head at the origin):
  * [screenWidthM] along the surface (16:9 screen), [distanceM] from the pivot, [curvature] 0 flat … 1 cylinder centred
  * on the pivot, [tiltDeg] pitch (+ = up), [heightM] pivot offset. Yaw is not stored: recenter sets it per session.
- * [subtitleDepthM]: how far the subtitle layer sits in front of the screen (stored now; drawn from P2.7 on).
+ * [subtitleDepthM]: how far the subtitles float in front of the screen (BL21); 0 = on it.
  */
 data class XrViewSettings(
     val screenWidthM: Float = ScreenRigSettings.DEFAULT_WIDTH_M,
@@ -122,8 +121,9 @@ data class XrViewSettings(
     val diagonalM: Float get() = toRig().diagonalM
 
     companion object {
-        const val DEFAULT_SUBTITLE_DEPTH_M = ScreenRig.SUBTITLE_RAISE_M
-        const val MAX_SUBTITLE_DEPTH_M = 1f
+        const val DEFAULT_SUBTITLE_DEPTH_M = 0f
+        /** Far screens need metres: 1 m in front of one 5 m away is only a few pixels, much less than 3D films use. */
+        const val MAX_SUBTITLE_DEPTH_M = 5f
 
         /** P3.5c depth strength menu range and step, percent (the 100 default is the comfort-limited parallax, D84). */
         const val MIN_DEPTH_STRENGTH_PCT = 25

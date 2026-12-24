@@ -25,6 +25,18 @@ class XrViewSettingsStoreTest {
             "rig keys use the ScreenRigSettings names")
     }
 
+    /** BL21: what was stored before the depth was drawn (the 2 cm default, or a try on the slider) must not move anything. */
+    @Test
+    fun oldSubtitleDepthIsIgnored() {
+        val prefs = mutablePreferencesOf()
+        for (old in listOf(0.02f, 0.5f)) {
+            prefs[androidx.datastore.preferences.core.floatPreferencesKey("view.subtitleDepthM")] = old
+            assertEquals(0f, XrViewSettingsCodec.readDefaults(prefs).subtitleDepthM)
+        }
+        XrViewSettingsCodec.writeDefaults(prefs, XrViewSettings(subtitleDepthM = 0.3f))
+        assertEquals(0.3f, XrViewSettingsCodec.readDefaults(prefs).subtitleDepthM)
+    }
+
     @Test
     fun depthModelAndStrengthRoundTripAndFallBack() {
         val s = XrViewSettings(depth3d = true, depth3dModel = XrDepthModel.INT8, depth3dStrengthPct = 175)

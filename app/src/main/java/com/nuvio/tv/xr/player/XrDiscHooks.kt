@@ -8,16 +8,21 @@ import androidx.media3.extractor.ts.TsPayloadReader
 import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.ui.screens.player.BlurayPlaylistResolver.DiscProbe
 import com.nuvio.tv.ui.screens.player.BlurayPlaylistResolver.RemoteLayout
+import com.nuvio.tv.ui.screens.player.PlayerChapter
+import com.nuvio.tv.ui.screens.player.PlayerChapters
 import com.nuvio.tv.ui.screens.player.PlayerRuntimeController
+import com.nuvio.tv.ui.screens.player.clearChapterSkipState
+import com.nuvio.tv.ui.screens.player.recomputeMergedSkipIntervals
 import com.nuvio.tv.ui.screens.player.showDiscTitles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * NuvioXR hooks H35 to H38, H45, H46, H56 and H57 (notes:UPSTREAM_HOOKS): Blu-ray disc images as a stream (P4.5b,
+ * NuvioXR hooks H35 to H38, H45, H46, H56, H57, H59 and H60 (notes:UPSTREAM_HOOKS): Blu-ray disc images as a stream (P4.5b,
  * notes:ARCHITECTURE-iso I7).
  *
  * A disc image is presented to the player as what it already plays: a [RemoteLayout.Playlist] of the main title's
@@ -47,6 +52,9 @@ internal object XrDiscHooks {
 
         /** A title's audio and subtitle languages; null when it is no image title. Blocking. */
         fun titleLanguages(title: RemoteLayout.Playlist): Pair<List<String>, List<String>>?
+
+        /** Where a title's chapters start (P4.5g); null when it is no image title. */
+        fun chapterStartsMs(title: RemoteLayout.Playlist): List<Long>? = null
 
         /** Adds the addresses inside images to what [upstream] can open. */
         fun wrap(upstream: DataSource.Factory): DataSource.Factory
@@ -126,6 +134,23 @@ internal object XrDiscHooks {
     /** H57: the languages of an image's title; null for any other title. Blocking. */
     @JvmStatic
     fun titleLanguages(title: RemoteLayout.Playlist): Pair<List<String>, List<String>>? = images?.titleLanguages(title)
+
+    /**
+     * H59: the chapters of the image title [layout], for upstream's chapter list, without names as discs have none
+     * (the list then numbers them); empty for fewer than two. Null for anything else.
+     */
+    fun chapters(layout: RemoteLayout?): List<PlayerChapter>? {
+        val starts = images?.chapterStartsMs(layout as? RemoteLayout.Playlist ?: return null) ?: return null
+        return PlayerChapters.normalize(starts.map { PlayerChapter(it, null) })
+    }
+
+    /** H60: another title of the disc starts; the chapters of the last one go. */
+    fun clearChapters(controller: PlayerRuntimeController) {
+        if (images == null) return
+        controller.clearChapterSkipState()
+        controller.recomputeMergedSkipIntervals()
+        controller._uiState.update { it.copy(chapters = emptyList(), showChaptersPanel = false) }
+    }
 
     /** H37: the data source of a playlist's clips. */
     @JvmStatic

@@ -4,6 +4,7 @@ import com.nuvio.xr.runtime.math.Pose
 import com.nuvio.xr.runtime.math.RigSurface
 import com.nuvio.xr.runtime.math.StereoLayout
 import com.nuvio.xr.runtime.math.StereoMath
+import com.nuvio.xr.runtime.math.Vec3
 
 /**
  * A flat quad in the immersive scene (session app space = OpenXR LOCAL: origin at the head when the session started,
@@ -72,6 +73,12 @@ data class XrQuad(
      */
     val vrProjection: com.nuvio.xr.runtime.math.VrProjection? = null,
     val vrYawDeg: Float = 0f,
+    /**
+     * BL21 (subtitle depth): each eye sees the quad moved this far sideways, in metres: the left eye to the right
+     * and the right eye to the left, so + floats in front of the surface and - lies behind it. 0 = on it. For mono content
+     * both eyes' layers show the same swapchain: one more compositor layer, no more copies.
+     */
+    val eyeShiftM: Float = 0f,
 ) {
     enum class Content(val nativeValue: Int) { CHECKER(0), EXTERNAL_TEXTURE(1), SOLID(2) }
 
@@ -101,9 +108,19 @@ data class XrQuad(
         }
     }
 
+    private fun Pose.floats() =
+        floatArrayOf(position.x, position.y, position.z, orientation.x, orientation.y, orientation.z, orientation.w)
+
     /** Same quad placed on [surface] (pose, size and curvature of a screen-rig layer). */
     fun onSurface(surface: RigSurface): XrQuad =
         copy(pose = surface.pose, width = surface.width, height = surface.height, curveRadius = surface.radius)
+
+    /** Where the left ([eye] 0) or right eye sees the quad ([eyeShiftM]): moved sideways. A curved one
+     * too: when it was turned about its axis instead, by a fraction of a degree, Quest 2 showed the right eye's turn 40 % short. */
+    fun eyePose(eye: Int): Pose {
+        if (eyeShiftM == 0f) return pose
+        return Pose(pose.position + pose.orientation.rotate(Vec3(if (eye == 0) eyeShiftM else -eyeShiftM, 0f, 0f)), pose.orientation)
+    }
 
     /**
      * px, py, pz, qx, qy, qz, qw, width, height, r, g, b, a, curveRadius, textureAlpha, then (P3.1) the left and right
@@ -130,6 +147,8 @@ data class XrQuad(
             vrProjection?.coverageRad ?: 0f,
             vrProjection?.fisheyeFovRad ?: 0f,
             Math.toRadians(vrYawDeg.toDouble()).toFloat(),
+            // BL21: float 30 = the eyes see it at different places, 31..44 the left and right eye's pose, QuadDesc::eyePose.
+            if (eyeShiftM != 0f) 1f else 0f, *eyePose(0).floats(), *eyePose(1).floats(),
         )
     }
 }

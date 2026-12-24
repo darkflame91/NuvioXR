@@ -57,6 +57,8 @@ class TheaterViewSettings(
         val detectedProjection: VrProjection? = null,
         val frameAspect: Float = 0f,
         val recenterYawDeg: Float = 0f,
+        /** P4.5h: the disc sets the depth of the subtitles that show now; the user's setting waits. */
+        val discSubtitleDepth: Boolean = false,
         val effective: XrEffectiveView = XrViewResolver.resolve(XrViewSettings.DEFAULT),
     )
 
@@ -111,6 +113,11 @@ class TheaterViewSettings(
                     if (titleWrites == 0 && _state.value.titleKey == key) update { it.copy(titleOverride = o) }
                 }
         }
+    }
+
+    /** P4.5h: whether the disc's own subtitle depth is used now. */
+    fun onDiscSubtitleDepth(inUse: Boolean) {
+        if (inUse != _state.value.discSubtitleDepth) update { it.copy(discSubtitleDepth = inUse) }
     }
 
     /** Re-resolves (the debug override changed). */

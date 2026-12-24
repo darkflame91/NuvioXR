@@ -108,14 +108,15 @@ internal fun PlayerRuntimeController.loadExoChapters() {
     exoChapterLoadJob = scope.launch {
         val settings = playerSettingsDataStore.playerSettings.first()
         if (!settings.exoChaptersEnabled && !skipIntroEnabled) return@launch
+        val discChapters = com.nuvio.tv.xr.player.XrDiscHooks.chapters(currentStreamBluray) // NuvioXR H59
         // Only probe for chapters if the container is Matroska/WebM.
         // This avoids the extra HTTP request for MP4, HLS, and other formats.
         val containerMime = _exoPlayer?.videoFormat?.containerMimeType
-        if (containerMime != null
+        if (discChapters == null && containerMime != null // NuvioXR H59
             && containerMime != "video/x-matroska"
             && containerMime != "video/webm"
         ) return@launch
-        val chapters = MatroskaChapterLoader.load(url, headers)
+        val chapters = discChapters ?: MatroskaChapterLoader.load(url, headers) // NuvioXR H59
         if (chapters.isEmpty() || isUsingMpvEngine() || currentStreamUrl != url) return@launch
         if (settings.exoChaptersEnabled) {
             _uiState.update { it.copy(chapters = chapters) }

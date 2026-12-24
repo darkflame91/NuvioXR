@@ -38,7 +38,11 @@ object XrViewSettingsCodec {
     val KEY_HEIGHT = floatPreferencesKey(ScreenRigSettings.KEY_HEIGHT)
     val KEY_STEREO_MODE = stringPreferencesKey("view.stereoMode")
     val KEY_SWAP_EYES = booleanPreferencesKey("view.swapEyes")
-    val KEY_SUBTITLE_DEPTH = floatPreferencesKey("view.subtitleDepthM")
+    /**
+     * BL21. Not the former `view.subtitleDepthM`: that was written with every other setting (2 cm, or what was tried on a
+     * slider that did nothing) before anything was drawn with it, so it says nothing about what the user wants.
+     */
+    val KEY_SUBTITLE_DEPTH = floatPreferencesKey("view.subtitleForwardM")
     val KEY_ENVIRONMENT = stringPreferencesKey("view.environment")
     val KEY_DEPTH3D = booleanPreferencesKey("view.depth3d")  // P3.5
     val KEY_DEPTH3D_MODEL = stringPreferencesKey("view.depth3dModel")  // P3.5c

@@ -234,6 +234,10 @@ class MvStereoTrackOutputTest {
         assertEquals(MvCodec.MVC, info.codec)
         assertTrue(info.baseIsLeft)
         assertEquals(2, format.initializationData.size)  // SPS, PPS
+        // P4.5h: the disc's subtitle depth values survive in an MKV; this trailer has 32 sequences, all without values.
+        val offsets = assertNotNull(MvSubtitleOffsets.from(format))
+        assertTrue(offsets.groupCount >= 2 && offsets.sequences == 32, "${offsets.groupCount} groups, ${offsets.sequences} sequences")
+        assertEquals(null, offsets.sequenceFor(null))
         // MKV formats carry no frame rate: it comes from the stream's VUI timing (1080p23.976).
         assertEquals(23.976f, info.inputFrameRate, 0.01f)
         assertEquals(info.inputFrameRate * 2f, format.frameRate, 1e-3f)

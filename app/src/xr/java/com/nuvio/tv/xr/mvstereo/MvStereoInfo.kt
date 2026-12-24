@@ -5,6 +5,7 @@ import androidx.media3.common.Format
 import androidx.media3.common.Metadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
+import com.nuvio.xr.bitstream.h264.OffsetTimeline
 import kotlin.math.roundToLong
 
 /** P4.3: the stereo bitstream a rewritten video track came from. */
@@ -90,6 +91,24 @@ data class MvStereoInfo(
 
         /** Room for rewritten slice headers and in-band parameter sets on top of the input's largest sample. */
         private const val MAX_INPUT_SIZE_EXTRA = 64 * 1024
+    }
+}
+
+/**
+ * P4.5h: the subtitle depth values of an MVC track, on their way to the theater in the track's `Format.metadata`, so they
+ * cannot outlive the film. Equal only to itself: another clip has other values.
+ */
+@UnstableApi
+class MvSubtitleOffsets(val timeline: OffsetTimeline) : Metadata.Entry {
+    fun addTo(format: Format): Format =
+        format.buildUpon().setMetadata(format.metadata?.copyWithAppendedEntries(this) ?: Metadata(this)).build()
+
+    companion object {
+        fun from(format: Format?): OffsetTimeline? {
+            val metadata = format?.metadata ?: return null
+            for (i in 0 until metadata.length()) (metadata.get(i) as? MvSubtitleOffsets)?.let { return it.timeline }
+            return null
+        }
     }
 }
 
