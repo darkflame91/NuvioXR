@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- P6.7b, xrDebug only (added in app/xr.gradle): the Test Library and its own launcher entry, instead of the old
-     sidebar entry. A separate manifest because it must merge below the app's: elements of the build type's manifest
-     come first in the merged file, and the first launcher activity of a package is what "open the app" resolves to.
-     Also started by adb and xr-scripts/device.sh (explicit component). -->
+<!-- P6.7b, xrDebug only (added in app/xr.gradle): the Test Library, started by adb and xr-scripts/device.sh (explicit
+     component). No LAUNCHER entry: the headset's shell starts a package (apk://<package>), not an activity, so it gives a
+     second launcher activity no tile of its own, and it opened this one instead of the app. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <application>
@@ -13,8 +12,6 @@
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="com.oculus.intent.category.2D" />
             </intent-filter>
         </activity>

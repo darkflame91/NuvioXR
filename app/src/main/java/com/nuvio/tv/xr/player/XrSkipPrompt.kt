@@ -74,6 +74,9 @@ object XrSkipPrompt {
     var shown by mutableStateOf(false)
         private set
 
+    /** The theater's button; UP in the controls aims here ([XrPlayerControlsSlot.upTarget]). Attached on the panel only. */
+    internal val focusRequester = FocusRequester()
+
     /** Above the seek bar, with and without the controls (upstream: 122 with, 30 without). */
     private const val BOTTOM_DP = 122
     internal const val TICK_MS = 250
@@ -163,7 +166,6 @@ object XrSkipPrompt {
     /** [onTop]: the button's upper edge as a share of the panel's height (VR video: what can be pointed at). */
     @Composable
     internal fun Button(viewModel: PlayerViewModel, s: PlayerUiState, visible: Boolean, countdown: Countdown, onTop: (Float) -> Unit) {
-        val focus = remember { FocusRequester() }
         val takesFocus = ownsKeys(s, visible)
         val interval = s.activeSkipInterval
         val lastLabel = remember { mutableIntStateOf(R.string.skip_generic) }
@@ -175,7 +177,7 @@ object XrSkipPrompt {
                 exit = fadeOut(tween(FADE_MS)),
                 modifier = Modifier.align(Alignment.BottomStart).padding(start = NuvioTheme.spacing.xxl, bottom = BOTTOM_DP.dp),
             ) {
-                LaunchedEffect(takesFocus) { if (takesFocus) runCatching { focus.requestFocus() } }
+                LaunchedEffect(takesFocus) { if (takesFocus) runCatching { focusRequester.requestFocus() } }
                 XrPanelTextScale {
                     var focused by remember { mutableStateOf(false) }
                     val content = if (focused) NuvioTheme.colors.OnSecondary else Color.White
@@ -195,7 +197,7 @@ object XrSkipPrompt {
                                 val height = it.findRootCoordinates().size.height
                                 if (height > 0) onTop((it.boundsInRoot().top / height).coerceIn(0f, 1f))
                             }
-                            .focusRequester(focus)
+                            .focusRequester(focusRequester)
                             .onFocusChanged {
                                 focused = it.isFocused
                                 if (it.isFocused && viewModel.uiState.value.showControls) viewModel.scheduleHideControls()

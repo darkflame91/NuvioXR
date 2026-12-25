@@ -122,13 +122,15 @@
         <!-- Immersive OpenXR activity. Own task (taskAffinity + singleTask) so the 2D panel task (MainActivity, player)
              stays alive behind it; same process so the player can be handed over in memory (ARCHITECTURE-handoff.md §2).
              configChanges: never recreated for a configuration change (a release build would end up back in 2D).
-             MAIN + DEFAULT without LAUNCHER: no own launcher icon; started by the app (or adb) with an explicit
-             intent. Excluded from recents: it is only meaningful when entered from the 2D app. -->
+             MAIN + DEFAULT without LAUNCHER: no own launcher icon; started by the app with an explicit intent.
+             exported="false": an outside launch is refused by the system before the headset's shell hides the app's
+             window for a new immersive one (a refusal from inside, XrLaunchGate, leaves that window stopped).
+             src/xrDebug exports it for adb. Excluded from recents: it is only meaningful when entered from the 2D app. -->
         <activity
             android:name="com.nuvio.tv.xr.XrPlayerActivity"
             android:configChanges="colorMode|density|fontScale|fontWeightAdjustment|grammaticalGender|keyboard|keyboardHidden|layoutDirection|locale|mcc|mnc|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen|uiMode"
             android:excludeFromRecents="true"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/xr_player_activity_label"
             android:launchMode="singleTask"
             android:resizeableActivity="false"

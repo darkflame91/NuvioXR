@@ -13,6 +13,7 @@ import com.nuvio.tv.xr.DebugPlayerLaunch
 import com.nuvio.tv.xr.player.PlayerSessionBroker
 import com.nuvio.tv.xr.player.XrHmdMenu
 import com.nuvio.tv.xr.player.XrPlayerControlsLink
+import com.nuvio.tv.xr.theater.DepthPerfOverride
 import com.nuvio.tv.xr.theater.TheaterPointerOverride
 import com.nuvio.tv.xr.theater.TheaterStereoOverride
 import com.nuvio.tv.xr.view.TheaterViewSettings
@@ -45,6 +46,9 @@ import com.nuvio.xr.runtime.math.StereoPacking
  *
  * `--es depth "threads=1..4,nice=0..19,cpus=0xf0,spin=0|1,duty=10..100,hz=1..30,early=0|1,oldedges=0|1"` (BL52) = how the
  * 2D to 3D worker runs ([DepthTuning]), at once and until the app ends; `default` = everything back.
+ *
+ * `--es cpuLevel sustained_low|sustained_high|boost|off|auto` = the CPU level asked for while 2D to 3D runs
+ * ([DepthPerfOverride]; `off` = never raise it, `auto` = normal). Set it before switching 2D to 3D on for `off`.
  *
  * `--es mem dump` = the graphics buffers this process holds, by size ([XrMemoryDump], BL33).
  *
@@ -79,6 +83,10 @@ class XrHandoffDebugReceiver : BroadcastReceiver() {
                 else -> Log.w("NuvioXR", "[view] debug menu: unknown '$value'")
             }
             Log.i("NuvioXR", "[view] debug menu=$value open=${XrHmdMenu.isOpen}")
+        }
+        intent.getStringExtra("cpuLevel")?.let { value ->  // before `view`, which may switch 2D to 3D on
+            val known = DepthPerfOverride.set(value)
+            Log.i("NuvioXR", "handoff debug cpuLevel=$value known=$known")
         }
         intent.getStringExtra("view")?.let { value ->
             val settings = TheaterViewSettings.current

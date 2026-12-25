@@ -375,6 +375,8 @@ bool XrSessionRunner::CreateInstance() {
     hasEquirectExt_ = HasExtension(extensions, XR_KHR_COMPOSITION_LAYER_EQUIRECT2_EXTENSION_NAME);
     // HF20: device stats overlay; collects nothing until PerfMetrics::SetEnabled(true).
     hasPerfMetricsExt_ = HasExtension(extensions, XR_META_PERFORMANCE_METRICS_EXTENSION_NAME);
+    // CPU level hint while 2D to 3D runs its model.
+    hasPerfSettingsExt_ = HasExtension(extensions, XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
     std::vector<const char*> enabledExtensions = {XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME,
                                                   XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME};
     if (hasRefreshRateExt_) enabledExtensions.push_back(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
@@ -390,6 +392,7 @@ bool XrSessionRunner::CreateInstance() {
     if (hasUserPresenceExt_) enabledExtensions.push_back(XR_EXT_USER_PRESENCE_EXTENSION_NAME);
     if (hasColorSpaceExt_) enabledExtensions.push_back(XR_FB_COLOR_SPACE_EXTENSION_NAME);
     if (hasPerfMetricsExt_) enabledExtensions.push_back(XR_META_PERFORMANCE_METRICS_EXTENSION_NAME);
+    if (hasPerfSettingsExt_) enabledExtensions.push_back(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
     if (hasCylinderExt_) {
         enabledExtensions.push_back(XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME);
         features_ |= 8192;
@@ -401,10 +404,11 @@ bool XrSessionRunner::CreateInstance() {
     if (hasEyeTrackedFoveationExt_) features_ |= 256;  // detected only (needs the eye-tracking permission)
     XR_LOGI("optional extensions: display_refresh_rate=%d passthrough=%d convert_timespec=%d "
             "composition_layer_settings=%d foveation=%d eye_tracked_foveation=%d (not enabled) thread_settings=%d "
-            "user_presence=%d color_space=%d composition_layer_cylinder=%d composition_layer_equirect2=%d",
+            "user_presence=%d color_space=%d composition_layer_cylinder=%d composition_layer_equirect2=%d "
+            "performance_settings=%d",
             hasRefreshRateExt_, hasPassthroughExt_, hasTimespecExt_, hasLayerSettingsExt_, hasFoveationExt_,
             hasEyeTrackedFoveationExt_, hasThreadSettingsExt_, hasUserPresenceExt_, hasColorSpaceExt_, hasCylinderExt_,
-            hasEquirectExt_);
+            hasEquirectExt_, hasPerfSettingsExt_);
     XrInstanceCreateInfoAndroidKHR androidInfo{XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
     androidInfo.applicationVM = vm_;
     androidInfo.applicationActivity = activity_;
@@ -617,6 +621,15 @@ bool XrSessionRunner::CreateSession() {
         setColorSpace_ = nullptr;
     }
     if (hasPerfMetricsExt_) perfMetrics_->Attach(instance_, session_);
+    if (hasPerfSettingsExt_ &&
+        XR_SUCCEEDED(xrGetInstanceProcAddr(instance_, "xrPerfSettingsSetPerformanceLevelEXT",
+                                           reinterpret_cast<PFN_xrVoidFunction*>(&setPerfLevel_))) &&
+        setPerfLevel_ != nullptr) {
+        features |= 32768;
+        ApplyCpuPerfLevel();  // a new session starts at the default
+    } else {
+        setPerfLevel_ = nullptr;
+    }
     features_ |= features;
     return true;
 }
@@ -636,6 +649,23 @@ void XrSessionRunner::ApplyColorSpace() {
     std::lock_guard<std::mutex> lock(infoMutex_);
     info_.colorSpaceSet = XR_SUCCEEDED(r) ? requested : -1;
     info_.colorSpaceResult = static_cast<int32_t>(r);
+}
+
+void XrSessionRunner::SetCpuPerfLevel(int32_t level) {
+    cpuPerfLevel_ = level;
+    Post([this]() { ApplyCpuPerfLevel(); });
+}
+
+void XrSessionRunner::ApplyCpuPerfLevel() {
+    const int32_t level = cpuPerfLevel_.load();
+    if (level < 0 || session_ == XR_NULL_HANDLE) return;
+    if (setPerfLevel_ == nullptr) {
+        XR_LOGI("CPU performance level %d asked, but XR_EXT_performance_settings is unavailable", level);
+        return;
+    }
+    const XrResult r = setPerfLevel_(session_, XR_PERF_SETTINGS_DOMAIN_CPU_EXT,
+                                     static_cast<XrPerfSettingsLevelEXT>(level));
+    XR_LOGI("xrPerfSettingsSetPerformanceLevelEXT(CPU, %d): %s", level, ResultName(r));
 }
 
 void XrSessionRunner::SetExternalTextureColor(int32_t id, const float color[kColorParamCount]) {
@@ -1136,6 +1166,13 @@ void XrSessionRunner::PollEvents() {
             case XR_TYPE_EVENT_DATA_PASSTHROUGH_STATE_CHANGED_FB: {
                 const auto& changed = *reinterpret_cast<const XrEventDataPassthroughStateChangedFB*>(&event);
                 HandlePassthroughState(changed.flags);
+                break;
+            }
+            case XR_TYPE_EVENT_DATA_PERF_SETTINGS_EXT: {
+                // The runtime's warning that a domain is throttling or recovering (0 normal, 25 warning, 75 impaired).
+                const auto& changed = *reinterpret_cast<const XrEventDataPerfSettingsEXT*>(&event);
+                XR_LOGI("performance notification: domain %d, sub-domain %d, level %d -> %d", changed.domain,
+                        changed.subDomain, changed.fromLevel, changed.toLevel);
                 break;
             }
             case XR_TYPE_EVENT_DATA_USER_PRESENCE_CHANGED_EXT: {

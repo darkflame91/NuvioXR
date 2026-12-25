@@ -210,6 +210,8 @@ class XrTheater(
     private var depthTexture: XrExternalTexture? = null
     /** P3.5b: depth worker for [depthTexture] (null while off); the stats overlay reads it from its own thread. */
     @Volatile private var depthEstimator: DepthEstimator? = null
+    /** The CPU level while [depthEstimator] runs. */
+    private val depthPerf = DepthPerf(activity, session) { shownPlayer()?.exoPlayer?.isPlaying == true }
 
     /** The panel (null until its texture is ready); P2.5 injects pointer events here. */
     var panel: XrPanel? = null
@@ -431,6 +433,7 @@ class XrTheater(
                 TheaterDepth3d.modelSpec(depth3dModel)).also { it.start() }
             environment.settle()  // P7.1
         }
+        depthPerf.setEstimating(target != null)
         depthTexture = target
         XrLog.i(COMPONENT, "depth3d", "on" to (target != null), "source" to if (target != null) "zipdepth" else "none")
     }
@@ -639,6 +642,7 @@ class XrTheater(
         contentActive = false
         depthEstimator?.stop()  // P3.5b; the texture (and its depth map) is released with the video below
         depthEstimator = null
+        depthPerf.setEstimating(false)
         subtitles.close()
         stats.close()
         composeView?.disposeComposition()

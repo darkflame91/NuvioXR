@@ -105,6 +105,7 @@ internal object XrNative {
     @JvmStatic external fun nativeSetMultiview(handle: Long, enabled: Boolean)
 
     @JvmStatic external fun nativeSetFoveation(handle: Long, level: Int, dynamic: Boolean, verticalOffsetDeg: Float)
+    @JvmStatic external fun nativeSetCpuPerfLevel(handle: Long, level: Int)
 
     /** Render thread only (inside onNativeFrame), after the texture's SurfaceTexture was released. */
     @JvmStatic external fun nativeDeleteExternalTexture(handle: Long, id: Int)

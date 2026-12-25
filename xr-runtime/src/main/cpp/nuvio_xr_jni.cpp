@@ -833,6 +833,12 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetFoveation(JNI
     if (session != nullptr) session->runner->SetFoveation(level, dynamic == JNI_TRUE, verticalOffsetDeg);
 }
 
+JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetCpuPerfLevel(JNIEnv*, jclass, jlong handle,
+                                                                                jint level) {
+    NativeSession* session = FromHandle(handle);
+    if (session != nullptr) session->runner->SetCpuPerfLevel(level);
+}
+
 // Render thread only (inside onNativeFrame, after the SurfaceTexture was released).
 JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeDeleteExternalTexture(JNIEnv*, jclass, jlong handle,
                                                                                       jint id) {

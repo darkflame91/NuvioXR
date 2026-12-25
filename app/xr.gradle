@@ -125,7 +125,7 @@ androidComponents {
     // onVariants callback. Callbacks run in registration order and this script is applied after it, so this one wins.
     onVariants(selector().withFlavor(new kotlin.Pair("distribution", xrFlavor)).withBuildType("debug")) { variant ->
         variant.applicationId.set(xrDebugApplicationId)
-        // P6.7b: the XR Test Library and its launcher entry (merged below the app's manifests, so listed after its icons).
+        // P6.7b: the XR Test Library (its own manifest, merged below the app's).
         variant.sources.manifests.addStaticManifestFile("src/xrDebug/launcher-manifest.xml")
     }
 }

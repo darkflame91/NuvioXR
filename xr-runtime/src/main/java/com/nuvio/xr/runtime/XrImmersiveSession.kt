@@ -229,6 +229,7 @@ class XrImmersiveSession(private val listener: Listener) {
     val phase: XrSessionLifecycle.Phase get() = lifecycleModel.currentPhase
 
     @Volatile private var multiviewEnabled = true
+    @Volatile private var cpuPerfLevel: XrPerfLevel? = null
 
     /** Requested eye-buffer mode ([setMultiview]); [renderInfo] says what is active. */
     val multiview: Boolean get() = multiviewEnabled
@@ -288,6 +289,7 @@ class XrImmersiveSession(private val listener: Listener) {
         if (colorSpace != XrColorSpace.DEFAULT) XrNative.nativeSetColorSpace(newHandle, colorSpace.nativeValue)
         XrNative.nativeSetMultiview(newHandle, multiviewEnabled)
         sendFoveation(newHandle)
+        cpuPerfLevel?.let { XrNative.nativeSetCpuPerfLevel(newHandle, it.nativeValue) }
         if (environment == XrEnvironment.PASSTHROUGH) XrNative.nativeSetPassthrough(newHandle, true)
         sceneQuality?.let { (samples, scale, foveation) -> XrNative.nativeSetSceneQuality(newHandle, samples, scale, foveation) }
         if (scene.isNotEmpty()) XrNative.nativeSetScene(newHandle, scene)
@@ -479,6 +481,16 @@ class XrImmersiveSession(private val listener: Listener) {
     }
 
     /**
+     * The CPU level the runtime is asked for (XR_EXT_performance_settings; nothing happens without
+     * [FEATURE_PERFORMANCE_SETTINGS]). The runtime's own default stays until the first call, and there is no way back to
+     * "not asked". Kept across [start].
+     */
+    fun setCpuPerformanceLevel(level: XrPerfLevel) {
+        cpuPerfLevel = level
+        withHandle { XrNative.nativeSetCpuPerfLevel(it, level.nativeValue) }
+    }
+
+    /**
      * P2.2 diagnostic: which Y'CbCr conversion the driver's implicit OES sampling applies to [texture]'s frames
      * (sampled at its 30th / 90th / 240th frame on the layer path), or null before the first sample.
      */
@@ -502,7 +514,7 @@ class XrImmersiveSession(private val listener: Listener) {
      * [FEATURE_LAYER_SETTINGS] XR_FB_composition_layer_settings, [FEATURE_COMPOSITOR_LAYERS] layer path ready, and
      * P2.1 [FEATURE_MULTIVIEW], [FEATURE_FOVEATION], [FEATURE_EYE_TRACKED_FOVEATION_OFFERED],
      * [FEATURE_RENDER_THREAD_REGISTERED], [FEATURE_USER_PRESENCE], P2.2 [FEATURE_YUV_TARGET], [FEATURE_COLOR_SPACE],
-     * P2.3 [FEATURE_CYLINDER_LAYERS], P5.1 [FEATURE_EQUIRECT_LAYERS].
+     * P2.3 [FEATURE_CYLINDER_LAYERS], P5.1 [FEATURE_EQUIRECT_LAYERS], [FEATURE_PERFORMANCE_SETTINGS].
      */
     val features: Int get() = synchronized(lock) { if (handle != 0L) XrNative.nativeGetFeatures(handle) else 0 }
 
@@ -776,6 +788,9 @@ class XrImmersiveSession(private val listener: Listener) {
 
         /** [features] bit: XR_KHR_composition_layer_equirect2 enabled (P5.1 VR video around the viewer; else shown flat). */
         const val FEATURE_EQUIRECT_LAYERS = 16384
+
+        /** [features] bit: XR_EXT_performance_settings enabled ([setCpuPerformanceLevel]). */
+        const val FEATURE_PERFORMANCE_SETTINGS = 32768
 
         /** Names of [resourceCounts], in native order (resource_counters.h). */
         val RESOURCE_NAMES = listOf(

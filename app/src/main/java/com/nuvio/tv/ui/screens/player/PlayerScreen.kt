@@ -2997,6 +2997,8 @@ private fun PlayerControlsOverlay(
     val customEpisodesPainter = rememberRawSvgPainter(R.raw.ic_player_episodes)
     var showEngineSwitchConfirm by remember { mutableStateOf(false) }
     val isLivePlayback = uiState.isLive
+    @Suppress("NAME_SHADOWING")
+    val progressBarUpFocusRequester = com.nuvio.tv.xr.player.XrPlayerControlsSlot.upTarget(progressBarUpFocusRequester) // NuvioXR H68
     val progressUpTarget = if (isLivePlayback) {
         progressBarUpFocusRequester ?: playPauseFocusRequester
     } else {

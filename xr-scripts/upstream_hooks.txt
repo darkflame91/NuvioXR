@@ -50,6 +50,7 @@ app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H40	3
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H41	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H48	2
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H6	1
+app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H68	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H7	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H7b	2
 app/src/main/java/com/nuvio/tv/ui/screens/settings/AboutScreen.kt	H21	1

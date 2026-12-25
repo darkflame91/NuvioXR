@@ -200,6 +200,8 @@ public:
     void SetMultiview(bool enabled);
     // P2.1: XR_FB_foveation level (0 none .. 3 high) for the eye buffers; re-applied after swapchain recreation.
     void SetFoveation(int32_t level, bool dynamic, float verticalOffsetDeg);
+    // XR_EXT_performance_settings, CPU domain only (XrPerfSettingsLevelEXT value); ignored without the extension.
+    void SetCpuPerfLevel(int32_t level);
     // [current, supported...] (empty without XR_FB_display_refresh_rate or before the session exists).
     std::vector<float> RefreshRates() const;
     // Frame timing samples since the last drain.
@@ -245,6 +247,7 @@ private:
     bool MultiviewFramebufferComplete();
     void ReconcileMultiview();
     void ApplyFoveation();
+    void ApplyCpuPerfLevel();
     void BindEnvironment();
     void DestroySessionObjects();
     bool RecreateSession();
@@ -336,6 +339,9 @@ private:
     bool hasFoveationExt_ = false;      // XR_FB_foveation + _configuration + XR_FB_swapchain_update_state
     bool hasEyeTrackedFoveationExt_ = false;
     bool hasThreadSettingsExt_ = false;
+    bool hasPerfSettingsExt_ = false;
+    PFN_xrPerfSettingsSetPerformanceLevelEXT setPerfLevel_ = nullptr;
+    std::atomic<int32_t> cpuPerfLevel_{-1};  // -1 = never asked: the runtime's default stays
     bool hasUserPresenceExt_ = false;
     bool userPresenceSupported_ = false;
     // P2.2 colour space.

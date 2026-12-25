@@ -188,8 +188,9 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
     }
 
     /**
-     * P6.7b: outside debug builds only the app's own VR request may start VR. Anything else (another app, the system
-     * bringing this activity back after the process died) finishes here and brings the app's window to the front.
+     * P6.7b: outside debug builds only the app's own VR request may start VR. Anything else (the system bringing this
+     * activity back after the process died; other apps cannot start it at all) finishes here and brings the app's window
+     * to the front.
      */
     private fun refuseStrayLaunch(intent: Intent?): Boolean {
         val stray = XrLaunchGate.isStrayLaunch(

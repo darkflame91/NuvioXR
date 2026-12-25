@@ -1,6 +1,5 @@
 package com.nuvio.tv.xr.player
 
-import android.view.KeyEvent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -36,17 +35,15 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -101,6 +98,15 @@ object XrPlayerControlsSlot {
             onFocused = onFocused,
         )
     }
+
+    /**
+     * Hook H68 (one line at the top of `PlayerControlsOverlay`): where UP from the seek bar (live: from the buttons) goes.
+     * The published controls carry the 2D window's requester for its own skip button, which lives in the other window,
+     * so in the theater with our button up ([XrSkipPrompt]) it is ours. Anywhere else: upstream's.
+     */
+    @Composable
+    fun upTarget(upstream: FocusRequester?): FocusRequester? =
+        if (LocalInXrPanel.current && XrSkipPrompt.shown) XrSkipPrompt.focusRequester else upstream
 
     /** Same look as upstream's private `ControlButton` (transparent, white circle when focused). */
     @Composable
@@ -224,8 +230,7 @@ object XrPlayerControlsSlot {
                         enter = fadeIn(animationSpec = tween(FADE_MS)),
                         exit = fadeOut(animationSpec = tween(FADE_MS)),
                     ) {
-                        val upToSkip = Modifier.upToSkipButton { XrSkipPrompt.shown && !uiState.showMoreDialog }
-                        Box(modifier = (if (vrBar != null) Modifier.vrBar { barTop = it } else Modifier.fillMaxSize()).then(upToSkip)) { controls() }
+                        Box(modifier = if (vrBar != null) Modifier.vrBar { barTop = it } else Modifier.fillMaxSize()) { controls() }
                     }
                     XrSkipPrompt.Button(source.viewModel, uiState, skipShown, skipCountdown) { skipTop = it }
                     // HF4, P2.11 (hook H27): menus, side panels, loading, error, recommendation page; each fades on its
@@ -294,19 +299,6 @@ object XrPlayerControlsSlot {
     const val FILM_WINDOW_KEY = "recommendationWindow"
     const val FILM_WINDOW_SHARE = 0.32f
     const val FILM_WINDOW_PAD_DP = 32
-
-    /**
-     * UP in the controls while the skip button shows ([on]): a plain focus move. Upstream's seek bar would use the focus
-     * target of the 2D window's skip button, or hide the controls.
-     */
-    @Composable
-    private fun Modifier.upToSkipButton(on: () -> Boolean): Modifier {
-        val focus = LocalFocusManager.current
-        return onPreviewKeyEvent {
-            it.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_UP && it.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
-                on() && focus.moveFocus(FocusDirection.Up)
-        }
-    }
 
     /** HF11: the open subtitle menu has no track of any kind and no request is running. */
     internal fun shouldRefetchSubtitles(s: PlayerUiState): Boolean =
