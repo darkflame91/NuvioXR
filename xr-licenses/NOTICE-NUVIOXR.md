@@ -81,10 +81,32 @@ This list covers what the VR version adds or relies on. NuvioTV's own credits ar
 
 - Camp projector: NuvioXR's own artwork, drawn by code. Licence: GPL-3.0, as the rest of the app.
 
-<!-- ROOM ASSETS (grand theater, home theater). Add one "###" block per asset above this comment or right below it:
-     name, author, licence (CC0 or CC BY 4.0), source link, what we changed. CC BY needs all of these: the creator's
-     name, any copyright notice, the licence with its link, the source link and a note of changes. The same rows go into
-     notes:OPEN_SOURCE. The app shows this file as it is; comments like this one are not shown. -->
+- Home theater and grand theater: NuvioXR's own models and light, made in Blender. Licence: GPL-3.0, as the rest of the app. Textures used in them, reworked by us, all CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/):
+
+### Black Walnut Veneer 02
+
+- Author: Jenelle van Heerden (Poly Haven)
+- Source: https://polyhaven.com/a/black_walnut_veneer_02
+
+### Brown Leather
+
+- Author: Rob Tuytel (Poly Haven)
+- Source: https://polyhaven.com/a/brown_leather
+
+### Poly Wool Herringbone
+
+- Author: colormass, Rico Cilliers (Poly Haven)
+- Source: https://polyhaven.com/a/poly_wool_herringbone
+
+### Velour Velvet
+
+- Author: colormass, Rico Cilliers (Poly Haven)
+- Source: https://polyhaven.com/a/velour_velvet
+
+### Carpet012
+
+- Author: Lennart Demes (ambientCG)
+- Source: https://ambientcg.com/view?id=Carpet012
 
 ## Read as a reference, no code included
 

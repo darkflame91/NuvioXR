@@ -1,0 +1,10 @@
+{
+  "screen": {
+    "centerYM": 1.4025,
+    "distanceM": 11.25,
+    "maxWidthM": 15.75,
+    "maxHeightM": 8.3408,
+    "curvature": 0.3
+  },
+  "licence": "made for NuvioXR by xr-scripts/rooms/grand_*.py; velvet and walnut textures: Poly Haven, CC0 1.0"
+}
