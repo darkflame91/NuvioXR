@@ -2,6 +2,8 @@ package com.nuvio.tv.xr.theater
 
 import com.nuvio.tv.xr.view.XrDepthModel
 import com.nuvio.xr.runtime.depth.DepthMap
+import com.nuvio.xr.runtime.depth.DepthModelSpec
+import com.nuvio.xr.runtime.depth.DepthPacer
 import com.nuvio.xr.runtime.depth.DepthPostProcess
 import com.nuvio.xr.runtime.depth.SynthStereo
 import com.nuvio.xr.runtime.math.ScreenRigSettings
@@ -17,18 +19,20 @@ object TheaterDepth3d {
      * The synthesis for the screen quad, or null (plain 2D / real stereo): only when [enabled] (view setting
      * `depth3d`), the resolved [stereo] is MONO (detected or forced 2D; real SBS / TB / MV stereo always wins) and the
      * rig geometry gives a positive comfort range ([SynthStereo.forScreen]). P3.5c: [strength] (1 = default) scales that
-     * parallax after the comfort caps, so above 1 it may exceed them (the user's experiment, D84).
+     * parallax after the comfort caps, so above 1 it may exceed them (the user's experiment, D84). Null at 0 (flat, P3.6).
      */
     fun synthFor(enabled: Boolean, stereo: StereoLayout, rig: ScreenRigSettings, strength: Float = 1f): SynthStereo? {
-        if (!enabled || stereo.packing != StereoPacking.MONO) return null
+        if (!enabled || stereo.packing != StereoPacking.MONO || strength <= 0f) return null
         val r = rig.clamped()
         return SynthStereo.forScreen(screenWidthM = r.widthM, distanceM = r.distanceM)?.scaled(strength)
     }
 
-    /** P3.5c: the bundled model asset for [model]. */
-    fun modelAsset(model: XrDepthModel): String = when (model) {
-        XrDepthModel.FP32 -> MODEL_ASSET
-        XrDepthModel.INT8 -> MODEL_INT8_ASSET
+    /** P3.5c, BL52: the bundled model and its pace for [model]. */
+    fun modelSpec(model: XrDepthModel): DepthModelSpec = when (model) {
+        XrDepthModel.EDGEPAD -> DepthModelSpec(EDGEPAD_ASSET, "EdgePad")
+        XrDepthModel.EDGEPAD_INT8 -> DepthModelSpec(EDGEPAD_INT8_ASSET, "EdgePad int8", DepthPacer.INT8_DUTY)
+        XrDepthModel.FP32 -> DepthModelSpec(MODEL_ASSET, "ZipDepth")
+        XrDepthModel.INT8 -> DepthModelSpec(MODEL_INT8_ASSET, "ZipDepth int8", DepthPacer.INT8_DUTY)
     }
 
     /**
@@ -53,4 +57,15 @@ object TheaterDepth3d {
     const val MODEL_INT8_ASSET = "zipdepth/zipdepth_base_npu_384x224_int8.onnx"
     /** SHA-256 of [MODEL_INT8_ASSET] (checked by TheaterDepth3dTest). */
     const val MODEL_INT8_SHA256 = "b4aee3dd33be0c498ac8b3c85df390ce37bc1f035fd0e57906cd149ca9934383"
+
+    /**
+     * BL52: ZipDepth tuned for 16:9 films with a steadier depth between pictures (static 1x3x288x512 input): the file
+     * `zipdepth_wide_512x288.onnx` of the release edgepad-models-2026-10-08 of github.com/tB0nE/nightfall, unchanged.
+     */
+    const val EDGEPAD_ASSET = "zipdepth/zipdepth_wide_512x288.onnx"
+    const val EDGEPAD_SHA256 = "197d598f50ee3270b12831096dbab260c6bd5979bab13b87f01a28fad0268274"
+
+    /** Its int8 variant, made by xr-scripts/zipdepth_quantize.py --model edgepad. */
+    const val EDGEPAD_INT8_ASSET = "zipdepth/zipdepth_wide_512x288_int8.onnx"
+    const val EDGEPAD_INT8_SHA256 = "839bd5753fa95ed85da47905bf81ca099bf1b7da6b180aae142be4f859eb6a75"
 }

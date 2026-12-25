@@ -13,11 +13,13 @@ import kotlin.math.sqrt
  * - **content**: the luma histogram or the chroma histogram moved ([MIN_HISTOGRAM]; a pan keeps them nearly the same);
  * - **a jump**: the structure difference is [JUMP] times that of the previous pair (a fast pan stays high all the time).
  * Luma is square-rooted first, so dark scenes keep their detail. Black bars are left out of the structure test.
- * One map every second pixel in both directions, no allocation per call. Not thread-safe (one worker owns it).
+ * One sample every second pixel in both directions, no allocation per call. Not thread-safe (one worker owns it).
  */
 class SceneCutDetector(private val width: Int, private val height: Int) {
-    private val columns = width / CELL_PX
-    private val rows = height / CELL_PX
+    /** BL52: the thresholds were tuned at [TUNED_WIDTH]; a wider picture is sampled at the same places of the scene. */
+    private val step = max(1f, width / TUNED_WIDTH)
+    private val columns = (width / step).toInt() / CELL_PX
+    private val rows = (height / step).toInt() / CELL_PX
 
     private class Picture(cells: Int) {
         val luma = FloatArray(cells)
@@ -68,9 +70,10 @@ class SceneCutDetector(private val width: Int, private val height: Int) {
                 var sum = 0
                 var y = row * CELL_PX + 1
                 while (y < (row + 1) * CELL_PX) {
+                    val line = (y * step).toInt() * width
                     var x = column * CELL_PX + 1
                     while (x < (column + 1) * CELL_PX) {
-                        val p = (y * width + x) * 4
+                        val p = (line + (x * step).toInt()) * 4
                         val r = rgba[p].toInt() and 0xFF
                         val g = rgba[p + 1].toInt() and 0xFF
                         val b = rgba[p + 2].toInt() and 0xFF
@@ -156,6 +159,7 @@ class SceneCutDetector(private val width: Int, private val height: Int) {
         const val CHROMA_WEIGHT = 3f
         const val JUMP = 1.4f
 
+        private const val TUNED_WIDTH = 384f
         private const val CELL_PX = 4
         private const val SAMPLES_PER_CELL = 4
         private const val LUMA_BINS = 32

@@ -20,6 +20,7 @@ add_library(nuvio_xr SHARED
         xr_capabilities.cpp
         quad_renderer.cpp
         quad_layers.cpp
+        depth_range.cpp
         glow_layer.cpp
         glow_renderer.cpp
         xr_input.cpp

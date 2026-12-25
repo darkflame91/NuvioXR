@@ -1,5 +1,6 @@
 #include "quad_layers.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <set>
@@ -41,6 +42,7 @@ bool QuadLayers::Init(const Config& config) {
 void QuadLayers::Destroy() {
     DestroyLayers();
     DestroyDepthCapture();
+    range_.Destroy();
     copy_.Destroy();
     if (diagTexture_ != 0) {
         glDeleteTextures(1, &diagTexture_);
@@ -67,6 +69,8 @@ void QuadLayers::DestroyLayers() {
     layers_.clear();
     for (auto& entry : rightLayers_) DestroySwapchain(entry.second);
     rightLayers_.clear();
+    range_.Reset();
+    rangeState_ = {};
     glow_.Release();
     std::lock_guard<std::mutex> lock(statsMutex_);
     stats_.clear();
@@ -158,7 +162,8 @@ uint32_t QuadLayers::SettingsFlags(LayerFilter filter) const {
 }
 
 XrResult QuadLayers::Copy(Layer& layer, const QuadDesc& quad, const ExternalTexture* texture,
-                          const float srcRect[4], int32_t contentWidth, int32_t contentHeight, int32_t synthEye) {
+                          const float srcRect[4], int32_t contentWidth, int32_t contentHeight, int32_t synthEye,
+                          const RangeWarp& warp) {
     uint32_t index = 0;
     XrSwapchainImageAcquireInfo acquireInfo{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
     XrResult r = xrAcquireSwapchainImage(layer.swapchain, &acquireInfo, &index);
@@ -194,7 +199,7 @@ XrResult QuadLayers::Copy(Layer& layer, const QuadDesc& quad, const ExternalText
     // The content fills the inner rectangle at integer texel offsets (1:1 with the source, no resampling shift).
     glViewport(layer.border, layer.borderY, layer.width - 2 * layer.border, layer.height - 2 * layer.borderY);
     if (!layer.sphere) {
-        copy_.DrawFullscreen(quad, texture, srcRect, synthEye);
+        copy_.DrawFullscreen(quad, texture, srcRect, synthEye, warp);
     } else if (texture != nullptr && texture->hasFrame) {  // P5.1; without a frame the surroundings stay black
         if (quad.vrKind >= static_cast<int32_t>(VrKind::kFisheye)) {
             copy_.DrawReprojected(quad, *texture, srcRect, contentWidth, contentHeight);
@@ -223,8 +228,106 @@ XrResult QuadLayers::Copy(Layer& layer, const QuadDesc& quad, const ExternalText
         return r;
     }
     layer.hasImage = true;
+    layer.lastImage = image;
     layer.stats.copies++;
     return XR_SUCCESS;
+}
+
+RangeWarp QuadLayers::PrepareRange(const QuadDesc& quad, const ExternalTexture& texture, int32_t eye, int32_t contentWidth,
+                                   int32_t contentHeight, bool& again) {
+    if (!quad.ranged() || quad.flattened() || !texture.hasFrame) return {};
+    if (!range_.ready()) {
+        range_.InitStep();
+        if (range_.failed()) return {};
+        if (!range_.ready()) {
+            again = eye != RangeReference(quad);
+            return {};
+        }
+    }
+    RangeState& s = rangeState_;
+    if (s.quadId != quad.id || s.textureId != texture.id || !SameRect(s.rect[0], quad.eyeSrcRect[0]) ||
+        !SameRect(s.rect[1], quad.eyeSrcRect[1])) {
+        range_.Reset();
+        const uint64_t pictures = s.pictures;
+        const bool errorsChecked = s.errorsChecked;
+        s = {};
+        s.quadId = quad.id;
+        s.textureId = texture.id;
+        std::memcpy(s.rect, quad.eyeSrcRect, sizeof(s.rect));
+        s.pictures = pictures;
+        s.errorsChecked = errorsChecked;
+    }
+    const bool sequential = quad.frameSequential != 0;
+    const int32_t reference = RangeReference(quad);
+    const float aspect = quad.height > 0.0f ? quad.width / quad.height : 0.0f;
+    const auto capture = [&](int32_t e) {
+        range_.Capture(e, true, texture.name, texture.transform, quad.eyeSrcRect[e], contentWidth, contentHeight, aspect);
+        s.frame[e] = sequential ? texture.eyeFrame[quad.taggedEyeFor(e)] : texture.frameCounter;
+        s.shifted = false;
+    };
+    if (sequential && eye == reference) {  // still in the texture now; the other eye follows
+        capture(reference);
+        return {};
+    }
+    if (eye == reference) return {};
+    // One eye's picture on both eyes (its partner is late): nothing to measure, and nothing to repeat.
+    if (sequential && texture.eye != quad.taggedEyeFor(eye)) return {};
+    if (!s.errorsChecked) {
+        while (glGetError() != GL_NO_ERROR) {
+        }
+    }
+    range_.BeginTimer();
+    const uint64_t frame = sequential ? texture.eyeFrame[texture.eye] : texture.frameCounter;
+    if (sequential) {
+        // Paused, and the slider has only just left 0 or -10: the reference's picture is no longer in the texture. Its layer still
+        // has it.
+        const Layer& other = reference == 0 ? layers_[quad.id] : rightLayers_[quad.id];
+        if (other.hasImage && s.frame[reference] != other.sourceFrame && other.width > 0) {
+            const float inner[4] = {static_cast<float>(other.border) / other.width,
+                                    static_cast<float>(other.borderY) / other.height,
+                                    1.0f - 2.0f * other.border / other.width, 1.0f - 2.0f * other.borderY / other.height};
+            range_.Capture(reference, false, other.lastImage, texture.transform, inner, contentWidth, contentHeight, aspect);
+            s.frame[reference] = other.sourceFrame;
+            s.shifted = false;
+        }
+    } else if (s.frame[reference] != frame) {
+        capture(reference);
+    }
+    if (s.frame[reference] == 0) {
+        range_.EndTimer();
+        return {};
+    }
+    if (s.frame[eye] != frame) capture(eye);
+    if (!range_.measured() || s.measured[0] != s.frame[0] || s.measured[1] != s.frame[1]) {
+        range_.Measure(eye);
+        s.measured[0] = s.frame[0];
+        s.measured[1] = s.frame[1];
+        s.shifted = false;
+        s.pictures++;
+    }
+    const DepthRangeParams params{quad.rangeGain, quad.rangeFar, quad.rangeNear};
+    if (!s.shifted || !(s.params == params)) {
+        range_.MakeShift(params);
+        s.params = params;
+        s.shifted = true;
+    }
+    range_.EndTimer();
+    if (!s.errorsChecked) {
+        const GLenum err = glGetError();
+        if (err != GL_NO_ERROR) XR_LOGE("depth strength: GL error 0x%x after the first picture", err);
+        s.errorsChecked = true;
+    }
+    if (!(s.logged == params) || s.pictures - s.loggedPictures >= 240) {
+        XR_LOGI("depth strength: gain %.2f far %.4f near %.3f, map %dx%d, reference %s, %llu pictures, gpu %.2f ms",
+                params.gain, params.farShare, params.nearLimit, range_.width(), range_.height(),
+                reference == 0 ? "left" : "right", static_cast<unsigned long long>(s.pictures), range_.gpuMs());
+        s.logged = params;
+        s.loggedPictures = s.pictures;
+    }
+    // Width of the whole buffer in texels: a cropped one is scaled down by the transform, less a texel at each side.
+    const float across = std::fabs(texture.transform[0]);
+    const float width = static_cast<float>(quad.contentWidth);
+    return {range_.shift(), across > 0.999f ? width : across > 0.5f ? std::round((width - 2.0f) / across) : 0.0f};
 }
 
 QuadLayers::Prepared QuadLayers::PrepareLayer(Layer& layer, const QuadDesc& quad, const ExternalTexture* texture,
@@ -280,16 +383,24 @@ QuadLayers::Prepared QuadLayers::PrepareLayer(Layer& layer, const QuadDesc& quad
     const float synthShift = synth ? (synthEye == 0 ? -quad.synthShift : quad.synthShift) : 0.0f;
     const float synthConvergence = synth ? quad.synthConvergence : 0.0f;
     const uint64_t depthGeneration = synth ? texture->depthGeneration : 0;
+    // P3.6: only the eye that is not the reference depends on the depth strength.
+    const int32_t eye = &layer == &layers_[quad.id] ? 0 : 1;
+    const bool ranged = quad.ranged() && !quad.flattened() && !sphere && hasFrame && eye != RangeReference(quad);
+    const DepthRangeParams range =
+            ranged ? DepthRangeParams{quad.rangeGain, quad.rangeFar, quad.rangeNear} : DepthRangeParams{};
     const bool changed = !layer.hasImage || layer.content != quad.content || layer.textureId != quad.textureId ||
                          layer.sourceHadFrame != hasFrame || layer.sourceFrame != frame ||
                          layer.sourceColorGeneration != colorGeneration || !SameColor(layer.color, quad.color) ||
                          layer.textureAlpha != quad.textureAlpha || !SameRect(layer.srcRect, srcRect) ||
                          layer.synthShift != synthShift || layer.synthConvergence != synthConvergence ||
                          layer.sourceDepthGeneration != depthGeneration || layer.vrKind != quad.vrKind ||
-                         layer.vrFisheyeFov != quad.vrFisheyeFov ||
+                         layer.vrFisheyeFov != quad.vrFisheyeFov || !(layer.range == range) ||
                          (quad.film && hasFrame && !sphere && &layer == &layers_[quad.id] && glow_.NeedsFilmImage());
     if (changed && mayCopy) {
-        XrResult r = Copy(layer, quad, texture, srcRect, contentWidth, contentHeight, synth ? synthEye : -1);
+        bool again = false;
+        RangeWarp warp;
+        if (hasFrame && !sphere) warp = PrepareRange(quad, *texture, eye, contentWidth, contentHeight, again);
+        XrResult r = Copy(layer, quad, texture, srcRect, contentWidth, contentHeight, synth ? synthEye : -1, warp);
         if (XR_FAILED(r)) {
             error = r;
             return Prepared::kError;
@@ -309,6 +420,7 @@ QuadLayers::Prepared QuadLayers::PrepareLayer(Layer& layer, const QuadDesc& quad
         layer.sourceDepthGeneration = depthGeneration;
         layer.vrKind = quad.vrKind;
         layer.vrFisheyeFov = quad.vrFisheyeFov;
+        layer.range = again ? DepthRangeParams{} : range;
     }
     return Prepared::kOk;
 }
@@ -420,6 +532,7 @@ XrResult QuadLayers::FlushEye(const std::vector<QuadDesc>& quads, const std::map
         }
         // The layer (LEFT = layers_, RIGHT = rightLayers_) that shows the eye the texture holds now.
         const int32_t layerEye = quad.taggedEyeFor(texture.eye);
+        rangeReference_ = layerEye;  // P3.6
         Layer& layer = layerEye == 0 ? layers_[quad.id] : rightLayers_[quad.id];
         layer.id = quad.id;
         layer.stats.id = quad.id;
@@ -574,7 +687,12 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
             }
         }
         bool cylinder = false;
-        out.push_back(BuildLayer(slot++, layer, quad, fit, perEye ? XR_EYE_VISIBILITY_LEFT : XR_EYE_VISIBILITY_BOTH,
+        const Layer* leftShown = &layer;
+        if (right != nullptr && quad.flattened()) {  // P3.6: one eye's picture for both
+            const Layer* reference = RangeReference(quad) == 0 ? &layer : right;
+            if (reference->hasImage) leftShown = right = const_cast<Layer*>(reference);
+        }
+        out.push_back(BuildLayer(slot++, *leftShown, quad, fit, perEye ? XR_EYE_VISIBILITY_LEFT : XR_EYE_VISIBILITY_BOTH,
                                  cylinder));
         ++submitted;
         if (right != nullptr) {

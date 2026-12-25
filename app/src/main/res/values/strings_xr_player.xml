@@ -27,14 +27,13 @@
     <string translatable="false" name="xr_view_projection_cubemap_6x1">360° cubemap 6x1</string>
     <string translatable="false" name="xr_view_stereo">Stereo mode</string>
     <string translatable="false" name="xr_view_swap_eyes">Swap eyes</string>
-    <string translatable="false" name="xr_view_depth3d">2D to 3D (estimated depth)</string>
-    <string translatable="false" name="xr_view_depth3d_model">2D to 3D model</string>
-    <string translatable="false" name="xr_view_depth3d_model_fp32">fp32 (24.6 MB)</string>
-    <string translatable="false" name="xr_view_depth3d_model_int8">int8 (6.4 MB)</string>
-    <string translatable="false" name="xr_view_depth3d_strength">2D to 3D depth</string>
-    <string translatable="false" name="xr_view_film_position">3D position</string>
-    <string translatable="false" name="xr_view_film_position_note">Higher is nearer</string>
-    <string translatable="false" name="xr_view_film_position_auto">Auto</string>
+    <string translatable="false" name="xr_view_depth3d">2D to 3D</string>
+    <string translatable="false" name="xr_view_depth3d_edgepad">EdgePad</string>
+    <string translatable="false" name="xr_view_depth3d_edgepad_int8">EdgePad int8</string>
+    <string translatable="false" name="xr_view_depth3d_zipdepth">ZipDepth</string>
+    <string translatable="false" name="xr_view_depth3d_zipdepth_int8">ZipDepth int8</string>
+    <string translatable="false" name="xr_view_depth_strength">3D depth strength</string>
+    <string translatable="false" name="xr_view_depth_strength_note">0 is normal, -10 is flat</string>
     <string translatable="false" name="xr_view_environment">Environment</string>
     <string translatable="false" name="xr_view_stereo_auto">Auto\n%1$s</string>
     <string translatable="false" name="xr_view_stereo_detecting">detecting</string>

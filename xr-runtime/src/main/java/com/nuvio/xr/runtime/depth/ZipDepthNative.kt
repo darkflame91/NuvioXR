@@ -7,8 +7,11 @@ import android.content.res.AssetManager
  * Lives in libnuvio_xr.so (loaded by XrRuntime before any session). One handle per worker thread.
  */
 internal object ZipDepthNative {
-    /** Reads [assetPath] from the APK and creates the session; 0 on failure (logged natively). */
-    @JvmStatic external fun nativeCreate(assets: AssetManager, assetPath: String, threads: Int, xnnpack: Boolean): Long
+    /**
+     * Reads [assetPath] from the APK and creates the session; 0 on failure (logged natively). BL52: [cpuMask] limits the
+     * calling thread and the pool it creates to those CPUs (0 = all), [spin] = the pool waits actively.
+     */
+    @JvmStatic external fun nativeCreate(assets: AssetManager, assetPath: String, threads: Int, xnnpack: Boolean, cpuMask: Long, spin: Boolean): Long
 
     /** {height, width} of the model input. */
     @JvmStatic external fun nativeInputSize(handle: Long): IntArray?

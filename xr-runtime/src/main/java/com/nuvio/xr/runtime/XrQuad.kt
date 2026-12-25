@@ -1,5 +1,6 @@
 package com.nuvio.xr.runtime
 
+import com.nuvio.xr.runtime.math.DepthRange
 import com.nuvio.xr.runtime.math.Pose
 import com.nuvio.xr.runtime.math.RigSurface
 import com.nuvio.xr.runtime.math.StereoLayout
@@ -83,6 +84,11 @@ data class XrQuad(
     val film: Boolean = false,
     /** P7.2 back-glow of the [film] (layer path only); null = off. It fades by itself when it changes. */
     val glow: Glow? = null,
+    /**
+     * P3.6 (D108): stretches or flattens the depth of a film with its own two views; null = as filmed. Layer path only; not for
+     * MONO content, 2D to 3D and VR video.
+     */
+    val depthRange: DepthRange? = null,
 ) {
     /**
      * P7.2 (D99): soft light around the film, on its own compositor layer [gapM] behind it. [strength]: how bright the light is at
@@ -168,6 +174,9 @@ data class XrQuad(
             if (eyeShiftM != 0f) 1f else 0f, *eyePose(0).floats(), *eyePose(1).floats(),
             // P7.2: floats 45..48 = film, glow mode (0 = off), strength, gap, QuadDesc::film.
             if (film) 1f else 0f, glow?.mode?.nativeValue?.toFloat() ?: 0f, glow?.strength ?: 0f, glow?.gapM ?: 0f,
+            // P3.6: floats 49..51 = depth range (gain, 1 = as filmed; far share; near limit), QuadDesc::rangeGain.
+            *(depthRange?.takeIf { stereo.stereo && vrProjection == null }
+                ?.let { floatArrayOf(it.gain, it.farShare, it.nearLimit) } ?: floatArrayOf(1f, 0f, 0f)),
         )
     }
 }

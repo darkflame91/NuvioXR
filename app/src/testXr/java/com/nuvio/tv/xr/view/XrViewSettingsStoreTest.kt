@@ -3,9 +3,12 @@ package com.nuvio.tv.xr.view
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.nuvio.tv.TestPreferencesStore
+import com.nuvio.tv.xr.theater.DepthStrength
 import com.nuvio.xr.runtime.math.ScreenRigSettings
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -39,7 +42,7 @@ class XrViewSettingsStoreTest {
 
     @Test
     fun depthModelAndStrengthRoundTripAndFallBack() {
-        val s = XrViewSettings(depth3d = true, depth3dModel = XrDepthModel.INT8, depth3dStrengthPct = 175)
+        val s = XrViewSettings(depth3d = true, depth3dModel = XrDepthModel.INT8, depth3dStrength = 7, filmDepthStrength = -4)
         val prefs = mutablePreferencesOf()
         XrViewSettingsCodec.writeDefaults(prefs, s)
         assertEquals(s, XrViewSettingsCodec.readDefaults(prefs))
@@ -47,7 +50,37 @@ class XrViewSettingsStoreTest {
         prefs[XrViewSettingsCodec.KEY_DEPTH3D_STRENGTH] = 5000
         val r = XrViewSettingsCodec.readDefaults(prefs)
         assertEquals(XrDepthModel.FP32, r.depth3dModel)
-        assertEquals(XrViewSettings.MAX_DEPTH_STRENGTH_PCT, r.depth3dStrengthPct)
+        assertEquals(DepthStrength.MAX, r.depth3dStrength)
+    }
+
+    /** P3.6: the percentage of 2D to 3D that was stored before becomes a step of the new slider, once. */
+    @Test
+    fun oldDepthPercentageBecomesAStep() {
+        for ((pct, level) in mapOf(100 to 0, 25 to -7, 150 to 5, 200 to 10, 175 to 8)) {
+            val prefs = mutablePreferencesOf(XrViewSettingsCodec.KEY_DEPTH3D_STRENGTH_PCT to pct)
+            val r = XrViewSettingsCodec.readDefaults(prefs)
+            assertEquals(level, r.depth3dStrength, "$pct %")
+            assertEquals(0, r.filmDepthStrength)
+            XrViewSettingsCodec.writeDefaults(prefs, r.copy(depth3dStrength = 1))
+            assertNull(prefs[XrViewSettingsCodec.KEY_DEPTH3D_STRENGTH_PCT])
+            assertEquals(1, XrViewSettingsCodec.readDefaults(prefs).depth3dStrength)
+        }
+    }
+
+    /** P3.6: "3D position" (P7.8) is gone. A title that has one stored is shown without it, and everything else stays. */
+    @Test
+    fun oldFilmPositionOfATitleIsForgotten() {
+        val prefs = mutablePreferencesOf(XrViewSettingsCodec.KEY_TITLE_OVERRIDES to
+            """{"only":{"f":75,"t":1},"both":{"s":"SBS_FULL","w":true,"f":-50,"t":2},"odd":{"f":"x","t":3}}""")
+        assertEquals(setOf("both"), XrViewSettingsCodec.readTitleOverrides(prefs).keys)
+        assertTrue(XrViewSettingsCodec.readTitleOverride(prefs, "only").isEmpty)
+        assertTrue(XrViewSettingsCodec.readTitleOverride(prefs, "odd").isEmpty)
+        val both = XrTitleOverride(stereoMode = XrStereoMode.SBS_FULL, swapEyes = true)
+        assertEquals(both, XrViewSettingsCodec.readTitleOverride(prefs, "both"))
+        XrViewSettingsCodec.writeTitleOverride(prefs, "new", XrTitleOverride(swapEyes = true), 4)
+        assertEquals(both, XrViewSettingsCodec.readTitleOverride(prefs, "both"))
+        assertFalse("\"f\"" in prefs[XrViewSettingsCodec.KEY_TITLE_OVERRIDES]!!)
+        assertTrue(XrTitleOverride().isEmpty)
     }
 
     @Test
@@ -121,5 +154,20 @@ class XrViewSettingsStoreTest {
         assertEquals(XrViewSettings.DEFAULT, store.defaults.first(), "profile 2 has its own defaults")
         assertEquals(XrTitleOverride.NONE, store.titleOverride("t").first())
         assertEquals(3f, XrViewSettingsCodec.readDefaults(stores.getValue(1).value).distanceM)
+    }
+
+    /** BL52: what the former two rows ("2D to 3D" and "2D to 3D model") stored means the same in the one row. */
+    @Test
+    fun formerDepthRowsKeepTheirMeaning() {
+        fun stored(on: Boolean, model: String?) = mutablePreferencesOf().let {
+            it[XrViewSettingsCodec.KEY_DEPTH3D] = on
+            if (model != null) it[XrViewSettingsCodec.KEY_DEPTH3D_MODEL] = model
+            XrViewSettingsCodec.readDefaults(it)
+        }
+        for (model in listOf("FP32", "INT8")) {
+            assertEquals(false, stored(false, model).depth3d)
+            assertEquals(true to XrDepthModel.valueOf(model), stored(true, model).let { it.depth3d to it.depth3dModel })
+        }
+        assertEquals(true to XrDepthModel.FP32, stored(true, null).let { it.depth3d to it.depth3dModel })
     }
 }

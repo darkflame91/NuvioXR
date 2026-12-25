@@ -9,6 +9,7 @@
 #include <android/asset_manager_jni.h>
 #include <dlfcn.h>
 #include <jni.h>
+#include <sched.h>
 
 #include <chrono>
 #include <cstring>
@@ -113,17 +114,36 @@ std::string Name(const OrtApi* api, OrtSession* session, bool input) {
     return result;
 }
 
-OrtSession* CreateSession(ZipDepthEngine* e, const void* model, size_t size, int threads, bool xnnpack) {
+// BL52, for measuring: limits the calling thread to the CPUs in mask (threads it creates later inherit that); 0 = all
+// again. The kernel only grants CPUs that this app may use.
+void SetCpus(uint64_t mask) {
+    static thread_local bool limited = false;
+    if (mask == 0 && !limited) return;
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    for (int cpu = 0; cpu < 64; cpu++) {
+        if (mask == 0 || ((mask >> cpu) & 1) != 0) CPU_SET(cpu, &set);
+    }
+    limited = sched_setaffinity(0, sizeof(set), &set) == 0 && mask != 0;
+    uint64_t now = 0;
+    if (sched_getaffinity(0, sizeof(set), &set) == 0) {
+        for (int cpu = 0; cpu < 64; cpu++) now |= CPU_ISSET(cpu, &set) ? uint64_t{1} << cpu : 0;
+    }
+    XR_LOGI("zipdepth: CPUs asked 0x%llx, now 0x%llx", static_cast<unsigned long long>(mask),
+            static_cast<unsigned long long>(now));
+}
+
+OrtSession* CreateSession(ZipDepthEngine* e, const void* model, size_t size, int threads, bool xnnpack, bool spin) {
     const OrtApi* api = e->api;
     if (e->options != nullptr) api->ReleaseSessionOptions(e->options);
     e->options = nullptr;
     if (!Ok(api, api->CreateSessionOptions(&e->options), "CreateSessionOptions")) return nullptr;
     // The shipped library has no XNNPACK (Create falls back to the CPU provider). With it: XNNPACK runs its own pool (intra_op_num_threads below); ORT's pool then only needs the calling thread.
-    // No spinning: idle pool threads must not burn the cores the decoder and the compositor need.
+    // No spinning by default: idle pool threads must not burn the cores the decoder and the compositor need.
     Ok(api, api->SetIntraOpNumThreads(e->options, xnnpack ? 1 : threads), "SetIntraOpNumThreads");
     Ok(api, api->SetInterOpNumThreads(e->options, 1), "SetInterOpNumThreads");
     Ok(api, api->SetSessionGraphOptimizationLevel(e->options, ORT_ENABLE_ALL), "optimization level");
-    Ok(api, api->AddSessionConfigEntry(e->options, "session.intra_op.allow_spinning", "0"), "spinning");
+    Ok(api, api->AddSessionConfigEntry(e->options, "session.intra_op.allow_spinning", spin ? "1" : "0"), "spinning");
     Ok(api, api->AddSessionConfigEntry(e->options, "session.inter_op.allow_spinning", "0"), "spinning");
     if (xnnpack) {
         const std::string count = std::to_string(threads);
@@ -140,7 +160,7 @@ OrtSession* CreateSession(ZipDepthEngine* e, const void* model, size_t size, int
     return session;
 }
 
-ZipDepthEngine* Create(const void* model, size_t size, int threads, bool xnnpack) {
+ZipDepthEngine* Create(const void* model, size_t size, int threads, bool xnnpack, bool spin) {
     const OrtApi* api = LoadApi();
     if (api == nullptr) return nullptr;
     auto* e = new ZipDepthEngine();
@@ -149,10 +169,10 @@ ZipDepthEngine* Create(const void* model, size_t size, int threads, bool xnnpack
         Destroy(e);
         return nullptr;
     }
-    e->session = xnnpack ? CreateSession(e, model, size, threads, true) : nullptr;
+    e->session = xnnpack ? CreateSession(e, model, size, threads, true, spin) : nullptr;
     e->provider = "XNNPACK";
     if (e->session == nullptr) {
-        e->session = CreateSession(e, model, size, threads, false);
+        e->session = CreateSession(e, model, size, threads, false, spin);
         e->provider = "CPU";
     }
     if (e->session == nullptr) {
@@ -200,7 +220,8 @@ extern "C" {
 JNIEXPORT jlong JNICALL Java_com_nuvio_xr_runtime_depth_ZipDepthNative_nativeCreate(JNIEnv* env, jclass,
                                                                                    jobject assetManager,
                                                                                    jstring assetPath, jint threads,
-                                                                                   jboolean xnnpack) {
+                                                                                   jboolean xnnpack, jlong cpuMask,
+                                                                                   jboolean spin) {
     AAssetManager* manager = assetManager != nullptr ? AAssetManager_fromJava(env, assetManager) : nullptr;
     if (manager == nullptr || assetPath == nullptr) return 0;
     const char* path = env->GetStringUTFChars(assetPath, nullptr);
@@ -208,9 +229,10 @@ JNIEXPORT jlong JNICALL Java_com_nuvio_xr_runtime_depth_ZipDepthNative_nativeCre
     if (asset == nullptr) XR_LOGE("zipdepth: asset %s missing", path);
     env->ReleaseStringUTFChars(assetPath, path);
     if (asset == nullptr) return 0;
+    SetCpus(static_cast<uint64_t>(cpuMask));
     const void* data = AAsset_getBuffer(asset);
     const auto size = static_cast<size_t>(AAsset_getLength64(asset));
-    ZipDepthEngine* engine = data != nullptr ? Create(data, size, threads > 0 ? threads : 2, xnnpack) : nullptr;
+    ZipDepthEngine* engine = data != nullptr ? Create(data, size, threads > 0 ? threads : 2, xnnpack, spin) : nullptr;
     AAsset_close(asset);  // ORT parsed the model into its own graph
     return reinterpret_cast<jlong>(engine);
 }

@@ -48,13 +48,17 @@ class DepthPostProcess(
             field = value
         }
 
-    private var state: FloatArray? = null
+    /** The moving average; [hasState] false = the next map is taken as it is. The other buffers are reused (BL52). */
+    private var state = FloatArray(0)
     private var stateW = 0
     private var stateH = 0
+    private var hasState = false
+    private var work = FloatArray(0)
+    private var spare = FloatArray(0)
 
     /** Forgets the history (new title, seek, toggle): the next map is taken as it is. */
     fun reset() {
-        state = null
+        hasState = false
     }
 
     /**
@@ -63,22 +67,26 @@ class DepthPostProcess(
      * map is taken as it is; a depth change above the threshold does the same.
      */
     fun process(raw: FloatArray, width: Int, height: Int, cut: Boolean = false): DepthMap {
-        require(width > 0 && height > 0 && raw.size >= width * height)
-        val nearness = normalize(raw, width * height)
-        val grown = if (oldEdges) nearness else growNear(nearness, width, height, growX, growY)
-        val normalized = boxBlur(grown, width, height, blurRadius)
-        val previous = state
-        val smoothed = if (cut || previous == null || stateW != width || stateH != height ||
-            meanAbsDiff(previous, normalized) > cutThreshold
-        ) {
-            normalized
-        } else {
-            FloatArray(normalized.size) { previous[it] + alpha * (normalized[it] - previous[it]) }
+        val n = width * height
+        require(width > 0 && height > 0 && raw.size >= n)
+        if (stateW != width || stateH != height) {
+            state = FloatArray(n)
+            work = FloatArray(n)
+            spare = FloatArray(n)
+            stateW = width
+            stateH = height
+            hasState = false
         }
-        state = smoothed
-        stateW = width
-        stateH = height
-        return quantize(smoothed, width, height)
+        normalize(raw, n, work, spare)
+        if (!oldEdges) growNear(work, width, height, growX, growY, spare)
+        boxBlur(work, width, height, blurRadius, spare)
+        if (cut || !hasState || meanAbsDiff(state, work) > cutThreshold) {
+            System.arraycopy(work, 0, state, 0, n)
+        } else {
+            for (i in 0 until n) state[i] += alpha * (work[i] - state[i])
+        }
+        hasState = true
+        return quantize(state, width, height)
     }
 
     companion object {
@@ -94,71 +102,125 @@ class DepthPostProcess(
          */
         const val DEFAULT_GROW_X = 2
         const val DEFAULT_GROW_Y = 1
+        /** The width the radii above belong to. */
+        private const val REFERENCE_WIDTH = 384f
+
+        /** BL52: the smoothing for maps [width] texels wide: the radii cover the same part of the picture everywhere. */
+        fun forWidth(width: Int): DepthPostProcess {
+            val scale = max(1f, width / REFERENCE_WIDTH)
+            return DepthPostProcess(blurRadius = (DEFAULT_BLUR_RADIUS * scale).roundToInt(),
+                growX = (DEFAULT_GROW_X * scale).roundToInt(), growY = (DEFAULT_GROW_Y * scale).roundToInt())
+        }
+
         const val LOW_PERCENTILE = 0.02f
         const val HIGH_PERCENTILE = 0.98f
 
         /** Maps [values] to 0 … 1 between their 2nd and 98th percentiles (clamped); a flat map becomes 0.5. */
-        fun normalize(values: FloatArray, count: Int = values.size): FloatArray {
-            val finite = FloatArray(count) { if (values[it].isFinite()) values[it] else Float.NaN }
+        fun normalize(values: FloatArray, count: Int = values.size): FloatArray =
+            FloatArray(count).also { normalize(values, count, it, FloatArray(count)) }
+
+        private fun normalize(values: FloatArray, count: Int, out: FloatArray, scratch: FloatArray) {
             var n = 0
-            val sorted = FloatArray(count)
-            for (v in finite) if (!v.isNaN()) sorted[n++] = v
-            if (n == 0) return FloatArray(count) { 0.5f }
-            java.util.Arrays.sort(sorted, 0, n)
-            val lo = sorted[((n - 1) * LOW_PERCENTILE).roundToInt()]
-            val hi = sorted[((n - 1) * HIGH_PERCENTILE).roundToInt()]
-            val span = hi - lo
-            if (span <= 1e-6f) return FloatArray(count) { 0.5f }
-            return FloatArray(count) { i ->
-                val v = finite[i]
-                if (v.isNaN()) 0f else ((v - lo) / span).coerceIn(0f, 1f)
+            for (i in 0 until count) if (values[i].isFinite()) scratch[n++] = values[i]
+            if (n == 0) return out.fill(0.5f, 0, count)
+            val low = ((n - 1) * LOW_PERCENTILE).roundToInt()
+            val high = ((n - 1) * HIGH_PERCENTILE).roundToInt()
+            val lo = select(scratch, 0, n - 1, low)
+            val span = select(scratch, low, n - 1, high) - lo
+            if (span <= 1e-6f) return out.fill(0.5f, 0, count)
+            for (i in 0 until count) {
+                val v = values[i]
+                out[i] = if (v.isFinite()) ((v - lo) / span).coerceIn(0f, 1f) else 0f
             }
         }
 
+        /** The value that sorting would put at [k], looking only at [from] … [to]; smaller ones end up before it. */
+        internal fun select(a: FloatArray, from: Int, to: Int, k: Int): Float {
+            var lo = from
+            var hi = to
+            while (lo < hi) {
+                val x = a[lo]
+                val y = a[(lo + hi) ushr 1]
+                val z = a[hi]
+                val pivot = max(min(x, y), min(max(x, y), z))
+                var i = lo
+                var j = hi
+                while (i <= j) {
+                    while (a[i] < pivot) i++
+                    while (a[j] > pivot) j--
+                    if (i <= j) {
+                        val t = a[i]
+                        a[i] = a[j]
+                        a[j] = t
+                        i++
+                        j--
+                    }
+                }
+                if (k <= j) hi = j else if (k >= i) lo = i else return a[k]
+            }
+            return a[k]
+        }
+
         /** Greatest value within [rx] columns and [ry] rows (BL53: near objects grow); 0 / 0 = copy. */
-        fun growNear(values: FloatArray, width: Int, height: Int, rx: Int, ry: Int): FloatArray {
-            val rows = if (rx <= 0) values.copyOf() else FloatArray(width * height)
+        fun growNear(values: FloatArray, width: Int, height: Int, rx: Int, ry: Int): FloatArray =
+            values.copyOf().also { growNear(it, width, height, rx, ry, FloatArray(width * height)) }
+
+        private fun growNear(values: FloatArray, width: Int, height: Int, rx: Int, ry: Int, scratch: FloatArray) {
             if (rx > 0) {
                 for (y in 0 until height) {
                     val row = y * width
                     for (x in 0 until width) {
                         var m = values[row + x]
                         for (i in max(0, x - rx)..min(width - 1, x + rx)) if (values[row + i] > m) m = values[row + i]
-                        rows[row + x] = m
+                        scratch[row + x] = m
                     }
                 }
+            } else {
+                System.arraycopy(values, 0, scratch, 0, width * height)
             }
-            if (ry <= 0) return rows
-            val out = rows.copyOf()
+            System.arraycopy(scratch, 0, values, 0, width * height)
             for (y in 0 until height) {
+                val row = y * width
                 for (j in max(0, y - ry)..min(height - 1, y + ry)) {
                     if (j == y) continue
-                    for (x in 0 until width) if (rows[j * width + x] > out[y * width + x]) out[y * width + x] = rows[j * width + x]
+                    val other = j * width
+                    for (x in 0 until width) if (scratch[other + x] > values[row + x]) values[row + x] = scratch[other + x]
                 }
             }
-            return out
         }
 
         /** Separable box blur with clamped edges (radius 0 = copy). */
-        fun boxBlur(values: FloatArray, width: Int, height: Int, radius: Int): FloatArray {
-            if (radius <= 0) return values.copyOf()
-            val tmp = FloatArray(width * height)
-            val out = FloatArray(width * height)
+        fun boxBlur(values: FloatArray, width: Int, height: Int, radius: Int): FloatArray =
+            values.copyOf().also { boxBlur(it, width, height, radius, FloatArray(width * height)) }
+
+        /** Running sums, so that the cost does not grow with the radius. */
+        private fun boxBlur(values: FloatArray, width: Int, height: Int, radius: Int, scratch: FloatArray) {
+            if (radius <= 0) return
+            val scale = 1f / (2 * radius + 1)
             for (y in 0 until height) {
+                val row = y * width
+                val end = row + width - 1
+                var sum = 0f
+                for (k in -radius..radius) sum += values[(row + k).coerceIn(row, end)]
                 for (x in 0 until width) {
-                    var sum = 0f
-                    for (k in -radius..radius) sum += values[y * width + (x + k).coerceIn(0, width - 1)]
-                    tmp[y * width + x] = sum / (2 * radius + 1)
+                    scratch[row + x] = sum * scale
+                    sum += values[min(row + x + radius + 1, end)] - values[max(row + x - radius, row)]
                 }
             }
+            val sums = FloatArray(width)
+            for (k in -radius..radius) {
+                val row = k.coerceIn(0, height - 1) * width
+                for (x in 0 until width) sums[x] += scratch[row + x]
+            }
             for (y in 0 until height) {
+                val row = y * width
+                val enter = min(y + radius + 1, height - 1) * width
+                val leave = max(y - radius, 0) * width
                 for (x in 0 until width) {
-                    var sum = 0f
-                    for (k in -radius..radius) sum += tmp[(y + k).coerceIn(0, height - 1) * width + x]
-                    out[y * width + x] = sum / (2 * radius + 1)
+                    values[row + x] = sums[x] * scale
+                    sums[x] += scratch[enter + x] - scratch[leave + x]
                 }
             }
-            return out
         }
 
         fun meanAbsDiff(a: FloatArray, b: FloatArray): Float {
@@ -170,7 +232,7 @@ class DepthPostProcess(
         }
 
         fun quantize(values: FloatArray, width: Int, height: Int): DepthMap =
-            DepthMap(width, height, ByteArray(width * height) { (values[it].coerceIn(0f, 1f) * 255f).roundToInt().toByte() })
+            DepthMap(width, height, ByteArray(width * height) { (values[it].coerceIn(0f, 1f) * 255f + 0.5f).toInt().toByte() })
 
         /**
          * The no-model fallback (ZD-3): a ground-plane prior, nearer towards the bottom: z(v) = 0.15 + 0.6 · v with

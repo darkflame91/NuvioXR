@@ -11,11 +11,11 @@ package com.nuvio.xr.runtime.depth
  * Thermal levels are android.os.PowerManager THERMAL_STATUS_* values (0 = none, -1 = unknown).
  */
 class DepthPacer(
-    private val maxHz: Float = 15f,
-    private val duty: Float = 0.6f,
+    private val maxHz: Float = DEFAULT_MAX_HZ,
+    private val duty: Float = DEFAULT_DUTY,
     private val slowDuty: Float = 0.33f,
-    private val slowMs: Float = 250f,
-    private val degradedMs: Float = 500f,
+    private val slowMs: Float = SLOW_MS,
+    private val degradedMs: Float = DEGRADED_MS,
     private val window: Int = 10,
     val cooldownMs: Long = 30_000L,
 ) {
@@ -48,19 +48,40 @@ class DepthPacer(
         }
     }
 
-    /** Wait (ms) after an inference of [lastMs] before the next capture request, for [mode]. */
-    fun delayMs(lastMs: Float, mode: Mode): Long {
+    /**
+     * Wait (ms) after an inference of [lastMs] before the next capture request, for [mode]. BL52: [captureMs] = how long
+     * a request takes until its picture is here (the next film picture, the copy, the readback; the worker idles
+     * meanwhile): asked for that much earlier, the next inference starts when the pause is over, not later.
+     */
+    fun delayMs(lastMs: Float, mode: Mode, captureMs: Float = 0f): Long {
         if (mode == Mode.DEGRADED) return cooldownMs
-        val d = if (mode == Mode.SLOW) slowDuty else duty
+        val d = if (mode == Mode.SLOW) minOf(slowDuty, duty) else duty
         val dutyWait = lastMs * (1f / d - 1f)
         val rateWait = 1000f / maxHz - lastMs
-        return maxOf(dutyWait, rateWait, 0f).toLong()
+        return maxOf(maxOf(dutyWait, rateWait) - captureMs, 0f).toLong()
     }
 
     /** Forgets the window (after a cool-down or a restart). */
     fun reset() = recent.clear()
 
     companion object {
+        const val DEFAULT_DUTY = 0.6f
+        /** BL52: the pace of int8 models: short runs, so the pauses between them stay short too. */
+        const val INT8_DUTY = 0.75f
+        private const val SLOW_MS = 250f
+        private const val DEGRADED_MS = 500f
+
+        /**
+         * The pacer for a model whose input has [pixels] pixels. The limits were set for 384 x 224: a larger input takes
+         * longer on an idle device too, and that alone is no reason to slow down or give up.
+         */
+        fun forModel(pixels: Int, duty: Float, maxHz: Float): DepthPacer {
+            val scale = (pixels / (384f * 224f)).coerceIn(1f, 2f)
+            val slow = SLOW_MS * scale
+            return DepthPacer(maxHz = maxHz, duty = duty, slowMs = slow, degradedMs = maxOf(DEGRADED_MS, slow * 1.5f))
+        }
+
+        const val DEFAULT_MAX_HZ = 15f
         const val MIN_SAMPLES = 3
         const val THERMAL_MODERATE = 2  // PowerManager.THERMAL_STATUS_MODERATE
         const val THERMAL_SEVERE = 3    // PowerManager.THERMAL_STATUS_SEVERE

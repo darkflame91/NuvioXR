@@ -32,6 +32,10 @@
 // 360 / 180 pictures are copied as they are; fisheye, cubemap and EAC are redrawn as equirectangular by the copy pass
 // (QuadRenderer::DrawReprojected). Size: SphereLayerSize; one mip level (the picture is hardly minified, and a mip chain
 // would show the +-180 degree seam); a transparent border only at the left and right edge of less than 360 degrees.
+// P3.6 depth strength (QuadDesc::ranged(), depth_range.h): one eye of the film, the reference, is copied as always; the other
+// one is copied through a sideways shift per point, measured from the two views of the same picture right before. The
+// reference is the left eye, or for frame-sequential stereo the eye that comes first (FlushEye): its small picture is taken
+// while the texture still holds it. At full flatness (QuadDesc::flattened()) both eyes get the reference's layer.
 // Render thread only, except Stats().
 #pragma once
 
@@ -42,6 +46,7 @@
 #include <set>
 #include <vector>
 
+#include "depth_range.h"
 #include "glow_layer.h"
 #include "layer_math.h"
 #include "quad_renderer.h"
@@ -170,6 +175,8 @@ private:
         float synthShift = 0.0f;            // P3.5 signed eye shift of the released image (0 = plain copy)
         float synthConvergence = 0.0f;
         uint64_t sourceDepthGeneration = 0;  // P3.5 ExternalTexture::depthGeneration of the released image
+        DepthRangeParams range;              // P3.6 of the released image (default = plain copy)
+        GLuint lastImage = 0;                // P3.6 GL texture of the released image
         // Swapchain creation failed for this size: do not retry every frame (shown in the projection layer instead).
         bool failed = false;
         LayerStats stats;
@@ -178,7 +185,14 @@ private:
     bool CreateSwapchain(Layer& layer, int32_t width, int32_t height, int32_t border, bool sphere);
     void DestroySwapchain(Layer& layer);
     XrResult Copy(Layer& layer, const QuadDesc& quad, const ExternalTexture* texture, const float srcRect[4],
-                  int32_t contentWidth, int32_t contentHeight, int32_t synthEye = -1);
+                  int32_t contentWidth, int32_t contentHeight, int32_t synthEye = -1,
+                  const RangeWarp& warp = {});
+    // P3.6: the eye of the layers (0 LEFT, 1 RIGHT) that stays as filmed.
+    int32_t RangeReference(const QuadDesc& quad) const { return quad.frameSequential != 0 ? rangeReference_ : 0; }
+    // P3.6: called right before the layer of `eye` is copied from `texture`: takes the small pictures, measures and makes the
+    // shift where that is due. A plain copy for the reference. again: not possible yet, copy again in the next frame.
+    RangeWarp PrepareRange(const QuadDesc& quad, const ExternalTexture& texture, int32_t eye, int32_t contentWidth,
+                           int32_t contentHeight, bool& again);
     // Outcome of preparing one eye's (or the mono) layer of a quad.
     enum class Prepared { kOk, kFallback, kError };
     // Sizes / (re)creates the swapchain and copies changed content (source region srcRect); fills the layer's fit.
@@ -229,6 +243,23 @@ private:
     int32_t captureResultWidth_ = 0;
     int32_t captureResultHeight_ = 0;
     std::vector<uint8_t> captureResult_;
+
+    // P3.6 depth strength. What the renderer holds, so that a paused picture is only measured once.
+    DepthRangeRenderer range_;
+    int32_t rangeReference_ = 0;  // frame-sequential: layer eye of the eye that is flushed first
+    struct RangeState {
+        int32_t quadId = -1;
+        int32_t textureId = -1;
+        float rect[2][4] = {};
+        uint64_t frame[2] = {0, 0};     // captured frame per eye (as Layer::sourceFrame), 0 = none
+        uint64_t measured[2] = {0, 0};  // frames of the last measurement
+        DepthRangeParams params;        // of the shift map
+        bool shifted = false;           // the shift map belongs to `measured` and `params`
+        uint64_t pictures = 0;
+        uint64_t loggedPictures = 0;
+        DepthRangeParams logged;
+        bool errorsChecked = false;
+    } rangeState_;
 
     GlowLayer glow_;  // P7.2
     bool glowSubmitted_ = false;

@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.nuvio.tv.xr.theater.DepthStrength
 import com.nuvio.tv.xr.theater.XrGlowMode
 import com.nuvio.xr.runtime.math.ScreenRigSettings
 import kotlinx.serialization.json.Json
@@ -13,7 +14,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -25,8 +25,8 @@ import kotlinx.serialization.json.put
  *
  * - Defaults: flat keys; the rig ones are [ScreenRigSettings]' `rig.*` names. Missing keys keep the defaults, unknown
  *   enum names too, and the result is clamped (read-time), so old or hand-edited stores never reach the rig unclamped.
- * - Title overrides: one JSON string `title.overrides` = `{ "<XrTitleKey>": { "s": "<XrStereoMode>", "w": <swap>, "p": "<XrProjectionMode>", "f": <FilmPosition>, "t": <ms> } }`,
- *   at most [MAX_TITLE_OVERRIDES] entries; the least recently set ones are dropped first.
+ * - Title overrides: one JSON string `title.overrides` = `{ "<XrTitleKey>": { "s": "<XrStereoMode>", "w": <swap>, "p": "<XrProjectionMode>", "t": <ms> } }`,
+ *   (a former "f", the film's position, is ignored and goes with the next write), at most [MAX_TITLE_OVERRIDES] entries; the least recently set ones are dropped first.
  */
 object XrViewSettingsCodec {
     const val VERSION = 1
@@ -48,7 +48,10 @@ object XrViewSettingsCodec {
     val KEY_ENVIRONMENT = stringPreferencesKey("view.environment")
     val KEY_DEPTH3D = booleanPreferencesKey("view.depth3d")  // P3.5
     val KEY_DEPTH3D_MODEL = stringPreferencesKey("view.depth3dModel")  // P3.5c
-    val KEY_DEPTH3D_STRENGTH = intPreferencesKey("view.depth3dStrengthPct")  // P3.5c
+    val KEY_DEPTH3D_STRENGTH = intPreferencesKey("view.depth3dStrength")  // P3.6
+    /** P3.5c, percent; read once as [KEY_DEPTH3D_STRENGTH], then removed. */
+    val KEY_DEPTH3D_STRENGTH_PCT = intPreferencesKey("view.depth3dStrengthPct")
+    val KEY_FILM_DEPTH_STRENGTH = intPreferencesKey("view.filmDepthStrength")  // P3.6
     val KEY_DEVICE_STATS = booleanPreferencesKey("view.deviceStats")  // HF20
     val KEY_GLOW = stringPreferencesKey("view.glow")  // P7.2
     val KEY_GLOW_BRIGHTNESS = intPreferencesKey("view.glowBrightnessPct")
@@ -70,7 +73,9 @@ object XrViewSettingsCodec {
             environment = XrEnvironmentMode.parse(prefs[KEY_ENVIRONMENT]) ?: d.environment,
             depth3d = prefs[KEY_DEPTH3D] ?: d.depth3d,
             depth3dModel = XrDepthModel.parse(prefs[KEY_DEPTH3D_MODEL]) ?: d.depth3dModel,
-            depth3dStrengthPct = prefs[KEY_DEPTH3D_STRENGTH] ?: d.depth3dStrengthPct,
+            depth3dStrength = prefs[KEY_DEPTH3D_STRENGTH]
+                ?: prefs[KEY_DEPTH3D_STRENGTH_PCT]?.let(DepthStrength::fromPercent) ?: d.depth3dStrength,
+            filmDepthStrength = prefs[KEY_FILM_DEPTH_STRENGTH] ?: d.filmDepthStrength,
             deviceStats = prefs[KEY_DEVICE_STATS] ?: d.deviceStats,
             glow = XrGlowMode.parse(prefs[KEY_GLOW]) ?: d.glow,
             glowBrightnessPct = prefs[KEY_GLOW_BRIGHTNESS] ?: d.glowBrightnessPct,
@@ -92,7 +97,9 @@ object XrViewSettingsCodec {
         prefs[KEY_ENVIRONMENT] = s.environment.name
         prefs[KEY_DEPTH3D] = s.depth3d
         prefs[KEY_DEPTH3D_MODEL] = s.depth3dModel.name
-        prefs[KEY_DEPTH3D_STRENGTH] = s.depth3dStrengthPct
+        prefs[KEY_DEPTH3D_STRENGTH] = s.depth3dStrength
+        prefs.remove(KEY_DEPTH3D_STRENGTH_PCT)
+        prefs[KEY_FILM_DEPTH_STRENGTH] = s.filmDepthStrength
         prefs[KEY_DEVICE_STATS] = s.deviceStats
         prefs[KEY_GLOW] = s.glow.name
         prefs[KEY_GLOW_BRIGHTNESS] = s.glowBrightnessPct
@@ -117,7 +124,6 @@ object XrViewSettingsCodec {
                     v.override.stereoMode?.let { put("s", it.name) }
                     v.override.swapEyes?.let { put("w", it) }
                     v.override.projection?.let { put("p", it.name) }  // P5.1; absent in older stores
-                    v.override.filmPosition?.let { put("f", it) }  // P7.8
                     put("t", v.setAtMs)
                 })
             }
@@ -137,8 +143,7 @@ object XrViewSettingsCodec {
             val swap = obj["w"]?.let { runCatching { it.jsonPrimitive.booleanOrNull }.getOrNull() }
             val t = obj["t"]?.let { runCatching { it.jsonPrimitive.longOrNull }.getOrNull() } ?: 0L
             val projection = obj["p"]?.let { runCatching { it.jsonPrimitive.contentOrNull }.getOrNull() }?.let(XrProjectionMode::parse)
-            val position = obj["f"]?.let { runCatching { it.jsonPrimitive.intOrNull }.getOrNull() }
-            val o = XrTitleOverride(mode, swap, projection, position)
+            val o = XrTitleOverride(mode, swap, projection)
             if (!o.isEmpty) out[k] = StoredTitleOverride(o, t)
         }
         return out

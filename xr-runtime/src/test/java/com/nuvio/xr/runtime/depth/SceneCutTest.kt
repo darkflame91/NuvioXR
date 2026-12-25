@@ -54,6 +54,18 @@ class SceneCutTest {
         assertEquals(listOf(false, false, true, false, true), cuts(a, a, b, b, a))
     }
 
+    /** BL52: the widescreen model's captures are larger; the answers stay the same. */
+    @Test
+    fun largerPicturesGiveTheSameAnswers() {
+        val shots = listOf(picture(1), picture(1, shift = 20), picture(2, COOL), picture(2, COOL, gain = 0.5f), picture(1, noise = 12))
+        val large = SceneCutDetector(512, 288)
+        val answers = shots.map { small ->
+            large.isCut(ByteArray(512 * 288 * 4).also { DepthTensor.resizeRgba(small, width, height, 512, 288, it) })
+        }
+        assertEquals(cuts(*shots.toTypedArray()), answers)
+        assertEquals(listOf(false, false, true, false, true), answers)
+    }
+
     @Test
     fun identicalFramesAreNotACut() {
         val a = picture(3)

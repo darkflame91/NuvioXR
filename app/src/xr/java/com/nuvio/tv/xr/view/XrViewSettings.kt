@@ -2,6 +2,7 @@ package com.nuvio.tv.xr.view
 
 import com.nuvio.tv.xr.detect.StereoLayoutMapping
 import com.nuvio.tv.xr.env.EnvironmentSpec
+import com.nuvio.tv.xr.theater.DepthStrength
 import com.nuvio.tv.xr.theater.TheaterGlow
 import com.nuvio.tv.xr.theater.XrGlowMode
 import com.nuvio.xr.runtime.XrQuad
@@ -59,8 +60,13 @@ enum class XrProjectionMode(val vr: VrProjection?) {
     }
 }
 
-/** P3.5c ZipDepth model of 2D to 3D (both bundled in the xr APK, ARCHITECTURE-render-zipdepth.md ZD-8). */
+/**
+ * P3.5c, BL52: the depth model of 2D to 3D (all bundled in the xr APK, ARCHITECTURE-render-zipdepth.md ZD-8). The names
+ * are stored; [FP32] and [INT8] are ZipDepth's, from when it was the only one. The order is the menu's.
+ */
 enum class XrDepthModel {
+    EDGEPAD,
+    EDGEPAD_INT8,
     FP32,
     INT8;
 
@@ -107,10 +113,12 @@ data class XrViewSettings(
     val environment: XrEnvironmentMode = XrEnvironmentMode.BLACK,
     /** P3.5: render 2D content in 3D from estimated depth (ARCHITECTURE-render-zipdepth.md). Default off. */
     val depth3d: Boolean = false,
-    /** P3.5c: which ZipDepth model estimates the depth (default fp32 = P3.5b). */
+    /** P3.5c, BL52: which model estimates the depth; kept while [depth3d] is off. */
     val depth3dModel: XrDepthModel = XrDepthModel.FP32,
-    /** P3.5c: depth effect strength in percent of the comfort-limited parallax; 100 = P3.5b, may exceed D84's cap above. */
-    val depth3dStrengthPct: Int = DEFAULT_DEPTH_STRENGTH_PCT,
+    /** P3.6 (D108): "3D depth strength" of 2D to 3D, -10 (flat) to +10 ([DepthStrength]); 0 = the comfortable depth (D84). */
+    val depth3dStrength: Int = 0,
+    /** P3.6: the same for films with their own 3D; 0 = as filmed. */
+    val filmDepthStrength: Int = 0,
     /** HF20: live device stats in the top-left corner of the screen. Default off. */
     val deviceStats: Boolean = false,
     /** P7.2: light behind the screen ([TheaterGlow]). Default off. */
@@ -123,7 +131,7 @@ data class XrViewSettings(
         val depth = finiteOr(subtitleDepthM, DEFAULT_SUBTITLE_DEPTH_M).coerceIn(0f, maxSubtitleDepthM(rig.distanceM))
         return copy(screenWidthM = rig.widthM, distanceM = rig.distanceM, curvature = rig.curvature, tiltDeg = rig.tiltDeg,
             heightM = rig.heightM, subtitleDepthM = depth,
-            depth3dStrengthPct = depth3dStrengthPct.coerceIn(MIN_DEPTH_STRENGTH_PCT, MAX_DEPTH_STRENGTH_PCT),
+            depth3dStrength = DepthStrength.clamp(depth3dStrength), filmDepthStrength = DepthStrength.clamp(filmDepthStrength),
             glowBrightnessPct = TheaterGlow.clampBrightness(glowBrightnessPct))
     }
 
@@ -143,12 +151,6 @@ data class XrViewSettings(
         /** Far screens need metres: 1 m in front of one 5 m away is only a few pixels, much less than 3D films use. */
         const val MAX_SUBTITLE_DEPTH_M = 5f
 
-        /** P3.5c depth strength menu range and step, percent (the 100 default is the comfort-limited parallax, D84). */
-        const val MIN_DEPTH_STRENGTH_PCT = 25
-        const val MAX_DEPTH_STRENGTH_PCT = 200
-        const val DEPTH_STRENGTH_STEP_PCT = 25
-        const val DEFAULT_DEPTH_STRENGTH_PCT = 100
-
         val DEFAULT = XrViewSettings()
 
         /** Subtitles stay at most [MAX_SUBTITLE_DEPTH_M] and at most half way from the screen to the viewer. */
@@ -164,10 +166,8 @@ data class XrTitleOverride(
     val swapEyes: Boolean? = null,
     /** P5.1; null = [XrProjectionMode.AUTO]. */
     val projection: XrProjectionMode? = null,
-    /** P7.8: this film's own position ([com.nuvio.tv.xr.theater.FilmPosition]); null = automatic. */
-    val filmPosition: Int? = null,
 ) {
-    val isEmpty: Boolean get() = stereoMode == null && swapEyes == null && projection == null && filmPosition == null
+    val isEmpty: Boolean get() = stereoMode == null && swapEyes == null && projection == null
 
     companion object {
         val NONE = XrTitleOverride()
@@ -186,7 +186,7 @@ data class XrEffectiveView(
     val environment: XrEnvironmentMode,
     /** P3.5: the profile's 2D-to-3D toggle; the theater applies it only while [stereo] is MONO. */
     val depth3d: Boolean = false,
-    /** P3.5c: the ZipDepth model and the parallax scale (1 = comfort-limited) the theater applies while [depth3d]. */
+    /** P3.5c: the depth model and the parallax scale (1 = comfort-limited) the theater applies while [depth3d]. */
     val depth3dModel: XrDepthModel = XrDepthModel.FP32,
     val depth3dStrength: Float = 1f,
     /** HF20: the profile's device stats toggle. */
@@ -195,8 +195,8 @@ data class XrEffectiveView(
     val projection: VrProjection? = null,
     /** P7.2: the light behind the screen as it is shown here (null = none, or not allowed here). */
     val glow: XrQuad.Glow? = null,
-    /** P7.8: this title's [com.nuvio.tv.xr.theater.FilmPosition] value; the theater applies it only to [real3d]. */
-    val filmPosition: Int = 0,
+    /** P3.6: the profile's depth strength for films with their own 3D; the theater applies it only to [real3d]. */
+    val filmDepthStrength: Int = 0,
 ) {
     /** P7.8: a flat or curved screen with the film's own two views (not 2D to 3D, not VR video). */
     val real3d: Boolean get() = stereo.stereo && projection == null
@@ -246,8 +246,8 @@ object XrViewResolver {
         val rig = if (vr != null) XrVrPanel.rig(yawDeg) else scene?.rig(yawDeg) ?: d.toRig(yawDeg)
         val subtitleDepthM = if (scene != null) d.subtitleDepthM * subtitleDepthScale(d, scene) else d.subtitleDepthM
         return XrEffectiveView(rig, stereo, source, subtitleDepthM, environment, d.depth3d && vr == null, d.depth3dModel,
-            d.depth3dStrengthPct / 100f, d.deviceStats, vr,
-            TheaterGlow.forFilm(d.glow, d.glowBrightnessPct, environment, vr != null), title.filmPosition ?: 0)
+            DepthStrength.gain(d.depth3dStrength), d.deviceStats, vr,
+            TheaterGlow.forFilm(d.glow, d.glowBrightnessPct, environment, vr != null), d.filmDepthStrength)
     }
 
     /** P7.1: VR video replaces the surroundings; what this device or APK cannot show is black. */

@@ -1,5 +1,6 @@
 package com.nuvio.tv.xr.stats
 
+import com.nuvio.xr.runtime.depth.DepthLiveStats
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -59,6 +60,9 @@ class DeviceStats {
     var stalls = -1
     var rewriteMs = Float.NaN
     var video = ""                   // e.g. "HEVC 3840x2160 10-bit"
+
+    /** BL52: the depth worker; null while 2D to 3D is off. */
+    var depth: DepthLiveStats.Snapshot? = null
 
     /** Where [neededBps] comes from: file size over duration, the tracks' declared rates, or [NeededRate]. */
     enum class NeededSource { NONE, FILE, DECLARED, MEASURED }
@@ -310,7 +314,9 @@ object StatFormat {
     private const val NA = "n/a"
 
     /** The overlay's lines. English diagnostics like the log, so not in the string resources. */
-    fun lines(s: DeviceStats): List<List<StatText>> = listOf(
+    fun lines(s: DeviceStats): List<List<StatText>> = deviceLines(s) + listOfNotNull(s.depth?.let(::depth))
+
+    private fun deviceLines(s: DeviceStats): List<List<StatText>> = listOf(
         listOf(
             label("CPU  "), pct("device ", s.cpuAvgPct, StatLevels.cpuAverage(s.cpuAvgPct)),
             pct("  busiest core ", s.cpuWorstPct, StatLevels.cpuWorst(s.cpuWorstPct)), pct("  app ", s.appCpuPct),
@@ -351,6 +357,24 @@ object StatFormat {
             StatText(if (s.rewriteMs.isNaN() || s.rewriteMs < 0.05f) "" else "  3D rewrite ${ms(s.rewriteMs)}"),
         ),
     )
+
+    /** BL52: 2D to 3D. "model" = the inference, "total" = from the picture's arrival to its depth map. */
+    private fun depth(d: DepthLiveStats.Snapshot): List<StatText> {
+        fun whole(v: Float) = if (v.isNaN()) NA else "${v.roundToInt()} ms"
+        val (note, level) = when (d.state) {
+            DepthLiveStats.State.RUNNING -> "" to StatLevel.NORMAL
+            DepthLiveStats.State.LOADING -> "  loading" to StatLevel.NORMAL
+            DepthLiveStats.State.WAITING -> "  paused" to StatLevel.NORMAL
+            DepthLiveStats.State.SLOWED -> "  slowed down" to StatLevel.WARN
+            DepthLiveStats.State.RESTING -> "  resting, fixed depth" to StatLevel.HOT
+            DepthLiveStats.State.FAILED -> "  failed, fixed depth" to StatLevel.HOT
+        }
+        return listOf(
+            label("2D3D "), StatText(d.model),
+            StatText("  ${if (d.mapsPerSecond.isNaN()) NA else fixed(d.mapsPerSecond)} maps/s"),
+            StatText("  model ${whole(d.inferMs)}  total ${whole(d.totalMs)}"), StatText(note, level),
+        )
+    }
 
     private fun network(s: DeviceStats): List<StatText> {
         val pct = StatMath.percentOf(s.netBps, s.neededBps)
@@ -460,6 +484,8 @@ class StatsLog {
             "needFps" to s.neededFps, "dropped" to s.droppedTotal, "lost" to s.lostTotal,
             "unevenPct" to s.unevenPct, "stalls" to s.stalls, "rewriteMs" to s.rewriteMs,
             "playing" to s.playing, "video" to s.video,
+            "depth" to s.depth?.let { "${it.model.replace(' ', '-')}/${it.state}" }, "depthHz" to s.depth?.mapsPerSecond,
+            "depthMs" to s.depth?.inferMs, "depthTotalMs" to s.depth?.totalMs,
         )
         reset()
         return Array(fields.size) { i ->

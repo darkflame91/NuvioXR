@@ -24,6 +24,13 @@ This list covers what the VR version adds or relies on. NuvioTV's own credits ar
 - What we changed: the checkpoint was exported to ONNX at 384 x 224, and a second copy was reduced to 8-bit (int8). No retraining.
 - The authors state that the model was trained with depth maps made by Depth Anything V2 Large. That model is not part of this app.
 
+### ZipDepth EdgePad, widescreen (2D to 3D)
+
+- Authors: the Nightfall authors, from ZipDepth (above)
+- Licence: MIT (text below), Copyright (c) 2026 Fabio Tosi (ZipDepth, the weights this model derives from), Copyright (c) 2026 The Nightfall authors (the fine-tuned weights and the exported graph)
+- Source: https://github.com/tB0nE/nightfall (release edgepad-models-2026-10-08, file zipdepth_wide_512x288.onnx)
+- What we changed: the 512 x 288 model is used as it was published, and a second copy was reduced to 8-bit (int8). No retraining.
+
 ## Libraries
 
 ### Khronos OpenXR loader for Android 1.1.65
@@ -51,7 +58,7 @@ This list covers what the VR version adds or relies on. NuvioTV's own credits ar
 - Licence: Boost Software License 1.0 (https://www.boost.org/LICENSE_1_0.txt)
 - Source: https://github.com/KhronosGroup/OpenXR-SDK/tree/release-1.1.65/src/external/android-jni-wrappers
 
-### ONNX Runtime 1.28.2 (runs the ZipDepth model)
+### ONNX Runtime 1.28.2 (runs the depth models)
 
 - Authors: Microsoft Corporation and contributors
 - Licence: MIT (text below)
@@ -124,6 +131,7 @@ Parts of NuvioXR were written from the descriptions or formats of these projects
 Applies to the parts above that name MIT, with these copyright notices:
 
 - ZipDepth: Copyright (c) 2026 Fabio Tosi
+- ZipDepth EdgePad: Copyright (c) 2026 Fabio Tosi (ZipDepth, the weights these models derive from); Copyright (c) 2026 The Nightfall authors (the fine-tuned weights and the exported graphs)
 - ONNX Runtime: Copyright (c) Microsoft Corporation
 - JsonCpp: Copyright (c) 2007-2010 Baptiste Lepilleur and The JsonCpp Authors
 - jnipp: Copyright (c) 2016 Mitchell Dowd

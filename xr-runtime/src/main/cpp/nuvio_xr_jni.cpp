@@ -505,6 +505,16 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetQuad(JNIEnv* 
             quad.glowGap = g[3];
         }
     }
+    // P3.6: optional floats 49..51 = depth strength (XrQuad.depthRange): gain, share of infinity, near limit.
+    if (env->GetArrayLength(params) >= 52) {
+        float d[3];
+        env->GetFloatArrayRegion(params, 49, 3, d);
+        if (d[0] >= 0.0f && d[0] <= 2.0f && d[1] > 0.0f && d[1] < 1.0f && d[2] > 0.0f && d[2] <= 0.67f) {
+            quad.rangeGain = d[0];
+            quad.rangeFar = d[1];
+            quad.rangeNear = d[2];
+        }
+    }
     quad.content = static_cast<nuvioxr::QuadContent>(content);
     quad.textureId = textureId;
     quad.zOrder = zOrder;

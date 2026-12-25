@@ -124,17 +124,25 @@ void main() {
 // +1 of vLocal.x (texture transform column 0 x source-rect width), uDepth = nearness map (row 0 = picture bottom).
 // Solves x_s = x - s * (c - z(x_s)) by 3 fixed-point steps; parallax fades to the screen plane at the left/right 3 %.
 // uSynth.z == 0 (default) returns vUv unchanged.
+// P3.6 depth strength: uSynth.w = 1: uDepth is DepthRangeRenderer::shift(), which already holds the way to the source;
+// uSynthDir.z = texture width in texels: linear filtering between two texels softens, two more samples make a Catmull-Rom
+// filter of it (nothing changes where the shift is a whole texel).
 // P5.1: the reprojection variant (NUVIO_REPROJECT) has its own synthUv (projection_glsl.inc) and masks the output outside
 // the fisheye's image circle; the plain variant's FRAME_MASK changes nothing.
 #define NUVIO_SYNTH_UV \
     "#ifndef NUVIO_REPROJECT\n" \
     "#define FRAME_MASK(c) (c)\n" \
+    "#define SHIFTED_WIDTH (uSynth.w > 0.5 ? uSynthDir.z : 0.0)\n" \
     "uniform highp vec4 uSynth;\n" \
     "uniform highp vec4 uSynthDir;\n" \
     "uniform mediump sampler2D uDepth;\n" \
     "highp vec2 synthUv() {\n" \
     "    if (uSynth.z < 0.5) return vUv;\n" \
     "    highp float x = vLocal.x;\n" \
+    "    if (uSynth.w > 0.5) {\n" \
+    "        highp float to = clamp(x + texture(uDepth, vLocal).r, 0.0, 1.0);\n" \
+    "        return vUv + uSynthDir.xy * (to - x);\n" \
+    "    }\n" \
     "    highp float edge = smoothstep(0.0, 0.03, x) * smoothstep(0.0, 0.03, 1.0 - x);\n" \
     "    highp float xs = x;\n" \
     "    for (int i = 0; i < 3; ++i) {\n" \
@@ -146,6 +154,7 @@ void main() {
     "}\n" \
     "#else\n" \
     "#define FRAME_MASK(c) ((c) * gMask)\n" \
+    "#define SHIFTED_WIDTH 0.0\n" \
     "// NUVIO_PROJECTION\n" \
     "#endif\n"
 
@@ -163,6 +172,18 @@ void main() {
     "void main() {\n" \
     "    highp vec2 uv = synthUv();\n" \
     "    highp vec3 s = " SAMPLE ";\n" \
+    "    highp float texels = SHIFTED_WIDTH;\n" \
+    "    if (texels > 0.0) {\n" \
+    "        highp float at = uv.x;\n" \
+    "        highp float f = fract(at * texels - 0.5);\n" \
+    "        f = 0.5 * f * (1.0 - f);\n" \
+    "        s *= 1.0 + 2.0 * f;\n" \
+    "        uv.x = at - 1.0 / texels;\n" \
+    "        s -= f * " SAMPLE ";\n" \
+    "        uv.x = at + 1.0 / texels;\n" \
+    "        s = clamp(s - f * " SAMPLE ", 0.0, 1.0);\n" \
+    "        uv.x = at;\n" \
+    "    }\n" \
     "    if (uRaw == 1) { oColor = vec4(s, 1.0); return; }\n" \
     "    highp float a = 1.0;\n" \
     "    if (uTexAlpha == 1) { a = " ALPHA "; s = a > 0.0 ? s / a : vec3(0.0); }\n" \
@@ -541,7 +562,7 @@ void QuadRenderer::DrawMultiview(const Mat4 viewProjection[2], const QuadDesc& q
 }
 
 void QuadRenderer::DrawFullscreen(const QuadDesc& quad, const ExternalTexture* externalTexture,
-                                  const float srcUvRect[4], int synthEye) {
+                                  const float srcUvRect[4], int synthEye, const RangeWarp& range) {
     // The unit quad spans [-0.5, 0.5]; scale by 2 to cover clip space [-1, 1] (uv (0, 0) = bottom-left = GL origin
     // of the swapchain image, which OpenXR shows at the bottom of the quad layer).
     Mat4 mvp = Mat4::Identity();
@@ -550,7 +571,8 @@ void QuadRenderer::DrawFullscreen(const QuadDesc& quad, const ExternalTexture* e
     // No blending: the copy writes colour and alpha as they are (opaque content: alpha 1, which is also premultiplied
     // for the P2.0a border blend; translucent panels: straight alpha, flagged UNPREMULTIPLIED). The compositor blends.
     if (multiview_) return;  // copy passes use the per-eye (single view) programs
-    DrawWith(mvp.m, 1, quad, externalTexture, srcUvRect != nullptr ? srcUvRect : kFullRect, false, 0.0f, synthEye);
+    DrawWith(mvp.m, 1, quad, externalTexture, srcUvRect != nullptr ? srcUvRect : kFullRect, false, 0.0f, synthEye,
+             range);
 }
 
 void QuadRenderer::DrawRaw(const ExternalTexture& externalTexture, bool yuvTarget) {
@@ -598,7 +620,7 @@ void QuadRenderer::SetExternalUniforms(const Program& p, const ExternalTexture& 
 
 void QuadRenderer::DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad,
                             const ExternalTexture* externalTexture, const float* srcUvRect, bool blendAllowed,
-                            float curveAngle, int synthEye) {
+                            float curveAngle, int synthEye, const RangeWarp& range) {
     const Program* p = &solid_;
     float color[4] = {quad.color[0], quad.color[1], quad.color[2], quad.color[3]};
     const float* texTransform = kIdentity;
@@ -644,18 +666,20 @@ void QuadRenderer::DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad
     if (p->color >= 0) glUniform4fv(p->color, 1, color);
     if (p->linearOut >= 0) glUniform1i(p->linearOut, linearOutput_ ? 1 : 0);
     // P3.5: uniforms persist per program, so every external draw sets uSynth (off unless this is a synth eye copy).
-    const bool synth = (p == &external_ || p == &externalYuv_) && synthEye >= 0 && mvpCount == 1 && quad.synth() &&
-                       externalTexture->depthName != 0 && p->synth >= 0 && p->depth >= 0;
+    const bool ranged = (p == &external_ || p == &externalYuv_) && range.shift != 0 && mvpCount == 1 && p->synth >= 0 &&
+                        p->depth >= 0;  // P3.6
+    const bool synth = ranged || ((p == &external_ || p == &externalYuv_) && synthEye >= 0 && mvpCount == 1 && quad.synth() &&
+                                  externalTexture->depthName != 0 && p->synth >= 0 && p->depth >= 0);
     if (p == &external_ || p == &externalYuv_) {
         if (synth) {
             const float s = synthEye == 0 ? -quad.synthShift : quad.synthShift;
-            const float values[4] = {s, quad.synthConvergence, 1.0f, 0.0f};
+            const float values[4] = {s, quad.synthConvergence, 1.0f, ranged ? 1.0f : 0.0f};
             glUniform4fv(p->synth, 1, values);
             const float* t = externalTexture->transform;  // column-major: column 0 = d(vUv) / d(content u)
-            const float dir[4] = {t[0] * srcUvRect[2], t[1] * srcUvRect[2], 0.0f, 0.0f};
+            const float dir[4] = {t[0] * srcUvRect[2], t[1] * srcUvRect[2], ranged ? range.textureWidth : 0.0f, 0.0f};
             if (p->synthDir >= 0) glUniform4fv(p->synthDir, 1, dir);
             glActiveTexture(GL_TEXTURE1);
-            glBindTexture(GL_TEXTURE_2D, externalTexture->depthName);
+            glBindTexture(GL_TEXTURE_2D, ranged ? range.shift : externalTexture->depthName);
             glUniform1i(p->depth, 1);
         } else if (p->synth >= 0) {
             const float off[4] = {0.0f, 0.0f, 0.0f, 0.0f};

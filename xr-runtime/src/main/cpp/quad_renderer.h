@@ -73,6 +73,12 @@ struct QuadDesc {
     float synthShift = 0.0f;
     float synthConvergence = 0.5f;
     bool synth() const { return synthShift > 0.0f && frameSequential == 0; }
+    // P3.6 depth strength (depth_range.h, Kotlin DepthRange): 1 = as filmed, 0 = flat (both eyes see one eye's picture).
+    float rangeGain = 1.0f;
+    float rangeFar = 0.0f;
+    float rangeNear = 0.0f;
+    bool ranged() const { return rangeGain != 1.0f && rangeFar > 0.0f && !synth() && !vr() && stereo(); }
+    bool flattened() const { return ranged() && rangeGain <= 0.0f; }
     // P5.1 VR video (D88, layer_math.h VrKind; 0 = a flat quad): each eye's picture surrounds the viewer. Layer path with
     // XR_KHR_composition_layer_equirect2: pose and size are ignored, the picture's centre is vrYaw (rad, + = left) from
     // straight ahead. Otherwise the quad is shown flat.
@@ -149,6 +155,13 @@ private:
     std::map<int32_t, QuadDesc> quads_;
 };
 
+// P3.6: DepthRangeRenderer::shift() for the eye being copied, and the width of the video texture in texels (0 = unknown: no
+// compensation of the softness that a shift by parts of a pixel brings).
+struct RangeWarp {
+    GLuint shift = 0;
+    float textureWidth = 0.0f;
+};
+
 class QuadRenderer {
 public:
     // Needs a current GLES3 context. linearOutput: true when the framebuffer is sRGB (shaders then output linear
@@ -174,8 +187,9 @@ public:
     // (u0, v0, uScale, vScale, in content UV space before the SurfaceTexture transform) selects the source region:
     // {0, 0, 1, 1} = whole frame; stereo layouts (Phase 3) copy one region per eye.
     // synthEye (P3.5): 0 / 1 = synthesise that eye's view from the texture's depth map (QuadDesc::synth), -1 = plain.
+    // range (P3.6): shift 0 = plain.
     void DrawFullscreen(const QuadDesc& quad, const ExternalTexture* externalTexture, const float srcUvRect[4],
-                        int synthEye = -1);
+                        int synthEye = -1, const RangeWarp& range = {});
     // P5.1 copy pass of a fisheye / cubemap / EAC picture (QuadDesc::vrKind >= kFisheye): fills the viewport with its
     // equirectangular redraw (projection_glsl.inc). eyeWidth x eyeHeight = source pixels of srcUvRect. The shaders are
     // built on first use. False if that failed (nothing is drawn).
@@ -219,7 +233,8 @@ private:
     // mvp: mvpCount column-major 4x4 matrices (1, or 2 for multiview); srcUvRect: mvpCount source rects (4 floats each).
     // curveAngle: central angle (rad) of a curved quad drawn with the curve mesh, 0 = flat 4-vertex quad.
     void DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad, const ExternalTexture* externalTexture,
-                  const float* srcUvRect, bool blendAllowed, float curveAngle = 0.0f, int synthEye = -1);
+                  const float* srcUvRect, bool blendAllowed, float curveAngle = 0.0f, int synthEye = -1,
+                  const RangeWarp& range = {});
 
     static constexpr int kCurveSegments = 64;
     bool linearOutput_ = true;

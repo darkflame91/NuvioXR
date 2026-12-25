@@ -304,22 +304,27 @@ class TheaterViewSettingsTest {
         c.close()
     }
 
-    /** P7.8 */
+    /** P3.6: two values, each for all titles; the menu's row changes the one for the 3D on the screen. */
     @Test
-    fun theFilmsPositionStaysWithTheTitle() = runTest {
+    fun depthStrengthOfTheFilmAndOf2dTo3dAreTwoValues() = runTest {
         val repo = FakeRepo()
         val c = controller(repo, mutableListOf())
         c.start()
         c.onTitle("t")
         c.onDetected(sbs)
-        XrViewMenuActions.stepFilmPosition(c, up = true)
-        c.setTitleSwapEyes(true)
-        c.saveTitleAsDefaults()
+        XrViewMenuActions.stepDepthStrength(c, up = true)
+        XrViewMenuActions.stepDepthStrength(c, up = true)
+        assertEquals("+2", XrViewMenuModel.depthStrengthRow(c.state.value).value)
+        c.onDetected(StereoLayout.MONO)
+        assertEquals(null, XrViewMenuModel.depthStrengthRow(c.state.value).value, "no 3D, nothing to change")
+        XrViewMenuActions.stepDepthStrength(c, up = true)
+        c.updateDefaults { it.copy(depth3d = true) }
+        XrViewMenuActions.setDepthStrength(c, -99)
+        assertEquals(XrViewMenuModel.DepthStrengthRow("-10", canDec = false, canInc = true), XrViewMenuModel.depthStrengthRow(c.state.value))
         advanceUntilIdle()
-        assertEquals(XrTitleOverride(filmPosition = 25), repo.titles.value["t"])
-        XrViewMenuActions.stepFilmPosition(c, up = false)
-        advanceUntilIdle()
-        assertEquals(null, repo.titles.value["t"], "automatic again")
+        assertEquals(2, repo.stored.value.filmDepthStrength)
+        assertEquals(-10, repo.stored.value.depth3dStrength)
+        assertEquals(null, repo.titles.value["t"], "not kept with the title")
         c.close()
     }
 }

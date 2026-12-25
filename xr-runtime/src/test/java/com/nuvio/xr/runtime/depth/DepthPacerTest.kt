@@ -62,4 +62,72 @@ class DepthPacerTest {
         for (i in expected.indices) assertEquals(expected[i], out[i], 1e-6f, "index $i")
         assertTrue(out.all { it in 0f..1f })
     }
+
+    /** BL52: the time a picture takes to arrive is part of the pause, not added to it. */
+    @Test
+    fun anEarlyRequestShortensTheWaitNotThePause() {
+        val pacer = DepthPacer()
+        assertEquals(26L, pacer.delayMs(100f, DepthPacer.Mode.NORMAL, captureMs = 40f))  // 66 - 40
+        assertEquals(0L, pacer.delayMs(20f, DepthPacer.Mode.NORMAL, captureMs = 60f))
+        assertEquals(pacer.cooldownMs, pacer.delayMs(100f, DepthPacer.Mode.DEGRADED, captureMs = 40f))
+    }
+
+    @Test
+    fun aLargerInputMayTakeLongerBeforeItCountsAsSlow() {
+        fun modeAt(ms: Float, w: Int, h: Int): DepthPacer.Mode {
+            val pacer = DepthPacer.forModel(w * h, DepthPacer.DEFAULT_DUTY, DepthPacer.DEFAULT_MAX_HZ)
+            repeat(5) { pacer.record(ms) }
+            return pacer.mode()
+        }
+        assertEquals(DepthPacer.Mode.SLOW, modeAt(300f, 384, 224))
+        assertEquals(DepthPacer.Mode.DEGRADED, modeAt(550f, 384, 224))
+        assertEquals(DepthPacer.Mode.NORMAL, modeAt(300f, 512, 288))
+        assertEquals(DepthPacer.Mode.SLOW, modeAt(550f, 512, 288))
+        assertEquals(DepthPacer.Mode.DEGRADED, modeAt(700f, 512, 288))
+    }
+
+    @Test
+    fun picturesAreScaledForAModelWithAnotherInput() {
+        val from = ByteArray(8 * 4 * 4) { i -> if (i % 4 == 0) ((i / 4 % 8) * 30).toByte() else 77 }  // red ramp to the right
+        val to = ByteArray(16 * 8 * 4)
+        DepthTensor.resizeRgba(from, 8, 4, 16, 8, to)
+        val reds = List(16) { to[(3 * 16 + it) * 4].toInt() and 0xFF }
+        assertEquals(reds.sorted(), reds)
+        assertEquals(0, reds.first())
+        assertEquals(210, reds.last())
+        assertEquals(77, to[(5 * 16 + 9) * 4 + 2].toInt())
+    }
+
+    @Test
+    fun tuningIsParsedAndCanBeTakenBack() {
+        val t = DepthTuning.parse("threads=3, nice=9,cpus=0xF0,spin=1,duty=80,hz=20,early=0,oldedges=1", DepthTuning.DEFAULT)
+        assertEquals(DepthTuning(3, 9, 0xF0, true, 0.8f, 20f, false, true), t)
+        assertEquals(DepthTuning(3, null, 0xF0, true, 0.8f, 20f, false, true), DepthTuning.parse("nice=default", t!!))
+        assertEquals(DepthTuning.DEFAULT, DepthTuning.parse("default", t))
+        for (bad in listOf("threads=9", "threads=x", "threads", "speed=1", "duty=0")) {
+            assertEquals(null, DepthTuning.parse(bad, DepthTuning.DEFAULT), bad)
+        }
+    }
+
+    @Test
+    fun liveStatsCoverTheLastSeconds() {
+        val live = DepthLiveStats()
+        live.set("A", DepthLiveStats.State.LOADING, 0)
+        assertTrue(live.snapshot(10).mapsPerSecond.isNaN())
+        for (i in 0..50) live.add(inferMs = if (i < 30) 500f else 100f, totalMs = 120f, slowed = false, nowMs = 1_000L + i * 200)
+        val now = live.snapshot(11_000)
+        assertEquals(DepthLiveStats.State.RUNNING, now.state)
+        assertEquals(5f, now.mapsPerSecond, 0.01f)
+        assertEquals(120f, now.totalMs, 0.01f)
+        assertTrue(live.snapshot(11_000).inferMs in 100f..200f)
+        assertEquals(DepthLiveStats.State.WAITING, live.snapshot(14_500).state)
+        assertEquals(0f, live.snapshot(14_500).mapsPerSecond)
+        live.set("A", DepthLiveStats.State.RESTING, 15_000)
+        assertEquals(DepthLiveStats.State.RESTING, live.snapshot(30_000).state, "a rest is not a pause")
+        live.add(90f, 100f, slowed = true, nowMs = 46_000)
+        assertEquals(DepthLiveStats.State.SLOWED, live.snapshot(46_100).state)
+        live.set("B", DepthLiveStats.State.LOADING, 47_000)
+        assertEquals("B", live.snapshot(47_100).model)
+        assertTrue(live.snapshot(47_100).inferMs.isNaN(), "another model starts over")
+    }
 }

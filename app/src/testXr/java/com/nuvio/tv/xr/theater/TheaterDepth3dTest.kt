@@ -23,9 +23,21 @@ class TheaterDepth3dTest {
     fun bundledInt8ModelMatchesItsPin() = assertPinned(TheaterDepth3d.MODEL_INT8_ASSET, TheaterDepth3d.MODEL_INT8_SHA256)
 
     @Test
-    fun modelAssetPerVariant() {
-        assertEquals(TheaterDepth3d.MODEL_ASSET, TheaterDepth3d.modelAsset(XrDepthModel.FP32))
-        assertEquals(TheaterDepth3d.MODEL_INT8_ASSET, TheaterDepth3d.modelAsset(XrDepthModel.INT8))
+    fun bundledEdgePadModelsMatchTheirPins() {
+        assertPinned(TheaterDepth3d.EDGEPAD_ASSET, TheaterDepth3d.EDGEPAD_SHA256)
+        assertPinned(TheaterDepth3d.EDGEPAD_INT8_ASSET, TheaterDepth3d.EDGEPAD_INT8_SHA256)
+    }
+
+    @Test
+    fun everyModelHasItsOwnAssetAndName() {
+        assertEquals(TheaterDepth3d.MODEL_ASSET, TheaterDepth3d.modelSpec(XrDepthModel.FP32).asset)
+        assertEquals(TheaterDepth3d.MODEL_INT8_ASSET, TheaterDepth3d.modelSpec(XrDepthModel.INT8).asset)
+        assertEquals(TheaterDepth3d.EDGEPAD_ASSET, TheaterDepth3d.modelSpec(XrDepthModel.EDGEPAD).asset)
+        assertEquals(TheaterDepth3d.EDGEPAD_INT8_ASSET, TheaterDepth3d.modelSpec(XrDepthModel.EDGEPAD_INT8).asset)
+        val specs = XrDepthModel.entries.map(TheaterDepth3d::modelSpec)
+        assertEquals(specs.size, specs.map { it.name }.toSet().size)
+        // Nothing else in the folder: a forgotten model costs the download 20 MB.
+        assertEquals(specs.map { it.asset }.toSet(), java.io.File("src/xr/assets/zipdepth").list()!!.filter { it.endsWith(".onnx") }.map { "zipdepth/$it" }.toSet())
     }
 
     @Test
@@ -65,12 +77,13 @@ class TheaterDepth3dTest {
         assertTrue(XrViewResolver.resolve(XrViewSettings(depth3d = true)).depth3d)
         // P3.5c defaults = today's behaviour; the resolved view carries the model and the strength.
         assertEquals(XrDepthModel.FP32, XrViewSettings().depth3dModel)
-        assertEquals(100, XrViewSettings().depth3dStrengthPct)
-        val e = XrViewResolver.resolve(XrViewSettings(depth3dModel = XrDepthModel.INT8, depth3dStrengthPct = 150))
+        assertEquals(0, XrViewSettings().depth3dStrength)
+        val e = XrViewResolver.resolve(XrViewSettings(depth3dModel = XrDepthModel.INT8, depth3dStrength = 5, filmDepthStrength = -3))
         assertEquals(XrDepthModel.INT8, e.depth3dModel)
         assertEquals(1.5f, e.depth3dStrength)
-        assertEquals(25, XrViewSettings(depth3dStrengthPct = 0).clamped().depth3dStrengthPct)
-        assertEquals(200, XrViewSettings(depth3dStrengthPct = 900).clamped().depth3dStrengthPct)
+        assertEquals(-3, e.filmDepthStrength)
+        assertEquals(-10, XrViewSettings(depth3dStrength = -99).clamped().depth3dStrength)
+        assertEquals(10, XrViewSettings(depth3dStrength = 900).clamped().depth3dStrength)
     }
 
     @Test
@@ -79,6 +92,8 @@ class TheaterDepth3dTest {
         val synth = assertNotNull(TheaterDepth3d.synthFor(true, StereoLayout.MONO, rig))
         assertTrue(synth.halfShift > 0f && synth.halfShift * 2f <= 0.03f)
         assertEquals(0.5f, synth.convergence)
+        assertNull(TheaterDepth3d.synthFor(true, StereoLayout.MONO, rig, DepthStrength.gain(-10)), "P3.6: flat at -10")
+        assertEquals(synth.halfShift * 2, TheaterDepth3d.synthFor(true, StereoLayout.MONO, rig, DepthStrength.gain(10))!!.halfShift, 1e-6f)
         for (packing in StereoPacking.values().filter { it != StereoPacking.MONO }) {
             assertNull(TheaterDepth3d.synthFor(true, StereoLayout(packing), rig), "real stereo wins: $packing")
         }

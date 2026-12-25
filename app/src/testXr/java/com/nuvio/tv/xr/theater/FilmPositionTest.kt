@@ -1,13 +1,9 @@
 package com.nuvio.tv.xr.theater
 
 import com.nuvio.tv.xr.env.EnvironmentSpec
-import com.nuvio.tv.xr.view.TheaterViewSettings
 import com.nuvio.tv.xr.view.XrEnvironmentMode
-import com.nuvio.tv.xr.view.XrTitleOverride
-import com.nuvio.tv.xr.view.XrViewMenuModel
 import com.nuvio.tv.xr.view.XrViewResolver
 import com.nuvio.tv.xr.view.XrViewSettings
-import com.nuvio.tv.xr.view.XrViewSettingsCodec
 import com.nuvio.xr.runtime.XrQuad
 import com.nuvio.xr.runtime.math.Pose
 import com.nuvio.xr.runtime.math.ScreenRig
@@ -16,15 +12,12 @@ import com.nuvio.xr.runtime.math.StereoLayout
 import com.nuvio.xr.runtime.math.StereoPacking
 import com.nuvio.xr.runtime.math.UvRect
 import com.nuvio.xr.runtime.math.VrProjection
-import androidx.datastore.preferences.core.mutablePreferencesOf
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Test
 
@@ -52,7 +45,7 @@ class FilmPositionTest {
         return direction(1) - direction(0)
     }
 
-    private fun shift(widthM: Float, extra: Int = 0) = FilmPosition.eyeShiftM(true, widthM, extra)
+    private fun shift(widthM: Float) = FilmPosition.eyeShiftM(true, widthM)
 
     @Test
     fun `films stay as they were on the screens of everyday`() {
@@ -60,7 +53,7 @@ class FilmPositionTest {
         assertEquals(0f, shift(own.widthM))
         assertEquals(0f, shift(EnvironmentSpec.of(XrEnvironmentMode.HOME_THEATER)!!.maxWidthM))
         assertTrue(shift(EnvironmentSpec.of(XrEnvironmentMode.CAMP)!!.maxWidthM) in 0f..0.005f)
-        for (bad in listOf(0f, -1f, Float.NaN, Float.POSITIVE_INFINITY)) assertEquals(0f, shift(bad, 100))
+        for (bad in listOf(0f, -1f, Float.NaN, Float.POSITIVE_INFINITY)) assertEquals(0f, shift(bad))
     }
 
     @Test
@@ -91,7 +84,6 @@ class FilmPositionTest {
         val before = outwardDeg(rig, width, 0f, 0.02f)
         val after = outwardDeg(rig, width, shift(width), 0.02f)
         assertTrue(after < before - 0.3, "$before to $after")
-        assertTrue(outwardDeg(rig, width, shift(width, FilmPosition.MAX_EXTRA), 0.02f) < 0, "the menu's end")
     }
 
     @Test
@@ -108,10 +100,8 @@ class FilmPositionTest {
     fun `never away from the viewer, and inside the part of a scene that is not drawn`() {
         for (mode in XrEnvironmentMode.entries) {
             val width = EnvironmentSpec.of(mode)?.maxWidthM ?: continue
-            for (extra in FilmPosition.MIN_EXTRA..FilmPosition.MAX_EXTRA step FilmPosition.STEP) {
-                // xr_environment.cpp kMaskInset: 3 % of the film's width on each side.
-                assertTrue(shift(width, extra) / width in 0f..0.025f, "$mode $extra")
-            }
+            // xr_environment.cpp kMaskInset: 3 % of the film's width on each side.
+            assertTrue(shift(width) / width in 0f..0.025f, "$mode")
         }
     }
 
@@ -134,45 +124,10 @@ class FilmPositionTest {
     @Test
     fun `only a film with its own two views on a screen`() {
         fun view(stereo: StereoLayout, vr: VrProjection? = null, depth3d: Boolean = false) =
-            XrViewResolver.resolve(XrViewSettings(depth3d = depth3d), XrTitleOverride(filmPosition = 50), stereo, detectedProjection = vr)
+            XrViewResolver.resolve(XrViewSettings(depth3d = depth3d), detected = stereo, detectedProjection = vr)
         for (p in StereoPacking.entries) assertEquals(p != StereoPacking.MONO, view(StereoLayout(p)).real3d, "$p")
         assertFalse(view(StereoLayout.MONO, depth3d = true).real3d, "2D to 3D")
         assertFalse(view(sbs, VrProjection.ERP_180).real3d)
-        assertEquals(50, view(sbs).filmPosition)
-        assertEquals(0f, FilmPosition.eyeShiftM(false, 14f, 100))
-    }
-
-    @Test
-    fun `the row steps from what it shows and never without effect`() {
-        val step = FilmPosition.STEP
-        assertFalse(FilmPosition.canStep(2.4f, 0, up = false), "on the screen already")
-        assertEquals(step, FilmPosition.stepped(2.4f, 0, up = true))
-        var extra = 0
-        while (FilmPosition.canStep(14.8f, extra, up = false)) {
-            val next = FilmPosition.stepped(14.8f, extra, up = false)
-            assertTrue(shift(14.8f, next) < shift(14.8f, extra))
-            extra = next
-        }
-        assertEquals(0f, shift(14.8f, extra))
-        // The same title at home: its value says less than nothing there, and one step up is one step up.
-        assertEquals(0, FilmPosition.shown(2.4f, extra))
-        assertEquals(step, FilmPosition.stepped(2.4f, extra, up = true))
-        assertEquals(FilmPosition.MAX_EXTRA, FilmPosition.stepped(5f, FilmPosition.MAX_EXTRA, up = true))
-        assertNull(FilmPosition.format(0))
-        assertEquals("+0.25 %", FilmPosition.format(25))
-        assertEquals("-0.75 %", FilmPosition.format(-75))
-    }
-
-    @Test
-    fun `the menu has the row only for real 3D, and stores it with the title`() {
-        val state = TheaterViewSettings.State(titleKey = "t")
-        assertNull(XrViewMenuModel.filmPositionRow(state))
-        val film = state.copy(effective = state.effective.copy(stereo = sbs))
-        assertEquals(XrViewMenuModel.FilmPositionRow(null, canDec = false, canInc = true), assertNotNull(XrViewMenuModel.filmPositionRow(film)))
-        assertFalse(XrViewMenuModel.filmPositionRow(film.copy(titleKey = null))!!.canInc)
-
-        val prefs = mutablePreferencesOf()
-        XrViewSettingsCodec.writeTitleOverride(prefs, "t", XrTitleOverride(filmPosition = -50), 1)
-        assertEquals(XrTitleOverride(filmPosition = -50), XrViewSettingsCodec.readTitleOverride(prefs, "t"))
+        assertEquals(0f, FilmPosition.eyeShiftM(false, 14f))
     }
 }

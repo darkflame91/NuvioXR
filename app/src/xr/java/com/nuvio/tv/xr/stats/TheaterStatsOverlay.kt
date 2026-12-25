@@ -19,6 +19,7 @@ import com.nuvio.xr.runtime.XrExternalTexture
 import com.nuvio.xr.runtime.XrImmersiveSession
 import com.nuvio.xr.runtime.XrLog
 import com.nuvio.xr.runtime.XrQuad
+import com.nuvio.xr.runtime.depth.DepthLiveStats
 import com.nuvio.xr.runtime.math.Pose
 import com.nuvio.xr.runtime.math.ScreenRig
 import com.nuvio.xr.runtime.math.UvRect
@@ -37,6 +38,8 @@ import com.nuvio.xr.runtime.math.UvRect
 internal class TheaterStatsOverlay(
     private val context: Context,
     private val session: XrImmersiveSession,
+    /** BL52: the 2D to 3D worker's numbers, null while it is off; read on the overlay's own thread. */
+    private val depth: () -> DepthLiveStats.Snapshot?,
     private val viewModel: () -> PlayerViewModel?,
 ) {
     private val main = Handler(Looper.getMainLooper())
@@ -151,6 +154,7 @@ internal class TheaterStatsOverlay(
             sampler.sample()
             val s = sampler.stats
             applyPlayer(s, p)
+            s.depth = depth()
             log.add(s)
             if (log.samples >= LOG_EVERY) XrLog.i(COMPONENT, "sample", *log.take(s))
             val lines = StatFormat.lines(s)
@@ -289,7 +293,9 @@ internal class StatsPainter {
     fun draw(canvas: Canvas, lines: List<List<StatText>>) {
         canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
         canvas.drawRoundRect(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat(), 14f, 14f, back)
-        var y = PAD_Y + TEXT_PX
+        val step = linePx(lines.size)
+        text.textSize = step * TEXT_PX / LINE_PX
+        var y = PAD_Y + text.textSize
         for (line in lines) {
             text.textScaleX = 1f
             var width = 0f
@@ -302,7 +308,7 @@ internal class StatsPainter {
                 canvas.drawText(part.text, x, y, text)
                 x += text.measureText(part.text)
             }
-            y += LINE_PX
+            y += step
         }
     }
 
@@ -319,6 +325,10 @@ internal class StatsPainter {
         const val PAD = 14f
         const val PAD_Y = 8f
         const val WIDTH = 848
+
+        /** BL52: more lines than eight get tighter; the overlay keeps its size. */
+        fun linePx(lines: Int): Float = minOf(LINE_PX, (HEIGHT - 2 * PAD_Y) / lines.coerceAtLeast(1))
+
         /** BL36: eight tight lines, so the overlay ends above the title of the HMD view menu. */
         const val HEIGHT = 216
     }

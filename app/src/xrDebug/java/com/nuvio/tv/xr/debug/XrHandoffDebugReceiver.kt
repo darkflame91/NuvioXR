@@ -17,6 +17,7 @@ import com.nuvio.tv.xr.theater.TheaterPointerOverride
 import com.nuvio.tv.xr.theater.TheaterStereoOverride
 import com.nuvio.tv.xr.view.TheaterViewSettings
 import com.nuvio.tv.xr.view.XrViewMenuActions
+import com.nuvio.xr.runtime.depth.DepthTuning
 import com.nuvio.xr.runtime.math.StereoLayout
 import com.nuvio.xr.runtime.math.StereoPacking
 
@@ -41,6 +42,9 @@ import com.nuvio.xr.runtime.math.StereoPacking
  * colour (forces upstream's styled renderer) / back to the colour before it. `--es playUrl <url>` = play in the window that
  * is already open. Use it with the app started from its launcher icon (`launcher.AppIconDefault`), like a user: Quest
  * then stops that window behind the theater, which it does not do for one opened by `XrTestLaunchActivity`.
+ *
+ * `--es depth "threads=1..4,nice=0..19,cpus=0xf0,spin=0|1,duty=10..100,hz=1..30,early=0|1,oldedges=0|1"` (BL52) = how the
+ * 2D to 3D worker runs ([DepthTuning]), at once and until the app ends; `default` = everything back.
  *
  * `--es mem dump` = the graphics buffers this process holds, by size ([XrMemoryDump], BL33).
  *
@@ -82,6 +86,14 @@ class XrHandoffDebugReceiver : BroadcastReceiver() {
                 Log.w("NuvioXR", "[view] debug view: no theater")
             } else {
                 XrViewMenuActions.runCommands(settings, value).forEach { Log.i("NuvioXR", "[view] debug $it") }
+            }
+        }
+        intent.getStringExtra("depth")?.let { value ->  // BL52: `threads=3,nice=9,...` or `default`, see DepthTuning
+            val tuning = DepthTuning.parse(value)
+            if (tuning == null) Log.w("NuvioXR", "[depth3d] debug tuning: not understood '$value'")
+            else {
+                DepthTuning.current = tuning
+                Log.i("NuvioXR", "[depth3d] debug tuning: $tuning")
             }
         }
         intent.getStringExtra("laser")?.let { value ->

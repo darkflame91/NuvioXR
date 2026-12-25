@@ -140,4 +140,36 @@ class DepthSynthTest {
         val up = prior.bottomUpBytes()
         assertEquals(prior.bytes[4 * 4], up[0])
     }
+
+    /** BL52: the faster smoothing gives what sorting and the plain sums gave. */
+    @Test
+    fun fastSmoothingEqualsThePlainOne() {
+        val random = java.util.Random(7)
+        val w = 61
+        val h = 37
+        val v = FloatArray(w * h) { if (it % 5 == 0) 0.25f else random.nextFloat() }  // many equal values
+        val sorted = v.sortedArray()
+        for (k in listOf(0, 1, 45, w * h / 2, w * h - 2, w * h - 1)) {
+            assertEquals(sorted[k], DepthPostProcess.select(v.copyOf(), 0, v.size - 1, k), "rank $k")
+        }
+        for (r in listOf(1, 2, 3, 40)) {
+            val fast = DepthPostProcess.boxBlur(v, w, h, r)
+            for (y in listOf(0, 1, h / 2, h - 1)) for (x in listOf(0, 3, w / 2, w - 1)) {
+                var sum = 0.0
+                for (j in -r..r) for (i in -r..r) sum += v[(y + j).coerceIn(0, h - 1) * w + (x + i).coerceIn(0, w - 1)]
+                assertEquals((sum / ((2 * r + 1) * (2 * r + 1))).toFloat(), fast[y * w + x], 1e-5f, "r $r at $x,$y")
+            }
+        }
+    }
+
+    /** BL52: the widescreen model's map is finer, so the same smoothing takes more texels. */
+    @Test
+    fun smoothingCoversTheSamePartOfThePictureAtEverySize() {
+        fun softEdge(w: Int, h: Int): Float {
+            val raw = FloatArray(w * h) { if (it % w > w / 2) 5f else 1f }
+            val map = DepthPostProcess.forWidth(w).process(raw, w, h)
+            return (0 until w).count { map.nearness(it, h / 2) in 0.01f..0.99f } / w.toFloat()
+        }
+        assertEquals(softEdge(384, 224), softEdge(512, 288), 0.003f)
+    }
 }

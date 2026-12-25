@@ -222,51 +222,28 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                         onInc = { XrViewMenuActions.toggleSwap(settings) },
                     )
                     if (flat) {  // P5.3: nothing of this applies to VR video
-                        // P3.5: profile default (all titles); applied only while the title plays as 2D.
+                        // P3.5, BL52: off or the depth model (all titles); applied live, only while the title plays as 2D.
                         StepRow(
                             label = stringResource(R.string.xr_view_depth3d),
-                            value = stringResource(if (state.defaults.depth3d) R.string.subtitle_on else R.string.subtitle_off),
+                            value = stringResource(if (defaults.depth3d) defaults.depth3dModel.labelRes() else R.string.subtitle_off),
+                            valueWidth = STEREO_VALUE_WIDTH,
                             decIcon = Icons.Default.ChevronLeft,
                             incIcon = Icons.Default.ChevronRight,
                             canDec = true,
                             canInc = true,
-                            onDec = { XrViewMenuActions.toggleDepth3d(settings) },
-                            onInc = { XrViewMenuActions.toggleDepth3d(settings) },
+                            onDec = { XrViewMenuActions.stepDepth3d(settings, up = false) },
+                            onInc = { XrViewMenuActions.stepDepth3d(settings, up = true) },
                         )
-                        // P3.5c: ZipDepth model and depth strength (profile defaults, applied live while 2D to 3D is on).
-                        // Above 100 % the parallax exceeds the comfort limit (D84): for experiments.
+                        // P3.6 (D108): one row for the film's own 3D and for 2D to 3D, each with its own value (all titles).
+                        val strength = XrViewMenuModel.depthStrengthRow(state)
                         StepRow(
-                            label = stringResource(R.string.xr_view_depth3d_model),
-                            value = stringResource(
-                                if (defaults.depth3dModel == XrDepthModel.INT8) R.string.xr_view_depth3d_model_int8
-                                else R.string.xr_view_depth3d_model_fp32,
-                            ),
-                            decIcon = Icons.Default.ChevronLeft,
-                            incIcon = Icons.Default.ChevronRight,
-                            canDec = true,
-                            canInc = true,
-                            onDec = { XrViewMenuActions.toggleDepthModel(settings) },
-                            onInc = { XrViewMenuActions.toggleDepthModel(settings) },
-                        )
-                        // P7.8: the film's own 3D has its position here instead: that depth does nothing then.
-                        val position = XrViewMenuModel.filmPositionRow(state)
-                        if (position != null) StepRow(
-                            label = stringResource(R.string.xr_view_film_position),
-                            note = stringResource(R.string.xr_view_film_position_note),
-                            value = position.value ?: stringResource(R.string.xr_view_film_position_auto),
+                            label = stringResource(R.string.xr_view_depth_strength),
+                            note = stringResource(R.string.xr_view_depth_strength_note),
+                            value = strength.value ?: NOT_USED,
                             decIcon = Icons.Default.Remove,
                             incIcon = Icons.Default.Add,
-                            canDec = position.canDec,
-                            canInc = position.canInc,
-                            onDec = { XrViewMenuActions.stepFilmPosition(settings, up = false) },
-                            onInc = { XrViewMenuActions.stepFilmPosition(settings, up = true) },
-                        ) else StepRow(
-                            label = stringResource(R.string.xr_view_depth3d_strength),
-                            value = "${defaults.depth3dStrengthPct} %",
-                            decIcon = Icons.Default.Remove,
-                            incIcon = Icons.Default.Add,
-                            canDec = XrViewMenuActions.canStepDepthStrength(defaults.depth3dStrengthPct, up = false),
-                            canInc = XrViewMenuActions.canStepDepthStrength(defaults.depth3dStrengthPct, up = true),
+                            canDec = strength.canDec,
+                            canInc = strength.canInc,
                             onDec = { XrViewMenuActions.stepDepthStrength(settings, up = false) },
                             onInc = { XrViewMenuActions.stepDepthStrength(settings, up = true) },
                         )
@@ -337,6 +314,13 @@ private fun projectionLabel(mode: XrProjectionMode, shown: VrProjection?): Strin
         shown?.fisheyeFovDeg?.toInt() ?: 0,
     )
     return if (mode == XrProjectionMode.AUTO) stringResource(R.string.xr_view_stereo_auto, text) else text
+}
+
+private fun XrDepthModel.labelRes(): Int = when (this) {  // BL52
+    XrDepthModel.EDGEPAD -> R.string.xr_view_depth3d_edgepad
+    XrDepthModel.EDGEPAD_INT8 -> R.string.xr_view_depth3d_edgepad_int8
+    XrDepthModel.FP32 -> R.string.xr_view_depth3d_zipdepth
+    XrDepthModel.INT8 -> R.string.xr_view_depth3d_zipdepth_int8
 }
 
 private fun XrGlowMode.labelRes(): Int = when (this) {  // P7.2

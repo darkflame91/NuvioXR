@@ -56,6 +56,8 @@ class XrNoticeTextTest {
         listOf(
             "github.com/qualiaware/iso-player",
             "github.com/fabiotosi92/ZipDepth",
+            "github.com/tB0nE/nightfall",
+            "Copyright (c) 2026 The Nightfall authors",
             "github.com/KhronosGroup/OpenXR-SDK",
             "github.com/microsoft/onnxruntime",
             "Copyright (c) 2026 Fabio Tosi",

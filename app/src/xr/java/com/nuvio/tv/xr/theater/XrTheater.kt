@@ -42,6 +42,7 @@ import com.nuvio.xr.runtime.XrLog
 import com.nuvio.xr.runtime.depth.DepthEstimator
 import com.nuvio.xr.runtime.XrQuad
 import com.nuvio.xr.runtime.XrSessionLifecycle
+import com.nuvio.xr.runtime.math.DepthRange
 import com.nuvio.xr.runtime.math.Pose
 import com.nuvio.xr.runtime.math.ScreenRig
 import com.nuvio.xr.runtime.math.ScreenRigSettings
@@ -115,7 +116,7 @@ class XrTheater(
         onDiscDepth = { viewSettings.onDiscSubtitleDepth(it) }) { shownPlayer() }  // P4.5h
 
     /** HF20: device stats in the corner of the screen; does nothing while the view setting is off. */
-    private val stats = TheaterStatsOverlay(activity, session) { shownPlayer() }
+    private val stats = TheaterStatsOverlay(activity, session, depth = { depthEstimator?.stats() }) { shownPlayer() }
 
     /** P7.1 (D98): black, passthrough or a scene around the screen; [scene] = that scene's fixed screen. */
     private val environment = TheaterEnvironment(session, onTooSlow = { step, mode ->
@@ -195,18 +196,20 @@ class XrTheater(
 
     /** P3.5: the view setting `depth3d` (2D to 3D from estimated depth); applied only while the screen is MONO. */
     private var depth3d = false
-    /** P3.5c: the ZipDepth model and the parallax scale (1 = comfort-limited) from the view settings. */
+    /** P3.5c: the depth model and the parallax scale (1 = comfort-limited) from the view settings. */
     private var depth3dModel = XrDepthModel.FP32
     private var depth3dStrength = 1f
     /** P7.2: the light behind the screen. */
     private var glow: XrQuad.Glow? = null
-    /** P7.8: the title's [FilmPosition] value, and the shift that came of it (for the log). */
-    private var filmPosition = 0
+    /** P7.8: [FilmPosition]'s shift, for the log. */
     private var loggedFilmShiftM = 0f
+    /** P3.6: the depth strength of films with their own 3D ([DepthStrength]), and the range that came of it (for the log). */
+    private var filmDepthStrength = 0
+    private var loggedDepthRange: DepthRange? = null
     /** P3.5: the texture that currently carries a depth map (null = none set). */
     private var depthTexture: XrExternalTexture? = null
-    /** P3.5b: ZipDepth worker for [depthTexture] (null while off). */
-    private var depthEstimator: DepthEstimator? = null
+    /** P3.5b: depth worker for [depthTexture] (null while off); the stats overlay reads it from its own thread. */
+    @Volatile private var depthEstimator: DepthEstimator? = null
 
     /** The panel (null until its texture is ready); P2.5 injects pointer events here. */
     var panel: XrPanel? = null
@@ -316,7 +319,7 @@ class XrTheater(
         depth3dStrength = view.depth3dStrength
         if (view.depth3dModel != depth3dModel) {
             depth3dModel = view.depth3dModel
-            depthEstimator?.setModel(TheaterDepth3d.modelAsset(depth3dModel))
+            depthEstimator?.setModel(TheaterDepth3d.modelSpec(depth3dModel))
             environment.settle()  // P7.1: loading a model is a load spike
         }
         val projectionChanged = view.projection != projection
@@ -325,9 +328,9 @@ class XrTheater(
         val glowChanged = view.glow != glow  // P7.2
         glow = view.glow
         environment.setGlow(glow != null)
-        val positionChanged = view.filmPosition != filmPosition  // P7.8
-        filmPosition = view.filmPosition
-        if ((depthChanged || projectionChanged || sceneChanged || glowChanged || positionChanged) && !rigChanged) updateScreenQuad()
+        val strengthChanged = view.filmDepthStrength != filmDepthStrength  // P3.6
+        filmDepthStrength = view.filmDepthStrength
+        if ((depthChanged || projectionChanged || sceneChanged || glowChanged || strengthChanged) && !rigChanged) updateScreenQuad()
         if (rigChanged) {
             updateScreenQuad()
             updatePanelLayer()
@@ -364,13 +367,14 @@ class XrTheater(
         }
         // P3.5: 2D to 3D only for MONO screens with the toggle on; the depth map lives on the video texture.
         val synth = TheaterDepth3d.synthFor(depth3d, stereo, rig.settings, depth3dStrength)
-        updateDepthMap(if (synth != null) videoTexture else null)
+        // P3.6: at strength -10 there is no synthesis, but the model stays loaded for the next step.
+        updateDepthMap(if (TheaterDepth3d.synthFor(depth3d, stereo, rig.settings) != null) videoTexture else null)
         // P7.8: a deep 3D film comes nearer on a wide screen; not in the small window of the recommendation page.
         val filmWidthM = rect.width * rig.settings.widthM
-        val filmShiftM = FilmPosition.eyeShiftM(stereo.stereo && projection == null && !filmInWindow, filmWidthM, filmPosition)
+        val filmShiftM = FilmPosition.eyeShiftM(stereo.stereo && projection == null && !filmInWindow, filmWidthM)
         if (filmShiftM != loggedFilmShiftM) {
             loggedFilmShiftM = filmShiftM
-            XrLog.i(COMPONENT, "film position", "widthM" to filmWidthM, "extra" to filmPosition, "eyeShiftMm" to filmShiftM * 1_000f)
+            XrLog.i(COMPONENT, "film position", "widthM" to filmWidthM, "eyeShiftMm" to filmShiftM * 1_000f)
         }
         // P2.7: subtitles over the whole screen rect, libass positioned on the displayed (eye) video rect.
         if (projection == null) {
@@ -387,6 +391,16 @@ class XrTheater(
                 TheaterFilmWindow.rect(it.widthDp, it.heightDp, aspect,
                     rightToLeft = activity.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL)
             }
+        val surface = if (window != null) rig.surface(window, ScreenRig.CONTROLS_RAISE_M) else rig.surface(rect)
+        val depthRange = if (stereo.stereo && projection == null) {  // P3.6
+            DepthStrength.forFilm(filmDepthStrength, surface.width, rig.settings.distanceM, filmShiftM)
+        } else null
+        subtitles.setDepthRange(depthRange)
+        if (depthRange != loggedDepthRange) {
+            loggedDepthRange = depthRange
+            XrLog.i(COMPONENT, "depth strength", "level" to filmDepthStrength, "gain" to (depthRange?.gain ?: 1f),
+                "farShare" to depthRange?.farShare, "nearLimit" to depthRange?.nearLimit)
+        }
         environment.setFilm(rig.settings.yawDeg, rect.takeIf { videoAspect > 0f }, covers = window == null)  // P7.1
         session.setQuad(
             // BL32: hidden until the film's size is known, so no layer is made for a guessed size.
@@ -394,9 +408,9 @@ class XrTheater(
                 zOrder = if (window != null) TheaterQuad.FILM_WINDOW_Z else SCREEN_Z, visible = videoAspect > 0f,
                 contentWidthPx = videoWidthPx, contentHeightPx = videoHeightPx, stereo = stereo,
                 film = true, glow = glow.takeIf { window == null },  // P7.2; no room for it around the small window
-                eyeShiftM = filmShiftM, synthStereo = synth, vrProjection = projection, vrYawDeg = rig.settings.yawDeg,
+                eyeShiftM = filmShiftM, depthRange = depthRange, synthStereo = synth, vrProjection = projection, vrYawDeg = rig.settings.yawDeg,
                 layerFilter = if (projection == null) XrQuad.LayerFilter.SUPER_SAMPLING else XrQuad.LayerFilter.NONE)
-                .onSurface(if (window != null) rig.surface(window, ScreenRig.CONTROLS_RAISE_M) else rig.surface(rect)),
+                .onSurface(surface),
         )
     }
 
@@ -413,7 +427,7 @@ class XrTheater(
         if (target != null) {
             session.setTextureDepth(target, TheaterDepth3d.fallbackMap)
             depthEstimator = DepthEstimator(activity, session, target, TheaterDepth3d.fallbackMap,
-                TheaterDepth3d.modelAsset(depth3dModel)).also { it.start() }
+                TheaterDepth3d.modelSpec(depth3dModel)).also { it.start() }
             environment.settle()  // P7.1
         }
         depthTexture = target

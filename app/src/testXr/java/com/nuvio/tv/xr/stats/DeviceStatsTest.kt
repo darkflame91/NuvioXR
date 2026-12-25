@@ -1,5 +1,6 @@
 package com.nuvio.tv.xr.stats
 
+import com.nuvio.xr.runtime.depth.DepthLiveStats
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -186,6 +187,30 @@ class DeviceStatsTest {
         // BL36: on the 960 x 540 dp panel the view menu's title line starts about 110 dp down.
         assertTrue(r.v1 * 540f < 112f, "above the menu's title")
         assertEquals(StatsPainter.WIDTH.toFloat() / StatsPainter.HEIGHT, r.width * 16f / (r.height * 9f), 0.01f)
+    }
+
+    /** BL52: one more line while 2D to 3D runs, in the same space. */
+    @Test
+    fun depthLineOnlyWhile2dTo3dRuns() {
+        val s = sample()
+        assertEquals(8, StatFormat.lines(s).size)
+        s.depth = DepthLiveStats.Snapshot("EdgePad int8", DepthLiveStats.State.RUNNING, 7.42f, 98.3f, 112.4f)
+        assertEquals("2D3D EdgePad int8  7.4 maps/s  model 98 ms  total 112 ms", text(line(s, "2D3D")))
+        assertEquals(9, StatFormat.lines(s).size)
+        s.depth = DepthLiveStats.Snapshot("ZipDepth", DepthLiveStats.State.RESTING, 0f, Float.NaN, Float.NaN)
+        assertEquals("2D3D ZipDepth  0.0 maps/s  model n/a  total n/a  resting, fixed depth", text(line(s, "2D3D")))
+        assertEquals(StatLevel.HOT, level(s, "2D3D", "resting"))
+        assertEquals("ZipDepth/RESTING", StatsLog().also { it.add(s) }.take(s).toMap()["depth"])
+        assertEquals(StatsPainter.LINE_PX, StatsPainter.linePx(8))
+        assertTrue(9 * StatsPainter.linePx(9) + 2 * StatsPainter.PAD_Y <= StatsPainter.HEIGHT + 0.01f)
+    }
+
+    /** The overlay belongs to every build: nothing of it may depend on the build type or on the debug sources. */
+    @Test
+    fun theOverlayIsInReleaseBuildsToo() {
+        val sources = java.io.File("src/xr/java/com/nuvio/tv/xr/stats").listFiles()!!.filter { it.extension == "kt" }
+        assertTrue(sources.size >= 4)
+        for (f in sources) assertFalse(f.readText().let { "BuildConfig" in it || "tv.xr.debug" in it }, f.name)
     }
 
     private fun sample() = DeviceStats().apply {

@@ -36,6 +36,7 @@ import com.nuvio.xr.runtime.XrExternalTexture
 import com.nuvio.xr.runtime.XrImmersiveSession
 import com.nuvio.xr.runtime.XrLog
 import com.nuvio.xr.runtime.XrQuad
+import com.nuvio.xr.runtime.math.DepthRange
 import com.nuvio.xr.runtime.math.Pose
 import com.nuvio.xr.runtime.math.RigSurface
 import com.nuvio.xr.runtime.math.StereoPacking
@@ -94,6 +95,8 @@ internal class TheaterSubtitles(
     private var shiftM = 0f
     /** P7.8: the 3D film itself is this much nearer ([FilmPosition]); its subtitles keep their depth relative to it. */
     private var filmShiftM = 0f
+    /** P3.6: how the 3D film's depth is stretched or flattened (null = as filmed); the subtitles follow. */
+    private var depthRange: DepthRange? = null
     private val discDepth = DiscSubtitleDepth()
     private var started = false
     private var closed = false
@@ -130,6 +133,11 @@ internal class TheaterSubtitles(
         this.videoH = videoH
         applyAssGeometry()
         pushLayer(force = true)
+    }
+
+    /** P3.6. Live, at the next tick. */
+    fun setDepthRange(range: DepthRange?) {
+        depthRange = range
     }
 
     /** BL21: the user's subtitle depth, for a screen [distanceM] away. Live, at the next tick. */
@@ -274,7 +282,9 @@ internal class TheaterSubtitles(
             discInUse = discDepth.inUse
             onDiscDepth(discInUse)
         }
-        val next = if (px != null) SubtitleDepth.shiftForOffset(px, videoW, videoRect.width * (surface?.width ?: 0f)) else userShiftM
+        val filmWidthM = videoRect.width * (surface?.width ?: 0f)
+        val asFilmed = if (px != null) SubtitleDepth.shiftForOffset(px, videoW, filmWidthM) else userShiftM
+        val next = DepthStrength.subtitleShiftM(asFilmed, byDisc = px != null, depthRange, filmWidthM)
         if (next != shiftM) {
             shiftM = next
             if (layerVisible) pushLayer(force = true)

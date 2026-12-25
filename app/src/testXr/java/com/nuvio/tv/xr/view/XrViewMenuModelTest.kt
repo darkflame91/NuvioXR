@@ -91,16 +91,18 @@ class XrViewMenuModelTest {
         assertFalse(XrViewMenuModel.canStep(row, near, up = true))
     }
 
+    /** P3.6: one row for the film's own 3D and for 2D to 3D, each with its own value. */
     @Test
-    fun depthStrengthStepsIn25PercentWithinRange() {
-        assertEquals(125, XrViewMenuActions.steppedStrength(100, up = true))
-        assertEquals(75, XrViewMenuActions.steppedStrength(100, up = false))
-        assertEquals(200, XrViewMenuActions.steppedStrength(200, up = true))
-        assertEquals(25, XrViewMenuActions.steppedStrength(25, up = false))
-        assertEquals(125, XrViewMenuActions.steppedStrength(110, up = true), "snaps to the grid")
-        assertFalse(XrViewMenuActions.canStepDepthStrength(200, up = true))
-        assertFalse(XrViewMenuActions.canStepDepthStrength(25, up = false))
-        assertTrue(XrViewMenuActions.canStepDepthStrength(100, up = true) && XrViewMenuActions.canStepDepthStrength(100, up = false))
+    fun depthStrengthRowShowsThe3dOnTheScreen() {
+        val settings = XrViewSettings(filmDepthStrength = 10, depth3dStrength = -4)
+        fun row(film: StereoLayout, depth3d: Boolean) = settings.copy(depth3d = depth3d).let {
+            XrViewMenuModel.depthStrengthRow(TheaterViewSettings.State(defaults = it, effective = XrViewResolver.resolve(it, detected = film)))
+        }
+        val sbs = StereoLayout(StereoPacking.SBS_FULL)
+        assertEquals(XrViewMenuModel.DepthStrengthRow("+10", canDec = true, canInc = false), row(sbs, depth3d = false))
+        assertEquals(row(sbs, depth3d = false), row(sbs, depth3d = true), "the film's own 3D wins")
+        assertEquals(XrViewMenuModel.DepthStrengthRow("-4", canDec = true, canInc = true), row(StereoLayout.MONO, depth3d = true))
+        assertEquals(XrViewMenuModel.DepthStrengthRow(null, canDec = false, canInc = false), row(StereoLayout.MONO, depth3d = false))
     }
 
     @Test
@@ -264,5 +266,17 @@ class XrViewMenuModelTest {
         assertNull(vr.effective.scene)
         assertEquals(XrViewMenuModel.EnvironmentRow(XrEnvironmentMode.CAMP, EnvironmentProblem.VR_VIDEO, canDec = false, canInc = false),
             XrViewMenuModel.environmentRow(vr))
+    }
+
+    /** BL52: one row for off and the models. */
+    @Test
+    fun theDepthRowStepsThroughOffAndEveryModel() {
+        fun around(up: Boolean) = generateSequence(XrViewSettings()) { XrViewMenuModel.nextDepth3d(it, up) }.drop(1)
+            .take(XrDepthModel.entries.size + 1).map { if (it.depth3d) it.depth3dModel else null }.toList()
+        assertEquals(XrDepthModel.entries + null, around(up = true))
+        assertEquals(XrDepthModel.entries.reversed() + null, around(up = false))
+        // Off keeps the model, for the debug hook's depth3d=on.
+        val off = XrViewMenuModel.nextDepth3d(XrViewSettings(depth3d = true, depth3dModel = XrDepthModel.INT8), up = true)
+        assertEquals(XrViewSettings(depth3d = false, depth3dModel = XrDepthModel.INT8), off)
     }
 }

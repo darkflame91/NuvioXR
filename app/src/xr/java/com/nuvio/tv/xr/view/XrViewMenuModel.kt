@@ -2,7 +2,7 @@ package com.nuvio.tv.xr.view
 
 import com.nuvio.tv.xr.env.EnvironmentProblem
 import com.nuvio.tv.xr.detect.StereoLayout as DetectedLayout
-import com.nuvio.tv.xr.theater.FilmPosition
+import com.nuvio.tv.xr.theater.DepthStrength
 import com.nuvio.tv.xr.theater.TheaterGlow
 import com.nuvio.tv.xr.theater.XrGlowMode
 import com.nuvio.xr.runtime.math.StereoPacking
@@ -192,18 +192,32 @@ object XrViewMenuModel {
         LENS_MODES.indexOfFirst { it.vr == state.effective.projection }.takeIf { it >= 0 }
 
     /**
-     * P7.8: the 3D position row, in the place of the 2D-to-3D depth, which does nothing while the film has its own two
-     * views. The width is the screen's; the film may be a little narrower. [value]: null = automatic.
+     * P3.6 (D108): the "3D depth strength" row. One row for both kinds of 3D, each with its own value for all titles: the
+     * film's own two views, else 2D to 3D. [value]: null = nothing on the screen is in 3D.
      */
-    data class FilmPositionRow(val value: String?, val canDec: Boolean, val canInc: Boolean)
+    data class DepthStrengthRow(val value: String?, val canDec: Boolean, val canInc: Boolean)
 
-    fun filmPositionRow(state: TheaterViewSettings.State): FilmPositionRow? {
-        if (!state.effective.real3d) return null
-        val extra = state.effective.filmPosition
-        val width = state.effective.rig.widthM
-        val enabled = state.titleKey != null
-        return FilmPositionRow(FilmPosition.format(FilmPosition.shown(width, extra)),
-            enabled && FilmPosition.canStep(width, extra, up = false), enabled && FilmPosition.canStep(width, extra, up = true))
+    fun depthStrengthRow(state: TheaterViewSettings.State): DepthStrengthRow {
+        val level = depthStrength(state) ?: return DepthStrengthRow(null, canDec = false, canInc = false)
+        return DepthStrengthRow(DepthStrength.format(level), canDec = level > DepthStrength.MIN, canInc = level < DepthStrength.MAX)
+    }
+
+    /** The strength that is at work now; null = no 3D on the screen. */
+    fun depthStrength(state: TheaterViewSettings.State): Int? = when {
+        state.effective.real3d -> state.defaults.filmDepthStrength
+        state.effective.depth3d -> state.defaults.depth3dStrength
+        else -> null
+    }
+
+    /**
+     * BL52: the "2D to 3D" row: Off, then the models, round and round. One row for two stored values: off keeps the model
+     * (the debug hook's `depth3d=on` goes back to it).
+     */
+    fun nextDepth3d(s: XrViewSettings, up: Boolean): XrViewSettings {
+        val models = XrDepthModel.entries
+        val at = if (s.depth3d) 1 + s.depth3dModel.ordinal else 0
+        val next = (at + if (up) 1 else models.size) % (models.size + 1)
+        return if (next == 0) s.copy(depth3d = false) else s.copy(depth3d = true, depth3dModel = models[next - 1])
     }
 
     /** P4.5h: the disc's own subtitle depth is used, so the row shows that instead of the user's value. */
@@ -393,12 +407,6 @@ object XrViewMenuActions {
         XrViewMenuModel.nextLens(settings.state.value, up)?.let(settings::setTitleProjection)
     }
 
-    /** P7.8: this film's 3D position. */
-    fun stepFilmPosition(settings: TheaterViewSettings, up: Boolean) {
-        val view = settings.state.value.effective
-        if (view.real3d) settings.setTitleFilmPosition(FilmPosition.stepped(view.rig.widthM, view.filmPosition, up))
-    }
-
     /** P3.5: the profile-wide 2D-to-3D toggle (default off). */
     fun toggleDepth3d(settings: TheaterViewSettings) {
         settings.updateDefaults { it.copy(depth3d = !it.depth3d) }
@@ -409,32 +417,22 @@ object XrViewMenuActions {
         settings.updateDefaults { it.copy(deviceStats = !it.deviceStats) }
     }
 
-    /** P3.5c: the model row's arrows (two models: both toggle). */
-    fun toggleDepthModel(settings: TheaterViewSettings) {
-        settings.updateDefaults {
-            it.copy(depth3dModel = if (it.depth3dModel == XrDepthModel.FP32) XrDepthModel.INT8 else XrDepthModel.FP32)
-        }
+    /** BL52: the "2D to 3D" row's arrows ([XrViewMenuModel.nextDepth3d]). */
+    fun stepDepth3d(settings: TheaterViewSettings, up: Boolean) {
+        settings.updateDefaults { XrViewMenuModel.nextDepth3d(it, up) }
     }
 
-    /** P3.5c: depth strength one 25 % step up or down (kept in 25 … 200 %). */
+    /** P3.6: the depth strength of the kind of 3D on the screen, one step. */
     fun stepDepthStrength(settings: TheaterViewSettings, up: Boolean) {
-        settings.updateDefaults { it.copy(depth3dStrengthPct = steppedStrength(it.depth3dStrengthPct, up)) }
+        XrViewMenuModel.depthStrength(settings.state.value)?.let { setDepthStrength(settings, it + if (up) 1 else -1) }
     }
 
-    fun setDepthStrength(settings: TheaterViewSettings, pct: Int) {
-        settings.updateDefaults { it.copy(depth3dStrengthPct = pct) }
+    /** Sets it to [level] (clamped), for the film's own 3D or for 2D to 3D, whichever is shown; nothing without 3D. */
+    fun setDepthStrength(settings: TheaterViewSettings, level: Int) {
+        val view = settings.state.value.effective
+        if (view.real3d) settings.updateDefaults { it.copy(filmDepthStrength = level) }
+        else if (view.depth3d) settings.updateDefaults { it.copy(depth3dStrength = level) }
     }
-
-    /** Next grid value (multiples of the step) in the direction, within the menu range. */
-    fun steppedStrength(pct: Int, up: Boolean): Int {
-        val step = XrViewSettings.DEPTH_STRENGTH_STEP_PCT
-        val next = XrViewMenuModel.snapStep(pct.toFloat(), step.toFloat(), XrViewSettings.MIN_DEPTH_STRENGTH_PCT.toFloat(),
-            XrViewSettings.MAX_DEPTH_STRENGTH_PCT.toFloat(), up)
-        return next.roundToInt()
-    }
-
-    fun canStepDepthStrength(pct: Int, up: Boolean): Boolean =
-        if (up) pct < XrViewSettings.MAX_DEPTH_STRENGTH_PCT else pct > XrViewSettings.MIN_DEPTH_STRENGTH_PCT
 
     fun toggleSwap(settings: TheaterViewSettings) {
         val rows = XrViewMenuModel.titleRows(settings.state.value)
@@ -444,8 +442,8 @@ object XrViewMenuActions {
     /**
      * Debug hook (`--es view "<key>=<value>[,…]"`): `size|distance|curve|tilt|height|subdepth` = `+`, `-` or a number
      * (display units); `stereo` = `+`, `-`, `auto` or a layout name / token (`mono`, `hsbs`, `SBS_FULL`, …);
-     * `swap` = `on`, `off`, `toggle`; `depth3d` = `on`, `off`, `toggle`; `depthmodel` = `fp32`, `int8`, `toggle`;
-     * `depthstrength` = `+`, `-` or a percent (25 … 200); `filmposition` = `+`, `-`, `auto` or a number; `stats` = `on`, `off`, `toggle`; `glow` = `+`, `-`, `off`, `neutral` or `picture`; `glowbrightness` = `+`, `-` or a percent; `projection` = `+`, `-`, `auto`, `flat` or a projection (`180`, `360`, `fisheye200`, `eac`, `cubemap`, …); `environment` = `+`, `-` or a name (`black`, `passthrough`, `test_room`, …); `recenter`, `reset`, `default` (no value); `factory` (debug only: profile defaults
+     * `swap` = `on`, `off`, `toggle`; `depth3d` = `on`, `off`, `toggle`; `depthmodel` = `edgepad`, `edgepad_int8`, `fp32`, `int8` (ZipDepth) or, as the menu row, `+`, `-`;
+     * `depthstrength` = `+`, `-` or -10 … 10 (what is on the screen: the film's own 3D or 2D to 3D); `stats` = `on`, `off`, `toggle`; `glow` = `+`, `-`, `off`, `neutral` or `picture`; `glowbrightness` = `+`, `-` or a percent; `projection` = `+`, `-`, `auto`, `flat` or a projection (`180`, `360`, `fisheye200`, `eac`, `cubemap`, …); `environment` = `+`, `-` or a name (`black`, `passthrough`, `test_room`, …); `recenter`, `reset`, `default` (no value); `factory` (debug only: profile defaults
      * back to [XrViewSettings.DEFAULT]). Separate commands with `,` (the parser also accepts `;`, but `adb shell` splits on it, so use `,`). Returns one
      * result line per command.
      */
@@ -491,7 +489,8 @@ object XrViewMenuActions {
                 else -> return "$command: bad value"
             }
             "depthmodel" -> when (value) {
-                "toggle", "" -> toggleDepthModel(settings)
+                "+" -> stepDepth3d(settings, up = true)
+                "-" -> stepDepth3d(settings, up = false)
                 else -> {
                     val model = XrDepthModel.parse(value.uppercase(Locale.ROOT)) ?: return "$command: bad value"
                     settings.updateDefaults { it.copy(depth3dModel = model) }
@@ -501,17 +500,6 @@ object XrViewMenuActions {
                 "+" -> stepDepthStrength(settings, up = true)
                 "-" -> stepDepthStrength(settings, up = false)
                 else -> setDepthStrength(settings, value.toIntOrNull() ?: return "$command: bad value")
-            }
-            "filmposition" -> {  // P7.8: +, -, auto or hundredths of a percent of the width
-                when (value) {
-                    "+" -> stepFilmPosition(settings, up = true)
-                    "-" -> stepFilmPosition(settings, up = false)
-                    "auto" -> settings.setTitleFilmPosition(0)
-                    else -> settings.setTitleFilmPosition(value.toIntOrNull()?.coerceIn(FilmPosition.MIN_EXTRA, FilmPosition.MAX_EXTRA)
-                        ?: return "$command: bad value")
-                }
-                val state = settings.state.value
-                return "$command: ${state.effective.filmPosition} real3d=${state.effective.real3d} title=${state.titleKey != null}"
             }
             "stats" -> {
                 when (value) {
@@ -559,7 +547,8 @@ object XrViewMenuActions {
         }
         if (key.startsWith("depth")) {
             val d = settings.state.value.defaults
-            return "$command: depth3d=${d.depth3d} model=${d.depth3dModel} strength=${d.depth3dStrengthPct} %"
+            return "$command: depth3d=${d.depth3d} model=${d.depth3dModel} strength=${d.depth3dStrength} " +
+                "film=${d.filmDepthStrength} real3d=${settings.state.value.effective.real3d}"
         }
         val rows = XrViewMenuModel.titleRows(settings.state.value)
         return "$command: stereo=${rows.stereoMode}${if (rows.stereoFromTitle) "(title)" else ""} swap=${rows.swapEyes} " +
