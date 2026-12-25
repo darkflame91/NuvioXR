@@ -31,14 +31,23 @@ class DepthMap(val width: Int, val height: Int, val bytes: ByteArray) {
 
 /**
  * P3.5 depth post-processing (notes:ARCHITECTURE-render-zipdepth ZD-3c), pure and JVM-tested: robust
- * normalisation of the model's relative inverse depth, spatial pre-smoothing, temporal smoothing with scene-cut reset,
+ * normalisation of the model's relative inverse depth, widening of near objects and pre-smoothing (BL53), temporal smoothing with scene-cut reset,
  * 8-bit quantisation. Not thread-safe (one worker owns it).
  */
 class DepthPostProcess(
     private val alpha: Float = DEFAULT_ALPHA,
     private val cutThreshold: Float = DEFAULT_CUT_THRESHOLD,
     private val blurRadius: Int = DEFAULT_BLUR_RADIUS,
+    private val growX: Int = DEFAULT_GROW_X,
+    private val growY: Int = DEFAULT_GROW_Y,
 ) {
+    /** BL53 A/B: true = the smoothing used before (no widening of near objects). A change starts afresh. */
+    var oldEdges: Boolean = false
+        set(value) {
+            if (field != value) reset()
+            field = value
+        }
+
     private var state: FloatArray? = null
     private var stateW = 0
     private var stateH = 0
@@ -55,7 +64,9 @@ class DepthPostProcess(
      */
     fun process(raw: FloatArray, width: Int, height: Int, cut: Boolean = false): DepthMap {
         require(width > 0 && height > 0 && raw.size >= width * height)
-        val normalized = boxBlur(normalize(raw, width * height), width, height, blurRadius)
+        val nearness = normalize(raw, width * height)
+        val grown = if (oldEdges) nearness else growNear(nearness, width, height, growX, growY)
+        val normalized = boxBlur(grown, width, height, blurRadius)
         val previous = state
         val smoothed = if (cut || previous == null || stateW != width || stateH != height ||
             meanAbsDiff(previous, normalized) > cutThreshold
@@ -74,7 +85,15 @@ class DepthPostProcess(
         const val DEFAULT_ALPHA = 0.35f
         /** P6.7c: the second net behind [SceneCutDetector]; at 0.25 fast pans restarted the smoothing all the time. */
         const val DEFAULT_CUT_THRESHOLD = 0.4f
+        /** With 2 the warp's fixed point has one solution even at a full-range edge at 100 % depth; with 1 it has not. */
         const val DEFAULT_BLUR_RADIUS = 2
+        /**
+         * BL53: near objects are widened by this many texels, so the soft edge of the map lies on the background and
+         * the object's own rim (hair, shoulders) moves with it instead of being squeezed. Sideways as much as the blur
+         * reaches; less up and down, where the warp moves nothing.
+         */
+        const val DEFAULT_GROW_X = 2
+        const val DEFAULT_GROW_Y = 1
         const val LOW_PERCENTILE = 0.02f
         const val HIGH_PERCENTILE = 0.98f
 
@@ -94,6 +113,30 @@ class DepthPostProcess(
                 val v = finite[i]
                 if (v.isNaN()) 0f else ((v - lo) / span).coerceIn(0f, 1f)
             }
+        }
+
+        /** Greatest value within [rx] columns and [ry] rows (BL53: near objects grow); 0 / 0 = copy. */
+        fun growNear(values: FloatArray, width: Int, height: Int, rx: Int, ry: Int): FloatArray {
+            val rows = if (rx <= 0) values.copyOf() else FloatArray(width * height)
+            if (rx > 0) {
+                for (y in 0 until height) {
+                    val row = y * width
+                    for (x in 0 until width) {
+                        var m = values[row + x]
+                        for (i in max(0, x - rx)..min(width - 1, x + rx)) if (values[row + i] > m) m = values[row + i]
+                        rows[row + x] = m
+                    }
+                }
+            }
+            if (ry <= 0) return rows
+            val out = rows.copyOf()
+            for (y in 0 until height) {
+                for (j in max(0, y - ry)..min(height - 1, y + ry)) {
+                    if (j == y) continue
+                    for (x in 0 until width) if (rows[j * width + x] > out[y * width + x]) out[y * width + x] = rows[j * width + x]
+                }
+            }
+            return out
         }
 
         /** Separable box blur with clamped edges (radius 0 = copy). */

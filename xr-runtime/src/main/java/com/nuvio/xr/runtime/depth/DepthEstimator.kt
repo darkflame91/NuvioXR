@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
+import android.util.Log
 import com.nuvio.xr.runtime.XrExternalTexture
 import com.nuvio.xr.runtime.XrImmersiveSession
 import com.nuvio.xr.runtime.XrLog
@@ -185,6 +186,10 @@ class DepthEstimator(
                 continue
             }
             failures = 0
+            // BL53 A/B, live: `adb shell setprop log.tag.NuvioDepthOld VERBOSE` = the old edges, `... INFO` = the new.
+            val oldEdges = Log.isLoggable(OLD_EDGES_TAG, Log.VERBOSE)
+            if (oldEdges != post.oldEdges) XrLog.i(COMPONENT, "[depth3d] edges", "old" to oldEdges)
+            post.oldEdges = oldEdges
             val map = post.process(output, width, height, cut)
             val totalMs = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6f
             val runMs = runUs / 1000f
@@ -261,6 +266,8 @@ class DepthEstimator(
         /** The cores left free for the decoder, audio and the compositor (Quest 2: 3 big cores for apps, D84). */
         const val DEFAULT_THREADS = 2
         private const val MAX_FAILURES = 3
+        /** BL53 debug switch: this log tag set to VERBOSE brings the old edge treatment back. */
+        private const val OLD_EDGES_TAG = "NuvioDepthOld"
         /** P6.7c: share of the old shot's depth kept while the first map of a new shot is computed. */
         private const val CUT_HOLD = 0.25f
         private const val FAST_POLL_MS = 8L

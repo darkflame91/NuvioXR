@@ -64,7 +64,7 @@ class DepthSynthTest {
     fun temporalSmoothingBlendsAndResetsOnCut() {
         val w = 8
         val h = 4
-        val pp = DepthPostProcess(alpha = 0.5f, cutThreshold = 0.25f, blurRadius = 0)
+        val pp = DepthPostProcess(alpha = 0.5f, cutThreshold = 0.25f, blurRadius = 0, growX = 0, growY = 0)
         val ramp = FloatArray(w * h) { (it % w).toFloat() }
         val first = pp.process(ramp, w, h)
         // Small change (left half nudged): blended halfway, not taken as it is.
@@ -80,6 +80,54 @@ class DepthSynthTest {
         val third = pp.process(inverted, w, h)
         assertEquals(1f, third.nearness(0, 0))
         assertEquals(0f, third.nearness(w - 1, 0))
+    }
+
+    @Test
+    fun growNearWidensTheNearSideOnly() {
+        val w = 9
+        val h = 5
+        val dot = FloatArray(w * h).also { it[2 * w + 4] = 1f }
+        val grown = DepthPostProcess.growNear(dot, w, h, 2, 1)
+        for (y in 0 until h) for (x in 0 until w) {
+            val inside = kotlin.math.abs(x - 4) <= 2 && kotlin.math.abs(y - 2) <= 1
+            assertEquals(if (inside) 1f else 0f, grown[y * w + x], "$x,$y")
+        }
+        assertTrue(DepthPostProcess.growNear(dot, w, h, 0, 0).contentEquals(dot))
+        // At the frame's corner nothing is read outside the map.
+        val corner = DepthPostProcess.growNear(FloatArray(w * h).also { it[0] = 1f }, w, h, 2, 1)
+        assertEquals(6, corner.count { it == 1f })
+    }
+
+    /** BL53: a near object keeps its full nearness up to its own edge; before, its rim got background depth. */
+    @Test
+    fun nearObjectKeepsItsDepthUpToItsEdge() {
+        val w = 40
+        val h = 10
+        val raw = FloatArray(w * h) { if (it % w in 15..24) 5f else 1f }
+        val pp = DepthPostProcess()
+        val new = pp.process(raw, w, h)
+        for (x in 15..24) assertEquals(1f, new.nearness(x, 5), "column $x")
+        assertEquals(0f, new.nearness(10, 5))
+        assertEquals(0f, new.nearness(29, 5))
+        // The old way, without a trace of the new map after the switch.
+        pp.oldEdges = true
+        val old = pp.process(raw, w, h)
+        assertEquals(0.6f, old.nearness(15, 5), 0.01f)
+        assertEquals(0.4f, old.nearness(14, 5), 0.01f)
+    }
+
+    /** At 100 % depth neighbouring texels never swap places, so the shader's fixed point has one solution (ZD-4). */
+    @Test
+    fun warpStaysInOrderAtDefaultDepth() {
+        val w = 384
+        val h = 6
+        val raw = FloatArray(w * h) { if (it % w in 150..230) 5f else 1f }
+        val map = DepthPostProcess().process(raw, w, h)
+        val synth = assertNotNull(SynthStereo.forScreen(3.3f, 4f))
+        for (x in 1 until w) {
+            val step = kotlin.math.abs(synth.eyeShift(map.nearness(x, 3), 1) - synth.eyeShift(map.nearness(x - 1, 3), 1))
+            assertTrue(step * w < 1f, "column $x moves ${step * w} texels")
+        }
     }
 
     @Test

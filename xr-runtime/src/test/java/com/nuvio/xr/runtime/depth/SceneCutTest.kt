@@ -109,7 +109,7 @@ class SceneCutTest {
     fun aCutRestartsTheSmoothingAndTheHeldMapIsFlatter() {
         val w = 8
         val h = 4
-        val smoothing = DepthPostProcess(alpha = 0.5f, cutThreshold = 1f, blurRadius = 0)
+        val smoothing = DepthPostProcess(alpha = 0.5f, cutThreshold = 1f, blurRadius = 0, growX = 0, growY = 0)
         val ramp = FloatArray(w * h) { (it % w).toFloat() }
         val first = smoothing.process(ramp, w, h)
         val inverted = FloatArray(w * h) { (w - 1 - it % w).toFloat() }
