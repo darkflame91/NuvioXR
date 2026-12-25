@@ -1290,6 +1290,7 @@ bool XrSessionRunner::RenderFrame() {
     if (info.focused) input_.Sync(session_, appSpace_, frameState.predictedDisplayTime, info.hands);
     info.headValid = headValid_;
     info.head = head_;
+    info.eyeDistance = eyeDistance_;
     if (callbacks_ != nullptr) callbacks_->OnFrame(info);
 
     XrFrameBeginInfo beginInfo{XR_TYPE_FRAME_BEGIN_INFO};
@@ -1335,6 +1336,11 @@ bool XrSessionRunner::RenderFrame() {
             const float n = static_cast<float>(viewCount);
             head_.position = {sum.x / n, sum.y / n, sum.z / n};
             head_.orientation = views_[0].pose.orientation;
+            if (viewCount == 2) {
+                const XrVector3f& l = views_[0].pose.position;
+                const XrVector3f& r = views_[1].pose.position;
+                eyeDistance_ = std::sqrt((r.x - l.x) * (r.x - l.x) + (r.y - l.y) * (r.y - l.y) + (r.z - l.z) * (r.z - l.z));
+            }
         }
         if ((viewState.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT) != 0 && viewCount == EyeViewCount()) {
             if (layerPath) {

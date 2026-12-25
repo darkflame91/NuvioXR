@@ -86,9 +86,9 @@ bool QuadLayers::SphereLayer(const QuadDesc& quad) {
     return false;
 }
 
-bool QuadLayers::CreateSwapchain(Layer& layer, int32_t width, int32_t height, int32_t border, bool sphere) {
+bool QuadLayers::CreateSwapchain(Layer& layer, int32_t width, int32_t height, int32_t border, int32_t rim, bool sphere) {
     DestroySwapchain(layer);
-    const int32_t mips = sphere ? 1 : LayerMipLevels(width, height, border);
+    const int32_t mips = sphere ? 1 : LayerMipLevels(width, height, rim);
     XrSwapchainCreateInfo info{XR_TYPE_SWAPCHAIN_CREATE_INFO};
     info.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
     info.format = config_.format;
@@ -335,7 +335,8 @@ QuadLayers::Prepared QuadLayers::PrepareLayer(Layer& layer, const QuadDesc& quad
                                               bool edgeAa, bool diagnostics, BorderedLayer& fit, XrResult& error,
                                               int32_t layerEye, int32_t synthEye) {
     const float aspect = quad.height > 0.0f ? quad.width / quad.height : 0.0f;
-    const int32_t border = edgeAa ? kEdgeBorderPx : 0;
+    const bool shaped = quad.content == QuadContent::kSolid && quad.solidShape != 0;  // P2.12
+    const int32_t border = edgeAa && !shaped ? kEdgeBorderPx : 0;
     LayerSize limit{config_.maxWidth, config_.maxHeight};
     const bool sphere = SphereLayer(quad);
     if (!sphere && !quad.textureAlpha && quad.content == QuadContent::kExternalTexture) {  // HF17; HF22: 2D video too
@@ -356,7 +357,7 @@ QuadLayers::Prepared QuadLayers::PrepareLayer(Layer& layer, const QuadDesc& quad
     if (sizeChanged) layer.failed = false;
     if (layer.failed) return Prepared::kFallback;
     if (layer.swapchain == XR_NULL_HANDLE || sizeChanged) {
-        if (!CreateSwapchain(layer, size.width, size.height, fit.border, sphere)) {
+        if (!CreateSwapchain(layer, size.width, size.height, fit.border, shaped ? kSolidShapeRimPx : fit.border, sphere)) {
             layer.failed = true;
             layer.width = size.width;
             layer.height = size.height;
@@ -391,6 +392,8 @@ QuadLayers::Prepared QuadLayers::PrepareLayer(Layer& layer, const QuadDesc& quad
     const bool changed = !layer.hasImage || layer.content != quad.content || layer.textureId != quad.textureId ||
                          layer.sourceHadFrame != hasFrame || layer.sourceFrame != frame ||
                          layer.sourceColorGeneration != colorGeneration || !SameColor(layer.color, quad.color) ||
+                         layer.solidShape != quad.solidShape || layer.solidState[0] != quad.solidState[0] ||
+                         layer.solidState[1] != quad.solidState[1] ||
                          layer.textureAlpha != quad.textureAlpha || !SameRect(layer.srcRect, srcRect) ||
                          layer.synthShift != synthShift || layer.synthConvergence != synthConvergence ||
                          layer.sourceDepthGeneration != depthGeneration || layer.vrKind != quad.vrKind ||
@@ -413,6 +416,8 @@ QuadLayers::Prepared QuadLayers::PrepareLayer(Layer& layer, const QuadDesc& quad
         layer.sourceColorGeneration = colorGeneration;
         layer.sourceHadFrame = hasFrame;
         std::memcpy(layer.color, quad.color, sizeof(layer.color));
+        layer.solidShape = quad.solidShape;
+        std::memcpy(layer.solidState, quad.solidState, sizeof(layer.solidState));
         layer.textureAlpha = quad.textureAlpha;
         std::memcpy(layer.srcRect, srcRect, sizeof(layer.srcRect));
         layer.synthShift = synthShift;
@@ -436,7 +441,7 @@ const XrCompositionLayerBaseHeader* QuadLayers::BuildLayer(size_t slot, const La
     // (box-filtering premultiplied texels does not darken the edge as straight alpha would).
     // P2.4: a panel with texture alpha (QuadDesc::textureAlpha) is premultiplied and always blends by it.
     // Rule: LayerBlendMode (layer_math.h; JVM twin LayerMath.layerBlend).
-    switch (LayerBlendMode(quad.textureAlpha, quad.color[3], layer.border)) {
+    switch (LayerBlendMode(quad.textureAlpha || quad.solidShape != 0, quad.color[3], layer.border)) {
         case kLayerBlendStraight:
             q.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT |
                            XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;

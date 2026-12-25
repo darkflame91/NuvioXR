@@ -122,7 +122,8 @@ public:
     }
 
     // Input layout per hand (kHandFloats): active, poseValid, px, py, pz, qx, qy, qz, qw, trigger, primary (A/X),
-    // secondary (B/Y), stickX, stickY; then the head (kHeadFloats): valid, px, py, pz, qx, qy, qz, qw.
+    // secondary (B/Y), stickX, stickY; then the head (kHeadFloats): valid, px, py, pz, qx, qy, qz, qw,
+    // distance between the eyes.
     // Mirrored by com.nuvio.xr.runtime.input.ControllerFrame.
     void OnFrame(const nuvioxr::FrameInfo& frame) override {
         JNIEnv* env = Env();
@@ -155,6 +156,7 @@ public:
         head[5] = frame.head.orientation.y;
         head[6] = frame.head.orientation.z;
         head[7] = frame.head.orientation.w;
+        head[8] = frame.eyeDistance;
         env->SetFloatArrayRegion(input_, 0, kInputFloats, values);
         const jint flags = (frame.shouldRender ? 1 : 0) | (frame.focused ? 2 : 0);
         env->CallVoidMethod(target_, onFrame_, static_cast<jlong>(frame.frameIndex),
@@ -277,7 +279,7 @@ private:
     }
 
     static constexpr int kHandFloats = 14;
-    static constexpr int kHeadFloats = 8;
+    static constexpr int kHeadFloats = 9;
     static constexpr int kInputFloats = kHandFloats * nuvioxr::ControllerInput::kHands + kHeadFloats;
 
     jobject target_ = nullptr;
@@ -513,6 +515,16 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetQuad(JNIEnv* 
             quad.rangeGain = d[0];
             quad.rangeFar = d[1];
             quad.rangeNear = d[2];
+        }
+    }
+    // P2.12: optional floats 52..54 = shape of a SOLID quad (XrQuad.solidShape), over something clickable, pressed.
+    if (env->GetArrayLength(params) >= 55) {
+        float s[3];
+        env->GetFloatArrayRegion(params, 52, 3, s);
+        if (s[0] == 1.0f || s[0] == 2.0f) {
+            quad.solidShape = static_cast<int32_t>(s[0]);
+            quad.solidState[0] = std::min(1.0f, std::max(0.0f, s[1]));
+            quad.solidState[1] = std::min(1.0f, std::max(0.0f, s[2]));
         }
     }
     quad.content = static_cast<nuvioxr::QuadContent>(content);

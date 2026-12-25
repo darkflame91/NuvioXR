@@ -244,6 +244,13 @@ object XrPointerHitTest {
         return null
     }
 
+    /** P2.12: the enabled clickable or pointer-aware node a tap on [path] acts on, or null. */
+    fun <N> resolveClickable(path: List<N>, traits: (N) -> XrNodeTraits): N? = when (val target = resolveTap(path, traits)) {
+        is TapTarget.Click -> target.click
+        is TapTarget.Passthrough -> target.node
+        else -> null
+    }
+
     /**
      * The node hover should focus: the focus target of the tap target (clickable or pointer-aware
      * node), or null when there is none or it is already focused. Hover never focuses plain

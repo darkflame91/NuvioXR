@@ -44,8 +44,10 @@ class ControllerFrameTest {
     fun `parses the head pose after the hands`() {
         val values = FloatArray(2 * h + ControllerFrame.HEAD_FLOATS)
         val o = 2 * h
-        values[o] = 1f; values[o + 1] = 0.05f; values[o + 2] = 1.6f; values[o + 3] = -0.1f; values[o + 7] = 1f
-        val head = assertNotNull(ControllerFrame.fromArray(values).head)
+        values[o] = 1f; values[o + 1] = 0.05f; values[o + 2] = 1.6f; values[o + 3] = -0.1f; values[o + 7] = 1f; values[o + 8] = 0.064f
+        val frame = ControllerFrame.fromArray(values)
+        assertEquals(0.064f, frame.eyeDistanceM)
+        val head = assertNotNull(frame.head)
         assertEquals(1.6f, head.position.y)
         assertEquals(1f, head.orientation.w)
     }

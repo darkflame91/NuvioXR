@@ -89,6 +89,8 @@ data class XrQuad(
      * MONO content, 2D to 3D and VR video.
      */
     val depthRange: DepthRange? = null,
+    /** P2.12: how a [Content.SOLID] quad is drawn; the shapes of the pointer only with a content size ([contentWidthPx]). */
+    val solidShape: SolidShape = SolidShape.FLAT,
 ) {
     /**
      * P7.2 (D99): soft light around the film, on its own compositor layer [gapM] behind it. [strength]: how bright the light is at
@@ -104,6 +106,9 @@ data class XrQuad(
     }
 
     enum class Content(val nativeValue: Int) { CHECKER(0), EXTERNAL_TEXTURE(1), SOLID(2) }
+
+    /** P2.12: a flat rectangle, or the soft beam and cursor of the pointer ([com.nuvio.xr.runtime.input.PointerLook]). */
+    enum class SolidShape(val nativeValue: Int) { FLAT(0), BEAM(1), CURSOR(2) }
 
     /**
      * XR_FB_composition_layer_settings request (quality variants). SUPER_SAMPLING suits minified content (video, a
@@ -177,6 +182,8 @@ data class XrQuad(
             // P3.6: floats 49..51 = depth range (gain, 1 = as filmed; far share; near limit), QuadDesc::rangeGain.
             *(depthRange?.takeIf { stereo.stereo && vrProjection == null }
                 ?.let { floatArrayOf(it.gain, it.farShare, it.nearLimit) } ?: floatArrayOf(1f, 0f, 0f)),
+            // P2.12: floats 52..54 = shape of a solid quad, over something clickable, pressed ([XrMovingQuad]).
+            solidShape.nativeValue.toFloat(), 0f, 0f,
         )
     }
 }

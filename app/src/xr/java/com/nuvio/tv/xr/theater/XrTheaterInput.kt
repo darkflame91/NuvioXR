@@ -11,18 +11,23 @@ import com.nuvio.tv.xr.input.XrFaceButtons
 import com.nuvio.tv.xr.input.XrKeyOut
 import com.nuvio.tv.xr.input.XrTheaterInputModel
 import com.nuvio.tv.xr.player.XrPlayerControlsLink
+import com.nuvio.tv.xr.pointer.XrPanelHover
 import com.nuvio.xr.runtime.XrImmersiveSession
 import com.nuvio.xr.runtime.XrLog
+import com.nuvio.xr.runtime.XrMovingQuad
 import com.nuvio.xr.runtime.XrQuad
-import com.nuvio.xr.runtime.input.LaserGeometry
+import com.nuvio.xr.runtime.input.ControllerFrame
 import com.nuvio.xr.runtime.input.PanelPointer
+import com.nuvio.xr.runtime.input.PointerLook
+import com.nuvio.xr.runtime.math.Pose
+import com.nuvio.xr.runtime.math.Vec3
 import com.nuvio.xr.runtime.panel.XrPanel
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * P2.5b controller input of the theater (ARCHITECTURE-input.md §5.9.1, D66): owns the session's single
  * [XrImmersiveSession.frameListener] slot while the theater runs. Per frame (render thread) [XrTheaterInputModel]
- * turns the controllers into panel pointer events and keys, and the laser and cursor SOLID quads are updated; the
+ * turns the controllers into panel pointer events and keys, and the beam and the cursor are updated ([PointerLook]); the
  * events and keys are posted to the main thread, which injects them into the panel's window ([XrPanel.dispatch] /
  * [XrPanel.dispatchKey], through the tap layer installed by [XrTheater]).
  *
@@ -45,7 +50,10 @@ class XrTheaterInput(
         val scene: XrTheaterInputModel.Scene,
         /** Viewer to panel, for the press slop; a new value ends what is held. */
         val distanceM: Float = scene.surface.pose.position.length(),
-    )
+    ) {
+        /** The screen's right side. */
+        val right: Vec3 = scene.surface.pose.transformDirection(Vec3(1f, 0f, 0f))
+    }
 
     private val main = Handler(Looper.getMainLooper())
     private val longPressMs = ViewConfiguration.getLongPressTimeout().toLong()
@@ -55,22 +63,26 @@ class XrTheaterInput(
     @Volatile private var target: Target? = null
     @Volatile private var closed = false
 
+    /** P2.12: how far each eye's picture of the film is moved inwards (D107), for the cursor's depth. */
+    @Volatile var filmShiftM = 0f
+
     /** P6.6, main thread: the theater is being left ([endInput]); a second BACK must not reach the 2D player. */
     private var ending = false
 
     /** P3.3a: the last head pose the runtime reported (render thread writes, recenter reads on the main thread). */
-    @Volatile var headPose: com.nuvio.xr.runtime.math.Pose? = null
+    @Volatile var headPose: Pose? = null
         private set
 
-    /** Held while setting/removing the laser and cursor quads, so a late frame cannot resurrect them after close(). */
+    /** Held while setting/removing the beam and cursor quads, so a late frame cannot resurrect them after close(). */
     private val quadLock = Any()
 
     // --- render thread ---
     private var model: XrTheaterInputModel? = null
     private var modelSlopPx = Float.NaN
     private var seenEpoch = 0
-    private var laserShown = true
-    private var cursorShown = true
+    private val look = PointerLook()
+    private val beamQuad = XrMovingQuad(session, pointerQuad(TheaterQuad.LASER, XrQuad.SolidShape.BEAM, BEAM_W_PX, BEAM_H_PX))
+    private val cursorQuad = XrMovingQuad(session, pointerQuad(TheaterQuad.CURSOR, XrQuad.SolidShape.CURSOR, CURSOR_PX, CURSOR_PX))
     private var lastHand: Any? = null
     private val faceButtons = XrFaceButtons()
 
@@ -147,8 +159,8 @@ class XrTheaterInput(
         target = null
         if (session.frameListener === listener) session.frameListener = null
         synchronized(quadLock) {
-            session.removeQuad(LASER_QUAD)
-            session.removeQuad(CURSOR_QUAD)
+            beamQuad.remove()
+            cursorQuad.remove()
         }
     }
 
@@ -176,8 +188,7 @@ class XrTheaterInput(
             m?.cancel(nowNs)
         }
         if (m == null) {
-            showLaser(null, frame)
-            showCursor(null)
+            showPointer(XrTheaterInputModel.Output.NONE, null, controllers, nowNs)
             return
         }
         val out = m.step(controllers, frame.focused, t?.scene, nowNs)
@@ -185,8 +196,7 @@ class XrTheaterInput(
             lastHand = out.hand
             XrLog.i(COMPONENT, "pointer hand", "hand" to out.hand)
         }
-        showLaser(out.laser, frame)
-        showCursor(out.cursor)
+        showPointer(out, t, controllers, nowNs)
         if (out.offPanelTap) main.post { if (!closed && currentEpoch == epoch.get()) XrPlayerControlsLink.onTapOffPanel() }
         if (out.keys.isEmpty() && out.events.isEmpty()) return
         val keys = out.keys
@@ -214,42 +224,25 @@ class XrTheaterInput(
         return model
     }
 
-    private fun setQuadUnlessClosed(q: XrQuad) {
-        synchronized(quadLock) { if (!closed) session.setQuad(q) }
+    private fun showPointer(out: XrTheaterInputModel.Output, t: Target?, controllers: ControllerFrame, nowNs: Long) {
+        val head = controllers.head
+        val laser = out.laser
+        val cursor = out.cursor
+        look.updateBeam(nowNs, laser?.origin, laser?.end, laser?.dim == true, head?.position)
+        val controls = t?.scene?.panelSubmitted == true
+        look.updateCursor(cursor?.pose, cursor?.pressed == true, controls && XrPanelHover.clickable, controls, filmShiftM,
+            t?.right, head, controllers.eyeDistanceM)
+        synchronized(quadLock) {
+            if (closed) return
+            beamQuad.show(look.beam)
+            cursorQuad.show(look.cursor)
+        }
     }
 
-    private fun showLaser(laser: XrTheaterInputModel.Laser?, frame: XrImmersiveSession.XrFrame) {
-        val beam = laser?.let { LaserGeometry.beam(it.origin, it.end, frame.controllers.head?.position) }
-        if (beam == null) {
-            if (laserShown) setQuadUnlessClosed(XrQuad(LASER_QUAD, com.nuvio.xr.runtime.math.Pose.IDENTITY, LASER_WIDTH_M,
-                LASER_WIDTH_M, XrQuad.Content.SOLID, visible = false, zOrder = LASER_Z, contentWidthPx = LASER_W_PX,
-                contentHeightPx = LASER_H_PX))
-            laserShown = false
-            return
-        }
-        laserShown = true
-        setQuadUnlessClosed(
-            XrQuad(LASER_QUAD, beam.pose, LASER_WIDTH_M, beam.length, XrQuad.Content.SOLID,
-                color = if (laser.dim) LASER_DIM else LASER_COLOR, zOrder = LASER_Z, contentWidthPx = LASER_W_PX,
-                contentHeightPx = LASER_H_PX, layerFilter = XrQuad.LayerFilter.NONE),
-        )
-    }
-
-    private fun showCursor(cursor: XrTheaterInputModel.Cursor?) {
-        if (cursor == null) {
-            if (cursorShown) setQuadUnlessClosed(XrQuad(CURSOR_QUAD, com.nuvio.xr.runtime.math.Pose.IDENTITY, CURSOR_M,
-                CURSOR_M, XrQuad.Content.SOLID, visible = false, zOrder = CURSOR_Z, contentWidthPx = CURSOR_PX,
-                contentHeightPx = CURSOR_PX))
-            cursorShown = false
-            return
-        }
-        cursorShown = true
-        setQuadUnlessClosed(
-            XrQuad(CURSOR_QUAD, cursor.pose, CURSOR_M, CURSOR_M, XrQuad.Content.SOLID,
-                color = if (cursor.pressed) CURSOR_PRESSED else XrQuad.Rgba.WHITE, zOrder = CURSOR_Z,
-                contentWidthPx = CURSOR_PX, contentHeightPx = CURSOR_PX, layerFilter = XrQuad.LayerFilter.NONE),
-        )
-    }
+    /** P2.12: a small layer of its own (HF17), drawn again only when its look changes. */
+    private fun pointerQuad(quad: TheaterQuad, shape: XrQuad.SolidShape, widthPx: Int, heightPx: Int) =
+        XrQuad(quad.id, Pose.IDENTITY, 1f, 1f, XrQuad.Content.SOLID, color = POINTER_COLOR, zOrder = quad.z,
+            contentWidthPx = widthPx, contentHeightPx = heightPx, layerFilter = XrQuad.LayerFilter.NONE, solidShape = shape)
 
     // --- main thread ---
 
@@ -297,19 +290,10 @@ class XrTheaterInput(
         const val NS_PER_MS = 1_000_000L
         /** Press slop: ≈ 1° of ray rotation at the panel's distance (§5.9.1). */
         const val PRESS_SLOP_DEG = 1f
-        val LASER_QUAD = TheaterQuad.LASER.id
-        val CURSOR_QUAD = TheaterQuad.CURSOR.id
-        val LASER_Z = TheaterQuad.LASER.z
-        val CURSOR_Z = TheaterQuad.CURSOR.z
-        const val LASER_WIDTH_M = 0.003f
-        const val CURSOR_M = 0.016f
-        /** HF17: sizes that make them small layers of their own ([XrQuad.contentWidthPx]). The beam's far end is thinner than
-         *  a pixel: with few texels it is drawn from a mip level that still has the beam in it. */
-        const val LASER_W_PX = 4
-        const val LASER_H_PX = 256
-        const val CURSOR_PX = 16
-        val LASER_COLOR = XrQuad.Rgba(0.85f, 0.85f, 0.85f)
-        val LASER_DIM = XrQuad.Rgba(0.4f, 0.4f, 0.4f)
-        val CURSOR_PRESSED = XrQuad.Rgba(1f, 0.35f, 0.2f)
+        /** Texels: the beam is about 25 eye pixels wide at the hand, the cursor always about 26 on a Quest 2. */
+        const val BEAM_W_PX = 16
+        const val BEAM_H_PX = 64
+        const val CURSOR_PX = 48
+        val POINTER_COLOR = XrQuad.Rgba(0.96f, 0.97f, 1f)
     }
 }

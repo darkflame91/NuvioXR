@@ -201,6 +201,9 @@ class XrPointerHitTestTest {
         val row = Node("row", box(0f, 0f, 100f, 50f), clickable, listOf(button))
         val root = Node("root", box(0f, 0f, 1000f, 1000f), children = listOf(row))
         assertEquals("button", (tap(root, 20f, 20f) as XrPointerHitTest.TapTarget.Disabled).node.name)
+        val path = listOf(root, row, button)
+        assertEquals(null, XrPointerHitTest.resolveClickable(path) { it.traits })
+        assertEquals("row", XrPointerHitTest.resolveClickable(path.dropLast(1)) { it.traits }?.name)
     }
 
     @Test

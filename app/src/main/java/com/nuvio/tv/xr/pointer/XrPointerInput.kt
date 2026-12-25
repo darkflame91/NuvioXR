@@ -278,6 +278,9 @@ private class XrTapLayer(
     /** Whether releasing the held DPAD_CENTER re-arms the P1.4c key anchor (true only for a P1.4c hold). */
     private var heldSelectRearms = false
 
+    /** P2.12: only the theater's panel shows a cursor of ours. */
+    private val panelHover = if (assumeWindowFocus) XrPanelHover.also { it.onAttach(density) } else null
+
     fun dispatchTouchEvent(event: MotionEvent, deliver: (MotionEvent) -> Boolean): Boolean {
         val action = event.toPointerAction()
         if (action == XrPointerAction.DOWN) {
@@ -359,8 +362,13 @@ private class XrTapLayer(
             MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
                 if (hoverGate.onHover(event.x, event.y) && isActivityWindow) XrPlayerPointerBridge.onPointerActivity()
                 evaluateHover(event.x, event.y, event.eventTime)
+                if (panelHover?.needsLook(event.x, event.y, SystemClock.uptimeMillis()) == true) {
+                    val target = hitTest(event.x, event.y) { path -> XrPointerHitTest.resolveClickable(path, ::traitsOf) }
+                    noteHover(target, event.x, event.y)
+                }
             }
             MotionEvent.ACTION_HOVER_EXIT -> {
+                panelHover?.onExit()
                 hoverGate.reset()
                 hoverFocus.onExit()
                 cancelDwellCheck()
@@ -530,8 +538,15 @@ private class XrTapLayer(
                 if (!windowFocused()) {
                     null
                 } else {
-                    hitTest(x, y) { path -> XrPointerHitTest.resolveHoverFocus(path, ::traitsOf) }
-                        ?.takeIf(::isFullyVisible)
+                    // P2.12: the cursor's look comes out of the same search.
+                    val look = panelHover?.needsLook(x, y, nowMs) == true
+                    var clickable: SemanticsNode? = null
+                    val focus = hitTest(x, y) { path ->
+                        if (look && clickable == null) clickable = XrPointerHitTest.resolveClickable(path, ::traitsOf)
+                        XrPointerHitTest.resolveHoverFocus(path, ::traitsOf)
+                    }
+                    if (look) noteHover(clickable, x, y)
+                    focus?.takeIf(::isFullyVisible)
                 }
             },
             keyOf = { it.id },
@@ -670,6 +685,11 @@ private class XrTapLayer(
     private fun unclippedBounds(node: SemanticsNode): XrBounds? {
         val coords = node.layoutInfo.takeIf { it.isAttached }?.coordinates?.takeIf { it.isAttached } ?: return null
         return coords.findRootCoordinates().localBoundingBoxOf(coords, clipBounds = false).toXrBounds()
+    }
+
+    /** P2.12: tells the theater's cursor what a tap at ([x], [y]) would act on (null = nothing). */
+    private fun noteHover(clickable: SemanticsNode?, x: Float, y: Float) {
+        panelHover?.onLook(clickable?.boundsInWindow?.toXrBounds(), x, y, SystemClock.uptimeMillis())
     }
 
     private fun Rect.toXrBounds() = XrBounds(left, top, right, bottom)

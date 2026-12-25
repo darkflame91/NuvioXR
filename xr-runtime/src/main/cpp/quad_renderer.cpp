@@ -227,6 +227,42 @@ void main() {
 }
 )";
 
+// P2.12 the pointer (SolidShape): light with a soft dark surround, so it shows on bright and on dark pictures. Premultiplied.
+// uShape = (kind, over something clickable, pressed, unused).
+constexpr const char* kShapeFragment = "#version 300 es\n"
+                                       "precision mediump float;\n"
+                                       "in vec2 vUv;\nin vec2 vLocal;\n"
+                                       "uniform vec4 uColor;\n"
+                                       "uniform vec4 uShape;\n"
+                                       "uniform int uLinearOut;\n"
+                                       "out vec4 oColor;\n" NUVIO_TO_LINEAR R"(
+void main() {
+    vec2 p = vLocal * 2.0 - 1.0;
+    vec3 rgb = uColor.rgb;
+    float light;
+    float shade;
+    if (uShape.x < 1.5) {
+        float x2 = min(p.x * p.x * 1.35, 1.0);
+        float along = smoothstep(0.03, 0.16, vLocal.y) * pow(1.0 - vLocal.y, 1.3);
+        light = 0.7 * exp(-8.0 * x2) * (1.0 - x2) * along;
+        shade = 0.25 * (1.0 - x2) * (1.0 - x2) * along;
+    } else {
+        float r = length(p);
+        float disc = mix(0.17, 0.24, uShape.z);
+        float ring = mix(mix(0.46, 0.56, uShape.y), 0.42, uShape.z);
+        float width = mix(0.045, 0.06, max(uShape.y, uShape.z));
+        float strength = mix(0.55, 1.0, max(uShape.y, uShape.z));
+        float off = abs(r - ring);
+        light = max(1.0 - smoothstep(disc - 0.035, disc + 0.035, r),
+                    strength * (1.0 - smoothstep(width - 0.035, width + 0.035, off)));
+        shade = max(1.0 - smoothstep(disc, disc + 0.2, r), strength * (1.0 - smoothstep(0.0, width + 0.17, off))) * 0.7;
+        rgb = mix(rgb, vec3(1.0, 0.78, 0.5), uShape.z);
+    }
+    vec3 c = uLinearOut == 1 ? toLinear(rgb) : rgb;
+    oColor = vec4(c * light, light + shade * (1.0 - light)) * uColor.a;
+}
+)";
+
 GLuint Compile(GLenum type, const char* source) {
     GLuint shader = glCreateShader(type);
     glShaderSource(shader, 1, &source, nullptr);
@@ -349,6 +385,7 @@ bool QuadRenderer::Build(Program& p, const char* fragmentSource, bool reproject)
     p.eyeV = glGetUniformLocation(p.program, "uEyeV");
     p.eyeO = glGetUniformLocation(p.program, "uEyeO");
     p.eyeTexel = glGetUniformLocation(p.program, "uEyeTexel");
+    p.shape = glGetUniformLocation(p.program, "uShape");
     if (p.depth >= 0) {
         // Samplers default to unit 0, where uTex (samplerExternalOES) lives: two sampler types on one unit make every
         // draw fail with GL_INVALID_OPERATION (nothing copied, a black theater). Pin uDepth to unit 1 for good.
@@ -410,11 +447,12 @@ bool QuadRenderer::Init(bool linearOutput, bool highPrecision, bool multiview, b
         externalYuv_ = Program{};
         XR_LOGW("GL_EXT_YUV_target shader failed to build; implicit YUV conversion only");
     }
+    if (ok && highPrecision) InitShape();  // P2.12: not while the pointer appears
     return ok;
 }
 
 void QuadRenderer::Destroy() {
-    for (Program* p : {&checker_, &external_, &externalYuv_, &solid_, &reproject_, &reprojectYuv_}) {
+    for (Program* p : {&checker_, &external_, &externalYuv_, &solid_, &shape_, &reproject_, &reprojectYuv_}) {
         if (p->program != 0) {
             glDeleteProgram(p->program);
             Resources().glPrograms--;
@@ -450,6 +488,18 @@ void QuadRenderer::Destroy() {
     }
     gridVao_ = gridVbo_ = gridIbo_ = 0;
     reprojectTried_ = false;
+    shapeTried_ = false;
+}
+
+bool QuadRenderer::InitShape() {
+    if (!shapeTried_) {
+        shapeTried_ = true;
+        if (!Build(shape_, kShapeFragment)) {
+            shape_ = Program{};
+            XR_LOGE("pointer shader failed to build; the pointer is drawn as plain rectangles");
+        }
+    }
+    return shape_.program != 0;
 }
 
 bool QuadRenderer::InitReprojection() {
@@ -643,15 +693,17 @@ void QuadRenderer::DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad
             }
             break;
         case QuadContent::kSolid:
+            if (quad.solidShape != 0 && InitShape()) p = &shape_;
             break;
     }
     if (p->program == 0) return;
     // P2.4: a panel with texture alpha writes premultiplied colour (only while it has a frame; else the solid grey).
     const bool texAlpha = quad.textureAlpha && (p == &external_ || p == &externalYuv_);
-    const bool blend = blendAllowed && (texAlpha || color[3] < 1.0f);
+    const bool premultiplied = texAlpha || p == &shape_;
+    const bool blend = blendAllowed && (premultiplied || color[3] < 1.0f);
     if (blend) {
         glEnable(GL_BLEND);
-        if (texAlpha) {
+        if (premultiplied) {
             glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         } else {
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -665,6 +717,9 @@ void QuadRenderer::DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad
     if (p->curve >= 0) glUniform1f(p->curve, curved ? curveAngle : 0.0f);
     if (p->color >= 0) glUniform4fv(p->color, 1, color);
     if (p->linearOut >= 0) glUniform1i(p->linearOut, linearOutput_ ? 1 : 0);
+    if (p->shape >= 0) {
+        glUniform4f(p->shape, static_cast<float>(quad.solidShape), quad.solidState[0], quad.solidState[1], 0.0f);
+    }
     // P3.5: uniforms persist per program, so every external draw sets uSynth (off unless this is a synth eye copy).
     const bool ranged = (p == &external_ || p == &externalYuv_) && range.shift != 0 && mvpCount == 1 && p->synth >= 0 &&
                         p->depth >= 0;  // P3.6

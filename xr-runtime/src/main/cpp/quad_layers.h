@@ -170,6 +170,8 @@ private:
         uint64_t sourceColorGeneration = 0;
         bool sourceHadFrame = false;
         float color[4] = {1, 1, 1, 1};
+        int32_t solidShape = 0;  // P2.12
+        float solidState[2] = {0.0f, 0.0f};
         bool textureAlpha = false;  // P2.4
         float srcRect[4] = {0, 0, 1, 1};  // P3.1 source region of the released image
         float synthShift = 0.0f;            // P3.5 signed eye shift of the released image (0 = plain copy)
@@ -182,7 +184,8 @@ private:
         LayerStats stats;
     };
 
-    bool CreateSwapchain(Layer& layer, int32_t width, int32_t height, int32_t border, bool sphere);
+    // rim: texels at the edge that are transparent, for the number of mip levels (the border, or a shape's own rim).
+    bool CreateSwapchain(Layer& layer, int32_t width, int32_t height, int32_t border, int32_t rim, bool sphere);
     void DestroySwapchain(Layer& layer);
     XrResult Copy(Layer& layer, const QuadDesc& quad, const ExternalTexture* texture, const float srcRect[4],
                   int32_t contentWidth, int32_t contentHeight, int32_t synthEye = -1,

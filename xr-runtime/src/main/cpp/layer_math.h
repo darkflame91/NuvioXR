@@ -88,6 +88,10 @@ inline int32_t LayerMipLevels(int32_t width, int32_t height, int32_t borderPx) {
     return borderPx > 0 ? std::min(full, TransparentMipLevels(borderPx)) : full;
 }
 
+// P2.12: the pointer's shapes (SolidShape) fade out by themselves this many texels before the edge, so their layers need no
+// border: kEdgeBorderPx around a cursor of 16 texels made its layer nine times as large as the cursor.
+constexpr int32_t kSolidShapeRimPx = 2;
+
 // Layout of a layer swapchain with a transparent border (see kEdgeBorderPx). inner = content region in texels, total =
 // swapchain size, border = texels per side actually used (0 if the swapchain limits leave no room). scaleX/scaleY
 // enlarge the quad layer's size over the scene quad's so the inner region spans exactly the scene quad.

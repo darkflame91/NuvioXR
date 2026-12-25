@@ -23,6 +23,13 @@ enum class QuadContent : int32_t {
     kSolid = 2,            // flat color (cursor, laser); drawn in the top projection layer above ALL compositor quad layers, so never use as a background/letterbox behind video on the layer path
 };
 
+// P2.12 QuadDesc::solidShape. Values match com.nuvio.xr.runtime.XrQuad.SolidShape.nativeValue.
+enum class SolidShape : int32_t {
+    kFlat = 0,
+    kBeam = 1,    // the pointer's beam: local +Y leads away from the hand
+    kCursor = 2,  // the pointer's dot and ring
+};
+
 // Layer filtering requested from XR_FB_composition_layer_settings (compositor-layer path only; ignored when the
 // runtime lacks the extension). Values match com.nuvio.xr.runtime.XrQuad.LayerFilter.nativeValue.
 enum class LayerFilter : int32_t {
@@ -87,6 +94,10 @@ struct QuadDesc {
     float vrFisheyeFov = 0.0f;  // rad, fisheye only
     float vrYaw = 0.0f;
     bool vr() const { return vrKind != 0; }
+    // P2.12: a kSolid quad drawn as a soft shape instead of a flat rectangle (SolidShape), premultiplied; the shape fades to
+    // nothing kSolidShapeRimPx texels before the edge. solidState: how far it looks "over something clickable" and "pressed", 0..1.
+    int32_t solidShape = 0;
+    float solidState[2] = {0.0f, 0.0f};
     // BL21 subtitle depth: the eyes see the quad at different places (left, right). Mono content is
     // still copied once; both eyes' layers show the same swapchain.
     bool eyePoses = false;
@@ -224,12 +235,14 @@ private:
         GLint eyeV = -1;
         GLint eyeO = -1;
         GLint eyeTexel = -1;
+        GLint shape = -1;  // P2.12
     };
     // reproject: the P5.1 variant (NUVIO_REPROJECT).
     bool Build(Program& p, const char* fragmentSource, bool reproject = false);
     // Colour uniforms and the texture binding of an external program (shared by DrawWith and DrawReprojected).
     void SetExternalUniforms(const Program& p, const ExternalTexture& texture, bool texAlpha);
     bool InitReprojection();
+    bool InitShape();
     // mvp: mvpCount column-major 4x4 matrices (1, or 2 for multiview); srcUvRect: mvpCount source rects (4 floats each).
     // curveAngle: central angle (rad) of a curved quad drawn with the curve mesh, 0 = flat 4-vertex quad.
     void DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad, const ExternalTexture* externalTexture,
@@ -248,6 +261,8 @@ private:
     Program external_;
     Program externalYuv_;  // GL_EXT_YUV_target variant (P2.2), 0 when unavailable
     Program solid_;
+    Program shape_;  // P2.12, copy pass: built by Init; projection path: on first use
+    bool shapeTried_ = false;
     // P5.1, built on first use: reprojection variants of external_ / externalYuv_ and their vertex grid.
     static constexpr int kGridColumns = 128;
     static constexpr int kGridRows = 64;

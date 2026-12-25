@@ -66,6 +66,7 @@ struct FrameInfo {
     // rendered frame (views are located after this callback); headValid false until a frame located both.
     bool headValid = false;
     XrPosef head{{0, 0, 0, 1}, {0, 0, 0}};
+    float eyeDistance = 0.0f;  // P2.12: metres between the two eye views; 0 = unknown
 };
 
 // What the loop does after a session state change. Bit values match com.nuvio.xr.runtime.XrSessionLifecycle.Action.
@@ -303,6 +304,7 @@ private:
     // P2.5b: head pose of the last located views (FrameInfo::head).
     bool headValid_ = false;
     XrPosef head_{{0, 0, 0, 1}, {0, 0, 0}};
+    float eyeDistance_ = 0.0f;  // P2.12
     std::vector<XrCompositionLayerProjectionView> projectionViews_;
     XrCompositionLayerProjection projectionLayer_{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
     std::vector<const XrCompositionLayerBaseHeader*> frameLayers_;

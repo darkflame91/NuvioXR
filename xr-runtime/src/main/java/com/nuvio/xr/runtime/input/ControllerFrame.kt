@@ -32,9 +32,9 @@ data class HandInput(
 
 /**
  * Both hands' state for a frame, plus (P2.5b) the [head] pose in the app space (as located for the previous rendered
- * frame; null until known), used to turn the laser towards the eyes.
+ * frame; null until known), used to turn the laser towards the eyes, and [eyeDistanceM] between the eyes (0 = unknown).
  */
-data class ControllerFrame(val left: HandInput, val right: HandInput, val head: Pose? = null) {
+data class ControllerFrame(val left: HandInput, val right: HandInput, val head: Pose? = null, val eyeDistanceM: Float = 0f) {
     val hands: List<HandInput> get() = listOf(left, right)
     val anyActive: Boolean get() = left.active || right.active
 
@@ -43,12 +43,13 @@ data class ControllerFrame(val left: HandInput, val right: HandInput, val head: 
         const val HAND_FLOATS = 14
 
         /** Floats of the head block after both hands. */
-        const val HEAD_FLOATS = 8
+        const val HEAD_FLOATS = 9
         val NONE = ControllerFrame(HandInput.NONE, HandInput.NONE)
 
         /**
          * Layout per hand: active, poseValid, px, py, pz, qx, qy, qz, qw, trigger, primary, secondary, stickX, stickY
-         * (left first); then the head: valid, px, py, pz, qx, qy, qz, qw (optional: a shorter array gives no head).
+         * (left first); then the head: valid, px, py, pz, qx, qy, qz, qw, distance between the eyes
+         * (optional: a shorter array gives no head).
          */
         fun fromArray(values: FloatArray): ControllerFrame {
             if (values.size < 2 * HAND_FLOATS) return NONE
@@ -74,7 +75,7 @@ data class ControllerFrame(val left: HandInput, val right: HandInput, val head: 
             } else {
                 null
             }
-            return ControllerFrame(hand(0), hand(HAND_FLOATS), head)
+            return ControllerFrame(hand(0), hand(HAND_FLOATS), head, if (head != null) values[h + 8] else 0f)
         }
     }
 }

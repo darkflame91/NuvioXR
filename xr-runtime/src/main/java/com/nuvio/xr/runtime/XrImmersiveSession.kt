@@ -337,6 +337,14 @@ class XrImmersiveSession(private val listener: Listener) {
         }
     }
 
+    /** P2.12, [XrMovingQuad]: [setQuad] with [params] filled in by the caller, which may use them again. */
+    internal fun setMovingQuad(quad: XrQuad, visible: Boolean, params: FloatArray) {
+        withHandle {
+            XrNative.nativeSetQuad(it, quad.id, quad.content.nativeValue, quad.textureId, quad.zOrder, visible, params,
+                quad.contentWidthPx, quad.contentHeightPx, quad.layerFilter.nativeValue)
+        }
+    }
+
     fun removeQuad(id: Int) {
         withHandle { XrNative.nativeRemoveQuad(it, id) }
     }

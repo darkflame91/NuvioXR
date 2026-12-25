@@ -376,6 +376,7 @@ class XrTheater(
             loggedFilmShiftM = filmShiftM
             XrLog.i(COMPONENT, "film position", "widthM" to filmWidthM, "eyeShiftMm" to filmShiftM * 1_000f)
         }
+        input.filmShiftM = filmShiftM  // P2.12: the cursor over the film
         // P2.7: subtitles over the whole screen rect, libass positioned on the displayed (eye) video rect.
         if (projection == null) {
             subtitles.setGeometry(rig.surface(UvRect.FULL, TheaterSubtitles.SUBTITLE_SURFACE_RAISE_M), rect, stereo.packing,
