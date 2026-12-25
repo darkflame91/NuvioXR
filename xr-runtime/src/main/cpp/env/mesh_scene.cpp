@@ -3,6 +3,7 @@
 // Files in the scene folder:
 //   scene.nmesh        geometry, materials, draw batches (layout below; keep in sync with write_nmesh() in the converter)
 //   light_film.ntex    light map while the film plays (rgb) and, in alpha, how much light of the screen arrives there
+//                      (with screenFloor f > 0: alpha = f + (1 - f) * sqrt(that light), see write_light_maps() in the converter)
 //   light_house.ntex   light map with the house lights up
 //   *.ntex             albedo textures named in scene.nmesh
 // The viewer sits in one fixed place, so the converter already removed what can never be seen, split the rest by
@@ -24,7 +25,8 @@ struct FileHeader {
     uint32_t version;
     uint32_t textures, materials, batches, vertices, indices;
     float lightScale[3];  // light map value 1.0 means this much light: film, house, screen mask
-    uint32_t reserved[6];
+    float screenFloor;    // 0: the screen mask is plain alpha
+    uint32_t reserved[5];
 };
 static_assert(sizeof(FileHeader) == 64, "nmesh header");
 
@@ -114,6 +116,7 @@ uniform vec4 uColor;
 uniform vec3 uEmissive;
 uniform vec2 uWeights;
 uniform vec3 uScreenLight;
+uniform vec2 uScreenMask;
 out vec4 fragColor;
 void main() {
     vec4 albedo = texture(uAlbedo, vUv) * uColor;
@@ -121,7 +124,9 @@ void main() {
     if (albedo.a < 0.5) discard;
 #endif
     vec4 film = texture(uLightFilm, vLightUv);
-    vec3 light = film.rgb * uWeights.x + texture(uLightHouse, vLightUv).rgb * uWeights.y + film.a * uScreenLight;
+    float coded = max(film.a * uScreenMask.x - uScreenMask.y, 0.0);
+    float screen = uScreenMask.y > 0.0 ? coded * coded : film.a;
+    vec3 light = film.rgb * uWeights.x + texture(uLightHouse, vLightUv).rgb * uWeights.y + screen * uScreenLight;
     vec3 color = albedo.rgb * light + uEmissive;
 #ifdef GLOSS
     // The screen as a glowing rectangle of its mean colour, blurred by roughness and distance.
@@ -156,7 +161,7 @@ public:
 private:
     struct Variant {
         EnvProgram program;
-        GLint color = -1, emissive = -1, weights = -1, screenLight = -1;
+        GLint color = -1, emissive = -1, weights = -1, screenLight = -1, screenMask = -1;
         GLint screenCenter = -1, screenHalf = -1, screenColor = -1, gloss = -1;
     };
     static constexpr int kVariants = 4;  // bit 0: alpha test, bit 1: gloss
@@ -170,6 +175,7 @@ private:
     GLuint white_ = 0, lightFilm_ = 0, lightHouse_ = 0;
     GLuint vertexBuffer_ = 0, indexBuffer_ = 0, vertexArray_ = 0;
     float lightScale_[3] = {1, 1, 1};
+    float screenFloor_ = 0;
     size_t bytes_ = 0;
     uint32_t triangles_ = 0;
     EnvFrame frame_;
@@ -188,6 +194,7 @@ bool MeshScene::BuildVariant(int index) {
     v.emissive = glGetUniformLocation(id, "uEmissive");
     v.weights = glGetUniformLocation(id, "uWeights");
     v.screenLight = glGetUniformLocation(id, "uScreenLight");
+    v.screenMask = glGetUniformLocation(id, "uScreenMask");
     v.screenCenter = glGetUniformLocation(id, "uScreenCenter");
     v.screenHalf = glGetUniformLocation(id, "uScreenHalf");
     v.screenColor = glGetUniformLocation(id, "uScreenColor");
@@ -217,6 +224,7 @@ bool MeshScene::Load(EnvAssets& assets, const volatile bool& cancelled) {
         return false;
     }
     memcpy(lightScale_, header.lightScale, sizeof(lightScale_));
+    screenFloor_ = header.screenFloor >= 0 && header.screenFloor < 0.9f ? header.screenFloor : 0.0f;
     size_t offset = sizeof(header);
     std::vector<FileTexture> textureTable(header.textures);
     const auto take = [&](void* out, size_t size) {
@@ -314,6 +322,7 @@ void MeshScene::Draw(const EnvViews& views) {
             glUniform2f(v.weights, lightScale_[0] * (1 - house), lightScale_[1] * house);
             glUniform3f(v.screenLight, frame_.screenLight[0] * lightScale_[2], frame_.screenLight[1] * lightScale_[2],
                         frame_.screenLight[2] * lightScale_[2]);
+            glUniform2f(v.screenMask, 1 / (1 - screenFloor_), screenFloor_ / (1 - screenFloor_));
             if (v.gloss >= 0) {
                 glUniform3fv(v.screenCenter, 1, frame_.screen.center);
                 glUniform2f(v.screenHalf, frame_.screen.width / 2, frame_.screen.height / 2);

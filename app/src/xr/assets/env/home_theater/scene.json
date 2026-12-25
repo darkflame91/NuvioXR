@@ -1,0 +1,10 @@
+{
+  "screen": {
+    "centerYM": 0.32,
+    "distanceM": 3.6,
+    "maxWidthM": 3.8,
+    "maxHeightM": 2.1375,
+    "curvature": 0.0
+  },
+  "licence": "Own model and light, made by xr-scripts/rooms/home_build.py. Textures CC0 1.0: Poly Haven (black_walnut_veneer_02 by Jenelle van Heerden, brown_leather by Rob Tuytel, poly_wool_herringbone by colormass and Rico Cilliers), ambientCG (Carpet012)."
+}

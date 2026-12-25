@@ -13,7 +13,9 @@
 The model: glTF 2.0 (.gltf / .glb, no Draco), metres, +Y up; second UV set (TEXCOORD_1) = light map. The seated eye must
 be the origin and the screen straight ahead at -Z: give --eye x,y,z and --yaw degrees when the model is not built so.
 Light maps: made offline (a renderer's bake), 8-bit sRGB images of the whole TEXCOORD_1 square; the brightness of each is
-restored at run time from "lightScale" [film, house, screen]. The screen map (grey) = how much light a white screen sends there.
+restored at run time from "lightScale" [film, house, screen]. The screen map (grey, 8 or 16 bit) = how much light a white screen sends there.
+--screen-floor 0.25: stores that map as a square root above a floor in alpha. Use it for real rooms: ImageIO spoils the colours of
+blocks whose alpha is near 0 (red and green squares in the dark film state), and dark gradients get finer steps.
 Config (JSON, optional): {"lightScale": [1, 1, 1], "materials": {"<glTF material name>": {"gloss": 0.04, "roughness": 0.3,
 "emissiveFilm": [r, g, b], "emissiveHouse": [r, g, b], "skip": true}}}.
 
@@ -160,6 +162,7 @@ class Scene:
     materials: list = field(default_factory=list)
     meshes: list = field(default_factory=list)
     light_scale: tuple = (1, 1, 1)
+    screen_floor: float = 0.0    # see write_light_maps
     repeat: dict = field(default_factory=dict)  # texture file -> wraps
 
 
@@ -228,8 +231,8 @@ def pack(scene, head_box=0.6):
 def write_nmesh(path, scene, vertices, indices, batches):
     """Layout: FileHeader … FileVertex in mesh_scene.cpp."""
     textures = sorted({m.texture for m in scene.materials if m.texture})
-    out = [struct.pack("<4s6I3f6I", b"NMSH", 1, len(textures), len(scene.materials), len(batches), len(vertices),
-                       len(indices), *scene.light_scale, *[0] * 6)]
+    out = [struct.pack("<4s6I4f5I", b"NMSH", 1, len(textures), len(scene.materials), len(batches), len(vertices),
+                       len(indices), *scene.light_scale, scene.screen_floor, *[0] * 5)]
     for t in textures:
         name = t.encode()
         if len(name) > 59:
@@ -440,8 +443,10 @@ def import_gltf(path, config, out, eye=(0, 0, 0), yaw=0.0, max_size=2048, block=
     return scene
 
 
-def write_light_maps(out, film, house, screen, levels, block=4):
-    """film, house: (h, w, 3) sRGB bytes; screen: (h, w) bytes, linear."""
+def write_light_maps(out, film, house, screen, levels, block=4, floor=0.0):
+    """film, house: (h, w, 3) sRGB bytes; screen: (h, w), linear, bytes or (with a floor) 0..1. A floor f > 0 stores f + (1 - f) * sqrt."""
+    if floor > 0:
+        screen = to_bytes(floor + (1 - floor) * np.sqrt(np.clip(screen, 0, 1)))
     write_ntex(out / "light_film.ntex", np.dstack([film, screen]), True, block, levels)
     write_ntex(out / "light_house.ntex", np.dstack([house, np.full(screen.shape, 255, np.uint8)]), True, block, levels)
 
@@ -584,6 +589,7 @@ def main():
     p.add_argument("--max-size", default=2048, type=int, help="largest albedo texture side")
     p.add_argument("--block", default=8, type=int, help="ASTC block of the albedo textures (light maps: 4)")
     p.add_argument("--light-levels", default=3, type=int, help="mips of the light maps; needs 2^(n-1) texels between islands")
+    p.add_argument("--screen-floor", default=0.0, type=float, help="0.25 for real rooms, see above")
     p.add_argument("--licence", required=True, help="source and licence, goes into scene.json (also add a row to OPEN_SOURCE.md)")
     p = sub.add_parser("testroom")
     p.add_argument("--out", required=True, type=Path)
@@ -600,10 +606,17 @@ def main():
     config = json.loads(Path(a.config).read_text()) if a.config else {}
     scene = import_gltf(a.gltf, config, a.out, a.eye, a.yaw, a.max_size, a.block)
     film, house = (np.asarray(Image.open(f).convert("RGB")) for f in (a.light_film, a.light_house))
-    screen = np.asarray(Image.open(a.light_screen).convert("L"))
+    screen = np.asarray(Image.open(a.light_screen))
+    if screen.dtype != np.uint16:
+        screen = np.asarray(Image.open(a.light_screen).convert("L"))
+    if a.screen_floor > 0:
+        screen = screen / (65535 if screen.dtype == np.uint16 else 255)
+    elif screen.dtype == np.uint16:
+        screen = to_bytes(screen / 65535)
+    scene.screen_floor = a.screen_floor
     if not film.shape[:2] == house.shape[:2] == screen.shape:
         sys.exit("the three light maps must have the same size")
-    write_light_maps(a.out, film, house, screen, a.light_levels)
+    write_light_maps(a.out, film, house, screen, a.light_levels, floor=a.screen_floor)
     finish(a.out, scene, a.head_box, a.screen, a.licence)
 
 

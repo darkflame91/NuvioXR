@@ -50,8 +50,10 @@ data class EnvironmentSpec(
         /** null = no scene (black void, passthrough): the user's own screen settings count. */
         fun of(mode: XrEnvironmentMode): EnvironmentSpec? = when (mode) {
             XrEnvironmentMode.BLACK, XrEnvironmentMode.PASSTHROUGH -> null
-            XrEnvironmentMode.GRAND_THEATER -> EnvironmentSpec("grand_theater", centerYM = 1.2f, distanceM = 15f, maxWidthM = 18f, maxHeightM = 9f, curvature = 0.3f)
-            XrEnvironmentMode.HOME_THEATER -> EnvironmentSpec("home_theater", centerYM = 0.15f, distanceM = 3.6f, maxWidthM = 3.4f, maxHeightM = 1.92f)
+            // P7.5: printed by xr-scripts/rooms/grand_pack.py; the hall and these numbers change together with its --scale (0.75).
+            XrEnvironmentMode.GRAND_THEATER -> EnvironmentSpec("grand_theater", centerYM = 1.0875f, distanceM = 11.25f, maxWidthM = 14.55f, maxHeightM = 7.425f, curvature = 0.3f)
+            // P7.6: equal to xr-scripts/rooms/home_model.py (SCREEN_...) and home_pack.py.
+            XrEnvironmentMode.HOME_THEATER -> EnvironmentSpec("home_theater", centerYM = 0.32f, distanceM = 3.6f, maxWidthM = 3.8f, maxHeightM = 2.1375f)
             // P7.3: equal to env/camp_layout.h (kScreen...), which places the cloth and its frame.
             XrEnvironmentMode.CAMP -> EnvironmentSpec("camp", centerYM = 0.825f, distanceM = 7f, maxWidthM = 7.2f, maxHeightM = 4.05f)
             XrEnvironmentMode.TEST_ROOM -> EnvironmentSpec("testroom", centerYM = 0.15f, distanceM = 3.6f, maxWidthM = 3.4f, maxHeightM = 1.92f)
