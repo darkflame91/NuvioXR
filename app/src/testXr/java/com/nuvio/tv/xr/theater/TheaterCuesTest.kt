@@ -40,6 +40,22 @@ class TheaterCuesTest {
     }
 
     @Test
+    fun aLineOfTheTrackChosenAfterASidecarIsKeptWhenItComesBeforeTheNextLook() {
+        val s = TheaterCueSource()
+        s.onSidecar(true, side)
+        s.onEmbedded(b)  // upstream has left the sidecar; the theater's next look comes later
+        s.onSidecar(false, emptyList())
+        assertEquals(b, s.cues(false))
+    }
+
+    @Test
+    fun onlyLanguageCodesReachTheLog() {
+        for (code in listOf("en", "eng", "pt-br", "zh_Hant_TW")) assertEquals(code, TheaterSubtitles.languageForLog(code))
+        for (text in listOf("English", "http://host/x", "en My Add-on", "", "10.0.0.1")) assertEquals("other", TheaterSubtitles.languageForLog(text))
+        assertEquals("none", TheaterSubtitles.languageForLog(null))
+    }
+
+    @Test
     fun newPlayerWhileASidecarIsActiveKeepsTheSidecar() {
         val s = TheaterCueSource()
         s.onSidecar(true, side)

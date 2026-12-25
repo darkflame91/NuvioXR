@@ -40,8 +40,12 @@ internal class TheaterCueSource {
         embedded = if (sidecarActive) emptyList() else currentCues
     }
 
+    /**
+     * Never dropped here: upstream lets none through while a sidecar is active, so this one belongs to an embedded track,
+     * chosen since the last [onSidecar] (its line would otherwise be missing until the next one).
+     */
     fun onEmbedded(cues: List<Cue>) {
-        if (!sidecarActive) embedded = cues
+        embedded = cues
     }
 
     fun onSidecar(active: Boolean, cues: List<Cue>) {

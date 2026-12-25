@@ -372,9 +372,9 @@ internal class TheaterSubtitles(
         val addon = ui.selectedAddonSubtitle
         val track = ui.subtitleTracks.firstOrNull { it.index == ui.selectedSubtitleTrackIndex }
         val source = when {
-            addon != null && vm.controller.isSidecarAddonSubtitleActive() -> "addon sidecar ${addon.lang}"
-            addon != null -> "addon in media ${addon.lang}"
-            track != null -> "embedded ${track.codec} ${track.language}"
+            addon != null && vm.controller.isSidecarAddonSubtitleActive() -> "addon sidecar ${languageForLog(addon.lang)}"
+            addon != null -> "addon in media ${languageForLog(addon.lang)}"
+            track != null -> "embedded ${track.codec} ${languageForLog(track.language)}"
             else -> "none"
         }
         if (source == loggedSource && now < nextSummaryMs) return
@@ -475,6 +475,12 @@ internal class TheaterSubtitles(
             }
             return null
         }
+
+        private val LANGUAGE_CODE = Regex("[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8}){0,2}")
+
+        /** P6.7b: add-ons and files may put any text where the language belongs (a name, an address): only codes are logged. */
+        fun languageForLog(language: String?): String =
+            language?.let { if (LANGUAGE_CODE.matches(it)) it else "other" } ?: "none"
 
         /** Mirrors upstream's 2D condition for the libass overlay (`ExoPlayerSurface` → `syncLibassOverlay`). */
         fun wantsAssOverlay(ui: PlayerUiState): Boolean =

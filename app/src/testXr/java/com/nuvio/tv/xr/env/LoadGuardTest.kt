@@ -88,6 +88,51 @@ class LoadGuardTest {
     }
 
     @Test
+    fun aSeekAndBufferingAreNoOverloadButPlayingIs() {
+        val r = Run().apply { scene = true }
+        var position = 60_000L
+        fun play(seconds: Int, step: Long = 100, buffering: Boolean = false): Step? {
+            repeat(seconds * 10) {
+                position += step
+                r.guard.onPlayer(position, buffering)
+                r.run(0.1f, missEvery = 3)?.let { return it }
+            }
+            return null
+        }
+        assertNull(play(7))
+        position += 10_000
+        assertNull(play(7), "a seek forward")
+        position -= 10_000
+        assertNull(play(7), "and back")
+        assertNull(play(60, step = 0, buffering = true), "the stream is slow, not the headset")
+        assertNull(play(7))
+        assertEquals(Step.LIGHTER_SCENE, play(2))
+        assertEquals(Step.SCENE_OFF, play(9, step = 200), "double speed is no seek")
+    }
+
+    @Test
+    fun sleepAndDisplayTimeJumpsAreNoMissAtAnyRate() {
+        for (hz in listOf(36, 60, 72, 90)) {
+            val guard = LoadGuard()
+            val period = 1_000_000_000L / hz
+            var now = 1_000_000_000L
+            repeat(hz * 60) { i ->
+                now += when (i % (hz * 4)) {
+                    0 -> 30_000_000_000L  // slept
+                    hz -> -period  // the runtime corrects its prediction
+                    2 * hz -> 5 * period
+                    else -> period
+                }
+                assertNull(guard.onFrame(now, period, true, glow = true, scene = true), "$hz Hz")
+            }
+            repeat(hz * 60) { i ->
+                now += if (i % hz == 0) 5 * period else period + (if (i % 2 == 0) period / 4 else -period / 4)
+                assertNull(guard.onFrame(now, period, true, glow = true, scene = true), "$hz Hz, uneven")
+            }
+        }
+    }
+
+    @Test
     fun aChangedRefreshRateIsNoMiss() {
         val guard = LoadGuard()
         var now = 1_000_000_000L

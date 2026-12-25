@@ -1,9 +1,12 @@
 package com.nuvio.tv.xr.env
 
+import kotlin.math.abs
+
 /**
  * P7.1 (review M2): the film comes first. Watches the display times of the frames while a scene or the back-glow is on
  * and says what to give up when the headset misses too many. One step at a time, each judged on a fresh window; never
- * back up by itself. Pure; JVM-tested. Render thread, except [settle].
+ * back up by itself. Pure; JVM-tested. Render thread, except
+ * [settle] and [onPlayer].
  */
 class LoadGuard {
     enum class Step { GLOW_OFF, LIGHTER_SCENE, SCENE_OFF }
@@ -16,6 +19,7 @@ class LoadGuard {
     private var frames = 0
     private var missed = 0
     @Volatile private var settleAsked = false
+    private var positionMs = 0L  // main thread
 
     /** Share of missed frames in the last window that led to a step, for the log. */
     var missedShare = 0f
@@ -24,6 +28,15 @@ class LoadGuard {
     /** Any thread: something else keeps the headset busy for a moment (a new film). */
     fun settle() {
         settleAsked = true
+    }
+
+    /**
+     * Main thread, several times a second: where the film is. After a seek and while it buffers, the decoder and the loader
+     * run at full speed for a moment, which says nothing about the scene.
+     */
+    fun onPlayer(positionMs: Long, buffering: Boolean) {
+        if (buffering || abs(positionMs - this.positionMs) > SEEK_MS) settle()
+        this.positionMs = positionMs
     }
 
     /**
@@ -77,5 +90,7 @@ class LoadGuard {
         const val MISSED_LIMIT = 0.05f
         /** Longer than this without a frame: the headset slept or the app was away. */
         const val SLEEP_NS = 1_000_000_000L
+        /** A longer step between two looks at the film's position is a seek, also at double speed with a busy main thread. */
+        const val SEEK_MS = 3_000L
     }
 }

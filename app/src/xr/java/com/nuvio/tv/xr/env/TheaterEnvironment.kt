@@ -55,6 +55,7 @@ class TheaterEnvironment(
             watchedItem = item
             guard.settle()
         }
+        if (p != null) guard.onPlayer(p.currentPosition, buffering = p.playbackState == Player.STATE_BUFFERING)
         film = if (p == null) FilmState.BUSY else HouseLights.filmState(p.playWhenReady,
             ready = p.playbackState == Player.STATE_READY, ended = p.playbackState == Player.STATE_ENDED)
     }
