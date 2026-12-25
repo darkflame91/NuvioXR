@@ -260,11 +260,13 @@ internal class MvStereoTrackOutput(
         val c = codec ?: return fallback("no codec", original)
         rememberParameterSets(c, nals)
         if (dropLeadingPictures) {
-            if (c == MvCodec.MV_HEVC && isRaslAccessUnit(nals)) {
+            // BL18: they follow the key picture and refer to pictures before it; a trailing picture ends them (H.265 7.4.2.2).
+            val type = hevcBaseType(nals)
+            if (type == 8 || type == 9) {
                 droppedLeading++
                 return
             }
-            dropLeadingPictures = false
+            if (type !in 6..7 && type !in 16..23) dropLeadingPictures = false
         }
         accessUnits++
         val result = runCatching { hevc?.rewrite(nals) ?: mvc?.rewrite(nals) ?: ParseResult.Malformed("no rewriter") }
@@ -465,11 +467,9 @@ internal class MvStereoTrackOutput(
         fun looksLikeMvc(nals: List<ByteArray>): Boolean =
             nals.any { it.isNotEmpty() && (it[0].toInt() and 0x1f).let { t -> t == 20 || t == 15 } }
 
-        /** The base layer's first VCL NAL unit is RASL (types 8, 9): not decodable right after a restart. */
-        fun isRaslAccessUnit(nals: List<ByteArray>): Boolean {
-            val vcl = nals.firstOrNull { it.size >= 2 && hevcType(it) < 32 && hevcLayer(it) == 0 } ?: return false
-            return hevcType(vcl) == 8 || hevcType(vcl) == 9
-        }
+        /** The type of the base layer's first slice (6, 7: RADL; 8, 9: RASL; 16-23: key pictures), or -1. */
+        fun hevcBaseType(nals: List<ByteArray>): Int =
+            nals.firstOrNull { it.size >= 2 && hevcType(it) < 32 && hevcLayer(it) == 0 }?.let(::hevcType) ?: -1
 
         private fun sameCsd(a: List<ByteArray>, b: List<ByteArray>): Boolean =
             a.size == b.size && a.indices.all { a[it].contentEquals(b[it]) }
