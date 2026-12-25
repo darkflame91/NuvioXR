@@ -129,3 +129,8 @@ androidComponents {
         variant.sources.manifests.addStaticManifestFile("src/xrDebug/launcher-manifest.xml")
     }
 }
+
+// The tests in xr-local/ read whole films; Gradle's default of 512 MB runs out and takes the tests after them along.
+if (xrLocalTests.isDirectory()) {
+    tasks.withType(Test).configureEach { if (name.startsWith("testXr")) maxHeapSize = "4g" }
+}
