@@ -283,7 +283,10 @@ object XrPlayerControlsLink {
     }
 
     /** Theater keys: show the controls (or restart their hide timer) as pointer activity does (P1.3 bridge). */
-    fun showControls() = com.nuvio.tv.xr.pointer.XrPlayerPointerBridge.onPointerActivity()
+    fun showControls() {
+        XrSkipPrompt.onControlsByKey()
+        com.nuvio.tv.xr.pointer.XrPlayerPointerBridge.onPointerActivity()
+    }
 
     /**
      * Mirrors upstream's `playerControlsVisible` in `PlayerScreen`: the panel follows the same show/hide as the 2D

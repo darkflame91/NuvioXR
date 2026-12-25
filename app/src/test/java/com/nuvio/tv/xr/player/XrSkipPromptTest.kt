@@ -74,6 +74,15 @@ class XrSkipPromptTest {
     }
 
     @Test
+    fun `the button lets go of the focus only when a key brought up the controls`() {
+        assertTrue(XrSkipPrompt.letsGo(controlsShown = true, focused = true, keyAtMs = 1_000, nowMs = 1_030))
+        assertFalse(XrSkipPrompt.letsGo(controlsShown = false, focused = true, keyAtMs = 1_000, nowMs = 1_030))
+        assertFalse(XrSkipPrompt.letsGo(controlsShown = true, focused = false, keyAtMs = 1_000, nowMs = 1_030))
+        assertFalse(XrSkipPrompt.letsGo(controlsShown = true, focused = true, keyAtMs = 1_000, nowMs = 9_000), "pointing did, later")
+        assertFalse(XrSkipPrompt.letsGo(controlsShown = true, focused = true, keyAtMs = 0, nowMs = 100), "no key yet")
+    }
+
+    @Test
     fun `labels are upstream's`() {
         assertEquals(R.string.skip_intro, XrSkipPrompt.label("Mixed-OP", false))
         assertEquals(R.string.skip_recap, XrSkipPrompt.label("recap", false))

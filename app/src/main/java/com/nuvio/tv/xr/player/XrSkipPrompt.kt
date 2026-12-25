@@ -1,5 +1,6 @@
 package com.nuvio.tv.xr.player
 
+import android.os.SystemClock
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -29,8 +30,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -38,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,6 +78,21 @@ object XrSkipPrompt {
     private const val BOTTOM_DP = 122
     internal const val TICK_MS = 250
     private const val FADE_MS = 200
+    private const val LET_GO_MS = 500L
+    private const val LET_GO_FRAMES = 20
+
+    /** When a key last brought up the controls (uptime); main thread. */
+    private var controlsByKeyAtMs = 0L
+
+    /** The stick (or A) brings up the controls now: see [letsGo]. */
+    internal fun onControlsByKey() { controlsByKeyAtMs = SystemClock.uptimeMillis() }
+
+    /**
+     * The controls came up by a key while the button had the focus: it lets go of it, or the next A would skip instead of
+     * pausing (in 2D upstream moves the focus to play / pause then). Not when pointing brought them up: that may be at the button.
+     */
+    internal fun letsGo(controlsShown: Boolean, focused: Boolean, keyAtMs: Long, nowMs: Long): Boolean =
+        controlsShown && focused && keyAtMs > 0 && nowMs - keyAtMs < LET_GO_MS
 
     /** How long the button still shows by itself; starts anew with each segment, as upstream's. Pure state. */
     internal class Countdown {
@@ -160,6 +179,15 @@ object XrSkipPrompt {
                 XrPanelTextScale {
                     var focused by remember { mutableStateOf(false) }
                     val content = if (focused) NuvioTheme.colors.OnSecondary else Color.White
+                    val focusManager = LocalFocusManager.current
+                    LaunchedEffect(s.showControls) {
+                        if (!letsGo(s.showControls, focused, controlsByKeyAtMs, SystemClock.uptimeMillis())) return@LaunchedEffect
+                        // Down = the seek bar, whose OK is play / pause; it is there a frame or two later.
+                        repeat(LET_GO_FRAMES) {
+                            withFrameNanos { }
+                            if (!focused || focusManager.moveFocus(FocusDirection.Down)) return@LaunchedEffect
+                        }
+                    }
                     Card(
                         onClick = { viewModel.onEvent(PlayerEvent.OnSkipIntro) },
                         modifier = Modifier
