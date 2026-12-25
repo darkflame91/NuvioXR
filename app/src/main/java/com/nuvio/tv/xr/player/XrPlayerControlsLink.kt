@@ -166,6 +166,9 @@ object XrPlayerControlsLink {
     /** RV7: upstream's `returnToDetailsFromEndPrompt` of the composed 2D `PlayerScreen` (hook H22). */
     private var endPromptExit: (() -> Unit)? = null
 
+    /** P2.12: upstream's `exitPlayer` of the composed 2D `PlayerScreen` (hook H22). */
+    private var playerExit: (() -> Unit)? = null
+
     /** The player whose end-of-episode question was already refused: upstream's lambda must not navigate twice. */
     private var endPromptRefusedBy: java.lang.ref.WeakReference<PlayerViewModel>? = null
 
@@ -178,22 +181,31 @@ object XrPlayerControlsLink {
      * because `MainActivity` is stopped while the immersive activity is in front, so its lifecycle-aware
      * `BackHandler` is disabled. P2.11: also publishes whether the player has left ([playerExited]): the session count
      * alone stays above zero while an older player waits in the back stack. RV7: also publishes the end-of-episode
-     * question's "no" ([returnFromEndPrompt]). No-op outside xr.
+     * question's "no" ([returnFromEndPrompt]). P2.12: also publishes the plain exit ([exitPlayer]). No-op outside xr.
      */
     @Composable
-    fun PublishBack(handleBackPress: () -> Unit, returnFromEndPrompt: () -> Unit, exitDispatched: () -> Boolean) {
+    fun PublishBack(
+        handleBackPress: () -> Unit,
+        returnFromEndPrompt: () -> Unit,
+        exitPlayer: () -> Unit,
+        exitDispatched: () -> Boolean,
+    ) {
         if (!XrFeaturePolicy.isXr) return
         val latest by rememberUpdatedState(handleBackPress)
         val latestEnd by rememberUpdatedState(returnFromEndPrompt)
+        val latestExit by rememberUpdatedState(exitPlayer)
         DisposableEffect(Unit) {
             val handler: () -> Unit = { latest() }
             val end: () -> Unit = { latestEnd() }
+            val exit: () -> Unit = { latestExit() }
             backHandler = handler
             endPromptExit = end
+            playerExit = exit
             exited = exitDispatched
             onDispose {
                 if (backHandler === handler) backHandler = null
                 if (endPromptExit === end) endPromptExit = null
+                if (playerExit === exit) playerExit = null
                 if (exited === exitDispatched) exited = null
             }
         }
@@ -231,16 +243,53 @@ object XrPlayerControlsLink {
             // "return to details" itself.
             val end = endPromptExit
             if (end != null && endPromptRefused(s, r)) {
-                if (endPromptRefusedBy?.get() !== vm) {
-                    endPromptRefusedBy = java.lang.ref.WeakReference(vm)
-                    end()
-                }
-                PlayerSessionBroker.onPlayerExited()  // this exit does not set upstream's exitDispatched
+                refuseEndPrompt(vm, end)
                 return true
             }
         }
         handler()
         return true
+    }
+
+    private fun refuseEndPrompt(vm: PlayerViewModel, end: () -> Unit) {
+        if (endPromptRefusedBy?.get() !== vm) {
+            endPromptRefusedBy = java.lang.ref.WeakReference(vm)
+            end()
+        }
+        PlayerSessionBroker.onPlayerExited()  // this exit does not set upstream's exitDispatched
+    }
+
+    /**
+     * P2.12, the panel's exit button: stops the video and goes to the screen that leaving the 2D player leads to. Unlike
+     * [onBack] it closes nothing first. Upstream's own exits save the progress and navigate; the broker then sees that the
+     * player has left and closes the theater (D69). They read the state live, so an episode switch in VR counts. Main thread.
+     */
+    fun exitPlayer() {
+        val vm = current?.viewModel
+        val route = if (vm == null) null else exitRoute(
+            vm.uiState.value, vm.postPlayRecommendationUiState.value,
+            left = playerExited || endPromptRefusedBy?.get() === vm,
+        )
+        val run = when (route) {
+            ExitRoute.NONE -> return
+            ExitRoute.PLAYER -> playerExit
+            ExitRoute.ERROR -> backHandler
+            ExitRoute.END_PROMPT -> endPromptExit?.let { end -> { refuseEndPrompt(vm!!, end) } }
+            null -> null
+        }
+        // No composed player to leave: as the toggle, so that the button always closes the theater.
+        if (run == null) requestWindow() else run()
+    }
+
+    /** Which of upstream's ways out [exitPlayer] takes. */
+    internal enum class ExitRoute { NONE, PLAYER, ERROR, END_PROMPT }
+
+    /** Upstream's order in `handleBackPress`: recommendation page, end-of-episode question, error. [left]: it has left already. */
+    internal fun exitRoute(s: PlayerUiState, r: PostPlayRecommendationUiState, left: Boolean): ExitRoute = when {
+        left -> ExitRoute.NONE
+        endPromptRefused(s, r) -> ExitRoute.END_PROMPT
+        s.error != null && !r.isVisible && !r.isLoadingRecommendation -> ExitRoute.ERROR
+        else -> ExitRoute.PLAYER
     }
 
     /** True when the player's "back" means "no" to the end-of-episode question (upstream's order of `handleBackPress`). */

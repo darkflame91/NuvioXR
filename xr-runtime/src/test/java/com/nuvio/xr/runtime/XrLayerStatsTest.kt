@@ -50,18 +50,20 @@ class XrLayerStatsTest {
     @Test
     fun `quad native params keep their layout`() {
         val quad = XrQuad(1, com.nuvio.xr.runtime.math.Pose(), 2f, 1f, contentWidthPx = 1920, contentHeightPx = 1080)
-        assertEquals(52, quad.nativeParams().size)
+        assertEquals(55, quad.nativeParams().size)
         assertEquals(0f, quad.nativeParams()[13])
         // P7.2: film, glow mode, strength, gap
         assertEquals(listOf(0f, 0f, 0f, 0f), quad.nativeParams().slice(45..48))
         val glowing = quad.copy(film = true, glow = XrQuad.Glow(XrQuad.Glow.Mode.PICTURE, 0.25f, gapM = 0.5f))
         assertEquals(listOf(1f, 2f, 0.25f, 0.5f), glowing.nativeParams().slice(45..48))
         // P3.6: gain, share of infinity, near limit; 1 = as filmed
-        assertEquals(listOf(1f, 0f, 0f), quad.nativeParams().drop(49))
+        assertEquals(listOf(1f, 0f, 0f), quad.nativeParams().slice(49..51))
         val deeper = quad.copy(depthRange = com.nuvio.xr.runtime.math.DepthRange(1.5f, 0.0095f, 0.5f))
-        assertEquals(listOf(1f, 0f, 0f), deeper.nativeParams().drop(49), "a 2D picture has no depth")
+        assertEquals(listOf(1f, 0f, 0f), deeper.nativeParams().slice(49..51), "a 2D picture has no depth")
         val film = deeper.copy(stereo = com.nuvio.xr.runtime.math.StereoLayout(com.nuvio.xr.runtime.math.StereoPacking.SBS_FULL))
-        assertEquals(listOf(1.5f, 0.0095f, 0.5f), film.nativeParams().drop(49))
+        assertEquals(listOf(1.5f, 0.0095f, 0.5f), film.nativeParams().slice(49..51))
+        // P2.12: pointer shape, over something clickable, pressed
+        assertEquals(listOf(0f, 0f, 0f), quad.nativeParams().slice(52..54))
         assertEquals(1.5f, quad.copy(curveRadius = 1.5f).nativeParams()[13])
         // P2.4: 15th float = texture alpha (UI panels).
         assertEquals(0f, quad.nativeParams()[14])

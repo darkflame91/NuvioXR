@@ -97,6 +97,20 @@ object XrSkipPrompt {
     internal fun letsGo(controlsShown: Boolean, focused: Boolean, keyAtMs: Long, nowMs: Long): Boolean =
         controlsShown && focused && keyAtMs > 0 && nowMs - keyAtMs < LET_GO_MS
 
+    /** Gives the focus to the seek bar when [letsGo] says so; for this button and the next-episode card. */
+    @Composable
+    internal fun LetGoEffect(controlsShown: Boolean, focused: () -> Boolean) {
+        val focusManager = LocalFocusManager.current
+        LaunchedEffect(controlsShown) {
+            if (!letsGo(controlsShown, focused(), controlsByKeyAtMs, SystemClock.uptimeMillis())) return@LaunchedEffect
+            // Down = the seek bar, whose OK is play / pause; it is there a frame or two later.
+            repeat(LET_GO_FRAMES) {
+                withFrameNanos { }
+                if (!focused() || focusManager.moveFocus(FocusDirection.Down)) return@LaunchedEffect
+            }
+        }
+    }
+
     /** How long the button still shows by itself; starts anew with each segment, as upstream's. Pure state. */
     internal class Countdown {
         private var segment: String? = null
@@ -181,15 +195,7 @@ object XrSkipPrompt {
                 XrPanelTextScale {
                     var focused by remember { mutableStateOf(false) }
                     val content = if (focused) NuvioTheme.colors.OnSecondary else Color.White
-                    val focusManager = LocalFocusManager.current
-                    LaunchedEffect(s.showControls) {
-                        if (!letsGo(s.showControls, focused, controlsByKeyAtMs, SystemClock.uptimeMillis())) return@LaunchedEffect
-                        // Down = the seek bar, whose OK is play / pause; it is there a frame or two later.
-                        repeat(LET_GO_FRAMES) {
-                            withFrameNanos { }
-                            if (!focused || focusManager.moveFocus(FocusDirection.Down)) return@LaunchedEffect
-                        }
-                    }
+                    LetGoEffect(s.showControls) { focused }
                     Card(
                         onClick = { viewModel.onEvent(PlayerEvent.OnSkipIntro) },
                         modifier = Modifier

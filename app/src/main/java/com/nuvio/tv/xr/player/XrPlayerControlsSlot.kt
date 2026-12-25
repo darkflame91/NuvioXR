@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.ViewInAr
@@ -69,11 +70,12 @@ object XrPlayerControlsSlot {
 
     /**
      * Hook H7 (one line in `PlayerControlsOverlay`, the last child of the left button row). Emits nothing outside xr.
-     * In xr: the VR/window toggle (R12) and, on the panel only, the HMD button (R8).
+     * In xr: the VR/window toggle (R12) and, on the panel only, the HMD button (R8) and the exit button (P2.12).
      * - Toggle, 2D window: opens the immersive theater ([XrPlayerControlsLink.requestImmersive]; the handoff is P2.6).
      * - Toggle, panel: back to the window ([XrPlayerControlsLink.requestWindow]).
      * - HMD button: opens / closes the view-settings menu ([XrHmdMenu], P3.3b), which the theater passes to
      *   [PanelContent].
+     * - Exit button: stops the video and leaves the player ([XrPlayerControlsLink.exitPlayer]).
      * Clicking on the panel needs the immersive input of P2.5.
      */
     @Composable
@@ -97,16 +99,39 @@ object XrPlayerControlsSlot {
             },
             onFocused = onFocused,
         )
+        if (inPanel) {
+            SlotButton(
+                icon = Icons.Default.Close,
+                contentDescription = stringResource(R.string.still_watching_exit),  // upstream's "Exit"
+                onClick = { XrPlayerControlsLink.exitPlayer() },
+                onFocused = onFocused,
+            )
+        }
     }
 
     /**
      * Hook H68 (one line at the top of `PlayerControlsOverlay`): where UP from the seek bar (live: from the buttons) goes.
-     * The published controls carry the 2D window's requester for its own skip button, which lives in the other window,
-     * so in the theater with our button up ([XrSkipPrompt]) it is ours. Anywhere else: upstream's.
+     * The published controls carry the 2D window's requesters for its own skip button and next-episode card, which live in
+     * the other window, so in the theater it is ours: the skip button ([XrSkipPrompt]), else the card ([XrPlayerPrompts]),
+     * in upstream's order, else none. In the 2D window: upstream's.
      */
     @Composable
-    fun upTarget(upstream: FocusRequester?): FocusRequester? =
-        if (LocalInXrPanel.current && XrSkipPrompt.shown) XrSkipPrompt.focusRequester else upstream
+    fun upTarget(upstream: FocusRequester?): FocusRequester? = when {
+        !LocalInXrPanel.current -> upstream
+        else -> when (upFrom(XrSkipPrompt.shown, XrPlayerPrompts.cardShown)) {
+            UpTarget.SKIP -> XrSkipPrompt.focusRequester
+            UpTarget.CARD -> XrPlayerPrompts.cardFocus
+            UpTarget.NONE -> null
+        }
+    }
+
+    internal enum class UpTarget { NONE, SKIP, CARD }
+
+    internal fun upFrom(skipShown: Boolean, cardShown: Boolean): UpTarget = when {
+        skipShown -> UpTarget.SKIP
+        cardShown -> UpTarget.CARD
+        else -> UpTarget.NONE
+    }
 
     /** Same look as upstream's private `ControlButton` (transparent, white circle when focused). */
     @Composable

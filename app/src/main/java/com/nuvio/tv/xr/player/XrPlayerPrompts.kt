@@ -4,10 +4,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
 import com.nuvio.tv.data.local.StreamAutoPlayMode
 import com.nuvio.tv.ui.screens.player.NextEpisodeEndPromptOverlay
@@ -86,27 +92,42 @@ object XrPlayerPrompts {
     fun cardTakesSelect(s: PlayerUiState, r: PostPlayRecommendationUiState): Boolean =
         !s.showControls && (cardMode(s, r) as? PostPlayMode.AutoPlay)?.nextEpisode?.hasAired == true
 
+    /** The next-episode card is on the panel. Snapshot state, main thread. */
+    internal var cardShown by mutableStateOf(false)
+        private set
+
+    /** The theater's card; UP in the controls aims here ([XrPlayerControlsSlot.upTarget]). Attached on the panel only. */
+    internal val cardFocus = FocusRequester()
+
     /**
      * The prompts of the panel, over the controls. Upstream's own composables; "yes" to the next episode switches in place
      * (the 2D player goes through the stream page, which is outside the player), "no" and the exits use upstream's back.
      */
     @Composable
     fun Content(viewModel: PlayerViewModel, s: PlayerUiState, r: PostPlayRecommendationUiState) {
-        val cardFocus = remember { FocusRequester() }
+        val card = cardMode(s, r)
+        SideEffect { cardShown = card is PostPlayMode.AutoPlay }
+        DisposableEffect(Unit) { onDispose { cardShown = false } }
         XrSubtitleTiming.Content(viewModel, s)
+        // As with the skip button: A pauses, not "next episode", right after a key brought up the controls.
+        var cardFocused by remember { mutableStateOf(false) }
+        XrSkipPrompt.LetGoEffect(s.showControls) { cardFocused }
         Box(Modifier.fillMaxSize()) {
             PostPlayOverlay(
-                mode = cardMode(s, r),
+                mode = card,
                 controlsVisible = s.showControls,
                 blurUnwatchedEpisodes = s.blurUnwatchedEpisodes,
                 nextEpisodeFocusRequester = cardFocus,
+                // DOWN finds the seek bar by itself: it lies across the panel's width under the card. Upstream's requester for it
+                // is attached in the 2D window too, so it must not be aimed at from here.
                 progressBarFocusRequester = null,
-                leftFocusRequester = null,
+                leftFocusRequester = if (XrSkipPrompt.shown) XrSkipPrompt.focusRequester else null,
                 onPlayNext = { viewModel.onEvent(PlayerEvent.OnPlayNextEpisode) },
                 onContinueStillWatching = { viewModel.onEvent(PlayerEvent.OnStillWatchingContinue) },
                 onDismissStillWatching = { viewModel.onEvent(PlayerEvent.OnDismissStillWatchingPrompt) },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
+                    .onFocusChanged { cardFocused = it.hasFocus }
                     .padding(end = 26.dp, bottom = if (s.showControls) 122.dp else 30.dp),
             )
             endPromptEpisode(s)?.let { next ->

@@ -432,7 +432,7 @@ fun PlayerScreen(
     }
 
     com.nuvio.tv.xr.pointer.XrPlayerPointerBridge.Bind(viewModel, uiState) // NuvioXR H20
-    com.nuvio.tv.xr.player.XrPlayerControlsLink.PublishBack(handleBackPress, returnToDetailsFromEndPrompt) { exitDispatched } // NuvioXR H22
+    com.nuvio.tv.xr.player.XrPlayerControlsLink.PublishBack(handleBackPress, returnToDetailsFromEndPrompt, exitPlayer) { exitDispatched } // NuvioXR H22
     BackHandler {
         handleBackPress()
     }
