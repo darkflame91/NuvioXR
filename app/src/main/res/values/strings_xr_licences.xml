@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- NuvioXR: heading of the VR build's section on the Licenses & Attribution screen (XrLicences). -->
+    <string translatable="false" name="xr_licences_title">NUVIOXR (VR VERSION)</string>
+</resources>

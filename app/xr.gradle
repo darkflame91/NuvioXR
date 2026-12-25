@@ -63,6 +63,9 @@ android {
 // directories later follow automatically. src/full/AndroidManifest.xml is added per variant below.
 android.sourceSets.getByName(xrFlavor).java.srcDir("src/full/java")
 android.sourceSets.getByName("test${xrFlavor.capitalize()}").java.srcDir("src/testFull/java")
+// P6.7e: the notice of the open-source work and models we ship (xr-licenses/NOTICE-NUVIOXR.md) is packed as an asset;
+// the Licenses & Attribution screen shows it (XrLicences, hook H66).
+android.sourceSets.getByName(xrFlavor).assets.srcDir("../xr-licenses")
 // UDF image builder for the disc image tests (P4.5b).
 android.sourceSets.getByName("test${xrFlavor.capitalize()}").java.srcDir("../xr-bitstream/src/testShared/kotlin")
 // P6.7b: tests that need test media only the developer's machine has live in the git-ignored xr-local/ folder.

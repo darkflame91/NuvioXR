@@ -209,6 +209,7 @@ private fun LicensesAttributionsDetailsPanel(
                         )
                     )
                 }
+                com.nuvio.tv.xr.XrLicences.Section() // NuvioXR H66
             }
             SettingsVerticalScrollIndicators(state = scrollState)
         }
