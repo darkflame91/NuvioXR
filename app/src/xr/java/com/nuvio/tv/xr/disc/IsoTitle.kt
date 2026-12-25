@@ -142,7 +142,7 @@ internal object IsoTitleFinder {
      * Only a disc with such a clip costs the read that finds out.
      */
     private fun guessDependent(image: UdfImage, cache: BlockCache, base: UdfEntry, streams: Map<String, UdfEntry>, used: Set<String>): String? {
-        val id = base.clipId().toIntOrNull()?.let { "%05d".format(it + 1) } ?: return null
+        val id = base.clipId().toIntOrNull()?.let { (it + 1).toString().padStart(5, '0') } ?: return null
         val entry = streams[id]?.takeIf { id !in used } ?: return null
         val file = image.fileOrNull(entry) ?: return null
         val baseLength = image.fileOrNull(base)?.length ?: return null
