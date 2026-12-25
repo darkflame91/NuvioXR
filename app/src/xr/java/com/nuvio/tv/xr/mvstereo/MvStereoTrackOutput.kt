@@ -24,7 +24,8 @@ import java.nio.ByteBuffer
  *
  * Rewritten samples carry the eye in their time's parity ([MvStereoTiming]) and the format carries [MvStereoInfo]. On
  * an Unsupported / Malformed result, an encrypted or multi-part sample, the track falls back to the original format and
- * bytes (2D base view) for the rest of the stream. For MVC the second view's NAL units are left out then (P4.4: Quest 2's
+ * bytes (2D base view). A stream that was in 3D before gets more chances (BL18): at the next key picture
+ * ([restartAfterFailure]) and after the next seek. For MVC the second view's NAL units are left out then (P4.4: Quest 2's
  * AVC decoder fails on them). Loader thread only (like every [TrackOutput]).
  */
 @UnstableApi
@@ -50,7 +51,17 @@ internal class MvStereoTrackOutput(
     private var emittedSps: List<ByteArray>? = null
     private var hevc: MvHevcRewriter? = null
     private var mvc: MvcRewriter? = null
-    private var dropLeadingPictures = false
+    private val leading = LeadingPictures()  // MV-HEVC; the MVC rewriter does this by itself
+    /** MVC: nothing written since the rewriter was made. Its first output picture is an IDR picture, whatever it was made from. */
+    private var atStart = true
+    /** Access units rewritten since the rewriter was made. */
+    private var sinceStart = 0
+    /** Failures since the last seek or long good stretch ([restartAfterFailure]). */
+    private var failures = 0
+    /** 3D pictures were written, so the stream itself is one that can be rewritten. */
+    private var worked = false
+    /** Fell back to 2D after 3D had [worked]; [onSeek] tries again. */
+    private var retryAfterSeek = false
     private val inBandSets = LinkedHashMap<ByteBuffer, ByteArray>()
 
     private var buffer = ByteArray(INITIAL_BUFFER)
@@ -184,13 +195,17 @@ internal class MvStereoTrackOutput(
      * (MakeMKV-style blocks hold whole access units). NAL units in front of the first base-view slice up to the last
      * type 20 one complete the carried access unit; an access unit is passed on once it has type 20 slices after its
      * base view, or when the next base view starts. A second view with no carried base view (after a seek) is dropped.
+     *
+     * BL18: in front of a key picture mkvmerge gathers the parameter sets at the start of the block, before the previous
+     * picture's second view: they are the key picture's. An SPS never lies within an access unit, so it tells.
      */
     private fun reframeMvc(nals: List<ByteArray>, timeUs: Long, flags: Int): List<Access> {
         val out = ArrayList<Access>(2)
         val firstBase = nals.indexOfFirst { avcType(it).let { t -> t == 1 || t == 5 } }
         val leadEnd = (0 until (if (firstBase < 0) nals.size else firstBase)).lastOrNull { avcType(nals[it]) == 20 } ?: -1
-        val lead = nals.subList(0, leadEnd + 1)
-        val rest = nals.subList(leadEnd + 1, nals.size)
+        val setsEnd = if (leadEnd >= 0) leadingSets(nals) else 0
+        val lead = nals.subList(setsEnd, leadEnd + 1)
+        val rest = nals.subList(0, setsEnd) + nals.subList(leadEnd + 1, nals.size)
         val held = carry
         carry = null
         if (held != null) {
@@ -199,7 +214,7 @@ internal class MvStereoTrackOutput(
             orphanSecondViews++
         }
         if (rest.any { avcType(it).let { t -> t == 1 || t == 5 } }) {
-            val access = Access(rest.toList(), timeUs, flags)
+            val access = Access(rest, timeUs, flags)
             if (hasSecondViewAfterBase(rest)) out += access else carry = access
         }
         return out
@@ -209,16 +224,41 @@ internal class MvStereoTrackOutput(
     fun onSeek() {
         bufferLength = 0
         carry = null
+        failures = 0
+        if (retryAfterSeek) {
+            retryAfterSeek = false
+            XrLog.i(COMPONENT, "stereo rewrite tried again after a seek", "codec" to codec, "track" to trackId, "reason" to fallbackReason)
+            fallbackReason = null
+            emittedSps = null  // the format in use is the 2D one
+            failures = MAX_RESTARTS  // straight back to 2D if it fails again
+            mode = Mode.REWRITE
+        }
         if (mode != Mode.REWRITE) return
-        val c = codec ?: return
+        val fed = restart()
+        if (fed !is ParseResult.Ok) fallback("restart after seek: $fed", null)
+    }
+
+    private fun restart(): ParseResult<Unit> {
+        val c = codec ?: return ParseResult.Malformed("no codec")
         hevc = null
         mvc = null
-        val fed = create(c)
-        if (fed !is ParseResult.Ok) {
-            fallback("restart after seek: $fed", null)
-            return
-        }
-        dropLeadingPictures = c == MvCodec.MV_HEVC
+        leading.restart()
+        return create(c)
+    }
+
+    /**
+     * BL18: a damaged access unit in a stream that was in 3D before. The rewrite starts again at the next key picture
+     * (the last picture stands until then), up to [MAX_RESTARTS] times. False: give up, 2D. Something the rewriter
+     * doesn't support right at a start is a property of the stream, not damage.
+     */
+    private fun restartAfterFailure(result: ParseResult<*>): Boolean {
+        if (!worked || failures >= MAX_RESTARTS || (sinceStart == 0 && result !is ParseResult.Malformed)) return false
+        failures++
+        XrLog.w(COMPONENT, "stereo rewrite starts again at the next key picture", "codec" to codec, "track" to trackId,
+            "reason" to result, "failures" to failures, "accessUnits" to accessUnits)
+        if (restart() !is ParseResult.Ok) return false
+        leading.restart(awaitKey = true)
+        return true
     }
 
     private fun buffering(): Boolean = mode == Mode.REWRITE || mode == Mode.PROBE_AVC || mode == Mode.BASE_VIEW
@@ -244,6 +284,8 @@ internal class MvStereoTrackOutput(
 
     private fun create(c: MvCodec): ParseResult<Unit> {
         val fps = inputFormat?.frameRate?.takeIf { it > 0f }?.toDouble()
+        atStart = true
+        sinceStart = 0
         when (c) {
             MvCodec.MV_HEVC -> hevc = MvHevcRewriter(MvHevcRewriter.Options(frameRate = fps))
             MvCodec.MVC -> mvc = MvcRewriter(MvcRewriter.Options(frameRate = fps))
@@ -259,23 +301,19 @@ internal class MvStereoTrackOutput(
     private fun rewrite(original: Original, nals: List<ByteArray>, timeUs: Long, flags: Int) {
         val c = codec ?: return fallback("no codec", original)
         rememberParameterSets(c, nals)
-        if (dropLeadingPictures) {
-            // BL18: they follow the key picture and refer to pictures before it; a trailing picture ends them (H.265 7.4.2.2).
-            val type = hevcBaseType(nals)
-            if (type == 8 || type == 9) {
-                droppedLeading++
-                return
-            }
-            if (type !in 6..7 && type !in 16..23) dropLeadingPictures = false
+        if (c == MvCodec.MV_HEVC && leading.drops(hevcBaseType(nals))) {
+            droppedLeading++
+            return
         }
         accessUnits++
         val result = runCatching { hevc?.rewrite(nals) ?: mvc?.rewrite(nals) ?: ParseResult.Malformed("no rewriter") }
             .getOrElse { ParseResult.Malformed("exception: $it") }
         val outputs = when (result) {
             is ParseResult.Ok -> result.value
-            else -> return fallback(result.toString(), original)
+            else -> return if (restartAfterFailure(result)) Unit else fallback(result.toString(), original)
         }
         if (outputs.isEmpty()) return  // MVC before the first IDR access unit
+        if (++sinceStart == GOOD_STRETCH) failures = 0
         val format = inputFormat ?: return fallback("no format", original)
         val baseIsLeft = MvStereoInfo.resolveBaseIsLeft(hevc?.views?.baseIsLeft, format.stereoMode, eyeViewsReversed())
         val fps = contentFps(format)
@@ -304,9 +342,13 @@ internal class MvStereoTrackOutput(
             val time = if (last && index > 0) secondTime else baseTime
             var sampleFlags = if (index == 0) flags and C.BUFFER_FLAG_LAST_SAMPLE.inv() else nonKey
             if (last) sampleFlags = sampleFlags or (flags and C.BUFFER_FLAG_LAST_SAMPLE)
+            // BL18: a sample queue drops everything before its first key frame, so this one must say that it is one.
+            if (index == 0 && c == MvCodec.MVC && atStart) sampleFlags = sampleFlags or C.BUFFER_FLAG_KEY_FRAME
             writeDownstream(au, time, sampleFlags)
             outputSamples++
         }
+        atStart = false
+        worked = true
         if (accessUnits % STATS_EVERY == 0L) {
             XrLog.i(COMPONENT, "stats", "codec" to c, "accessUnits" to accessUnits, "samples" to outputSamples,
                 "droppedLeading" to droppedLeading, "orphanSecondViews" to orphanSecondViews, "rewriter" to (hevc?.stats ?: mvc?.stats))
@@ -314,11 +356,12 @@ internal class MvStereoTrackOutput(
     }
 
     /**
-     * Switches to the original stream for good (MVC: to its base view, unless samples do not arrive whole); [pending] is
-     * written through.
+     * Switches to the original stream (MVC: to its base view, unless samples do not arrive whole), until a seek if 3D had
+     * worked before; [pending] is written through.
      */
     private fun fallback(reason: String, pending: Original?, wholeSamples: Boolean = true) {
         fallbackReason = reason
+        retryAfterSeek = wholeSamples && worked
         XrLog.w(COMPONENT, "stereo rewrite off, 2D base view", "codec" to codec, "track" to trackId, "reason" to reason,
             "accessUnits" to accessUnits)
         val buffered = buffer.copyOf(bufferLength)
@@ -428,6 +471,9 @@ internal class MvStereoTrackOutput(
         private const val STATS_EVERY = 300L
         private val START_CODE = byteArrayOf(0, 0, 0, 1)
         private const val MAX_IN_BAND_SETS = 32
+        private const val MAX_RESTARTS = 3
+        /** Access units (about ten seconds) after which earlier failures no longer count. */
+        private const val GOOD_STRETCH = 240
 
         /** Media3 init data (each array Annex B, start-code prefixed NAL units) split into NAL units. */
         fun initNals(format: Format): List<ByteArray> = format.initializationData.flatMap { NalFraming.splitAnnexB(it) }
@@ -453,6 +499,13 @@ internal class MvStereoTrackOutput(
         private fun hevcType(nal: ByteArray): Int = (nal[0].toInt() shr 1) and 0x3f
 
         private fun avcType(nal: ByteArray): Int = if (nal.isEmpty()) -1 else nal[0].toInt() and 0x1f
+
+        /** The number of parameter sets (SPS, subset SPS, PPS) that [nals] start with, if an SPS is the first of them; an AUD may precede it. */
+        private fun leadingSets(nals: List<ByteArray>): Int {
+            val first = if (avcType(nals[0]) == 9) 1 else 0
+            if (first >= nals.size || avcType(nals[first]) != 7) return 0
+            return (first until nals.size).firstOrNull { avcType(nals[it]).let { t -> t != 7 && t != 8 && t != 15 } } ?: nals.size
+        }
 
         /** A type 20 slice after the first base-view slice: the access unit holds both views. */
         fun hasSecondViewAfterBase(nals: List<ByteArray>): Boolean {

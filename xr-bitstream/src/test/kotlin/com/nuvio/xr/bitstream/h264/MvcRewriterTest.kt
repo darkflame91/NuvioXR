@@ -123,6 +123,17 @@ class MvcRewriterTest {
         assertEquals(aus.map { it.size }, H264AccessUnits.split(aus.flatten()).map { it.size })
     }
 
+    /** BL18: mkvmerge writes a key picture's parameter sets in front of the second view of the picture before. */
+    @Test
+    fun setsInFrontOfTheSecondViewBelongToTheNextKeyPicture() {
+        val (key, p) = stream()
+        val sets = key.take(4)
+        // The PPS alone stays with the second view that it precedes.
+        val mkv = key + p[0] + sets + p[1] + key.drop(4) + p[0] + sets[3] + p[1]
+        val split = H264AccessUnits.split(mkv)
+        assertEquals(listOf(key, p, key, listOf(p[0], sets[3], p[1])), split)
+    }
+
     @Test
     fun rewritesTwoViewsIntoDoubleRateAvc() {
         val rw = MvcRewriter()

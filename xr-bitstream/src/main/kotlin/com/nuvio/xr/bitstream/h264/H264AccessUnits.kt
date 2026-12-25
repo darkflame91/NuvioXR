@@ -47,13 +47,15 @@ object H264AccessUnits {
      * a base-view picture (type 1 or 5 with first_mb_in_slice 0, or with no VCL NAL of that kind yet in the access
      * unit); the run of non-VCL NAL units in front of it (AUD, SEI, parameter sets, prefix NAL units) moves with it,
      * end of sequence / stream stay with the previous access unit. PPS / SEI / subset SPS between the base view and
-     * a non-base view stay in their access unit (they precede a type 20 NAL unit, not a base-view one).
+     * a non-base view stay in their access unit (they precede a type 20 NAL unit, not a base-view one), unless an SPS
+     * leads them: that never lies within an access unit. mkvmerge writes a key picture's parameter sets there (BL18).
      */
     fun split(nals: List<ByteArray>): List<List<ByteArray>> {
         val out = ArrayList<List<ByteArray>>()
         var cur = ArrayList<ByteArray>()
         var hasBaseVcl = false
         var pending = ArrayList<ByteArray>()
+        val nextSets = ArrayList<ByteArray>()
         for (n in nals) {
             if (n.isEmpty()) continue
             val t = type(n)
@@ -63,11 +65,18 @@ object H264AccessUnits {
                     cur = ArrayList()
                     hasBaseVcl = false
                 }
+                cur.addAll(nextSets)
+                nextSets.clear()
                 cur.addAll(pending)
                 pending = ArrayList()
                 cur += n
                 hasBaseVcl = true
             } else if (H264NalType.isVcl(t)) {
+                if (hasBaseVcl && pending.firstOrNull()?.let(::type) == H264NalType.SPS) {
+                    val sets = pending.takeWhile { type(it).let { p -> p == H264NalType.SPS || p == H264NalType.PPS || p == H264NalType.SUBSET_SPS } }
+                    nextSets += sets
+                    pending.subList(0, sets.size).clear()
+                }
                 cur.addAll(pending)
                 pending = ArrayList()
                 cur += n
