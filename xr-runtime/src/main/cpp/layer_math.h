@@ -175,6 +175,21 @@ inline LayerSize SphereLayerSize(VrKind kind, int32_t width, int32_t height, flo
     return out;
 }
 
+// BL54: a stereo sphere keeps two of these pictures' swapchains; at most as many texels per eye as 4096x2048 (a
+// 5760x5760 top-bottom video left 34 MB of memory free). Aspect kept; a smaller picture is unchanged, so VR180 up to
+// 5760x2880 and 360 up to 3840x3840 are as before. Kotlin twin: VrProjectionMath.layerSize(stereo = true).
+constexpr int64_t kMaxStereoSpherePixels = 4096 * 2048;
+
+inline LayerSize LimitStereoSphere(LayerSize size) {
+    const int64_t pixels = static_cast<int64_t>(size.width) * size.height;
+    if (pixels <= kMaxStereoSpherePixels) return size;
+    const float scale = std::sqrt(static_cast<float>(kMaxStereoSpherePixels) / static_cast<float>(pixels));
+    LayerSize out;
+    out.width = std::max<int32_t>(1, static_cast<int32_t>(std::lround(size.width * scale)));
+    out.height = std::max<int32_t>(1, static_cast<int32_t>(std::lround(size.height * scale)));
+    return out;
+}
+
 // Layer picture of a sphere: transparent border columns at the left and right edge of a picture that does not go all the
 // way round (P2.0a edge filtering), none at the poles and none at the +-180 degree seam. scaleX enlarges the layer's
 // horizontal angle over the border.

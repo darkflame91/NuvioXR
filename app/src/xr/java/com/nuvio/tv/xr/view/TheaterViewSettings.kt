@@ -171,20 +171,23 @@ class TheaterViewSettings(
     /** P5.1: this title's projection; null = automatic. */
     fun setTitleProjection(mode: XrProjectionMode?) = updateTitle { it.copy(projection = mode) }
 
+    /** P7.8: this film's position; 0 = automatic. */
+    fun setTitleFilmPosition(extra: Int) = updateTitle { it.copy(filmPosition = extra.takeIf { v -> v != 0 }) }
+
     /** Forgets this title's override. */
     fun resetTitleOverride() = updateTitle { XrTitleOverride.NONE }
 
     /**
      * "Use for all titles" (P3.3b, D75): this title's stereo mode / swap eyes become the profile defaults and the title
      * override is cleared, so the title keeps its look and every title without its own choice gets it too. P5.1: the
-     * projection stays with the title ([XrProjectionMode]).
+     * projection stays with the title ([XrProjectionMode]), and so does the film's position (P7.8).
      */
     fun saveTitleAsDefaults() {
         if (closed) return
         val o = _state.value.titleOverride
         if (o.stereoMode == null && o.swapEyes == null) return
         updateDefaults { it.copy(stereoMode = o.stereoMode ?: it.stereoMode, swapEyes = o.swapEyes ?: it.swapEyes) }
-        updateTitle { XrTitleOverride(projection = it.projection) }
+        updateTitle { XrTitleOverride(projection = it.projection, filmPosition = it.filmPosition) }
     }
 
     /** Puts the screen in front of where the head looks (yaw only; not stored). False when no head pose is known. */

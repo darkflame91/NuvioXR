@@ -303,4 +303,23 @@ class TheaterViewSettingsTest {
         assertTrue(applied.last().glow != null, "chosen again")
         c.close()
     }
+
+    /** P7.8 */
+    @Test
+    fun theFilmsPositionStaysWithTheTitle() = runTest {
+        val repo = FakeRepo()
+        val c = controller(repo, mutableListOf())
+        c.start()
+        c.onTitle("t")
+        c.onDetected(sbs)
+        XrViewMenuActions.stepFilmPosition(c, up = true)
+        c.setTitleSwapEyes(true)
+        c.saveTitleAsDefaults()
+        advanceUntilIdle()
+        assertEquals(XrTitleOverride(filmPosition = 25), repo.titles.value["t"])
+        XrViewMenuActions.stepFilmPosition(c, up = false)
+        advanceUntilIdle()
+        assertEquals(null, repo.titles.value["t"], "automatic again")
+        c.close()
+    }
 }

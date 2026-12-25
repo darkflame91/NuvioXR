@@ -1,7 +1,9 @@
 package com.nuvio.tv.xr
 
 import android.app.ActivityManager
+import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -10,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.lifecycle.Lifecycle
 import com.nuvio.tv.BuildConfig
+import com.nuvio.tv.core.util.withAppLocale
 import com.nuvio.tv.xr.probe.ExoTextureProbe
 import com.nuvio.tv.xr.probe.HybridSwitchProbe
 import com.nuvio.tv.xr.probe.ImmersiveProbe
@@ -61,6 +64,17 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
             XrLog.w(COMPONENT, "probe start timeout: session not visible", "state" to session?.state)
             probe?.onStartTimeout()
         }
+    }
+
+    /** The app's language, as in MainActivity; the manifest keeps the activity alive over a language change. */
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase.withAppLocale())
+        XrAppLanguage.applyDefault(newBase)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        XrAppLanguage.applyDefault(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

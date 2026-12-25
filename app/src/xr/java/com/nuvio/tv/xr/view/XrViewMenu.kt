@@ -73,13 +73,20 @@ fun XrViewMenu(settings: TheaterViewSettings) {
     val defaults = state.defaults
     val rows = XrViewMenuModel.titleRows(state)
     val firstFocus = remember { FocusRequester() }
-    // P5.1: VR video surrounds the viewer, so the screen rows do nothing there; focus starts on the projection instead.
-    val flat = rows.projection == null
+    // P5.1: VR video surrounds the viewer; focus starts on the projection instead. P5.3: rows for a flat screen are gone.
+    val flat = XrViewMenuModel.flatScreen(state)
+    var menuFocused by remember { mutableStateOf(false) }
 
     LaunchedEffect(open) {
         if (!open) return@LaunchedEffect
         delay(120)
         runCatching { firstFocus.requestFocus() }
+    }
+    // P5.3: the focused row may be one that VR video leaves out (the detection arrived while the menu was open).
+    LaunchedEffect(flat, state.effective.real3d) {  // P7.8: real 3D changes a row too
+        if (!open) return@LaunchedEffect
+        delay(120)
+        if (!menuFocused) runCatching { firstFocus.requestFocus() }
     }
     // P4.5h: the row that goes off may have the focus, and a lost focus would leave the sticks without a target.
     var depthRowFocused by remember { mutableStateOf(false) }
@@ -93,7 +100,10 @@ fun XrViewMenu(settings: TheaterViewSettings) {
         captureKeys = false,
         contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 24.dp, bottom = 40.dp),
     ) {
-        Column(modifier = Modifier.align(Alignment.BottomStart), verticalArrangement = Arrangement.Bottom) {
+        Column(
+            modifier = Modifier.align(Alignment.BottomStart).onFocusChanged { menuFocused = it.hasFocus },
+            verticalArrangement = Arrangement.Bottom,
+        ) {
             Text(
                 text = stringResource(R.string.xr_view_menu_title),
                 style = MaterialTheme.typography.headlineMedium,
@@ -103,31 +113,33 @@ fun XrViewMenu(settings: TheaterViewSettings) {
             Row(horizontalArrangement = Arrangement.spacedBy(36.dp), verticalAlignment = Alignment.Top) {
                 Column(modifier = Modifier.width(410.dp)) {
                     SectionHeader(stringResource(R.string.xr_view_section_screen))
-                    // P7.1: first, because a scene decides whether the rows below do anything.
-                    val environment = XrViewMenuModel.environmentRow(state)
-                    StepRow(
-                        label = stringResource(R.string.xr_view_environment),
-                        note = when (environment.problem) {
-                            EnvironmentProblem.VR_VIDEO -> stringResource(R.string.xr_view_env_vr)
-                            EnvironmentProblem.FAILED -> stringResource(R.string.xr_view_env_failed)
-                            EnvironmentProblem.TOO_SLOW -> stringResource(R.string.xr_view_env_too_slow)
-                            null -> null
-                        },
-                        value = stringResource(environment.chosen.labelRes()),
-                        decIcon = Icons.Default.ChevronLeft,
-                        incIcon = Icons.Default.ChevronRight,
-                        canDec = environment.canDec,
-                        canInc = environment.canInc,
-                        onDec = { XrViewMenuActions.stepEnvironment(settings, up = false) },
-                        onInc = { XrViewMenuActions.stepEnvironment(settings, up = true) },
-                        firstFocus = if (flat) firstFocus else null,
-                    )
-                    XrViewMenuModel.MENU_CONTROLS.forEach { control ->
+                    if (flat) {
+                        // P7.1: first, because a scene decides whether the rows below do anything.
+                        val environment = XrViewMenuModel.environmentRow(state)
+                        StepRow(
+                            label = stringResource(R.string.xr_view_environment),
+                            note = when (environment.problem) {
+                                EnvironmentProblem.VR_VIDEO -> null  // the row is not shown then
+                                EnvironmentProblem.FAILED -> stringResource(R.string.xr_view_env_failed)
+                                EnvironmentProblem.TOO_SLOW -> stringResource(R.string.xr_view_env_too_slow)
+                                null -> null
+                            },
+                            value = stringResource(environment.chosen.labelRes()),
+                            decIcon = Icons.Default.ChevronLeft,
+                            incIcon = Icons.Default.ChevronRight,
+                            canDec = environment.canDec,
+                            canInc = environment.canInc,
+                            onDec = { XrViewMenuActions.stepEnvironment(settings, up = false) },
+                            onInc = { XrViewMenuActions.stepEnvironment(settings, up = true) },
+                            firstFocus = firstFocus,
+                        )
+                    }
+                    XrViewMenuModel.controls(state).forEach { control ->
                         val byDisc = XrViewMenuModel.setByDisc(control, state)  // P4.5h
                         val byScene = XrViewMenuModel.setByScene(control, state)  // P7.1
                         StepRow(
                             label = stringResource(control.labelRes()),
-                            value = if (byDisc || byScene || !flat && control != XrViewControl.SUBTITLE_DEPTH) NOT_USED
+                            value = if (byDisc || byScene) NOT_USED
                             else control.format(XrViewMenuModel.value(control, state)),
                             note = when {
                                 byDisc -> stringResource(R.string.xr_view_subtitle_depth_disc)
@@ -149,7 +161,7 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                     // HF20: under the screen rows because this column has room for one more row above the video.
                     StepRow(
                         label = stringResource(R.string.xr_view_device_stats),
-                        value = stringResource(if (defaults.deviceStats) R.string.xr_view_on else R.string.xr_view_off),
+                        value = stringResource(if (defaults.deviceStats) R.string.subtitle_on else R.string.subtitle_off),
                         decIcon = Icons.Default.ChevronLeft,
                         incIcon = Icons.Default.ChevronRight,
                         canDec = true,
@@ -173,6 +185,19 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                         onInc = { XrViewMenuActions.stepProjection(settings, up = true) },
                         firstFocus = if (flat) null else firstFocus,
                     )
+                    // P5.3: the fisheye's lens angle, under the projection it belongs to.
+                    XrViewMenuModel.lensRow(state)?.let { lens ->
+                        StepRow(
+                            label = stringResource(R.string.xr_view_lens_angle),
+                            value = "${lens.angleDeg}°",
+                            decIcon = Icons.Default.Remove,
+                            incIcon = Icons.Default.Add,
+                            canDec = lens.canDec,
+                            canInc = lens.canInc,
+                            onDec = { XrViewMenuActions.stepLens(settings, up = false) },
+                            onInc = { XrViewMenuActions.stepLens(settings, up = true) },
+                        )
+                    }
                     StepRow(
                         label = stringResource(R.string.xr_view_stereo),
                         note = sourceNote(rows.stereoFromTitle),
@@ -188,7 +213,7 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                     StepRow(
                         label = stringResource(R.string.xr_view_swap_eyes),
                         note = sourceNote(rows.swapFromTitle),
-                        value = stringResource(if (rows.swapEyes) R.string.xr_view_on else R.string.xr_view_off),
+                        value = stringResource(if (rows.swapEyes) R.string.subtitle_on else R.string.subtitle_off),
                         decIcon = Icons.Default.ChevronLeft,
                         incIcon = Icons.Default.ChevronRight,
                         canDec = rows.enabled,
@@ -196,70 +221,84 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                         onDec = { XrViewMenuActions.toggleSwap(settings) },
                         onInc = { XrViewMenuActions.toggleSwap(settings) },
                     )
-                    // P3.5: profile default (all titles); applied only while the title plays as 2D.
-                    StepRow(
-                        label = stringResource(R.string.xr_view_depth3d),
-                        value = stringResource(if (state.defaults.depth3d) R.string.xr_view_on else R.string.xr_view_off),
-                        decIcon = Icons.Default.ChevronLeft,
-                        incIcon = Icons.Default.ChevronRight,
-                        canDec = flat,
-                        canInc = flat,
-                        onDec = { XrViewMenuActions.toggleDepth3d(settings) },
-                        onInc = { XrViewMenuActions.toggleDepth3d(settings) },
-                    )
-                    // P3.5c: ZipDepth model and depth strength (profile defaults, applied live while 2D to 3D is on).
-                    // Above 100 % the parallax exceeds the comfort limit (D84): for experiments.
-                    StepRow(
-                        label = stringResource(R.string.xr_view_depth3d_model),
-                        value = stringResource(
-                            if (defaults.depth3dModel == XrDepthModel.INT8) R.string.xr_view_depth3d_model_int8
-                            else R.string.xr_view_depth3d_model_fp32,
-                        ),
-                        decIcon = Icons.Default.ChevronLeft,
-                        incIcon = Icons.Default.ChevronRight,
-                        canDec = true,
-                        canInc = true,
-                        onDec = { XrViewMenuActions.toggleDepthModel(settings) },
-                        onInc = { XrViewMenuActions.toggleDepthModel(settings) },
-                    )
-                    StepRow(
-                        label = stringResource(R.string.xr_view_depth3d_strength),
-                        value = "${defaults.depth3dStrengthPct} %",
-                        decIcon = Icons.Default.Remove,
-                        incIcon = Icons.Default.Add,
-                        canDec = XrViewMenuActions.canStepDepthStrength(defaults.depth3dStrengthPct, up = false),
-                        canInc = XrViewMenuActions.canStepDepthStrength(defaults.depth3dStrengthPct, up = true),
-                        onDec = { XrViewMenuActions.stepDepthStrength(settings, up = false) },
-                        onInc = { XrViewMenuActions.stepDepthStrength(settings, up = true) },
-                    )
-                    // P7.2: light behind the screen (all titles).
-                    val glowAllowed = XrViewMenuModel.glowAllowed(state)
-                    StepRow(
-                        label = stringResource(R.string.xr_view_glow),
-                        note = when {
-                            !glowAllowed -> stringResource(R.string.xr_view_glow_not_here)
-                            state.glowTooSlow -> stringResource(R.string.xr_view_glow_too_slow)
-                            else -> null
-                        },
-                        value = if (glowAllowed) stringResource(defaults.glow.labelRes()) else NOT_USED,
-                        decIcon = Icons.Default.ChevronLeft,
-                        incIcon = Icons.Default.ChevronRight,
-                        canDec = glowAllowed,
-                        canInc = glowAllowed,
-                        onDec = { XrViewMenuActions.stepGlow(settings, up = false) },
-                        onInc = { XrViewMenuActions.stepGlow(settings, up = true) },
-                    )
-                    val glows = glowAllowed && defaults.glow != XrGlowMode.OFF
-                    StepRow(
-                        label = stringResource(R.string.xr_view_glow_brightness),
-                        value = if (glows) "${defaults.glowBrightnessPct} %" else NOT_USED,
-                        decIcon = Icons.Default.Remove,
-                        incIcon = Icons.Default.Add,
-                        canDec = glows && defaults.glowBrightnessPct > TheaterGlow.MIN_BRIGHTNESS_PCT,
-                        canInc = glows && defaults.glowBrightnessPct < TheaterGlow.MAX_BRIGHTNESS_PCT,
-                        onDec = { XrViewMenuActions.stepGlowBrightness(settings, up = false) },
-                        onInc = { XrViewMenuActions.stepGlowBrightness(settings, up = true) },
-                    )
+                    if (flat) {  // P5.3: nothing of this applies to VR video
+                        // P3.5: profile default (all titles); applied only while the title plays as 2D.
+                        StepRow(
+                            label = stringResource(R.string.xr_view_depth3d),
+                            value = stringResource(if (state.defaults.depth3d) R.string.subtitle_on else R.string.subtitle_off),
+                            decIcon = Icons.Default.ChevronLeft,
+                            incIcon = Icons.Default.ChevronRight,
+                            canDec = true,
+                            canInc = true,
+                            onDec = { XrViewMenuActions.toggleDepth3d(settings) },
+                            onInc = { XrViewMenuActions.toggleDepth3d(settings) },
+                        )
+                        // P3.5c: ZipDepth model and depth strength (profile defaults, applied live while 2D to 3D is on).
+                        // Above 100 % the parallax exceeds the comfort limit (D84): for experiments.
+                        StepRow(
+                            label = stringResource(R.string.xr_view_depth3d_model),
+                            value = stringResource(
+                                if (defaults.depth3dModel == XrDepthModel.INT8) R.string.xr_view_depth3d_model_int8
+                                else R.string.xr_view_depth3d_model_fp32,
+                            ),
+                            decIcon = Icons.Default.ChevronLeft,
+                            incIcon = Icons.Default.ChevronRight,
+                            canDec = true,
+                            canInc = true,
+                            onDec = { XrViewMenuActions.toggleDepthModel(settings) },
+                            onInc = { XrViewMenuActions.toggleDepthModel(settings) },
+                        )
+                        // P7.8: the film's own 3D has its position here instead: that depth does nothing then.
+                        val position = XrViewMenuModel.filmPositionRow(state)
+                        if (position != null) StepRow(
+                            label = stringResource(R.string.xr_view_film_position),
+                            note = stringResource(R.string.xr_view_film_position_note),
+                            value = position.value ?: stringResource(R.string.xr_view_film_position_auto),
+                            decIcon = Icons.Default.Remove,
+                            incIcon = Icons.Default.Add,
+                            canDec = position.canDec,
+                            canInc = position.canInc,
+                            onDec = { XrViewMenuActions.stepFilmPosition(settings, up = false) },
+                            onInc = { XrViewMenuActions.stepFilmPosition(settings, up = true) },
+                        ) else StepRow(
+                            label = stringResource(R.string.xr_view_depth3d_strength),
+                            value = "${defaults.depth3dStrengthPct} %",
+                            decIcon = Icons.Default.Remove,
+                            incIcon = Icons.Default.Add,
+                            canDec = XrViewMenuActions.canStepDepthStrength(defaults.depth3dStrengthPct, up = false),
+                            canInc = XrViewMenuActions.canStepDepthStrength(defaults.depth3dStrengthPct, up = true),
+                            onDec = { XrViewMenuActions.stepDepthStrength(settings, up = false) },
+                            onInc = { XrViewMenuActions.stepDepthStrength(settings, up = true) },
+                        )
+                        // P7.2: light behind the screen (all titles).
+                        val glowAllowed = XrViewMenuModel.glowAllowed(state)
+                        StepRow(
+                            label = stringResource(R.string.xr_view_glow),
+                            note = when {
+                                !glowAllowed -> stringResource(R.string.xr_view_glow_not_here)
+                                state.glowTooSlow -> stringResource(R.string.xr_view_glow_too_slow)
+                                else -> null
+                            },
+                            value = if (glowAllowed) stringResource(defaults.glow.labelRes()) else NOT_USED,
+                            decIcon = Icons.Default.ChevronLeft,
+                            incIcon = Icons.Default.ChevronRight,
+                            canDec = glowAllowed,
+                            canInc = glowAllowed,
+                            onDec = { XrViewMenuActions.stepGlow(settings, up = false) },
+                            onInc = { XrViewMenuActions.stepGlow(settings, up = true) },
+                        )
+                        val glows = glowAllowed && defaults.glow != XrGlowMode.OFF
+                        StepRow(
+                            label = stringResource(R.string.xr_view_glow_brightness),
+                            value = if (glows) "${defaults.glowBrightnessPct} %" else NOT_USED,
+                            decIcon = Icons.Default.Remove,
+                            incIcon = Icons.Default.Add,
+                            canDec = glows && defaults.glowBrightnessPct > TheaterGlow.MIN_BRIGHTNESS_PCT,
+                            canInc = glows && defaults.glowBrightnessPct < TheaterGlow.MAX_BRIGHTNESS_PCT,
+                            onDec = { XrViewMenuActions.stepGlowBrightness(settings, up = false) },
+                            onInc = { XrViewMenuActions.stepGlowBrightness(settings, up = true) },
+                        )
+                    }
                     Spacer(modifier = Modifier.height(NuvioTheme.spacing.sm))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ActionCard(stringResource(R.string.xr_view_recenter), enabled = true, Modifier.width(110.dp)) {
@@ -278,7 +317,7 @@ fun XrViewMenu(settings: TheaterViewSettings) {
     }
 }
 
-/** Value of a screen row while VR video surrounds the viewer (P5.1), or while the disc or the surroundings set it. */
+/** Value of a row that does not apply now: the disc or the surroundings set it, or the glow is not used here. */
 private const val NOT_USED = "–"
 
 /** P5.1: the projection's name; "Auto" goes above what Auto shows, as in the stereo row. */
@@ -301,7 +340,7 @@ private fun projectionLabel(mode: XrProjectionMode, shown: VrProjection?): Strin
 }
 
 private fun XrGlowMode.labelRes(): Int = when (this) {  // P7.2
-    XrGlowMode.OFF -> R.string.xr_view_off
+    XrGlowMode.OFF -> R.string.subtitle_off
     XrGlowMode.NEUTRAL -> R.string.xr_view_glow_neutral
     XrGlowMode.PICTURE -> R.string.xr_view_glow_picture
 }
@@ -316,7 +355,7 @@ private fun XrEnvironmentMode.labelRes(): Int = when (this) {
 }
 
 private fun XrViewControl.labelRes(): Int = when (this) {
-    XrViewControl.SIZE -> R.string.xr_view_size
+    XrViewControl.SIZE -> R.string.sub_size
     XrViewControl.DISTANCE -> R.string.xr_view_distance
     XrViewControl.CURVE -> R.string.xr_view_curve
     XrViewControl.TILT -> R.string.xr_view_tilt

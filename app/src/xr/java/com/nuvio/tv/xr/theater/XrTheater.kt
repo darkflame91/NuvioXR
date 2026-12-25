@@ -3,14 +3,19 @@ package com.nuvio.tv.xr.theater
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.nuvio.tv.xr.XrAppLanguage
 import com.nuvio.tv.xr.env.EnvironmentCatalog
 import com.nuvio.tv.xr.env.EnvironmentSpec
 import com.nuvio.tv.xr.env.EnvironmentProblem
@@ -195,6 +200,9 @@ class XrTheater(
     private var depth3dStrength = 1f
     /** P7.2: the light behind the screen. */
     private var glow: XrQuad.Glow? = null
+    /** P7.8: the title's [FilmPosition] value, and the shift that came of it (for the log). */
+    private var filmPosition = 0
+    private var loggedFilmShiftM = 0f
     /** P3.5: the texture that currently carries a depth map (null = none set). */
     private var depthTexture: XrExternalTexture? = null
     /** P3.5b: ZipDepth worker for [depthTexture] (null while off). */
@@ -317,7 +325,9 @@ class XrTheater(
         val glowChanged = view.glow != glow  // P7.2
         glow = view.glow
         environment.setGlow(glow != null)
-        if ((depthChanged || projectionChanged || sceneChanged || glowChanged) && !rigChanged) updateScreenQuad()
+        val positionChanged = view.filmPosition != filmPosition  // P7.8
+        filmPosition = view.filmPosition
+        if ((depthChanged || projectionChanged || sceneChanged || glowChanged || positionChanged) && !rigChanged) updateScreenQuad()
         if (rigChanged) {
             updateScreenQuad()
             updatePanelLayer()
@@ -340,6 +350,7 @@ class XrTheater(
      */
     private fun updateScreenQuad() {
         if (!started || closed) return
+        com.nuvio.tv.xr.audio.SpatialScene.yawDeg = rig.settings.yawDeg  // P5.4: the sound field turns with the picture
         val stereo = TheaterStereoOverride.layout ?: stereoLayout
         // P4.3: pair tagged eye frames only on a frame-sequential screen (otherwise the left view plays in 2D).
         videoTexture?.stereoFrames = stereo.packing == StereoPacking.FRAME_SEQUENTIAL
@@ -354,17 +365,28 @@ class XrTheater(
         // P3.5: 2D to 3D only for MONO screens with the toggle on; the depth map lives on the video texture.
         val synth = TheaterDepth3d.synthFor(depth3d, stereo, rig.settings, depth3dStrength)
         updateDepthMap(if (synth != null) videoTexture else null)
+        // P7.8: a deep 3D film comes nearer on a wide screen; not in the small window of the recommendation page.
+        val filmWidthM = rect.width * rig.settings.widthM
+        val filmShiftM = FilmPosition.eyeShiftM(stereo.stereo && projection == null && !filmInWindow, filmWidthM, filmPosition)
+        if (filmShiftM != loggedFilmShiftM) {
+            loggedFilmShiftM = filmShiftM
+            XrLog.i(COMPONENT, "film position", "widthM" to filmWidthM, "extra" to filmPosition, "eyeShiftMm" to filmShiftM * 1_000f)
+        }
         // P2.7: subtitles over the whole screen rect, libass positioned on the displayed (eye) video rect.
         if (projection == null) {
             subtitles.setGeometry(rig.surface(UvRect.FULL, TheaterSubtitles.SUBTITLE_SURFACE_RAISE_M), rect, stereo.packing,
-                aspect, videoWidthPx, videoHeightPx)
+                aspect, videoWidthPx, videoHeightPx, filmShiftM)
         } else {  // P5.1: no video rect to follow in front of VR video; the whole panel, as for a 16:9 film
             subtitles.setGeometry(rig.surface(UvRect.FULL, TheaterSubtitles.SUBTITLE_SURFACE_RAISE_M), UvRect.FULL,
                 StereoPacking.MONO, rig.settings.aspect, SUBTITLE_VR_W, SUBTITLE_VR_H)
         }
+        if (projection != null && videoAspect > 0f) video.noticeVeryLargeVr(videoWidthPx, videoHeightPx)  // BL54
         // P2.11: on the recommendation page the film plays in upstream's small window, above the page (VR video stays put).
         val window = panelLayout?.takeIf { filmInWindow && projection == null }
-            ?.let { TheaterFilmWindow.rect(it.widthDp, it.heightDp, aspect) }
+            ?.let {
+                TheaterFilmWindow.rect(it.widthDp, it.heightDp, aspect,
+                    rightToLeft = activity.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL)
+            }
         environment.setFilm(rig.settings.yawDeg, rect.takeIf { videoAspect > 0f }, covers = window == null)  // P7.1
         session.setQuad(
             // BL32: hidden until the film's size is known, so no layer is made for a guessed size.
@@ -372,7 +394,7 @@ class XrTheater(
                 zOrder = if (window != null) TheaterQuad.FILM_WINDOW_Z else SCREEN_Z, visible = videoAspect > 0f,
                 contentWidthPx = videoWidthPx, contentHeightPx = videoHeightPx, stereo = stereo,
                 film = true, glow = glow.takeIf { window == null },  // P7.2; no room for it around the small window
-                synthStereo = synth, vrProjection = projection, vrYawDeg = rig.settings.yawDeg,
+                eyeShiftM = filmShiftM, synthStereo = synth, vrProjection = projection, vrYawDeg = rig.settings.yawDeg,
                 layerFilter = if (projection == null) XrQuad.LayerFilter.SUPER_SAMPLING else XrQuad.LayerFilter.NONE)
                 .onSurface(if (window != null) rig.surface(window, ScreenRig.CONTROLS_RAISE_M) else rig.surface(rect)),
         )
@@ -425,7 +447,8 @@ class XrTheater(
                 updatePanelLayer()
             }
         }
-        val view = ComposeView(p.presentation.context).apply {
+        val view = ComposeView(XrAppLanguage.strings(p.presentation.context)).apply {
+            layoutDirection = context.resources.configuration.layoutDirection
             setViewTreeLifecycleOwner(activity)
             setViewTreeViewModelStoreOwner(activity)
             setViewTreeSavedStateRegistryOwner(activity)
@@ -539,7 +562,10 @@ class XrTheater(
                 VrPanelScale(vrPanel, layout) {
                     XrPlayerControlsSlot.PanelContent(
                         onVisibleChanged = { visible -> onControlsVisible(visible) },
-                        menu = { XrViewMenu(viewSettings) },
+                        // The menu is our English text: it stays left to right in every language.
+                        menu = {
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { XrViewMenu(viewSettings) }
+                        },
                         onFilmPlace = { place -> setFilmInWindow(place == XrPlayerPrompts.FilmPlace.WINDOW) },
                         vrBar = if (vrPanel) vrBar else null,
                         onOkSkips = {
@@ -590,6 +616,7 @@ class XrTheater(
         XrHmdMenu.close(showControls = false)
         viewSettings.close()
         input.close()
+        com.nuvio.tv.xr.audio.SpatialScene.leave()  // P5.4
         environment.close()
         // P2.6b: the video goes back to the 2D view (if the broker has not done it) before its texture is released.
         video.close()

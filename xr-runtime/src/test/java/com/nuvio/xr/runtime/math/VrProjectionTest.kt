@@ -9,6 +9,7 @@ import kotlin.math.sqrt
 import kotlin.math.tan
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -151,6 +152,28 @@ class VrProjectionTest {
     }
 
     @Test
+    fun `stereo pictures are capped at 4096x2048 texels per eye, smaller ones unchanged`() {
+        fun size(p: VrProjection, w: Int, h: Int, stereo: Boolean = true) =
+            VrProjectionMath.layerSize(p, w, h, stereo).let { it.width to it.height }
+        assertEquals(4096 to 2048, size(VrProjection.ERP_360, 5760, 2880))  // 5760x5760 top-bottom
+        assertEquals(5760 to 2880, size(VrProjection.ERP_360, 5760, 2880, stereo = false))
+        assertEquals(3840 to 1920, size(VrProjection.ERP_360, 3840, 1920))  // 3840x3840 top-bottom
+        assertEquals(2880 to 2880, size(VrProjection.ERP_180, 2880, 2880))  // 5760x2880 VR180
+        assertEquals(2896 to 2896, size(VrProjection.ERP_180, 4096, 4096))  // aspect kept
+        assertEquals(1920 to 1728, size(VrProjection.FISHEYE_200, 1920, 1920))
+    }
+
+    @Test
+    fun `only pictures above about 5760x2880 count as very large`() {
+        for ((w, h) in listOf(1920 to 1080, 3840 to 2160, 3840 to 3840, 4096 to 4096, 5760 to 2880)) {
+            assertFalse(VrProjectionMath.veryLarge(w, h), "${w}x$h")
+        }
+        for ((w, h) in listOf(6144 to 3072, 7680 to 3840, 8192 to 4096, 5760 to 5760)) {
+            assertTrue(VrProjectionMath.veryLarge(w, h), "${w}x$h")
+        }
+    }
+
+    @Test
     fun `names parse`() {
         assertEquals(VrProjection.ERP_180, VrProjection.parse("180"))
         assertEquals(VrProjection.ERP_360, VrProjection.parse(" VR360 "))
@@ -166,6 +189,7 @@ class VrProjectionTest {
             "kCube3x2" to VrProjection.CUBEMAP_3X2, "kCube6x1" to VrProjection.CUBEMAP_6X1, "kEac" to VrProjection.EAC)) {
             assertTrue("$name = ${p.nativeValue}," in h, name)
         }
+        assertTrue("kMaxStereoSpherePixels = 4096 * 2048;" in h && VrProjectionMath.MAX_STEREO_PIXELS == 4096L * 2048L)
         assertTrue("kSpherePxPerDeg = 6144.0f / 360.0f" in h && abs(VrProjectionMath.MAX_PX_PER_DEG - 6144f / 360f) < 1e-6f)
     }
 }

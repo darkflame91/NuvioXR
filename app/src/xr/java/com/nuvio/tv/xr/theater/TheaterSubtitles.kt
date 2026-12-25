@@ -1,6 +1,7 @@
 package com.nuvio.tv.xr.theater
 
 import android.view.Choreographer
+import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.os.SystemClock
@@ -28,6 +29,7 @@ import com.nuvio.tv.ui.screens.player.StyledSubtitleOverlay
 import com.nuvio.tv.ui.screens.player.PlayerSubtitleUtils
 import com.nuvio.tv.ui.screens.player.isSidecarAddonSubtitleActive
 import com.nuvio.tv.ui.screens.player.usesStyledRenderer
+import com.nuvio.tv.xr.XrAppLanguage
 import com.nuvio.tv.xr.player.XrPlayerControlsLink
 import com.nuvio.xr.bitstream.h264.OffsetTimeline
 import com.nuvio.xr.runtime.XrExternalTexture
@@ -90,6 +92,8 @@ internal class TheaterSubtitles(
     /** SU-9: the user's depth and the one that applies now, as [XrQuad.eyeShiftM]. */
     private var userShiftM = 0f
     private var shiftM = 0f
+    /** P7.8: the 3D film itself is this much nearer ([FilmPosition]); its subtitles keep their depth relative to it. */
+    private var filmShiftM = 0f
     private val discDepth = DiscSubtitleDepth()
     private var started = false
     private var closed = false
@@ -115,8 +119,9 @@ internal class TheaterSubtitles(
      * (screen UV; one eye's rect for frame-packed 3D), its packing / eye aspect and the decoded size.
      */
     fun setGeometry(surface: RigSurface, videoRect: UvRect, packing: StereoPacking, eyeAspect: Float, videoW: Int,
-                    videoH: Int) {
+                    videoH: Int, filmShiftM: Float = 0f) {
         if (closed) return
+        this.filmShiftM = filmShiftM
         this.surface = surface
         this.videoRect = videoRect
         this.packing = packing
@@ -168,8 +173,10 @@ internal class TheaterSubtitles(
             tex.onFrameAvailable = null
             firstFrame = true
         }
-        val ctx = p.presentation.context
+        val ctx = XrAppLanguage.strings(p.presentation.context)
         val root = FrameLayout(ctx).apply {
+            // Cues and libass are placed in pixels from the left: a right-to-left language must not mirror them.
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
             setViewTreeLifecycleOwner(activity)
             setViewTreeViewModelStoreOwner(activity)
             setViewTreeSavedStateRegistryOwner(activity)
@@ -411,7 +418,7 @@ internal class TheaterSubtitles(
         session.setQuad(
             XrQuad(SUBTITLE_QUAD, Pose.IDENTITY, 1f, 1f, XrQuad.Content.EXTERNAL_TEXTURE, tex.id, zOrder = SUBTITLE_Z,
                 visible = visible, contentWidthPx = l.widthPx, contentHeightPx = l.heightPx,
-                layerFilter = XrQuad.LayerFilter.SUPER_SAMPLING, textureAlpha = true, eyeShiftM = shiftM).onSurface(s),
+                layerFilter = XrQuad.LayerFilter.SUPER_SAMPLING, textureAlpha = true, eyeShiftM = shiftM + filmShiftM).onSurface(s),
         )
     }
 

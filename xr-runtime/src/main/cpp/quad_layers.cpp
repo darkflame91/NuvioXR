@@ -242,6 +242,7 @@ QuadLayers::Prepared QuadLayers::PrepareLayer(Layer& layer, const QuadDesc& quad
         LayerSize picture = SphereLayerSize(static_cast<VrKind>(quad.vrKind), contentWidth, contentHeight,
                                             quad.vrCoverage, quad.vrFisheyeFov);
         if (picture.width <= 0) picture = {2048, 1024};  // size not known yet
+        if (quad.stereo()) picture = LimitStereoSphere(picture);  // BL54
         fit = FitSphereLayer(picture, quad.vrCoverage, limit.width, limit.height, border);
     } else {
         fit = FitBorderedLayer(contentWidth, contentHeight, aspect, limit.width, limit.height, border);

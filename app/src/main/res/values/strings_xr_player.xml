@@ -9,7 +9,6 @@
     <string translatable="false" name="xr_view_menu_title">View settings</string>
     <string translatable="false" name="xr_view_section_screen">Screen (all titles)</string>
     <string translatable="false" name="xr_view_section_title">3D (this title)</string>
-    <string translatable="false" name="xr_view_size">Size</string>
     <string translatable="false" name="xr_view_distance">Distance</string>
     <string translatable="false" name="xr_view_curve">Curve</string>
     <string translatable="false" name="xr_view_tilt">Tilt</string>
@@ -18,6 +17,7 @@
     <string translatable="false" name="xr_view_subtitle_depth_disc">Set by the disc</string>
     <string translatable="false" name="xr_view_device_stats">Device stats</string>
     <string translatable="false" name="xr_view_projection">Projection</string>
+    <string translatable="false" name="xr_view_lens_angle">Lens angle</string>
     <string translatable="false" name="xr_view_projection_flat">Flat</string>
     <string translatable="false" name="xr_view_projection_180">180°</string>
     <string translatable="false" name="xr_view_projection_360">360°</string>
@@ -32,6 +32,9 @@
     <string translatable="false" name="xr_view_depth3d_model_fp32">fp32 (24.6 MB)</string>
     <string translatable="false" name="xr_view_depth3d_model_int8">int8 (6.4 MB)</string>
     <string translatable="false" name="xr_view_depth3d_strength">2D to 3D depth</string>
+    <string translatable="false" name="xr_view_film_position">3D position</string>
+    <string translatable="false" name="xr_view_film_position_note">Higher is nearer</string>
+    <string translatable="false" name="xr_view_film_position_auto">Auto</string>
     <string translatable="false" name="xr_view_environment">Environment</string>
     <string translatable="false" name="xr_view_stereo_auto">Auto\n%1$s</string>
     <string translatable="false" name="xr_view_stereo_detecting">detecting</string>
@@ -46,8 +49,6 @@
     <string translatable="false" name="xr_view_stereo_mv_base_view">2D, %1$s base view</string>
     <string translatable="false" name="xr_view_stereo_codec_mv_hevc">MV-HEVC</string>
     <string translatable="false" name="xr_view_stereo_codec_mvc">MVC</string>
-    <string translatable="false" name="xr_view_on">On</string>
-    <string translatable="false" name="xr_view_off">Off</string>
     <string translatable="false" name="xr_view_env_black">Black</string>
     <string translatable="false" name="xr_view_env_passthrough">Passthrough</string>
     <string translatable="false" name="xr_view_env_grand_theater">Grand theater</string>
@@ -83,6 +84,7 @@
     <string translatable="false" name="xr_notice_error_preparing">The stream provider sent a short notice video instead of this film: the file is still being fetched to your debrid account. Try again later.</string>
     <string translatable="false" name="xr_notice_error_refused">The stream provider sent a short notice video instead of this film: your debrid account has no access to it or has reached a limit.</string>
     <string translatable="false" name="xr_notice_3d_too_heavy">The headset can\'t decode this film\'s 3D picture fast enough, so it now plays in 2D. Open the film again to retry 3D.</string>
+    <string translatable="false" name="xr_notice_vr_large">Very large video: it may stop</string>
     <string translatable="false" name="xr_notice_stream_slow">Playback keeps stopping because this stream arrives too slowly. Another source or a smaller file may play better.</string>
     <string translatable="false" name="xr_notice_stream_scattered">Playback keeps stopping. This file stores its audio and subtitles far away from the picture, so it needs a faster connection than its size suggests. Another version of the film may play better.</string>
     <!-- P4.4: a recognised 3D film that plays in 2D; %1$s = one of the reasons below -->

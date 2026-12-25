@@ -42,4 +42,14 @@ class Unsupported3dTest {
         assertEquals((r.v0 + r.v1) / 2f, (wide.v0 + wide.v1) / 2f, 1e-4f)
         assert(r != UvRect.FULL)
     }
+
+    @Test
+    fun `in a right-to-left language the film window is at the top left, like upstream's mirrored page`() {
+        val ltr = TheaterFilmWindow.rect(960f, 540f, 2.4f)
+        val rtl = TheaterFilmWindow.rect(960f, 540f, 2.4f, rightToLeft = true)
+        assertEquals(1f - ltr.u1, rtl.u0, 1e-4f)
+        assertEquals(1f - ltr.u0, rtl.u1, 1e-4f)
+        assertEquals(ltr.v0, rtl.v0, 1e-4f)
+        assertEquals(ltr.v1, rtl.v1, 1e-4f)
+    }
 }

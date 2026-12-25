@@ -9,6 +9,7 @@ import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * P5.1 (D88, ARCHITECTURE-render.md §3.10): how one eye's picture covers the sphere around the viewer. Combines with any
@@ -78,8 +79,20 @@ object VrProjectionMath {
      */
     const val MAX_PX_PER_DEG = 6144f / 360f
 
-    /** Size of the equirectangular layer picture for one eye's [width] × [height] source. Native twin: `SphereLayerSize`. */
-    fun layerSize(projection: VrProjection, width: Int, height: Int): LayerMath.Size {
+    /** BL54: most texels per eye of a stereo sphere picture. Native twin: `kMaxStereoSpherePixels`. */
+    const val MAX_STEREO_PIXELS = 4096L * 2048L
+
+    /** BL54: decoded pictures above this many pixels may exhaust the headset's memory (a little over 5760 x 2880; 4096 x 4096 is about the same). */
+    private const val VERY_LARGE_PIXELS = 5760L * 2944L
+
+    /** BL54: whether a VR video of this decoded size is so large that playback may stop. */
+    fun veryLarge(width: Int, height: Int): Boolean = width.toLong() * height > VERY_LARGE_PIXELS
+
+    /**
+     * Size of the equirectangular layer picture for one eye's [width] × [height] source; [stereo]: one layer per eye,
+     * capped at [MAX_STEREO_PIXELS] (BL54). Native twins: `SphereLayerSize`, `LimitStereoSphere`.
+     */
+    fun layerSize(projection: VrProjection, width: Int, height: Int, stereo: Boolean = false): LayerMath.Size {
         if (width <= 0 || height <= 0) return LayerMath.Size(0, 0)
         var w = width.toFloat()
         var h = height.toFloat()
@@ -93,7 +106,11 @@ object VrProjectionMath {
         }
         val scaleW = min(1f, projection.coverageDeg * MAX_PX_PER_DEG / w)
         val scaleH = min(1f, 180f * MAX_PX_PER_DEG / h)
-        return LayerMath.Size(maxOf(1, (w * scaleW).roundToInt()), maxOf(1, (h * scaleH).roundToInt()))
+        val size = LayerMath.Size(maxOf(1, (w * scaleW).roundToInt()), maxOf(1, (h * scaleH).roundToInt()))
+        val pixels = size.width.toLong() * size.height
+        if (!stereo || pixels <= MAX_STEREO_PIXELS) return size
+        val scale = sqrt(MAX_STEREO_PIXELS.toFloat() / pixels)
+        return LayerMath.Size(maxOf(1, (size.width * scale).roundToInt()), maxOf(1, (size.height * scale).roundToInt()))
     }
 
     /** Direction (x right, y up, z forward) of a point of the layer picture ([u] from the left, [v] from the bottom, 0..1). */

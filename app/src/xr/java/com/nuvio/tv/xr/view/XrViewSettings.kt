@@ -164,8 +164,10 @@ data class XrTitleOverride(
     val swapEyes: Boolean? = null,
     /** P5.1; null = [XrProjectionMode.AUTO]. */
     val projection: XrProjectionMode? = null,
+    /** P7.8: this film's own position ([com.nuvio.tv.xr.theater.FilmPosition]); null = automatic. */
+    val filmPosition: Int? = null,
 ) {
-    val isEmpty: Boolean get() = stereoMode == null && swapEyes == null && projection == null
+    val isEmpty: Boolean get() = stereoMode == null && swapEyes == null && projection == null && filmPosition == null
 
     companion object {
         val NONE = XrTitleOverride()
@@ -193,7 +195,12 @@ data class XrEffectiveView(
     val projection: VrProjection? = null,
     /** P7.2: the light behind the screen as it is shown here (null = none, or not allowed here). */
     val glow: XrQuad.Glow? = null,
+    /** P7.8: this title's [com.nuvio.tv.xr.theater.FilmPosition] value; the theater applies it only to [real3d]. */
+    val filmPosition: Int = 0,
 ) {
+    /** P7.8: a flat or curved screen with the film's own two views (not 2D to 3D, not VR video). */
+    val real3d: Boolean get() = stereo.stereo && projection == null
+
     /** P7.1: the fixed screen while a scene surrounds the viewer; null = the user's own screen. */
     val scene: EnvironmentSpec? get() = EnvironmentSpec.of(environment)
 }
@@ -240,7 +247,7 @@ object XrViewResolver {
         val subtitleDepthM = if (scene != null) d.subtitleDepthM * subtitleDepthScale(d, scene) else d.subtitleDepthM
         return XrEffectiveView(rig, stereo, source, subtitleDepthM, environment, d.depth3d && vr == null, d.depth3dModel,
             d.depth3dStrengthPct / 100f, d.deviceStats, vr,
-            TheaterGlow.forFilm(d.glow, d.glowBrightnessPct, environment, vr != null))
+            TheaterGlow.forFilm(d.glow, d.glowBrightnessPct, environment, vr != null), title.filmPosition ?: 0)
     }
 
     /** P7.1: VR video replaces the surroundings; what this device or APK cannot show is black. */

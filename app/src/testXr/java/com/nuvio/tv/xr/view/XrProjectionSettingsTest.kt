@@ -136,6 +136,41 @@ class XrProjectionSettingsTest {
     }
 
     @Test
+    fun vrVideoLeavesOutTheFlatScreenRows() {
+        val flat = TheaterViewSettings.State()
+        assertTrue(XrViewMenuModel.flatScreen(flat))
+        assertEquals(XrViewMenuModel.MENU_CONTROLS, XrViewMenuModel.controls(flat))
+        for (p in VrProjection.entries) {
+            val vr = flat.copy(effective = flat.effective.copy(projection = p))
+            assertFalse(XrViewMenuModel.flatScreen(vr))
+            assertEquals(listOf(XrViewControl.SUBTITLE_DEPTH), XrViewMenuModel.controls(vr))
+            assertEquals(p.fisheyeFovDeg > 0f, XrViewMenuModel.lensRow(vr) != null, "$p: lens row")
+        }
+        assertNull(XrViewMenuModel.lensRow(flat))
+        assertNull(XrViewMenuModel.nextLens(flat, up = true))
+    }
+
+    @Test
+    fun theLensRowStepsTheFisheyeAnglesAndStopsAtBothEnds() = runTest {
+        val repo = Repo()
+        val c = TheaterViewSettings(repo, TestScope(testScheduler)) {}
+        c.start()
+        c.onDetected(sbs, projection = VrProjection.FISHEYE_180, frameAspect = 2f)
+        assertEquals(XrViewMenuModel.LensRow(180, canDec = false, canInc = false), XrViewMenuModel.lensRow(c.state.value),
+            "no title to store it for yet")
+        c.onTitle("t")
+        advanceUntilIdle()
+        assertEquals(XrViewMenuModel.LensRow(180, canDec = false, canInc = true), XrViewMenuModel.lensRow(c.state.value))
+        val seen = (1..4).map { XrViewMenuActions.stepLens(c, up = true); XrViewMenuModel.lensRow(c.state.value)!!.angleDeg }
+        assertEquals(listOf(190, 200, 220, 220), seen)
+        assertFalse(XrViewMenuModel.lensRow(c.state.value)!!.canInc)
+        XrViewMenuActions.stepLens(c, up = false)
+        advanceUntilIdle()
+        assertEquals(title(XrProjectionMode.FISHEYE_200), repo.titles.value["t"], "stored as the title's projection")
+        c.close()
+    }
+
+    @Test
     fun theVrPanelHasTheScreensShape() {
         // The panel's pixel layout is made once for the screen's aspect, whichever rig is up when the theater starts.
         assertEquals(d.toRig().aspect, XrVrPanel.rig(0f).aspect)

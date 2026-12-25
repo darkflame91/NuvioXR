@@ -156,7 +156,12 @@ class XrTheaterInput(
 
     private fun onFrame(frame: XrImmersiveSession.XrFrame) {
         if (closed) return
-        frame.controllers.head?.let { headPose = TheaterPointerOverride.turnHead(it) }
+        frame.controllers.head?.let {
+            val head = TheaterPointerOverride.turnHead(it)
+            headPose = head
+            // P5.4: the pose was located for the last frame's display time.
+            com.nuvio.tv.xr.audio.SpatialScene.onHead(frame.predictedDisplayNs - frame.displayPeriodNs, head.orientation)
+        }
         val nowNs = System.nanoTime()
         val t = target
         val controllers = TheaterPointerOverride.apply(frame.controllers, t?.scene?.surface?.pose?.position, t?.scene?.surface)

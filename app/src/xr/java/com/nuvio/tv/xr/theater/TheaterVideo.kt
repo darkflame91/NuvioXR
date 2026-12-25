@@ -387,6 +387,17 @@ class TheaterVideo(
         notice.show(com.nuvio.tv.R.string.xr_notice_3d_too_heavy)
     }
 
+    private var noticedLarge: Any? = null
+
+    /** BL54: a very large VR video may exhaust the headset's memory; say so, once per film. */
+    fun noticeVeryLargeVr(width: Int, height: Int) {
+        val uri = exo?.currentMediaItem?.localConfiguration?.uri ?: return
+        if (uri == noticedLarge || !com.nuvio.xr.runtime.math.VrProjectionMath.veryLarge(width, height)) return
+        noticedLarge = uri
+        XrLog.i(COMPONENT, "very large VR video", "video" to "${width}x$height")
+        notice.show(com.nuvio.tv.R.string.xr_notice_vr_large)
+    }
+
     /** Where the notices go. */
     fun setRig(rig: com.nuvio.xr.runtime.math.ScreenRig) = notice.setRig(rig)
 

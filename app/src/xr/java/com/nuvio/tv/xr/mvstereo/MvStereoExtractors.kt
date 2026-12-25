@@ -35,7 +35,10 @@ object MvStereoExtractors {
      * ([ScatteredReads]). [factory] makes [MvStereoExtractor]s, but may itself be wrapped (libass does).
      */
     fun withSource(factory: ExtractorsFactory, source: DataSource.Factory): ExtractorsFactory = Factory(factory) { extractors, uri ->
-        if (uri != null) extractors.forEach { (it as? MvStereoExtractor)?.ranges = ScatteredReads.Http(source, uri) }
+        if (uri != null) extractors.forEach {
+            (it as? MvStereoExtractor)?.ranges = ScatteredReads.Http(source, uri)
+            (it as? MvStereoExtractor)?.ambisonics?.name = uri.lastPathSegment  // P5.4
+        }
         extractors
     }
 
@@ -83,9 +86,11 @@ internal class MvStereoExtractor(
         ranges?.takeIf { delegate.underlyingImplementation is Mp4Extractor }?.let { ScatteredReads(it, stats, chunks) }
     }
     private val chunks = VideoChunks()
+    /** P5.4: marks sound fields among the audio tracks. */
+    val ambisonics = com.nuvio.tv.xr.audio.AmbisonicTagger()
 
     override val wrappedExtractor: Extractor get() = delegate
-    override fun rewrap(inner: Extractor): Extractor = MvStereoExtractor(inner, ranges)
+    override fun rewrap(inner: Extractor): Extractor = MvStereoExtractor(inner, ranges).also { it.ambisonics.name = ambisonics.name }
     override fun sniff(input: ExtractorInput): Boolean = delegate.sniff(input)
     override fun getSniffFailureDetails(): List<SniffFailure> = delegate.getSniffFailureDetails()
     override fun init(output: ExtractorOutput) = delegate.init(Output(output))
@@ -111,7 +116,11 @@ internal class MvStereoExtractor(
     private fun patching(input: ExtractorInput): ExtractorInput {
         val cached = patchingInput
         if (cached != null && cached.wrapped === input) return cached
-        return StriPatchingExtractorInput(input, chunks::onRead) { eyeViewsReversed = true }.also { patchingInput = it }
+        val onRead = { data: ByteArray, offset: Int, length: Int ->
+            chunks.onRead(data, offset, length)
+            ambisonics.onRead(data, offset, length)
+        }
+        return StriPatchingExtractorInput(input, onRead) { eyeViewsReversed = true }.also { patchingInput = it }
     }
 
     override fun seek(position: Long, timeUs: Long) {
@@ -130,6 +139,7 @@ internal class MvStereoExtractor(
     private inner class Output(private val output: ExtractorOutput) : ExtractorOutput {
         override fun track(id: Int, type: Int): TrackOutput {
             val track = output.track(id, type)
+            if (type == C.TRACK_TYPE_AUDIO) return ambisonics.wrap(track)  // P5.4
             if (type != C.TRACK_TYPE_VIDEO) return track
             LoaderStats.current = stats
             return tracks.getOrPut(id) { MvStereoTrackOutput(track, id, stats) { eyeViewsReversed } }
@@ -151,6 +161,8 @@ class MvStereoHooksInstaller : ContentProvider() {
         XrMediaHooks.outputFrameFilter = MvStereoWindowFilter::skips
         XrMediaHooks.lateFrames = LatePairs  // HF17
         XrMediaHooks.videoStageFactory = { com.nuvio.tv.xr.dovi.DoviVideoStage() }  // HF10
+        // P5.4, off until it was heard on the headset; this line turns it on:
+        // XrMediaHooks.audioSinkFactory = context?.let(com.nuvio.tv.xr.audio.SpatialAudioSink::factory)
         return true
     }
 

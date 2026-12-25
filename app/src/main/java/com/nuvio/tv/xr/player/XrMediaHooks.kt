@@ -1,7 +1,10 @@
 package com.nuvio.tv.xr.player
 
 import androidx.media3.common.Format
+import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.extractor.ExtractorsFactory
 import com.nuvio.tv.BuildConfig
 
@@ -92,6 +95,20 @@ object XrMediaHooks {
     fun configureVideoCodec(mediaFormat: android.media.MediaFormat) {
         if (!BuildConfig.IS_XR_BUILD || android.os.Build.VERSION.SDK_INT < 29) return
         mediaFormat.setInteger("allow-frame-drop", 0)
+    }
+
+    /** P5.4 (hook H67): builds the audio sink with the xr flavor's sound field renderer; set once by it, null elsewhere. */
+    @Volatile
+    var audioSinkFactory: ((DefaultAudioSink.Builder, Array<AudioProcessor>) -> AudioSink)? = null
+        set(value) {
+            if (BuildConfig.IS_XR_BUILD) field = value
+        }
+
+    /** The sink of [builder], which has [processors] already; the xr flavor puts its own in front of them. */
+    @JvmStatic
+    fun buildAudioSink(builder: DefaultAudioSink.Builder, vararg processors: AudioProcessor): AudioSink {
+        if (BuildConfig.IS_XR_BUILD) audioSinkFactory?.let { return it(builder, arrayOf(*processors)) }
+        return builder.build()
     }
 
     /** HF17 (hook H43): the xr flavor's rules for late frames of frame-sequential 3D; a null answer means upstream's rule. */

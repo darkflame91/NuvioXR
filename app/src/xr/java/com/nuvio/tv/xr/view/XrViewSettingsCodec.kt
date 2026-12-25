@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -24,7 +25,7 @@ import kotlinx.serialization.json.put
  *
  * - Defaults: flat keys; the rig ones are [ScreenRigSettings]' `rig.*` names. Missing keys keep the defaults, unknown
  *   enum names too, and the result is clamped (read-time), so old or hand-edited stores never reach the rig unclamped.
- * - Title overrides: one JSON string `title.overrides` = `{ "<XrTitleKey>": { "s": "<XrStereoMode>", "w": <swap>, "p": "<XrProjectionMode>", "t": <ms> } }`,
+ * - Title overrides: one JSON string `title.overrides` = `{ "<XrTitleKey>": { "s": "<XrStereoMode>", "w": <swap>, "p": "<XrProjectionMode>", "f": <FilmPosition>, "t": <ms> } }`,
  *   at most [MAX_TITLE_OVERRIDES] entries; the least recently set ones are dropped first.
  */
 object XrViewSettingsCodec {
@@ -116,6 +117,7 @@ object XrViewSettingsCodec {
                     v.override.stereoMode?.let { put("s", it.name) }
                     v.override.swapEyes?.let { put("w", it) }
                     v.override.projection?.let { put("p", it.name) }  // P5.1; absent in older stores
+                    v.override.filmPosition?.let { put("f", it) }  // P7.8
                     put("t", v.setAtMs)
                 })
             }
@@ -135,7 +137,8 @@ object XrViewSettingsCodec {
             val swap = obj["w"]?.let { runCatching { it.jsonPrimitive.booleanOrNull }.getOrNull() }
             val t = obj["t"]?.let { runCatching { it.jsonPrimitive.longOrNull }.getOrNull() } ?: 0L
             val projection = obj["p"]?.let { runCatching { it.jsonPrimitive.contentOrNull }.getOrNull() }?.let(XrProjectionMode::parse)
-            val o = XrTitleOverride(mode, swap, projection)
+            val position = obj["f"]?.let { runCatching { it.jsonPrimitive.intOrNull }.getOrNull() }
+            val o = XrTitleOverride(mode, swap, projection, position)
             if (!o.isEmpty) out[k] = StoredTitleOverride(o, t)
         }
         return out

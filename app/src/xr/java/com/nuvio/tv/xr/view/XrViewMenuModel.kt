@@ -2,6 +2,7 @@ package com.nuvio.tv.xr.view
 
 import com.nuvio.tv.xr.env.EnvironmentProblem
 import com.nuvio.tv.xr.detect.StereoLayout as DetectedLayout
+import com.nuvio.tv.xr.theater.FilmPosition
 import com.nuvio.tv.xr.theater.TheaterGlow
 import com.nuvio.tv.xr.theater.XrGlowMode
 import com.nuvio.xr.runtime.math.StereoPacking
@@ -157,8 +158,53 @@ object XrViewMenuModel {
         }
     }
 
-    /** Numeric rows the menu shows. */
+    /** Numeric rows the menu shows for the flat screen. */
     val MENU_CONTROLS: List<XrViewControl> = XrViewControl.entries
+
+    /**
+     * P5.3: whether the screen is a flat one. VR video has no screen, so the menu leaves out the rows that mean nothing
+     * there (surroundings, screen rig, 2D to 3D, back-glow).
+     */
+    fun flatScreen(state: TheaterViewSettings.State): Boolean = state.effective.projection == null
+
+    /** P5.3: the numeric rows of [state]; in VR video only the subtitles can still be moved. */
+    fun controls(state: TheaterViewSettings.State): List<XrViewControl> =
+        if (flatScreen(state)) MENU_CONTROLS else listOf(XrViewControl.SUBTITLE_DEPTH)
+
+    /** P5.3: the fisheye lens angles, in the order of the row. */
+    private val LENS_MODES: List<XrProjectionMode> =
+        XrProjectionMode.entries.filter { (it.vr?.fisheyeFovDeg ?: 0f) > 0f }.sortedBy { it.vr!!.fisheyeFovDeg }
+
+    /** P5.3: the lens angle row, only while a fisheye picture is shown; the arrows stop at both ends. */
+    data class LensRow(val angleDeg: Int, val canDec: Boolean, val canInc: Boolean)
+
+    fun lensRow(state: TheaterViewSettings.State): LensRow? {
+        val i = lensIndex(state) ?: return null
+        val enabled = state.titleKey != null
+        return LensRow(LENS_MODES[i].vr!!.fisheyeFovDeg.toInt(), enabled && i > 0, enabled && i < LENS_MODES.lastIndex)
+    }
+
+    /** The projection with the next wider / narrower lens, null when no fisheye picture is shown. */
+    fun nextLens(state: TheaterViewSettings.State, up: Boolean): XrProjectionMode? =
+        lensIndex(state)?.let { LENS_MODES[(it + if (up) 1 else -1).coerceIn(LENS_MODES.indices)] }
+
+    private fun lensIndex(state: TheaterViewSettings.State): Int? =
+        LENS_MODES.indexOfFirst { it.vr == state.effective.projection }.takeIf { it >= 0 }
+
+    /**
+     * P7.8: the 3D position row, in the place of the 2D-to-3D depth, which does nothing while the film has its own two
+     * views. The width is the screen's; the film may be a little narrower. [value]: null = automatic.
+     */
+    data class FilmPositionRow(val value: String?, val canDec: Boolean, val canInc: Boolean)
+
+    fun filmPositionRow(state: TheaterViewSettings.State): FilmPositionRow? {
+        if (!state.effective.real3d) return null
+        val extra = state.effective.filmPosition
+        val width = state.effective.rig.widthM
+        val enabled = state.titleKey != null
+        return FilmPositionRow(FilmPosition.format(FilmPosition.shown(width, extra)),
+            enabled && FilmPosition.canStep(width, extra, up = false), enabled && FilmPosition.canStep(width, extra, up = true))
+    }
 
     /** P4.5h: the disc's own subtitle depth is used, so the row shows that instead of the user's value. */
     fun setByDisc(control: XrViewControl, state: TheaterViewSettings.State): Boolean =
@@ -342,6 +388,17 @@ object XrViewMenuActions {
         settings.setTitleProjection(XrViewMenuModel.nextProjection(rows.projectionMode, up))
     }
 
+    /** P5.3 lens angle row arrows: this title's fisheye projection with the next angle (stored as its projection). */
+    fun stepLens(settings: TheaterViewSettings, up: Boolean) {
+        XrViewMenuModel.nextLens(settings.state.value, up)?.let(settings::setTitleProjection)
+    }
+
+    /** P7.8: this film's 3D position. */
+    fun stepFilmPosition(settings: TheaterViewSettings, up: Boolean) {
+        val view = settings.state.value.effective
+        if (view.real3d) settings.setTitleFilmPosition(FilmPosition.stepped(view.rig.widthM, view.filmPosition, up))
+    }
+
     /** P3.5: the profile-wide 2D-to-3D toggle (default off). */
     fun toggleDepth3d(settings: TheaterViewSettings) {
         settings.updateDefaults { it.copy(depth3d = !it.depth3d) }
@@ -388,7 +445,7 @@ object XrViewMenuActions {
      * Debug hook (`--es view "<key>=<value>[,…]"`): `size|distance|curve|tilt|height|subdepth` = `+`, `-` or a number
      * (display units); `stereo` = `+`, `-`, `auto` or a layout name / token (`mono`, `hsbs`, `SBS_FULL`, …);
      * `swap` = `on`, `off`, `toggle`; `depth3d` = `on`, `off`, `toggle`; `depthmodel` = `fp32`, `int8`, `toggle`;
-     * `depthstrength` = `+`, `-` or a percent (25 … 200); `stats` = `on`, `off`, `toggle`; `glow` = `+`, `-`, `off`, `neutral` or `picture`; `glowbrightness` = `+`, `-` or a percent; `projection` = `+`, `-`, `auto`, `flat` or a projection (`180`, `360`, `fisheye200`, `eac`, `cubemap`, …); `environment` = `+`, `-` or a name (`black`, `passthrough`, `test_room`, …); `recenter`, `reset`, `default` (no value); `factory` (debug only: profile defaults
+     * `depthstrength` = `+`, `-` or a percent (25 … 200); `filmposition` = `+`, `-`, `auto` or a number; `stats` = `on`, `off`, `toggle`; `glow` = `+`, `-`, `off`, `neutral` or `picture`; `glowbrightness` = `+`, `-` or a percent; `projection` = `+`, `-`, `auto`, `flat` or a projection (`180`, `360`, `fisheye200`, `eac`, `cubemap`, …); `environment` = `+`, `-` or a name (`black`, `passthrough`, `test_room`, …); `recenter`, `reset`, `default` (no value); `factory` (debug only: profile defaults
      * back to [XrViewSettings.DEFAULT]). Separate commands with `,` (the parser also accepts `;`, but `adb shell` splits on it, so use `,`). Returns one
      * result line per command.
      */
@@ -444,6 +501,17 @@ object XrViewMenuActions {
                 "+" -> stepDepthStrength(settings, up = true)
                 "-" -> stepDepthStrength(settings, up = false)
                 else -> setDepthStrength(settings, value.toIntOrNull() ?: return "$command: bad value")
+            }
+            "filmposition" -> {  // P7.8: +, -, auto or hundredths of a percent of the width
+                when (value) {
+                    "+" -> stepFilmPosition(settings, up = true)
+                    "-" -> stepFilmPosition(settings, up = false)
+                    "auto" -> settings.setTitleFilmPosition(0)
+                    else -> settings.setTitleFilmPosition(value.toIntOrNull()?.coerceIn(FilmPosition.MIN_EXTRA, FilmPosition.MAX_EXTRA)
+                        ?: return "$command: bad value")
+                }
+                val state = settings.state.value
+                return "$command: ${state.effective.filmPosition} real3d=${state.effective.real3d} title=${state.titleKey != null}"
             }
             "stats" -> {
                 when (value) {

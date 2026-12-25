@@ -13,7 +13,7 @@ import kotlin.test.assertNull
 /** HF17: the extractors of a stream know how to read ranges of it, also behind another factory. */
 class MvStereoExtractorsTest {
     private val source = DataSource.Factory { error("not opened here") }
-    private val uri: Uri = Uri.EMPTY ?: io.mockk.mockk()
+    private val uri: Uri = Uri.EMPTY ?: io.mockk.mockk(relaxed = true)
     private val stereo = MvStereoExtractors.wrapFactory(ExtractorsFactory { arrayOf<Extractor>(Mp4Extractor(SubtitleParser.Factory.UNSUPPORTED)) })
 
     private fun ExtractorsFactory.first(uri: Uri) = createExtractors(uri, emptyMap()).single() as MvStereoExtractor
