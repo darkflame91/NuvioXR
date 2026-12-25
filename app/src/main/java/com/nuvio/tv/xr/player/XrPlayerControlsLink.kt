@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
+import com.nuvio.tv.ui.screens.player.PlayerEvent
 import com.nuvio.tv.ui.screens.player.PlayerUiState
 import com.nuvio.tv.ui.screens.player.PostPlayMode
 import com.nuvio.tv.ui.screens.player.PostPlayRecommendationUiState
@@ -214,7 +215,17 @@ object XrPlayerControlsLink {
             val r = vm.postPlayRecommendationUiState.value
             // HF4: with nothing left to close, upstream's back would exit the player (popping it while MainActivity is
             // stopped). The theater goes back to the 2D player instead, like the panel toggle (user 2026-12-21).
+            // D103: except the skip button, which BACK dismisses first, as in 2D.
+            if (XrSkipPrompt.ownsKeys(s, XrSkipPrompt.shown)) {
+                vm.onEvent(PlayerEvent.OnDismissSkipIntro)
+                return true
+            }
             if (backLeavesPlayer(s, r)) return false
+            // The composed handler asks its own, possibly stale "the skip button shows" before it gets to this prompt.
+            if (XrPlayerPrompts.cardMode(s, r) is PostPlayMode.StillWatching) {
+                vm.onEvent(PlayerEvent.OnDismissStillWatchingPrompt)
+                return true
+            }
             // RV7: "no" to the end-of-episode question leaves the player. The composed back handler decides from what it
             // saw when it was last composed (stale behind the theater: it may only hide the controls), so call upstream's
             // "return to details" itself.
@@ -249,17 +260,17 @@ object XrPlayerControlsLink {
 
     /**
      * Theater keys: whether [keyCode] goes to the panel now: the controls, the P3.3b HMD menu ([XrHmdMenu]) or an overlay
-     * are showing, or the next-episode card takes OK. Otherwise the key only shows the controls.
+     * are showing, or the next-episode card or the skip button takes OK. Otherwise the key only shows the controls.
      */
     fun panelTakesKey(keyCode: Int): Boolean {
         if (XrHmdMenu.isOpen) return true
         val vm = current?.viewModel ?: return false
-        return panelTakesKey(keyCode, vm.uiState.value, vm.postPlayRecommendationUiState.value)
+        return panelTakesKey(keyCode, vm.uiState.value, vm.postPlayRecommendationUiState.value, XrSkipPrompt.shown)
     }
 
-    internal fun panelTakesKey(keyCode: Int, s: PlayerUiState, r: PostPlayRecommendationUiState): Boolean =
+    internal fun panelTakesKey(keyCode: Int, s: PlayerUiState, r: PostPlayRecommendationUiState, skipShown: Boolean = false): Boolean =
         controlsVisible(s, r) || overlayVisible(s, r) ||
-            (keyCode == KeyEvent.KEYCODE_DPAD_CENTER && XrPlayerPrompts.cardTakesSelect(s, r))
+            (keyCode == KeyEvent.KEYCODE_DPAD_CENTER && (XrPlayerPrompts.cardTakesSelect(s, r) || XrSkipPrompt.ownsKeys(s, skipShown)))
 
     /**
      * P5.2, VR video: the trigger was pressed beside the bar (or while nothing shows). As a tap on the bare 2D player: shows

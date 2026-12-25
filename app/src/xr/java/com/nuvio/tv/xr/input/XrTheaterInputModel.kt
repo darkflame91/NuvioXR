@@ -31,7 +31,7 @@ class XrTheaterInputModel(
     /**
      * Where the panel is and how big its VirtualDisplay is; [panelSubmitted]: its layer is shown (controls up). P5.2, VR
      * video: only the panel below [hitTop] (0..1 from the top) can be pointed at, and with [offPanelTaps] a trigger press
-     * elsewhere is reported ([Output.offPanelTap]).
+     * elsewhere is reported ([Output.offPanelTap]). [primaryIsOk]: A / X is the OK key even with its ray on the panel (D103).
      */
     data class Scene(
         val surface: RigSurface,
@@ -40,6 +40,7 @@ class XrTheaterInputModel(
         val panelSubmitted: Boolean,
         val hitTop: Float = 0f,
         val offPanelTaps: Boolean = false,
+        val primaryIsOk: Boolean = false,
     )
 
     /** Beam from [origin] to [end]; [dim]: the ray misses the panel (a short stub). */
@@ -81,8 +82,8 @@ class XrTheaterInputModel(
         val rightHit = hit(frame.right, scene)
         val leftTarget = target(leftHit, scene)
         val rightTarget = target(rightHit, scene)
-        val leftButtons = buttonsOf(frame.left, leftTarget)
-        val rightButtons = buttonsOf(frame.right, rightTarget)
+        val leftButtons = buttonsOf(frame.left, leftTarget, scene)
+        val rightButtons = buttonsOf(frame.right, rightTarget, scene)
 
         val leftTriggerStarts = triggerStarts(frame.left.trigger, leftTriggerHeld)
         val rightTriggerStarts = triggerStarts(frame.right.trigger, rightTriggerHeld)
@@ -144,11 +145,11 @@ class XrTheaterInputModel(
         return Target.Outside(target.x, target.y, scene.hitTop - hit.v)
     }
 
-    private fun buttonsOf(input: HandInput, target: Target) = XrHandButtons(
+    private fun buttonsOf(input: HandInput, target: Target, scene: Scene) = XrHandButtons(
         primary = input.primary,
         stickX = input.stickX,
         stickY = input.stickY,
-        rayOnPanel = target is Target.Inside,
+        rayOnPanel = target is Target.Inside && !scene.primaryIsOk,
     )
 
     private fun laser(input: HandInput?, hit: QuadHit?, target: Target, scene: Scene): Laser? {

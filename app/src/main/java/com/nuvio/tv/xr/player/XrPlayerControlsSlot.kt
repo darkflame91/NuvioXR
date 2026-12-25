@@ -1,5 +1,6 @@
 package com.nuvio.tv.xr.player
 
+import android.view.KeyEvent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -35,14 +36,17 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -127,8 +131,9 @@ object XrPlayerControlsSlot {
 
     const val NO_HIT = 2f
 
-    internal fun vrHitTop(controlsShown: Boolean, wholePanel: Boolean, barTop: Float): Float =
-        if (wholePanel) 0f else if (controlsShown) barTop else NO_HIT
+    /** [skipTop]: the upper edge of the skip button, [NO_HIT] while it does not show. */
+    internal fun vrHitTop(controlsShown: Boolean, wholePanel: Boolean, barTop: Float, skipTop: Float = NO_HIT): Float =
+        if (wholePanel) 0f else minOf(if (controlsShown) barTop else NO_HIT, skipTop)
 
     /** BL40: behind whole-panel content over VR video; upstream's scrims leave a bright picture showing through the text. */
     private val VR_BACKING = Color.Black.copy(alpha = 0.92f)
@@ -152,6 +157,8 @@ object XrPlayerControlsSlot {
      *
      * P3.3b: [menu] (the theater's HMD view-settings menu, src/xr) is composed over the same locals; while
      * [XrHmdMenu.isOpen] the controls are hidden and the menu shows (it fades itself in and out).
+     *
+     * D103: [onOkSkips] reports whether the skip button ([XrSkipPrompt]) shows without the controls, so that OK means skip.
      */
     @Composable
     fun PanelContent(
@@ -159,12 +166,17 @@ object XrPlayerControlsSlot {
         menu: (@Composable () -> Unit)? = null,
         onFilmPlace: (XrPlayerPrompts.FilmPlace) -> Unit = {},
         vrBar: VrBar? = null,
+        onOkSkips: (Boolean) -> Unit = {},
     ) {
+        val reportOkSkips by rememberUpdatedState(onOkSkips)
         val reportVisible by rememberUpdatedState(onVisibleChanged)
         val source = XrPlayerControlsLink.current
         val controls = source?.controls
         if (source == null || controls == null) {
-            LaunchedEffect(Unit) { reportVisible(false) }
+            LaunchedEffect(Unit) {
+                reportVisible(false)
+                reportOkSkips(false)
+            }
             LaunchedEffect(vrBar) { vrBar?.onHitTop?.invoke(NO_HIT) }
             return
         }
@@ -174,15 +186,19 @@ object XrPlayerControlsSlot {
         val controlsShown = XrPlayerControlsLink.controlsVisible(uiState, recommendation) && !menuOpen
         val overlayShown = !menuOpen && (XrPlayerControlsLink.overlayVisible(uiState, recommendation) ||
             XrPlayerPrompts.cardMode(uiState, recommendation) != null || XrPlayerPrompts.buffering(uiState))
-        val visible = controlsShown || menuOpen || overlayShown
+        val modal = XrPlayerControlsLink.overlayVisible(uiState, recommendation)
+        val (skipShown, skipCountdown) = XrSkipPrompt.track(source.viewModel, uiState, covered = menuOpen || modal)
+        val okSkips = XrSkipPrompt.ownsKeys(uiState, skipShown)
+        LaunchedEffect(okSkips) { reportOkSkips(okSkips) }
+        var skipTop by remember { mutableFloatStateOf(0.6f) }
+        val visible = controlsShown || menuOpen || overlayShown || skipShown
         val filmPlace = XrPlayerPrompts.filmPlace(recommendation)
         val reportFilmPlace by rememberUpdatedState(onFilmPlace)
         LaunchedEffect(filmPlace) { reportFilmPlace(filmPlace) }
         LaunchedEffect(visible) { reportVisible(visible) }
         var barTop by remember { mutableFloatStateOf(0.6f) }
-        val modal = XrPlayerControlsLink.overlayVisible(uiState, recommendation)
         val hitTop = vrHitTop(controlsShown, menuOpen || modal ||
-            XrPlayerPrompts.cardMode(uiState, recommendation) != null, barTop)
+            XrPlayerPrompts.cardMode(uiState, recommendation) != null, barTop, if (skipShown) skipTop else NO_HIT)
         LaunchedEffect(vrBar, hitTop) { vrBar?.onHitTop?.invoke(hitTop) }
         LaunchedEffect(vrBar, controlsShown) { if (controlsShown) vrBar?.onShown?.invoke() }
         // HF11: the subtitle button always shows on the panel (hook H31); with nothing to list, opening the menu asks
@@ -194,9 +210,10 @@ object XrPlayerControlsSlot {
         CompositionLocalProvider(source.locals ?: own) {
             CompositionLocalProvider(own) {
                 CompositionLocalProvider(LocalInXrPanel provides true) {
-                    // BL40 (R7b, D90): menus, pages and prompts over VR video get a dark backing over the panel's own area.
+                    // BL40 (R7b, D90): menus, pages and prompts over VR video get a dark backing over the panel's own area. Not the
+                    // subtitle delay: it has its own, and the subtitles must stay in view.
                     AnimatedVisibility(
-                        visible = vrBar != null && (menuOpen || modal),
+                        visible = vrBar != null && (menuOpen || modal && !XrSubtitleTiming.stripOpen(uiState)),
                         enter = fadeIn(animationSpec = tween(FADE_MS)),
                         exit = fadeOut(animationSpec = tween(FADE_MS)),
                     ) {
@@ -207,8 +224,10 @@ object XrPlayerControlsSlot {
                         enter = fadeIn(animationSpec = tween(FADE_MS)),
                         exit = fadeOut(animationSpec = tween(FADE_MS)),
                     ) {
-                        Box(modifier = if (vrBar != null) Modifier.vrBar { barTop = it } else Modifier.fillMaxSize()) { controls() }
+                        val upToSkip = Modifier.upToSkipButton { XrSkipPrompt.shown && !uiState.showMoreDialog }
+                        Box(modifier = (if (vrBar != null) Modifier.vrBar { barTop = it } else Modifier.fillMaxSize()).then(upToSkip)) { controls() }
                     }
+                    XrSkipPrompt.Button(source.viewModel, uiState, skipShown, skipCountdown) { skipTop = it }
                     // HF4, P2.11 (hook H27): menus, side panels, loading, error, recommendation page; each fades on its
                     // own `visible`. The names sort them bottom to top.
                     if (!menuOpen) {
@@ -275,6 +294,19 @@ object XrPlayerControlsSlot {
     const val FILM_WINDOW_KEY = "recommendationWindow"
     const val FILM_WINDOW_SHARE = 0.32f
     const val FILM_WINDOW_PAD_DP = 32
+
+    /**
+     * UP in the controls while the skip button shows ([on]): a plain focus move. Upstream's seek bar would use the focus
+     * target of the 2D window's skip button, or hide the controls.
+     */
+    @Composable
+    private fun Modifier.upToSkipButton(on: () -> Boolean): Modifier {
+        val focus = LocalFocusManager.current
+        return onPreviewKeyEvent {
+            it.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_UP && it.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                on() && focus.moveFocus(FocusDirection.Up)
+        }
+    }
 
     /** HF11: the open subtitle menu has no track of any kind and no request is running. */
     internal fun shouldRefetchSubtitles(s: PlayerUiState): Boolean =

@@ -215,6 +215,8 @@ class XrTheater(
     private var vrPanel by mutableStateOf(false)
     private val vrPlacer = VrPanelPlacer()
     private var vrHitTop = XrPlayerControlsSlot.NO_HIT
+    /** D103: only the skip button shows: A / X is its OK wherever the ray points. */
+    private var okSkips = false
     private val vrBar = XrPlayerControlsSlot.VrBar(
         onHitTop = {
             vrHitTop = it
@@ -500,9 +502,10 @@ class XrTheater(
         val surface = hitSurface()
         input.setScene(if (vrPanel) {
             XrTheaterInput.Target(p, XrTheaterInputModel.Scene(surface, layout.widthPx, layout.heightPx, panelLayerVisible,
-                hitTop = vrHitTop, offPanelTaps = true), VrPanelPlace.DISTANCE_M)
+                hitTop = vrHitTop, offPanelTaps = true, primaryIsOk = okSkips), VrPanelPlace.DISTANCE_M)
         } else {
-            XrTheaterInput.Target(p, XrTheaterInputModel.Scene(surface, layout.widthPx, layout.heightPx, panelLayerVisible))
+            XrTheaterInput.Target(p, XrTheaterInputModel.Scene(surface, layout.widthPx, layout.heightPx, panelLayerVisible,
+                primaryIsOk = okSkips))
         })
     }
 
@@ -539,6 +542,10 @@ class XrTheater(
                         menu = { XrViewMenu(viewSettings) },
                         onFilmPlace = { place -> setFilmInWindow(place == XrPlayerPrompts.FilmPlace.WINDOW) },
                         vrBar = if (vrPanel) vrBar else null,
+                        onOkSkips = {
+                            okSkips = it
+                            updateInputTarget()
+                        },
                     )
                 }
             }
@@ -546,6 +553,7 @@ class XrTheater(
             input.setScene(null)
             view.disposeComposition()
             setFilmInWindow(false)
+            okSkips = false
             redraw.onContentVisible(false, SystemClock.uptimeMillis())
         }
         updateInputTarget()

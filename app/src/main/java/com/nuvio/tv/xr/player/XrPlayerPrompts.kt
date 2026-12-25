@@ -76,6 +76,7 @@ object XrPlayerPrompts {
         s.error != null || r.isVisible || loading(s, r) || endPromptEpisode(s) != null ||
             cardMode(s, r) is PostPlayMode.StillWatching ||
             sidePanelOpen(s) || s.showSpeedDialog || s.showDiscTitlesDialog ||
+            XrSubtitleTiming.stripOpen(s) || XrSubtitleTiming.lineSyncOpen(s) ||
             s.showAudioOverlay || s.showSubtitleOverlay || s.showStreamInfoOverlay || s.showPauseOverlay
 
     /** The rebuffering spinner: shows, but takes no input. */
@@ -92,6 +93,7 @@ object XrPlayerPrompts {
     @Composable
     fun Content(viewModel: PlayerViewModel, s: PlayerUiState, r: PostPlayRecommendationUiState) {
         val cardFocus = remember { FocusRequester() }
+        XrSubtitleTiming.Content(viewModel, s)
         Box(Modifier.fillMaxSize()) {
             PostPlayOverlay(
                 mode = cardMode(s, r),

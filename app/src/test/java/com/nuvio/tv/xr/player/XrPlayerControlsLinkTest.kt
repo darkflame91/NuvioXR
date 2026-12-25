@@ -94,5 +94,8 @@ class XrPlayerControlsLinkTest {
         assertEquals(0f, XrPlayerControlsSlot.vrHitTop(controlsShown = true, wholePanel = true, barTop = 0.6f))
         assertEquals(0.6f, XrPlayerControlsSlot.vrHitTop(controlsShown = true, wholePanel = false, barTop = 0.6f))
         assertTrue(XrPlayerControlsSlot.vrHitTop(controlsShown = false, wholePanel = false, barTop = 0.6f) > 1f)
+        // D103: the skip button, above the bar or alone.
+        assertEquals(0.5f, XrPlayerControlsSlot.vrHitTop(controlsShown = true, wholePanel = false, barTop = 0.6f, skipTop = 0.5f))
+        assertEquals(0.5f, XrPlayerControlsSlot.vrHitTop(controlsShown = false, wholePanel = false, barTop = 0.6f, skipTop = 0.5f))
     }
 }

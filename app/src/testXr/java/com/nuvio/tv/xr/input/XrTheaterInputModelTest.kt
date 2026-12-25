@@ -98,6 +98,21 @@ class XrTheaterInputModelTest {
     }
 
     @Test
+    fun `D103 A on the panel is OK while only the skip button shows, the trigger still points`() {
+        val m = XrTheaterInputModel(pressSlopPx = 30f)
+        val skip = scene.copy(primaryIsOk = true)
+        m.step(frame(right = hand()), true, skip, 0)
+        val press = m.step(frame(right = hand(primary = true)), true, skip, 11 * ms)
+        assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, press.keys.single().keyCode)
+        assertTrue(Action.DOWN !in press.actions())
+        // The controls come up during the press: its release still belongs to the key.
+        val release = m.step(frame(right = hand()), true, scene, 22 * ms)
+        assertEquals(KeyEvent.ACTION_UP, release.keys.single().action)
+        m.step(frame(right = hand(trigger = 0.3f)), true, skip, 33 * ms)
+        assertEquals(listOf(Action.DOWN), m.step(frame(right = hand(trigger = 1f)), true, skip, 44 * ms).actions())
+    }
+
+    @Test
     fun `A on the panel presses the pointer, off the panel it is DPAD_CENTER`() {
         val m = XrTheaterInputModel(pressSlopPx = 30f)
         m.step(frame(right = hand()), true, scene, 0)

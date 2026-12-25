@@ -72,6 +72,8 @@
     <string translatable="false" name="xr_view_use_for_all">Use for all titles</string>
     <string translatable="false" name="xr_view_previous">Previous</string>
     <string translatable="false" name="xr_view_next">Next</string>
+    <!-- D103: subtitle delay in the theater -->
+    <string translatable="false" name="xr_subtitle_delay_hint">Plus shows the subtitles later, minus earlier.</string>
     <!-- P4.5b: disc images that cannot be played (src/xr XrDisc) -->
     <string translatable="false" name="xr_iso_error_no_ranges">This disc image can\'t be played from this source: its server doesn\'t support seeking inside the file (range requests).</string>
     <string translatable="false" name="xr_iso_error_not_bluray">This disc image isn\'t a Blu-ray with a playable film. DVD images aren\'t supported.</string>
