@@ -1299,6 +1299,7 @@ bool XrSessionRunner::RenderFrame() {
     const bool discarded = beginResult == XR_FRAME_DISCARDED;
 
     frameLayers_.clear();
+    bool sceneInFrame = false, glowInFrame = false;  // the optional layers: dropped if xrEndFrame rejects the frame
     const bool passthroughOn = passthrough_.enabled();
     if (passthroughOn) frameLayers_.push_back(passthrough_.Layer());
 
@@ -1344,7 +1345,8 @@ bool XrSessionRunner::RenderFrame() {
                 const XrCompositionLayerBaseHeader* sceneLayer =
                         environment_.Render(appSpace_, views_, frameState.predictedDisplayTime, screenLight, &sceneResult);
                 if (!FrameCallOk(sceneResult, "environment")) return recreatePending_;
-                if (sceneLayer != nullptr) frameLayers_.push_back(sceneLayer);
+                sceneInFrame = sceneLayer != nullptr;
+                if (sceneInFrame) frameLayers_.push_back(sceneLayer);
                 // passthrough -> scene -> quad layers (zOrder) -> top projection layer (cursor / laser) if needed.
                 const std::vector<QuadDesc> quads = scene_.Snapshot(/*includeHidden=*/true);
                 projectionQuads_.clear();
@@ -1355,6 +1357,7 @@ bool XrSessionRunner::RenderFrame() {
                 XrResult r = layers_.Update(quads, textures_, views_[0], eyes_[0].width, maxQuadLayers, frameLayers_,
                                             projectionQuads_);
                 if (!FrameCallOk(r, "layer update")) return recreatePending_;
+                glowInFrame = layers_.glowSubmitted();
                 const bool haveQuadLayers = frameLayers_.size() > before;
                 // Without any other layer the projection layer is the (black) scene itself, as on the P0.6 path.
                 const bool haveScene = sceneLayer != nullptr;
@@ -1379,7 +1382,17 @@ bool XrSessionRunner::RenderFrame() {
     endInfo.environmentBlendMode = blendMode_;
     endInfo.layerCount = layerCount;
     endInfo.layers = layerCount > 0 ? frameLayers_.data() : nullptr;
-    if (!FrameCallOk(xrEndFrame(session_, &endInfo), "xrEndFrame")) return recreatePending_;
+    const XrResult endResult = xrEndFrame(session_, &endInfo);
+    if (XR_FAILED(endResult) && (sceneInFrame || glowInFrame) && endResult != XR_ERROR_SESSION_LOST &&
+        endResult != XR_ERROR_INSTANCE_LOST) {
+        // The frame is lost; the next one goes without them. A frame rejected without them ends the session below.
+        XR_LOGE("xrEndFrame failed: %s: dropping%s%s", ResultName(endResult), sceneInFrame ? " the surroundings" : "",
+                glowInFrame ? " the glow" : "");
+        if (sceneInFrame) environment_.Reject(endResult);
+        if (glowInFrame) layers_.FailGlow(endResult);
+    } else if (!FrameCallOk(endResult, "xrEndFrame")) {
+        return recreatePending_;
+    }
     const int64_t frameEnd = NowNs();
     int64_t flags = 0;
     if (frameState.shouldRender) flags |= FrameSample::kFlagShouldRender;

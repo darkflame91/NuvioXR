@@ -1,10 +1,10 @@
 package com.nuvio.tv.xr.disc
 
+import com.nuvio.tv.xr.XrLogHash
 import java.io.IOException
 import java.io.InputStream
 import java.io.InterruptedIOException
 import java.net.SocketTimeoutException
-import java.security.MessageDigest
 
 /** One answer of the server that holds an image. [length] is what is left to read, -1 when the server doesn't say. */
 internal class RangeAnswer(
@@ -171,7 +171,7 @@ internal fun interrupted(e: Throwable) =
 internal fun hostTag(url: String?): String {
     val host = url?.substringAfter("://", "")?.substringBefore('/')?.substringBefore('?')?.substringAfterLast('@')?.lowercase()
     if (host.isNullOrEmpty()) return "none"
-    return MessageDigest.getInstance("SHA-256").digest(host.toByteArray()).take(3).joinToString("") { "%02x".format(it) }
+    return XrLogHash.of(host, 3)
 }
 
 /** `Content-Range: bytes <start>-<end>/<total or *>`; [total] is -1 when the server doesn't say. */

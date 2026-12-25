@@ -134,6 +134,10 @@ void XrEnvironment::Fail(const char* reason) {
     if (changed_) changed_(name, kFailed, 0);
 }
 
+void XrEnvironment::Reject(XrResult result) {
+    Fail((std::string("frame rejected: ") + ResultName(result)).c_str());
+}
+
 void XrEnvironment::StartJob(const std::string& name) {
     if (multiview_ == nullptr || assets_ == nullptr) {
         Fail(assets_ == nullptr ? "no asset manager" : "no multiview");

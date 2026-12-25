@@ -41,6 +41,12 @@ void GlowLayer::Release() {
     drawnNeutral_ = drawnLevel_ = -1.0f;
 }
 
+void GlowLayer::Fail(XrResult result) {
+    XR_LOGW("glow: off for this session: %s", ResultName(result));
+    Release();
+    failed_ = true;
+}
+
 void GlowLayer::OnFilmImage(GLuint image, int32_t width, int32_t height, int32_t border, int32_t mipLevels) {
     if (!pictureWanted_ || !renderer_.ready()) return;
     const int64_t now = NowNs();
@@ -136,9 +142,7 @@ const XrCompositionLayerBaseHeader* GlowLayer::Frame(const QuadDesc& quad, bool 
                 error = r;
                 return nullptr;
             }
-            XR_LOGW("glow: off for this session: %s", ResultName(r));
-            Release();
-            failed_ = true;
+            Fail(r);
             return nullptr;
         }
         drawnLevel_ = level;

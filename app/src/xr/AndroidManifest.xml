@@ -121,11 +121,12 @@
 
         <!-- Immersive OpenXR activity. Own task (taskAffinity + singleTask) so the 2D panel task (MainActivity, player)
              stays alive behind it; same process so the player can be handed over in memory (ARCHITECTURE-handoff.md §2).
+             configChanges: never recreated for a configuration change (a release build would end up back in 2D).
              MAIN + DEFAULT without LAUNCHER: no own launcher icon; started by the app (or adb) with an explicit
              intent. Excluded from recents: it is only meaningful when entered from the 2D app. -->
         <activity
             android:name="com.nuvio.tv.xr.XrPlayerActivity"
-            android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+            android:configChanges="colorMode|density|fontScale|fontWeightAdjustment|grammaticalGender|keyboard|keyboardHidden|layoutDirection|locale|mcc|mnc|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen|uiMode"
             android:excludeFromRecents="true"
             android:exported="true"
             android:label="@string/xr_player_activity_label"

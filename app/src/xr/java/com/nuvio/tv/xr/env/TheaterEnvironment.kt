@@ -86,6 +86,9 @@ class TheaterEnvironment(
         watch()
     }
 
+    /** Something else loads the headset for a moment (the depth model): the guard settles anew. */
+    fun settle() = guard.settle()
+
     /** The scene in [folder] is on the screen: from now on its cost counts. */
     fun onSceneReady(folder: String) {
         if (folder == spec?.folder) sceneReady = true

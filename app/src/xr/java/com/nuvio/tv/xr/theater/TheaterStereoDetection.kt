@@ -2,6 +2,7 @@ package com.nuvio.tv.xr.theater
 
 import androidx.media3.common.Format
 import com.nuvio.tv.ui.screens.player.PlayerViewModel
+import com.nuvio.tv.xr.XrLogHash
 import com.nuvio.tv.xr.detect.DetectedFormat
 import com.nuvio.tv.xr.detect.DetectionInput
 import com.nuvio.tv.xr.detect.FormatDetector
@@ -114,7 +115,7 @@ class TheaterStereoDetection(
                 "projectionSource" to result.projectionSource, "eyes" to result.eyeOrder,
                 "mapped" to "${mapped.packing}${if (mapped.swapEyes) "+swap" else ""}",
                 "video" to "${input.metadata?.width}x${input.metadata?.height}",
-                "stereoMode" to input.metadata?.stereoMode, "title" to titleKey,
+                "stereoMode" to input.metadata?.stereoMode, "title" to titleKey?.let { XrLogHash.of(it, 6) },
                 // P6.7b: the file's name is private; debug builds only.
                 "file" to if (XrDiag.verbose) input.names.firstOrNull()?.text else "hidden",
                 "hints" to result.hints.takeIf { it.isNotEmpty() }, "conflicts" to result.conflicts.takeIf { it.isNotEmpty() })

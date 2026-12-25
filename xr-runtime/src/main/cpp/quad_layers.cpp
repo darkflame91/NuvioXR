@@ -439,6 +439,7 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
                             std::vector<const XrCompositionLayerBaseHeader*>& out,
                             std::vector<QuadDesc>& projectionQuads) {
     PollDepthCapture();  // P3.5b: hand a finished capture to Kotlin (never waits)
+    glowSubmitted_ = false;
     // Layers whose quad left the scene: free their swapchains.
     std::set<int32_t> ids;
     for (const QuadDesc& quad : quads) ids.insert(quad.id);
@@ -506,6 +507,7 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
                 if (XR_FAILED(glowError)) return glowError;
                 if (glow != nullptr && submitted < maxQuadLayers) {
                     out.push_back(glow);
+                    glowSubmitted_ = true;
                     ++submitted;
                 }
             }
@@ -566,6 +568,7 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
             if (XR_FAILED(error)) return error;
             if (glow != nullptr && submitted + needed < maxQuadLayers) {
                 out.push_back(glow);
+                glowSubmitted_ = true;
                 ++submitted;
             }
         }

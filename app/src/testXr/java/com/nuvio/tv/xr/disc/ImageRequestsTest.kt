@@ -1,11 +1,13 @@
 package com.nuvio.tv.xr.disc
 
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import okhttp3.OkHttpClient
@@ -202,6 +204,9 @@ class ImageRequestsTest {
         assertTrue(log.none { "resolve" in it || "film" in it || server.hostName in it || "://" in it }, log.first())
         assertEquals(hostTag("https://Host.example:80/a?b"), hostTag("http://user@host.example:80"))
         assertEquals("none", hostTag(null))
+        // A guessed host cannot be confirmed: the tag is not the plain hash of the name.
+        val plain = MessageDigest.getInstance("SHA-256").digest("host.example".toByteArray())
+        assertNotEquals(plain.take(3).joinToString("") { "%02x".format(it) }, hostTag("https://host.example/a"))
     }
 
     // --- Notice videos ---

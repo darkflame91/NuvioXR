@@ -27,6 +27,10 @@ public:
     // visible now, as a flat or curved screen. When it is not, the glow fades out where it was.
     const XrCompositionLayerBaseHeader* Frame(const QuadDesc& quad, bool shown, bool hasFrame, XrResult& error);
 
+    // A call with the glow failed, or xrEndFrame rejected a frame that held its layer: freed, and none until the next
+    // Configure (session).
+    void Fail(XrResult result);
+
     // Mean linear colour of the picture (QuadLayers::MeanPictureColor). Asking keeps it up to date, also with the glow off.
     bool MeanColor(float rgb[3]);
 

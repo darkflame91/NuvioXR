@@ -118,6 +118,9 @@ public:
     // P7.2, render thread: mean linear colour of the film's picture (0..1, smoothed, a few frames old); false if unknown.
     // Asking for it keeps it up to date for half a second, also while the glow is off.
     bool MeanPictureColor(float rgb[3]) { return glow_.MeanColor(rgb); }
+    // Whether the last Update appended the glow layer; FailGlow takes it away for the session (GlowLayer::Fail).
+    bool glowSubmitted() const { return glowSubmitted_; }
+    void FailGlow(XrResult result) { glow_.Fail(result); }
 
     // Thread-safe snapshot of the current layers.
     std::vector<LayerStats> Stats() const;
@@ -228,6 +231,7 @@ private:
     std::vector<uint8_t> captureResult_;
 
     GlowLayer glow_;  // P7.2
+    bool glowSubmitted_ = false;
     Config config_;
     bool ready_ = false;
     QuadRenderer copy_;  // highp variant of the projection-path shaders

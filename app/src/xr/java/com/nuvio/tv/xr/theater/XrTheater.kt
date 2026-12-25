@@ -307,6 +307,7 @@ class XrTheater(
         if (view.depth3dModel != depth3dModel) {
             depth3dModel = view.depth3dModel
             depthEstimator?.setModel(TheaterDepth3d.modelAsset(depth3dModel))
+            environment.settle()  // P7.1: loading a model is a load spike
         }
         val projectionChanged = view.projection != projection
         projection = view.projection
@@ -389,6 +390,7 @@ class XrTheater(
             session.setTextureDepth(target, TheaterDepth3d.fallbackMap)
             depthEstimator = DepthEstimator(activity, session, target, TheaterDepth3d.fallbackMap,
                 TheaterDepth3d.modelAsset(depth3dModel)).also { it.start() }
+            environment.settle()  // P7.1
         }
         depthTexture = target
         XrLog.i(COMPONENT, "depth3d", "on" to (target != null), "source" to if (target != null) "zipdepth" else "none")

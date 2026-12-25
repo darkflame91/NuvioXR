@@ -65,6 +65,8 @@ public:
     // Every rendered frame. Returns the layer to submit first, or null. False in *ok: an OpenXR call failed (*result).
     const XrCompositionLayerBaseHeader* Render(XrSpace space, const std::vector<XrView>& views, XrTime displayTime,
                                                const float screenLight[3], XrResult* result);
+    // xrEndFrame rejected a frame that held this layer: the scene fails like any other error here (log line, black).
+    void Reject(XrResult result);
     // Teardown: waits for a running load (it is told to stop), frees everything. The context must be current.
     void Destroy();
 
