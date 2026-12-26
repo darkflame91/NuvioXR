@@ -51,6 +51,10 @@ Services without a key in `local.properties` are left out. An app signed with yo
 
 To the [Nuvio team and all contributors](https://github.com/NuvioMedia/NuvioTV/graphs/contributors): nearly all of the app is their work. To support its development, see [Support Nuvio](https://nuvio.tv/support). That page belongs to the Nuvio team, and nothing given there goes to NuvioXR. The other projects and models we use are listed in [xr-licenses/NOTICE-NUVIOXR.md](../xr-licenses/NOTICE-NUVIOXR.md).
 
+## Privacy
+
+No ads and no tracking; see [PRIVACY.md](../PRIVACY.md).
+
 ## Licence
 
 [GNU General Public License v3.0](../LICENSE)
