@@ -55,8 +55,11 @@ val downloadOrtHeaders by tasks.registering {
     doLast {
         val dir = ortHeadersDir.get().asFile
         dir.mkdirs()
+        fun sha256Of(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
         ortHeaders.forEach { (name, sha256) ->
             val target = File(dir, name)
+            // Gradle runs this again after every change of this file; no network needed then.
+            if (target.isFile && sha256Of(target.readBytes()) == sha256) return@forEach
             val url = URI(
                 "https://raw.githubusercontent.com/microsoft/onnxruntime/v$ortVersion/include/onnxruntime/core/session/$name",
             )
@@ -64,9 +67,7 @@ val downloadOrtHeaders by tasks.registering {
                 connectTimeout = 30_000
                 readTimeout = 60_000
             }.getInputStream().use { it.readBytes() }
-            val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-                .joinToString("") { "%02x".format(it) }
-            check(digest == sha256) { "Checksum mismatch for $url" }
+            check(sha256Of(bytes) == sha256) { "Checksum mismatch for $url" }
             target.writeBytes(bytes)
         }
     }
