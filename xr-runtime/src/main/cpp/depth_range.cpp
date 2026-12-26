@@ -221,12 +221,13 @@ void main() {
 )";
 
 // 5. To the size of the small picture: neighbours that look like this point count most; holes are filled from ever larger
-// surroundings. uT0 = cleaned (with levels), uT1 = the small picture of the eye to warp, uT2 = the map of the picture before.
-// uA = (1 / size of uT0, keep the past 1/0). Out: (parallax, trust, luma).
+// surroundings. uT0 = cleaned (with levels), uT1 = the small picture of the eye to warp, uT2 = the map of the picture before,
+// uT3 = the small picture of the reference. uA = (1 / size of uT0, keep the past 1/0). Out: (parallax, trust, luma).
 constexpr const char* kRefine = R"(
 uniform sampler2D uT0;
 uniform sampler2D uT1;
 uniform sampler2D uT2;
+uniform sampler2D uT3;
 out vec4 o;
 void main() {
     vec4 here = textureLod(uT1, vUv, 0.0);
@@ -248,6 +249,9 @@ void main() {
         d = mix(d, old.r, 0.6 * same);
         t = mix(t, old.g, 0.6 * same);
     }
+    // Eyes of quite different colour (test cards) are no pair of views: what seems to match does so by chance.
+    vec3 apart = abs(textureLod(uT1, vec2(0.5), 12.0).rgb - textureLod(uT3, vec2(0.5), 12.0).rgb);
+    t *= 1.0 - smoothstep(0.1, 0.2, max(apart.r, max(apart.g, apart.b)));
     o = vec4(d, t, here.a, 1.0);
 }
 )";
@@ -587,9 +591,10 @@ void DepthRangeRenderer::Capture(int eye, bool external, GLuint texture, const f
     glDisable(GL_BLEND);
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_DEPTH_TEST);
-    // Two texels per linear sample and axis.
+    // Two texels per linear sample and axis. At most two samples: the matching looks at averages of 2 x 2 output pixels, so
+    // with 4K the gaps between them change nothing (offline: depthpreview), and 16 samples cost over 1 ms.
     const float texels = std::max(srcWidth / static_cast<float>(width_), srcHeight / static_cast<float>(height_));
-    const float steps = std::clamp(std::ceil(texels / 2.0f - 0.01f), 1.0f, 4.0f);
+    const float steps = std::clamp(std::ceil(texels / 2.0f - 0.01f), 1.0f, 2.0f);
     const float pixel[4] = {steps, 1.0f / width_, 1.0f / height_, 0.0f};
     const Pass& pass = external ? captureOes_ : capture2d_;
     const GLenum target = external ? GL_TEXTURE_EXTERNAL_OES : GL_TEXTURE_2D;
@@ -654,6 +659,7 @@ void DepthRangeRenderer::Measure(int eye) {
     Target(&parallax_[next], 1, width_, height_);
     Bind(1, small_[eye]);
     Bind(2, parallax_[current_]);
+    Bind(3, small_[1 - eye]);
     Draw(refine_, past);
     current_ = next;
     warpedEye_ = eye;
