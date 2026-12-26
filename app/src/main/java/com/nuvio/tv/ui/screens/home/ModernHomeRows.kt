@@ -853,6 +853,7 @@ internal fun ModernRowSection(
                     size: Float,
                     containerSize: Float
                 ): Float {
+                    if (com.nuvio.tv.xr.pointer.XrHoverScrollGuard.active) return 0f // NuvioXR H21
                     val childSize = abs(size)
                     if (isRtl) {
                         val childSmallerThanParent = childSize <= containerSize
@@ -916,7 +917,8 @@ internal fun ModernRowSection(
                         ?: return@collect
                     val viewportEnd = layoutInfo.viewportEndOffset
                     val itemEndExpanded = itemInfo.offset + expandedCardWidthPx
-                    if (itemEndExpanded > viewportEnd && !com.nuvio.tv.xr.pointer.XrHoverScrollGuard.active) { // NuvioXR H21
+                    if (!com.nuvio.tv.xr.pointer.XrHoverScrollGuard.active) // NuvioXR H21
+                    if (itemEndExpanded > viewportEnd) {
                         // Scroll just enough to reveal the trailing edge plus a small margin.
                         // Flag prevents isBackdropExpandedLambda from collapsing during this scroll.
                         val overshoot = itemEndExpanded - viewportEnd + with(density) { 15.dp.roundToPx() }
@@ -927,7 +929,7 @@ internal fun ModernRowSection(
                 }
         }
 
-        CompositionLocalProvider(LocalBringIntoViewSpec provides com.nuvio.tv.xr.pointer.XrHoverScrollGuard.guard(horizontalBringIntoViewSpec)) { // NuvioXR H21
+        CompositionLocalProvider(LocalBringIntoViewSpec provides horizontalBringIntoViewSpec) {
             val usesPlaceholderShimmer = row.showsPlaceholderShimmer()
             val placeholderShimmerOffsetState = if (usesPlaceholderShimmer) {
                 sharedPlaceholderShimmerOffsetState

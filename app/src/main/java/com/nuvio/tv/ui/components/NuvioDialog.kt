@@ -66,8 +66,9 @@ fun NuvioDialog(
     } else {
         Modifier.background(containerBrush, containerShape)
     }
+    @Composable fun Dialog(onDismissRequest: () -> Unit, properties: DialogProperties, content: @Composable () -> Unit) = com.nuvio.tv.xr.player.XrPlayerControlsSlot.DialogOrPanel(onDismissRequest, properties, content) // NuvioXR H48
 
-    com.nuvio.tv.xr.player.XrPlayerControlsSlot.DialogOrPanel( // NuvioXR H48
+    Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = usePlatformDefaultWidth)
     ) {

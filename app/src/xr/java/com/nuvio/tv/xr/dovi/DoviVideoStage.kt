@@ -14,7 +14,7 @@ import com.nuvio.xr.runtime.XrLog
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * HF10 (hook H29, D86): Dolby Vision without a compatible base layer (profiles 5 and 20) as SDR. The first access units
+ * HF10 (hook H28, D86): Dolby Vision without a compatible base layer (profiles 5 and 20) as SDR. The first access units
  * are searched for an RPU; when it says the picture is IPT-PQ-c2, the decoder's output goes to a [DoviGlStage], which
  * applies each picture's own RPU and draws SDR BT.709 to the player's surface with the same release time. So the 2D window
  * and the theater both get a normal SDR picture, and the theater's eye tags (keyed by release time) keep working.

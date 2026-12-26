@@ -558,6 +558,7 @@ private fun EntityRailRow(
                     size: Float,
                     containerSize: Float
                 ): Float {
+                    if (com.nuvio.tv.xr.pointer.XrHoverScrollGuard.active) return 0f // NuvioXR H21
                     val childSize = kotlin.math.abs(size)
                     val target = startPx.toFloat()
                     val space = containerSize - target
@@ -566,7 +567,7 @@ private fun EntityRailRow(
                 }
             }
         }
-        CompositionLocalProvider(LocalBringIntoViewSpec provides com.nuvio.tv.xr.pointer.XrHoverScrollGuard.guard(rowBringIntoViewSpec)) { // NuvioXR H21
+        CompositionLocalProvider(LocalBringIntoViewSpec provides rowBringIntoViewSpec) {
             LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()

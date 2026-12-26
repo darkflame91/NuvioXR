@@ -323,9 +323,8 @@ internal fun PlayerRuntimeController.initializePlayer(
                 headers = headers
             )
             resolveClipPlaylist(url = url, headers = headers, engine = effectiveInternalPlayerEngine)
-            currentStreamBluray = com.nuvio.tv.xr.player.XrDiscHooks.beforeStart(url, headers, currentFilename, currentStreamResponseHeaders, currentStreamBluray, currentVideoSize) // NuvioXR H35
-            com.nuvio.tv.xr.player.XrDiscHooks.showTitles(this@initializePlayer) // NuvioXR H56
 
+            com.nuvio.tv.xr.player.XrDiscHooks.start(this@initializePlayer, url, headers) // NuvioXR H35
             val afrJob = async {
                 runAfrPreflightIfEnabled(
                     url = url,
@@ -2388,6 +2387,7 @@ private class SubtitleOffsetRenderersFactory(
                     .setEventListener(eventListener)
                     .setMaxDroppedFramesToNotify(DefaultRenderersFactory.MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY)
                     .setMapDV7ToHevc(mapDv7ToHevc)
+                if (com.nuvio.tv.xr.player.XrVideoRenderer.add(out, builder, isInBackgroundProvider)) continue // NuvioXR H28
                 out.add(HardwareFirstVideoRenderer(builder, isInBackgroundProvider))
             } else {
                 out.add(renderer)
@@ -2418,7 +2418,7 @@ private class SubtitleOffsetRenderersFactory(
             .setEnableFloatOutput(enableFloatOutput)
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
             .setAudioProcessors(arrayOf(gainAudioProcessor, nightModeAudioProcessor))
-        val baseAudioSink = com.nuvio.tv.xr.player.XrMediaHooks.buildAudioSink(builder, gainAudioProcessor, nightModeAudioProcessor) // NuvioXR H67
+        val baseAudioSink = builder.build()
         // Audio sync hook: tap the base sink so the returned sink stays a PlaybackSpeedAwareAudioSink
         // and buildAudioRenderers keeps installing PlaybackSpeedAwareAudioRenderer.
         val playbackSpeedAwareAudioSink = PlaybackSpeedAwareAudioSink(

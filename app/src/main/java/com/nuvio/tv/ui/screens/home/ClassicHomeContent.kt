@@ -175,6 +175,7 @@ fun ClassicHomeContent(
                 size: Float,
                 containerSize: Float
             ): Float {
+                if (com.nuvio.tv.xr.pointer.XrHoverScrollGuard.active) return 0f // NuvioXR H21
                 val distance = offset - topInsetPx
                 if (kotlin.math.abs(distance) < 1f) return 0f
                 if (distance < 0f && !columnListState.canScrollBackward) return 0f
@@ -492,7 +493,7 @@ fun ClassicHomeContent(
     }
     val backgroundColor = NuvioTheme.colors.Background
     CompositionLocalProvider(
-        LocalBringIntoViewSpec provides com.nuvio.tv.xr.pointer.XrHoverScrollGuard.guard(verticalBringIntoViewSpec), // NuvioXR H21
+        LocalBringIntoViewSpec provides verticalBringIntoViewSpec,
         LocalFastScrollActive provides isFastScrollingState,
         LocalVerticalRowsScrolling provides isVerticalScrollingState
     ) {

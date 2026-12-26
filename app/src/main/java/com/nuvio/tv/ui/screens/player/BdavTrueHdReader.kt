@@ -43,6 +43,7 @@ internal class BdavTsPayloadReaderFactory(
         const val STREAM_TYPE_HDMV_PGS = 0x90
 
         fun withDefaults(flags: Int) = BdavTsPayloadReaderFactory(DefaultTsPayloadReaderFactory(flags))
+            .let(com.nuvio.tv.xr.player.XrDiscHooks::clipPayloadReaders) // NuvioXR H38
     }
 }
 

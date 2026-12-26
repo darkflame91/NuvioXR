@@ -84,6 +84,7 @@ fun AboutSettingsContent(
             override val scrollAnimationSpec = defaultBringIntoViewSpec.scrollAnimationSpec
 
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+                if (com.nuvio.tv.xr.pointer.XrHoverScrollGuard.active) return 0f // NuvioXR H21
                 return if (firstRowFocused && offset + aboutScrollState.value + size <= containerSize) {
                     -aboutScrollState.value.toFloat()
                 } else {
@@ -109,7 +110,7 @@ fun AboutSettingsContent(
             title = null
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                CompositionLocalProvider(LocalBringIntoViewSpec provides com.nuvio.tv.xr.pointer.XrHoverScrollGuard.guard(aboutBringIntoViewSpec)) { // NuvioXR H21
+                CompositionLocalProvider(LocalBringIntoViewSpec provides aboutBringIntoViewSpec) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()

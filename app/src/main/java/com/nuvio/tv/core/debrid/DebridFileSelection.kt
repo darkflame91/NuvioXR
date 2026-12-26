@@ -13,6 +13,7 @@ internal fun <T> selectDebridFile(
 ): T? {
     val playable = files.filter(isPlayable)
     if (playable.isEmpty()) return com.nuvio.tv.xr.player.XrDiscHooks.pickImage(files, listOf(resolve.filename, resolve.stream?.raw?.filename), (episode ?: resolve.episode) != null, path, size) // NuvioXR H45
+    if (playable.isEmpty()) return null
 
     val names = listOfNotNull(resolve.filename, resolve.stream?.raw?.filename)
         .map { it.normalizedPath() }

@@ -76,7 +76,8 @@ class ProfileDataStoreFactory @Inject constructor(
         "tv_channel_prefs"
     )
     private val localOnlyNonSyncedFeatureNames = setOf(
-        PlayerSettingsDataStore.DIAGNOSTICS_FEATURE, com.nuvio.tv.xr.XrDataStores.VIEW_SETTINGS_FEATURE // NuvioXR H23
+        com.nuvio.tv.xr.XrDataStores.VIEW_SETTINGS_FEATURE, // NuvioXR H23
+        PlayerSettingsDataStore.DIAGNOSTICS_FEATURE
     )
 
     /** Set of DataStore file names that were reset due to corruption during this session. */

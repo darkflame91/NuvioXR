@@ -220,6 +220,7 @@ fun SeasonTabs(
             override val scrollAnimationSpec: AnimationSpec<Float> = defaultBringIntoViewSpec.scrollAnimationSpec
 
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+                if (com.nuvio.tv.xr.pointer.XrHoverScrollGuard.active) 0f else // NuvioXR H21
                 if (isRtl) {
                     (offset + size) - (containerSize - rowStartPaddingPx)
                 } else {
@@ -228,7 +229,7 @@ fun SeasonTabs(
         }
     }
 
-    CompositionLocalProvider(LocalBringIntoViewSpec provides com.nuvio.tv.xr.pointer.XrHoverScrollGuard.guard(seasonBringIntoViewSpec)) { // NuvioXR H21
+    CompositionLocalProvider(LocalBringIntoViewSpec provides seasonBringIntoViewSpec) {
         LazyRow(
             modifier = Modifier
                 .fillMaxWidth()

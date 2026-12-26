@@ -22,7 +22,8 @@ internal fun PlaybackAudioSection(
     val enabled = settings.playerPreference != PlayerPreference.EXTERNAL
     val isExoEngine = settings.usesExoPlayerEngine
 
-    if (!com.nuvio.tv.xr.XrFeaturePolicy.hideTvAudioOptions) SettingsNote(text = stringResource(R.string.audio_passthrough_info)) // NuvioXR H12
+    if (!com.nuvio.tv.xr.XrFeaturePolicy.hideTvAudioOptions) // NuvioXR H12
+    SettingsNote(text = stringResource(R.string.audio_passthrough_info))
 
     SettingsActionRow(
         title = stringResource(R.string.audio_preferred_lang),

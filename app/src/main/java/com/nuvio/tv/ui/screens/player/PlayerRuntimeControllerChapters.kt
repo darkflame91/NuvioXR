@@ -103,20 +103,20 @@ internal fun PlayerRuntimeController.dismissChaptersPanel() {
 internal fun PlayerRuntimeController.loadExoChapters() {
     exoChapterLoadJob?.cancel()
     if (isUsingMpvEngine() || _playbackTimeline.value.isLive) return
+    if (com.nuvio.tv.xr.player.XrDiscHooks.loadChapters(this) { onChaptersLoaded(it) }) return // NuvioXR H59
     val url = currentStreamUrl
     val headers = currentHeaders
     exoChapterLoadJob = scope.launch {
         val settings = playerSettingsDataStore.playerSettings.first()
         if (!settings.exoChaptersEnabled && !skipIntroEnabled) return@launch
-        val discChapters = com.nuvio.tv.xr.player.XrDiscHooks.chapters(currentStreamBluray) // NuvioXR H59
         // Only probe for chapters if the container is Matroska/WebM.
         // This avoids the extra HTTP request for MP4, HLS, and other formats.
         val containerMime = _exoPlayer?.videoFormat?.containerMimeType
-        if (discChapters == null && containerMime != null // NuvioXR H59
+        if (containerMime != null
             && containerMime != "video/x-matroska"
             && containerMime != "video/webm"
         ) return@launch
-        val chapters = discChapters ?: MatroskaChapterLoader.load(url, headers) // NuvioXR H59
+        val chapters = MatroskaChapterLoader.load(url, headers)
         if (chapters.isEmpty() || isUsingMpvEngine() || currentStreamUrl != url) return@launch
         if (settings.exoChaptersEnabled) {
             _uiState.update { it.copy(chapters = chapters) }

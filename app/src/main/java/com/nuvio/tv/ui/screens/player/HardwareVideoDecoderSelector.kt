@@ -177,6 +177,7 @@ internal class HardwareVideoStartupGate(
  * and [HardwareVideoStartupGate] keeping new non-tunneled `c2.mtk.*` codec creation on the real
  * surface.
  */
+open // NuvioXR H28
 internal class HardwareFirstVideoRenderer(
     builder: MediaCodecVideoRenderer.Builder,
     private val isInBackgroundProvider: () -> Boolean = { false },
@@ -198,112 +199,6 @@ internal class HardwareFirstVideoRenderer(
     ): List<MediaCodecInfo> =
         hardwareFirstVideoDecoders(format, super.getDecoderInfos(mediaCodecSelector, format, requiresSecureDecoder))
 
-    // NuvioXR H28: the xr build skips the second view of frame-sequential stereo in the 2D window; no-op elsewhere.
-    override fun processOutputBuffer(
-        positionUs: Long,
-        elapsedRealtimeUs: Long,
-        codec: MediaCodecAdapter?,
-        buffer: java.nio.ByteBuffer?,
-        bufferIndex: Int,
-        bufferFlags: Int,
-        sampleCount: Int,
-        bufferPresentationTimeUs: Long,
-        isDecodeOnlyBuffer: Boolean,
-        isLastBuffer: Boolean,
-        format: Format,
-    ): Boolean {
-        if (codec != null && !isLastBuffer &&
-            com.nuvio.tv.xr.player.XrMediaHooks.skipsOutputFrame(format, bufferPresentationTimeUs)
-        ) {
-            skipOutputBuffer(codec, bufferIndex, bufferPresentationTimeUs)
-            return true
-        }
-        com.nuvio.tv.xr.player.XrMediaHooks.lateFrames?.onOutputFrame(format, bufferPresentationTimeUs - outputStreamOffsetUs) // NuvioXR H43
-        if (codec != null && !isDecodeOnlyBuffer &&
-            xrReleased(codec, bufferIndex, bufferPresentationTimeUs - outputStreamOffsetUs, isLastBuffer, format)
-        ) {
-            return true
-        }
-        return super.processOutputBuffer(
-            positionUs, elapsedRealtimeUs, codec, buffer, bufferIndex, bufferFlags, sampleCount,
-            bufferPresentationTimeUs, isDecodeOnlyBuffer, isLastBuffer, format,
-        )
-    }
-
-    // NuvioXR H43: a pause between the eyes of a 3D picture still shows the second one; false (upstream's rules) elsewhere.
-    private var xrFrameListener: androidx.media3.exoplayer.video.VideoFrameMetadataListener? = null
-
-    private fun xrReleased(codec: MediaCodecAdapter, index: Int, timeUs: Long, isLast: Boolean, format: Format): Boolean {
-        val hook = com.nuvio.tv.xr.player.XrMediaHooks.lateFrames ?: return false
-        val releaseNs = hook.releaseTime(playing = state == STATE_STARTED, isLast = isLast)
-        if (releaseNs == com.nuvio.tv.xr.player.XrMediaHooks.LateFrames.USUAL_RULES) return false
-        if (releaseNs == com.nuvio.tv.xr.player.XrMediaHooks.LateFrames.SKIP) {
-            skipOutputBuffer(codec, index, timeUs)
-            return true
-        }
-        xrFrameListener?.onVideoFrameAboutToBeRendered(timeUs, releaseNs, format, codecOutputMediaFormat)
-        renderOutputBufferV21(codec, index, timeUs, releaseNs)
-        return true
-    }
-
-    override fun handleMessage(messageType: Int, message: Any?) {
-        if (messageType == androidx.media3.exoplayer.Renderer.MSG_SET_VIDEO_FRAME_METADATA_LISTENER) {
-            xrFrameListener = message as androidx.media3.exoplayer.video.VideoFrameMetadataListener?
-        }
-        super.handleMessage(messageType, message)
-    }
-
-    // NuvioXR H43: the xr build shows or drops both eyes of a late 3D picture together; upstream's rules elsewhere.
-    override fun shouldDropOutputBuffer(earlyUs: Long, elapsedRealtimeUs: Long, isLastBuffer: Boolean): Boolean =
-        com.nuvio.tv.xr.player.XrMediaHooks.lateFrames?.drops(earlyUs, elapsedRealtimeUs, isLastBuffer)
-            ?: super.shouldDropOutputBuffer(earlyUs, elapsedRealtimeUs, isLastBuffer)
-
-    override fun shouldForceRenderOutputBuffer(earlyUs: Long, elapsedSinceLastRenderUs: Long): Boolean =
-        com.nuvio.tv.xr.player.XrMediaHooks.lateFrames?.forces(earlyUs, elapsedSinceLastRenderUs)
-            ?: super.shouldForceRenderOutputBuffer(earlyUs, elapsedSinceLastRenderUs)
-
-    // NuvioXR H33: the xr build lets no released frame be replaced in the SurfaceTexture queue; no-op elsewhere.
-    override fun getMediaCodecConfiguration(
-        codecInfo: MediaCodecInfo,
-        format: Format,
-        crypto: android.media.MediaCrypto?,
-        codecOperatingRate: Float,
-    ): MediaCodecAdapter.Configuration =
-        super.getMediaCodecConfiguration(codecInfo, format, crypto, codecOperatingRate)
-            .also { com.nuvio.tv.xr.player.XrMediaHooks.configureVideoCodec(it.mediaFormat) }
-            .let { xrStageConfiguration(it) }
-
-    // NuvioXR H29: the xr build can put a picture stage between decoder and surface (Dolby Vision to SDR); null elsewhere.
-    private val xrStage = com.nuvio.tv.xr.player.XrMediaHooks.newVideoStage()
-
-    private fun xrStageConfiguration(c: MediaCodecAdapter.Configuration): MediaCodecAdapter.Configuration {
-        val stage = xrStage ?: return c
-        stage.onConfigure(c.mediaFormat, c.format)
-        val input = stage.codecSurface ?: return c
-        stage.setOutput(surface)
-        return MediaCodecAdapter.Configuration.createForVideoDecoding(c.codecInfo, c.mediaFormat, c.format, input, c.crypto)
-    }
-
-    override fun onQueueInputBuffer(buffer: androidx.media3.decoder.DecoderInputBuffer) {
-        codec?.let { xrStage?.onQueueInput(it, buffer, surface) }
-        super.onQueueInputBuffer(buffer)
-    }
-
-    override fun setOutputSurfaceV23(codec: MediaCodecAdapter, surface: android.view.Surface) {
-        if (xrStage?.codecSurface == null) return super.setOutputSurfaceV23(codec, surface)
-        xrStage.setOutput(surface.takeIf { it === this.surface })
-    }
-
-    override fun detachOutputSurfaceV35(codec: MediaCodecAdapter) {
-        if (xrStage?.codecSurface == null) super.detachOutputSurfaceV35(codec) else xrStage.setOutput(null)
-    }
-
-    override fun renderOutputBufferV21(codec: MediaCodecAdapter, index: Int, presentationTimeUs: Long, releaseTimeNs: Long) {
-        xrStage?.onRelease(presentationTimeUs + outputStreamOffsetUs, releaseTimeNs)
-        com.nuvio.tv.xr.player.XrMediaHooks.lateFrames?.onReleased(presentationTimeUs, releaseTimeNs) // NuvioXR H43
-        super.renderOutputBufferV21(codec, index, presentationTimeUs, releaseTimeNs)
-    }
-
     override fun onEnabled(joining: Boolean, mayRenderStartOfStream: Boolean) {
         super.onEnabled(joining, mayRenderStartOfStream)
         // Check after super.onEnabled(), which releases a retained codec when tunneling changes.
@@ -321,12 +216,6 @@ internal class HardwareFirstVideoRenderer(
     }
 
     override fun shouldDiscardDecoderInputBuffer(buffer: DecoderInputBuffer): Boolean {
-        // NuvioXR H44: the xr build can leave out the second view of a 3D film the decoder is too slow for; no-op elsewhere.
-        if (xrStage?.discardsInput(buffer) == true) {
-            buffer.clear()
-            decoderCounters.skippedInputBufferCount++
-            return true
-        }
         if (super.shouldDiscardDecoderInputBuffer(buffer)) return true
         val dv = codec as? OmxDvPrimingAdapter ?: return false
         if (dv.shouldDiscard(buffer, codecInputFormat, lastResetPositionUs > streamOffsetUs, configuration.tunneling)) {
@@ -341,7 +230,6 @@ internal class HardwareFirstVideoRenderer(
             super.onReset()
         } finally {
             startupGate.onReset()
-            xrStage?.release() // NuvioXR H29
         }
     }
 

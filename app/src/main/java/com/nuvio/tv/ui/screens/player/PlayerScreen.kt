@@ -1239,8 +1239,8 @@ fun PlayerScreen(
                         modifier = Modifier.fillMaxSize()
                     )
                 }
-
                 com.nuvio.tv.xr.player.XrPlayerControlsLink.PublishOverlay(viewModel, "recommendationWindow") { // NuvioXR H27
+
                 if (postPlayRecommendationState.canReturnToPlayer) {
                     PostPlayRecommendationPlayerWindow(
                         focusRequester = postPlayRecommendationPlayerWindowFocusRequester,
@@ -1258,8 +1258,8 @@ fun PlayerScreen(
                 } // NuvioXR H27
             }
         }
-
         com.nuvio.tv.xr.player.XrPlayerControlsLink.PublishOverlay(viewModel, "recommendation") { // NuvioXR H27
+
         if (!exitDispatched) {
             PostPlayRecommendationOverlay(
                 state = postPlayRecommendationState,
@@ -1301,9 +1301,8 @@ fun PlayerScreen(
                     .zIndex(1f)
             )
         }
-        } // NuvioXR H27
+        }; com.nuvio.tv.xr.player.XrPlayerControlsLink.PublishOverlay(viewModel, "zLoading") { // NuvioXR H27
 
-        com.nuvio.tv.xr.player.XrPlayerControlsLink.PublishOverlay(viewModel, "zLoading") { // NuvioXR H27
         LoadingOverlay(
             visible = (uiState.showLoadingOverlay || uiState.showEpisodeAutoPlayLoadingOverlay) &&
                 uiState.error == null && !postPlayRecommendationState.isVisible,
@@ -1340,8 +1339,8 @@ fun PlayerScreen(
                     .zIndex(2.4f)
             )
         }
-
         com.nuvio.tv.xr.player.XrPlayerControlsLink.PublishOverlay(viewModel, "pause") { // NuvioXR H27
+
         PauseOverlay(
             visible = uiState.showPauseOverlay && uiState.error == null &&
                 !uiState.showLoadingOverlay && !postPlayRecommendationState.isVisible,
@@ -1361,9 +1360,8 @@ fun PlayerScreen(
                 .zIndex(2.5f)
                 .then(playerControlsDim)
         )
-        } // NuvioXR H27
+        }; com.nuvio.tv.xr.player.XrPlayerControlsLink.PublishOverlay(viewModel, "streamInfo") { // NuvioXR H27
 
-        com.nuvio.tv.xr.player.XrPlayerControlsLink.PublishOverlay(viewModel, "streamInfo") { // NuvioXR H27
         StreamInfoOverlay(
             visible = uiState.showStreamInfoOverlay && uiState.error == null &&
                 !uiState.showLoadingOverlay && !postPlayRecommendationState.isVisible,
@@ -1405,11 +1403,11 @@ fun PlayerScreen(
                 .zIndex(2.7f)
                 .then(playerControlsDim)
         )
+        com.nuvio.tv.xr.player.XrPlayerControlsLink.PublishOverlay(viewModel, "buffering") { // NuvioXR H27
 
         // Buffering indicator — isolated in its own composable scope so that
         // isBuffering state changes only recompose this small subtree instead
         // of the entire PlayerScreen.
-        com.nuvio.tv.xr.player.XrPlayerControlsLink.PublishOverlay(viewModel, "buffering") { // NuvioXR H27
         PlayerBufferingIndicator(
             isBuffering = uiState.isBuffering && !postPlayRecommendationState.isVisible,
             showLoadingOverlay = uiState.showLoadingOverlay,
@@ -1418,10 +1416,9 @@ fun PlayerScreen(
             torrentBufferingProgress = uiState.torrentBufferingProgress,
             modifier = playerControlsDim
         )
-        } // NuvioXR H27
+        }; com.nuvio.tv.xr.player.XrPlayerControlsLink.PublishOverlay(viewModel, "zError") { // NuvioXR H27
 
         // Error state
-        com.nuvio.tv.xr.player.XrPlayerControlsLink.PublishOverlay(viewModel, "zError") { // NuvioXR H27
         if (uiState.error != null) {
             ErrorOverlay(
                 message = uiState.error!!,
@@ -1580,11 +1577,11 @@ fun PlayerScreen(
                 playbackSpeed = uiState.playbackSpeed
             )
         }
-
-        // Controls overlay
         com.nuvio.tv.xr.player.XrPlayerControlsLink.Publish(viewModel) { // NuvioXR H7b
         val upstreamControlsVisible = playerControlsVisible // NuvioXR H40
         val playerControlsVisible = upstreamControlsVisible || com.nuvio.tv.xr.player.XrPlayerControlsSlot.LocalInXrPanel.current // NuvioXR H40
+
+        // Controls overlay
         AnimatedVisibility(
             visible = playerControlsVisible,
             enter = fadeIn(animationSpec = tween(PLAYER_CONTROLS_FADE_DURATION_MS)),
@@ -1816,9 +1813,9 @@ fun PlayerScreen(
                 showChapterTitle = uiState.showChapterTitle
             )
         }
+        com.nuvio.tv.xr.player.XrPlayerControlsLink.PublishOverlay(viewModel, "sidePanels") { // NuvioXR H27
 
         // Chapters side panel (slides in from right, over a scrim)
-        com.nuvio.tv.xr.player.XrPlayerControlsLink.PublishOverlay(viewModel, "sidePanels") { // NuvioXR H27
         AnimatedVisibility(
             visible = uiState.showChaptersPanel && uiState.chapters.isNotEmpty() && uiState.error == null,
             enter = fadeIn(animationSpec = tween(120)),
@@ -2059,10 +2056,9 @@ fun PlayerScreen(
                 )
             }
         }
-        } // NuvioXR H27
+        }; com.nuvio.tv.xr.player.XrPlayerControlsLink.PublishOverlay(viewModel, "audio") { // NuvioXR H27
 
         // Audio track dialog
-        com.nuvio.tv.xr.player.XrPlayerControlsLink.PublishOverlay(viewModel, "audio") { // NuvioXR H27
         AudioSelectionOverlay(
             visible = uiState.showAudioOverlay,
             tracks = uiState.serverAudioTracks.ifEmpty { uiState.audioTracks },
@@ -2091,9 +2087,8 @@ fun PlayerScreen(
                 .zIndex(2.6f)
                 .then(playerControlsDim)
         )
-        } // NuvioXR H27
+        }; com.nuvio.tv.xr.player.XrPlayerControlsLink.PublishOverlay(viewModel, "subtitles") { // NuvioXR H27
 
-        com.nuvio.tv.xr.player.XrPlayerControlsLink.PublishOverlay(viewModel, "subtitles") { // NuvioXR H27
         SubtitleSelectionOverlay(
             visible = uiState.showSubtitleOverlay,
             internalTracks = uiState.serverSubtitleTracks.ifEmpty { uiState.subtitleTracks },
@@ -2123,9 +2118,8 @@ fun PlayerScreen(
                 .zIndex(2.6f)
                 .then(playerControlsDim)
         )
-        } // NuvioXR H27
+        }; com.nuvio.tv.xr.player.XrPlayerControlsLink.PublishOverlay(viewModel, "subtitlesSync") { // NuvioXR H27
 
-        com.nuvio.tv.xr.player.XrPlayerControlsLink.PublishOverlay(viewModel, "subtitlesSync") { // NuvioXR H27
         var lastSubtitleSyncPanel by remember { mutableStateOf<SubtitleSyncPanelState?>(null) }
         uiState.subtitleSyncPanel?.let { lastSubtitleSyncPanel = it }
         AnimatedVisibility(
@@ -2192,8 +2186,8 @@ fun PlayerScreen(
                 }
             )
         }
-
         com.nuvio.tv.xr.player.XrPlayerControlsLink.PublishOverlay(viewModel, "dialogs") { // NuvioXR H27
+
         if (uiState.showDiscTitlesDialog) {
             DiscTitlesDialog(
                 titles = uiState.discTitles,
@@ -2989,6 +2983,7 @@ private fun PlayerControlsOverlay(
         if (subtitleReportingActive) latestTitleBoundsCallback(progressBarClearancePx, titleRightPx)
     }
     val customPlayPainter = rememberRawSvgPainter(R.raw.ic_player_play)
+    @Suppress("NAME_SHADOWING") val progressBarUpFocusRequester = com.nuvio.tv.xr.player.XrPlayerControlsSlot.upTarget(progressBarUpFocusRequester) // NuvioXR H68
     val customPausePainter = rememberRawSvgPainter(R.raw.ic_player_pause)
     val customSubtitlePainter = rememberRawSvgPainter(R.raw.ic_player_subtitles)
     val customAudioPainter = rememberRawSvgPainter(R.raw.ic_player_audio_filled)
@@ -2997,8 +2992,6 @@ private fun PlayerControlsOverlay(
     val customEpisodesPainter = rememberRawSvgPainter(R.raw.ic_player_episodes)
     var showEngineSwitchConfirm by remember { mutableStateOf(false) }
     val isLivePlayback = uiState.isLive
-    @Suppress("NAME_SHADOWING")
-    val progressBarUpFocusRequester = com.nuvio.tv.xr.player.XrPlayerControlsSlot.upTarget(progressBarUpFocusRequester) // NuvioXR H68
     val progressUpTarget = if (isLivePlayback) {
         progressBarUpFocusRequester ?: playPauseFocusRequester
     } else {
@@ -3174,8 +3167,8 @@ private fun PlayerControlsOverlay(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val hasEpisodeContext = uiState.currentSeason != null && uiState.currentEpisode != null
-                    val hasSubtitleControl = uiState.subtitleTracks.isNotEmpty() || uiState.addonSubtitles.isNotEmpty() ||
-                        com.nuvio.tv.xr.player.XrPlayerControlsSlot.LocalInXrPanel.current // NuvioXR H31
+                    val hasSubtitleControl = uiState.subtitleTracks.isNotEmpty() || uiState.addonSubtitles.isNotEmpty()
+                        || com.nuvio.tv.xr.player.XrPlayerControlsSlot.LocalInXrPanel.current // NuvioXR H31
                     val hasAudioControl = uiState.audioTracks.isNotEmpty()
                     val showNextEpisodeButton = uiState.nextEpisode?.hasAired == true &&
                         (uiState.postPlayMode as? PostPlayMode.AutoPlay)?.let {
@@ -4529,8 +4522,9 @@ private fun SpeedSelectionDialog(
     LaunchedEffect(selectedIndex) {
         runCatching { speedFocusRequesters[selectedIndex].requestFocus() }
     }
+    @Composable fun Dialog(onDismissRequest: () -> Unit, content: @Composable () -> Unit) = com.nuvio.tv.xr.player.XrPlayerControlsSlot.DialogOrPanel(onDismissRequest, content = content) // NuvioXR H48
 
-    com.nuvio.tv.xr.player.XrPlayerControlsSlot.DialogOrPanel(onDismissRequest = onDismiss) { // NuvioXR H48
+    Dialog(onDismissRequest = onDismiss) {
         // The dialog is its own window, so the player's controls dim does not reach it.
         Box(
             modifier = Modifier
@@ -4584,8 +4578,9 @@ private fun DiscTitlesDialog(
     LaunchedEffect(selectedIndex) {
         runCatching { focusRequesters[selectedIndex].requestFocus() }
     }
+    @Composable fun Dialog(onDismissRequest: () -> Unit, content: @Composable () -> Unit) = com.nuvio.tv.xr.player.XrPlayerControlsSlot.DialogOrPanel(onDismissRequest, content = content) // NuvioXR H48
 
-    com.nuvio.tv.xr.player.XrPlayerControlsSlot.DialogOrPanel(onDismissRequest = onDismiss) { // NuvioXR H48
+    Dialog(onDismissRequest = onDismiss) {
         Box(
             modifier = Modifier
                 .width(460.dp)

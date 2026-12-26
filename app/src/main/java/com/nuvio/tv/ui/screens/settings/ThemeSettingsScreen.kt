@@ -291,7 +291,8 @@ fun ThemeSettingsContent(
                 }
             }
 
-            if (!com.nuvio.tv.xr.XrFeaturePolicy.hideAppIconPicker) SettingsGroupCard( // NuvioXR H16
+            if (!com.nuvio.tv.xr.XrFeaturePolicy.hideAppIconPicker) // NuvioXR H16
+            SettingsGroupCard(
                 modifier = Modifier.fillMaxWidth(),
                 title = stringResource(R.string.appearance_launcher_artwork),
                 subtitle = stringResource(R.string.appearance_launcher_artwork_subtitle)
@@ -308,7 +309,8 @@ fun ThemeSettingsContent(
                 )
             }
 
-            if (com.nuvio.tv.xr.XrFeaturePolicy.allowAmbient) AmbientModeSettingsCard() // NuvioXR H16
+            if (com.nuvio.tv.xr.XrFeaturePolicy.allowAmbient) // NuvioXR H16
+            AmbientModeSettingsCard()
 
             SettingsGroupCard(
                 modifier = Modifier.fillMaxWidth(),

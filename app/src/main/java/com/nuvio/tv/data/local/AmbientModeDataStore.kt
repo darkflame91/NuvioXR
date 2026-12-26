@@ -34,10 +34,11 @@ class AmbientModeDataStore @Inject constructor(
     val settings: Flow<AmbientModeSettings> = profileManager.activeProfileId.flatMapLatest { pid ->
         factory.get(pid, FEATURE).data.map { prefs ->
             AmbientModeSettings(
-                enabled = com.nuvio.tv.xr.XrFeaturePolicy.allowAmbient && (prefs[enabledKey] ?: true), // NuvioXR H15
+                enabled = prefs[enabledKey] ?: true,
                 timeoutMinutes = prefs[timeoutMinutesKey] ?: AmbientModeSettings.DEFAULT_TIMEOUT_MINUTES,
                 catalogKeys = decodeKeys(prefs[catalogKeysKey])
             )
+                .let { if (com.nuvio.tv.xr.XrFeaturePolicy.allowAmbient) it else it.copy(enabled = false) } // NuvioXR H15
         }
     }.distinctUntilChanged()
 

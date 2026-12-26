@@ -64,7 +64,7 @@ object XrMediaHooks {
         return runCatching { filter(format, presentationTimeUs) }.getOrDefault(false)
     }
 
-    /** HF10 (hook H29): makes the [XrVideoStage] of a new video renderer; set once by the xr flavor, null elsewhere. */
+    /** HF10 (hook H28): makes the [XrVideoStage] of a new video renderer; set once by the xr flavor, null elsewhere. */
     @Volatile
     var videoStageFactory: (() -> XrVideoStage)? = null
         set(value) {
@@ -86,7 +86,7 @@ object XrMediaHooks {
         BuildConfig.IS_XR_BUILD && codecs != null && iptProfile.matches(codecs.trim())
 
     /**
-     * HF12 (hook H33): the video decoder's configuration in the xr build. The theater shows video through a
+     * HF12 (hook H28): the video decoder's configuration in the xr build. The theater shows video through a
      * SurfaceTexture; by default MediaCodec lets a new frame replace one still waiting in its queue, which loses single
      * eyes of frame-sequential stereo. `allow-frame-drop` = 0 makes every released frame arrive (Media3 does the same
      * for its own video sink); it has no effect on a SurfaceView.
@@ -97,7 +97,11 @@ object XrMediaHooks {
         mediaFormat.setInteger("allow-frame-drop", 0)
     }
 
-    /** P5.4 (hook H67): builds the audio sink with the xr flavor's sound field renderer; set once by it, null elsewhere. */
+    /**
+     * P5.4: builds the audio sink with the xr flavor's sound field renderer; set once by it, null elsewhere. Dormant: the
+     * feature is off (D105), so upstream's `buildAudioSink` has no hook (was H67). To bring it back, put a line of our own
+     * there that calls [buildAudioSink].
+     */
     @Volatile
     var audioSinkFactory: ((DefaultAudioSink.Builder, Array<AudioProcessor>) -> AudioSink)? = null
         set(value) {
@@ -111,7 +115,7 @@ object XrMediaHooks {
         return builder.build()
     }
 
-    /** HF17 (hook H43): the xr flavor's rules for late frames of frame-sequential 3D; a null answer means upstream's rule. */
+    /** HF17 (hook H28): the xr flavor's rules for late frames of frame-sequential 3D; a null answer means upstream's rule. */
     interface LateFrames {
         /** The decoded frame the next calls are about (called again while it waits for its time). Playback thread, like all. */
         fun onOutputFrame(format: Format, presentationTimeUs: Long)

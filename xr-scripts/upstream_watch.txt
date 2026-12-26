@@ -12,3 +12,5 @@ app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerAspectScaleUtils.kt | lib
 app/src/main/java/com/nuvio/tv/ui/screens/player/SubtitleCueTracker.kt | decides when the headset subtitle layer shows (TheaterSubtitles)
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerOverlayScaffold.kt | called by the headset view menu (XrViewMenu)
 app/src/main/java/com/nuvio/tv/ui/util/LongPressKeyTracker.kt | long press by trigger (XrKeyLongPress)
+app/src/main/java/com/nuvio/tv/ui/screens/player/HardwareVideoDecoderSelector.kt | XrVideoRenderer extends its renderer: a new override there must still work with ours
+app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerChapters.kt | copied: the end of loadExoChapters (XrDiscHooks.loadChapters)

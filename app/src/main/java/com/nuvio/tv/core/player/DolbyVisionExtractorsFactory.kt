@@ -481,8 +481,8 @@ private class NativeOptimizedVideoTrackOutput(
         converting = config.active && config.shouldConvert(profile)
         nalLengthFieldLength = parseNalLengthFieldLength(format)
 
-        keepDvRpu = com.nuvio.tv.xr.player.XrMediaHooks.keepsDvRpu(format.codecs) // NuvioXR H30
-        val strippedCodecs = if (stripDvRpu && !keepDvRpu) stripDvCodecString(format.codecs) else null
+        val stripDvRpu = stripDvRpu && !com.nuvio.tv.xr.player.XrMediaHooks.keepsDvRpu(format.codecs).also { keepDvRpu = it } // NuvioXR H30
+        val strippedCodecs = if (stripDvRpu) stripDvCodecString(format.codecs) else null
         val codecsToUse = strippedCodecs ?: if (converting) rewriteDvCodecString(format.codecs) else format.codecs
 
         var outFormat = format
@@ -638,6 +638,7 @@ private class NativeOptimizedVideoTrackOutput(
 
         val carrySize = offset.coerceIn(0, pendingLen)
         val sampleEnd = pendingLen - carrySize
+        val stripDvRpu = stripDvRpu && !keepDvRpu // NuvioXR H30
 
         val mode = if (converting) config.conversionMode(profile) else 1
         val formatVal = if (nalFormat == NalFormat.LENGTH_DELIMITED) 1 else 0
@@ -655,7 +656,7 @@ private class NativeOptimizedVideoTrackOutput(
             convertDovi = rewriteSamples,
             doviMode = mode,
             doviProfile = profile ?: -1,
-            stripDoviRpu = stripDvRpu && !keepDvRpu,
+            stripDoviRpu = stripDvRpu,
             stripHdr10Plus = stripHdr10PlusSei,
             zeroDoviLevel5 = shouldZeroL5
         )

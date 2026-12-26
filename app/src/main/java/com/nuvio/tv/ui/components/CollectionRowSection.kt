@@ -157,6 +157,7 @@ fun CollectionRowSection(
                 override val scrollAnimationSpec: AnimationSpec<Float> =
                     defaultBringIntoViewSpec.scrollAnimationSpec
                 override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+                    if (com.nuvio.tv.xr.pointer.XrHoverScrollGuard.active) return 0f // NuvioXR H21
                     val childSize = kotlin.math.abs(size)
                     if (isRtl) {
                         val childSmallerThanParent = childSize <= containerSize
@@ -178,7 +179,7 @@ fun CollectionRowSection(
             }
         }
 
-        CompositionLocalProvider(LocalBringIntoViewSpec provides com.nuvio.tv.xr.pointer.XrHoverScrollGuard.guard(horizontalBringIntoViewSpec)) { // NuvioXR H21
+        CompositionLocalProvider(LocalBringIntoViewSpec provides horizontalBringIntoViewSpec) {
             LazyRow(
                 state = listState,
                 modifier = Modifier

@@ -222,6 +222,7 @@ fun <T> TvReorderList(
                 size: Float,
                 containerSize: Float,
             ): Float {
+                if (com.nuvio.tv.xr.pointer.XrHoverScrollGuard.active) return 0f // NuvioXR H21
                 if (shouldSuppressSameRowBringIntoView(
                         suppressCenteringForSameRow = runtime.suppressCenteringForSameRow,
                         offset = offset,
@@ -540,7 +541,7 @@ fun <T> TvReorderList(
         onCancelMove()
     }
 
-    CompositionLocalProvider(LocalBringIntoViewSpec provides com.nuvio.tv.xr.pointer.XrHoverScrollGuard.guard(bringIntoViewSpec)) { // NuvioXR H21
+    CompositionLocalProvider(LocalBringIntoViewSpec provides bringIntoViewSpec) {
         BoxWithConstraints(modifier = modifier) {
             val viewportPx = if (constraints.hasBoundedHeight) {
                 constraints.maxHeight.toFloat()

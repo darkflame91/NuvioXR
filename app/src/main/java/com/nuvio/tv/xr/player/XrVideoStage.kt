@@ -8,7 +8,7 @@ import androidx.media3.decoder.DecoderInputBuffer
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 
 /**
- * NuvioXR hook H29 (HF10): an optional picture stage between the video decoder and the player's output surface, one per
+ * NuvioXR hook H28 (HF10): an optional picture stage between the video decoder and the player's output surface, one per
  * video renderer. The xr build uses it for Dolby Vision whose base layer is not a normal picture (profiles 5 and 20).
  * All calls come on the playback thread. While the stage is off, the renderer works as upstream wrote it.
  */
@@ -20,7 +20,7 @@ interface XrVideoStage {
     /** An input buffer about to be queued to [codec], whose output now goes to [output] (null: none). May switch the stage on. */
     fun onQueueInput(codec: MediaCodecAdapter, buffer: DecoderInputBuffer, output: Surface?)
 
-    /** HF17 (hook H44): true to throw this input away instead of queueing it (asked before [onQueueInput]). */
+    /** HF17 (hook H28): true to throw this input away instead of queueing it (asked before [onQueueInput]). */
     fun discardsInput(buffer: DecoderInputBuffer): Boolean = false
 
     /** The surface the codec must draw to instead of the player's output; null while the stage is off. */

@@ -257,6 +257,7 @@ internal fun ModernHomeRowsList(
     }
 
     val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
+    @Suppress("NAME_SHADOWING") val verticalRowBringIntoViewSpec = com.nuvio.tv.xr.pointer.XrHoverScrollGuard.guard(verticalRowBringIntoViewSpec) // NuvioXR H21
 
     // Only run the shared shimmer while a row on screen actually draws it.
     // Observing layoutInfo inside snapshotFlow (instead of derivedStateOf in composition)
@@ -282,7 +283,7 @@ internal fun ModernHomeRowsList(
     val rowFadeDistancePx = with(LocalDensity.current) { 160.dp.toPx() }
 
     CompositionLocalProvider(
-        LocalBringIntoViewSpec provides com.nuvio.tv.xr.pointer.XrHoverScrollGuard.guard(verticalRowBringIntoViewSpec), // NuvioXR H21
+        LocalBringIntoViewSpec provides verticalRowBringIntoViewSpec,
         LocalFastScrollActive provides isFastScrolling,
         LocalVerticalRowsScrolling provides isVerticalRowsScrollingState
     ) {

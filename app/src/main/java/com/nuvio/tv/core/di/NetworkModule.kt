@@ -109,12 +109,13 @@ object NetworkModule {
             .addInterceptor { chain ->
                 val version = BuildConfig.VERSION_NAME.ifBlank { "dev" }
                 val request = chain.request().newBuilder()
-                    .header("User-Agent", com.nuvio.tv.xr.XrUserAgent.addon("NuvioTV/$version")) // NuvioXR H24
+                    .header("User-Agent", "NuvioTV/$version")
                     .header("Accept-Language", buildAcceptLanguageHeader())
                     .build()
                 chain.proceed(request)
             }
             .addInterceptor(SentryNetworkBreadcrumbInterceptor())
+            .let(com.nuvio.tv.xr.XrUserAgent::install) // NuvioXR H24
             // Prevent OkHttp from caching error responses (4xx/5xx).
             .addNetworkInterceptor { chain ->
                 val response = chain.proceed(chain.request())
@@ -478,7 +479,8 @@ object NetworkModule {
     @Provides
     @Singleton
     fun provideGitHubReleaseApi(@Named("github") retrofit: Retrofit): GitHubReleaseApi =
-        com.nuvio.tv.xr.XrUpdates.releases(retrofit.create(GitHubReleaseApi::class.java)) // NuvioXR H70
+        retrofit.create(GitHubReleaseApi::class.java)
+            .let(com.nuvio.tv.xr.XrUpdates::releases) // NuvioXR H70
 
     @Provides
     @Singleton

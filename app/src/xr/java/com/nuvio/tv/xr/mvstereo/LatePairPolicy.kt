@@ -5,7 +5,7 @@ import com.nuvio.tv.xr.player.XrMediaHooks
 import com.nuvio.xr.runtime.XrLog
 
 /**
- * HF17 (hook H43): what the player does with late frames of frame-sequential 3D on the theater screen.
+ * HF17 (hook H28): what the player does with late frames of frame-sequential 3D on the theater screen.
  *
  * ExoPlayer drops every frame more than 30 ms late by itself, and shows one of them each 100 ms so the picture moves at
  * all. With the eyes in alternating frames that leaves single eyes, which the theater cannot pair, so a short hiccup of the
@@ -128,7 +128,7 @@ internal class LatePairPolicy {
     }
 }
 
-/** [LatePairPolicy] behind hook H43: on for tagged eye frames while the theater shows them, upstream's rules otherwise. */
+/** [LatePairPolicy] behind hook H28: on for tagged eye frames while the theater shows them, upstream's rules otherwise. */
 @androidx.media3.common.util.UnstableApi
 internal object LatePairs : XrMediaHooks.LateFrames {
     private val policy = LatePairPolicy()
