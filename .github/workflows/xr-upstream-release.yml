@@ -1,5 +1,7 @@
-# NuvioXR (fork only): makes a DRAFT release, on a new upstream release (daily, or by hand) or with a new version of ours
-# (by hand, xr_version). Version and tag: <upstream version>-xr-<xr version>, see app/xr-version.properties.
+# NuvioXR (fork only): makes a DRAFT release for each new upstream release. GitHub can't tell us about a release in another
+# repo, so the schedule looks once a day and does nothing when there is none. Our own changes only raise xrVersion in
+# app/xr-version.properties and go out with upstream's next release. Hotfix: raise it, push, then Actions > XR release >
+# Run workflow. Version and tag: <upstream version>-xr-<xr version>.
 #
 #   prepare  upstream release -> merge into xr (in memory) -> hook and risk checks
 #   test     xr unit tests; only the failures in xr-scripts/upstream_known_failures.txt are allowed
@@ -39,7 +41,7 @@ on:
         type: string
         default: ""
       xr_version:
-        description: New version of ours, such as 1.1 (empty = keep it, only follow upstream)
+        description: Version of ours, such as 1.1 (empty = the one in app/xr-version.properties)
         type: string
         default: ""
       publish:

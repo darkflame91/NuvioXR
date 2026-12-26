@@ -101,6 +101,17 @@ class Repo(unittest.TestCase):
         self.git("tag", "1.2.0-beta.10-xr-1.0")
         self.assertEqual(self.find("--scheduled")["skip"], "true")
 
+    def test_hotfix_raised_in_the_code_waits_for_upstream_or_a_hand(self):
+        self.git("tag", "1.2.0-beta.9-xr-1.0")
+        self.commit("fix", version="# text\nxrVersion=1.0.1\n")
+        only9 = ("1.2.0-beta.9",)
+        self.assertEqual(self.find("--scheduled", upstream=only9)["skip"], "true")
+        found = self.find(upstream=only9)
+        self.assertEqual((found["version"], found["skip"]), ("1.2.0-beta.9-xr-1.0.1", "false"))
+        self.assertEqual(self.find("--scheduled")["version"], "1.2.0-beta.10-xr-1.0.1")
+        self.git("tag", "1.2.0-beta.9-xr-1.0.1")
+        self.assertEqual(self.find(upstream=only9)["skip"], "true")
+
     def test_stable_track_ignores_betas(self):
         found = self.find("--track", "stable")
         self.assertEqual((found["upstream_tag"], found["skip"]), ("1.1.1", "true"))  # older than the branch
@@ -114,7 +125,7 @@ class Repo(unittest.TestCase):
                 self.find("--xr-version", bad)
         with self.assertRaises(SystemExit):
             self.find("--tag", "1.2.0-beta.12")
-        self.git("tag", "1.2.0-beta.9-xr-1.1")  # not merged into the branch yet; following upstream leaves this release alone
+        self.git("tag", "1.2.0-beta.9-xr-1.1")  # not merged into the branch yet; the older version in the code stays unreleased
         self.assertEqual(self.find(upstream=("1.2.0-beta.9",))["skip"], "true")
 
     def test_merge(self):

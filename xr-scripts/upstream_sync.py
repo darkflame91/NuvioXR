@@ -127,11 +127,11 @@ def cmd_find(a):
     elif xr_parts(xr) < xr_parts(in_file):
         skip, why = True, f"our version never goes down: {xr} is older than {in_file}"
     elif version in ours:
-        skip, why = True, f"{version} exists already"
+        skip, why = True, f"{version} exists already; for a hotfix raise xrVersion in {XR_VERSION_FILE}"
     elif newest and version_key(version) < version_key(newest):
         skip, why = True, f"{newest} is newer than {version}"
-    elif not a.xr_version and any(t.startswith(f"{tag}-xr-") for t in ours):
-        skip, why = True, f"{tag} has a release of ours already; name our version to make another one"
+    elif a.scheduled and any(t.startswith(f"{tag}-xr-") for t in ours):
+        skip, why = True, f"{tag} has a release of ours already; {version} goes out with upstream's next one, or by hand"
     elif a.scheduled and not ours:
         skip, why = True, "no release of ours yet: start the first one by hand"
     if skip and a.xr_version:
