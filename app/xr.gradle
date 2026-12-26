@@ -134,3 +134,17 @@ androidComponents {
 if (xrLocalTests.isDirectory()) {
     tasks.withType(Test).configureEach { if (name.startsWith("testXr")) maxHeapSize = "4g" }
 }
+
+// Our test runs leave out the tests that fail in upstream too (one list: xr-scripts/upstream_known_failures.txt, class#method).
+// -PxrAllTests runs them as well; the upstream release workflow does, so it sees when one of them passes again.
+def knownFailures = rootProject.file("xr-scripts/upstream_known_failures.txt")
+if (!project.hasProperty("xrAllTests") && knownFailures.isFile()) {
+    def excluded = knownFailures.readLines("UTF-8")*.trim()
+            .findAll { it && !it.startsWith("#") }
+            .collect { it.replace("#", ".") }
+    tasks.withType(Test).configureEach {
+        if (name.startsWith("testXr") || name.startsWith("testFull")) {
+            excluded.each { filter.excludeTestsMatching(it) }
+        }
+    }
+}

@@ -6,7 +6,8 @@ every command also runs locally. Needs only git 2.40+ and Python 3.9+. Nothing h
   merge    merge an upstream tag into our branch without touching the working tree; prints the commit or the conflicts
   risk     list what a clean merge may have broken anyway (Markdown)
   hooks    write or check xr-scripts/upstream_hooks.txt, the list of our lines in upstream-owned files
-  tests    check JUnit results against xr-scripts/upstream_known_failures.txt
+  tests    check JUnit results against xr-scripts/upstream_known_failures.txt (run the tests with -PxrAllTests: our builds
+           leave the listed ones out, app/xr.gradle)
   apk      check the built APK's version and application ID
 
 Results that a workflow step needs are printed as key=value lines (append them to $GITHUB_OUTPUT).
@@ -267,7 +268,7 @@ def cmd_hooks(a):
 def cmd_tests(a):
     with open(KNOWN_FAILURES) as f:
         known = {x.strip() for x in f if x.strip() and not x.startswith("#")}
-    total, failed = 0, set()
+    total, failed, ran = 0, set(), set()
     for folder in a.results:
         files = glob.glob(os.path.join(folder, "*.xml"))
         if not files:
@@ -276,14 +277,19 @@ def cmd_tests(a):
         for path in files:
             for case in ET.parse(path).getroot().iter("testcase"):
                 total += 1
+                name = f"{case.get('classname')}#{case.get('name')}"
+                ran.add(name)
                 if case.find("failure") is not None or case.find("error") is not None:
-                    failed.add(f"{case.get('classname')}#{case.get('name')}")
+                    failed.add(name)
     new = sorted(failed - known)
     print(f"{total} tests, {len(failed & known)} known upstream failures, {len(new)} new failures")
     for name in new:
         print(f"- {name}")
-    if known - failed:
-        print("Known failures that pass now (remove them from the list): " + "; ".join(sorted(known - failed)))
+    if (known & ran) - failed:
+        print("Known failures that pass now (remove them from the list): " + "; ".join(sorted((known & ran) - failed)))
+    if known - ran:
+        print("Listed tests that did not run (gone or renamed, or the tests ran without -PxrAllTests): "
+              + "; ".join(sorted(known - ran)))
     if total < a.min:
         print(f"Only {total} tests ran, expected at least {a.min}.")
         return 1

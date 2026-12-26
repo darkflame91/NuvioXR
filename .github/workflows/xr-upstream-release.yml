@@ -191,7 +191,7 @@ jobs:
           read -ra gradle_args <<< "${GRADLE_ARGS}"
           ./gradlew "${gradle_args[@]}" :xr-runtime:testDebugUnitTest :xr-bitstream:test
           # Gradle stops with an error for the known upstream failures too; the check below decides.
-          ./gradlew "${gradle_args[@]}" :app:testXrDebugUnitTest --continue || true
+          ./gradlew "${gradle_args[@]}" -PxrAllTests :app:testXrDebugUnitTest --continue || true
           python3 xr-scripts/upstream_sync.py tests app/build/test-results/testXrDebugUnitTest --min 5000 \
             | tee -a "${GITHUB_STEP_SUMMARY}"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
