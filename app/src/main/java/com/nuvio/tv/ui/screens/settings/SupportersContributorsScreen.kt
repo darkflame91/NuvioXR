@@ -499,6 +499,7 @@ private fun ContributorsTabContent(
             .background(NuvioTheme.colors.Background)
             .border(NuvioTheme.spacing.hairline, NuvioTheme.colors.Border, RoundedCornerShape(NuvioTheme.spacing.xl))
     ) {
+        com.nuvio.tv.xr.XrMaintainer.Line() // NuvioXR H71
         when {
             uiState.isContributorsLoading -> CenterStatusText(
                 text = stringResource(R.string.contributors_loading),
@@ -527,6 +528,7 @@ private fun ContributorsTabContent(
                 LazyColumn(
                     state = contributorsListState,
                     modifier = Modifier
+                        .padding(top = com.nuvio.tv.xr.XrMaintainer.height) // NuvioXR H71
                         .fillMaxSize()
                         .padding(14.dp)
                         .focusRestorer(firstRequester),

@@ -269,6 +269,11 @@ jobs:
         run: |
           [[ -n "${LOCAL_PROPERTIES_BASE64}" ]] || { echo "::error::Secret XR_LOCAL_PROPERTIES_BASE64 is missing"; exit 1; }
           xr-scripts/upstream_ci.sh properties
+          # Without these the app has no accounts or profile pictures; "your_..." is the text of the example file.
+          for name in NUVIO_SUPABASE_URL NUVIO_SUPABASE_ANON_KEY AVATAR_PUBLIC_BASE_URL; do
+            grep -Eq "^${name}=.+" local.properties && ! grep -q "^${name}=your_" local.properties \
+              || { echo "::error::${name} is not set in XR_LOCAL_PROPERTIES_BASE64"; exit 1; }
+          done
           python3 native/usenet/scripts/fetch_prebuilts.py
           python3 native/usenet/scripts/check_prebuilts.py
           read -ra gradle_args <<< "${GRADLE_ARGS}"
