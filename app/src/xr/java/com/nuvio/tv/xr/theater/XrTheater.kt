@@ -145,6 +145,7 @@ class XrTheater(
         CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
         headPose = { input.headPose },
         debugLayout = { TheaterStereoOverride.layout },
+        vrAround = { layerPath && (session.features and XrImmersiveSession.FEATURE_EQUIRECT_LAYERS) != 0 },
         writeScope = TheaterViewSettings.appWriteScope,
         apply = { applyView(it) },
     )
@@ -192,6 +193,9 @@ class XrTheater(
 
     private var loggedStereo: StereoLayout? = null
 
+    /** The panel's content has said for the first time whether it shows something: controls brought along from the 2D window. */
+    private var controlsReported = false
+
     /** P2.11: the film is in the small window of the recommendation page. */
     private var filmInWindow = false
 
@@ -204,6 +208,8 @@ class XrTheater(
 
     /** P5.1: VR video around the viewer; null = the flat screen. The rig is then [com.nuvio.tv.xr.view.XrVrPanel]'s. */
     private var projection: com.nuvio.xr.runtime.math.VrProjection? = null
+    /** VR video on the flat screen, because the headset has no layer for it; its frame's shape is not that of a film. */
+    private var flatVr: com.nuvio.xr.runtime.math.VrProjection? = null
 
     /** P3.5: the view setting `depth3d` (2D to 3D from estimated depth); applied only while the screen is MONO. */
     private var depth3d = false
@@ -373,8 +379,9 @@ class XrTheater(
             if (depthEstimator?.setModel(TheaterDepth3d.modelSpec(depth3dModel, depth3dRuntime)) == false) startDepthEstimator()
             environment.settle()  // P7.1: loading a model is a load spike
         }
-        val projectionChanged = view.projection != projection
+        val projectionChanged = view.projection != projection || view.flatVr != flatVr
         projection = view.projection
+        flatVr = view.flatVr
         stereoLayout = view.stereo
         val glowChanged = view.glow != glow  // P7.2
         glow = view.glow
@@ -414,7 +421,8 @@ class XrTheater(
         val stereo = TheaterStereoOverride.layout ?: stereoLayout
         // P4.3: pair tagged eye frames only on a frame-sequential screen (otherwise the left view plays in 2D).
         videoTexture?.stereoFrames = stereo.packing == StereoPacking.FRAME_SEQUENTIAL
-        val aspect = StereoMath.eyeAspect(videoAspect, stereo.packing, videoWidthPx, videoHeightPx)
+        val aspect = flatVr?.eyeAspect?.takeIf { videoAspect > 0f }
+            ?: StereoMath.eyeAspect(videoAspect, stereo.packing, videoWidthPx, videoHeightPx)
         val rect = scene?.filmRect(aspect) ?: if (aspect > 0f) ScreenRig.fitContent(aspect, rig.settings.aspect) else UvRect.FULL
         if (stereo != loggedStereo) {
             loggedStereo = stereo
@@ -584,6 +592,10 @@ class XrTheater(
 
     private fun onControlsVisible(visible: Boolean) {
         if (closed) return
+        if (!controlsReported) {
+            controlsReported = true
+            if (visible) XrPlayerControlsLink.keepControls()
+        }
         XrLog.i(COMPONENT, "panel content visible", "visible" to visible, "menu" to XrHmdMenu.isOpen,
             "controls" to (XrPlayerControlsLink.current?.controls != null))
         redraw.onContentVisible(visible, SystemClock.uptimeMillis())

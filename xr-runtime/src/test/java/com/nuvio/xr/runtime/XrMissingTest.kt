@@ -29,5 +29,12 @@ class XrMissingTest {
     }
 
     @Test
+    fun `an unknown head direction is a mark for the native session, not among the GL extensions`() {
+        val missing = XrMissing.parse("headpose")!!
+        assertEquals(quest + XrMissing.NO_HEAD_POSE, XrMissing.offered(quest, missing))
+        assertEquals(listOf("GL_EXT_YUV_target"), XrMissing.offered(listOf("GL_EXT_YUV_target"), missing))
+    }
+
+    @Test
     fun `nothing is missing unless it was asked for`() = assertTrue(XrMissing.current.isEmpty())
 }

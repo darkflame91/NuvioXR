@@ -200,6 +200,8 @@ data class XrEffectiveView(
     val deviceStats: Boolean = false,
     /** P5.1: VR video around the viewer (null = the flat screen); [rig] then only carries the controls and subtitles. */
     val projection: VrProjection? = null,
+    /** VR video that this headset cannot put around the viewer: a film on the flat screen, in this projection's shape. */
+    val flatVr: VrProjection? = null,
     /** P7.2: the light behind the screen as it is shown here (null = none, or not allowed here). */
     val glow: XrQuad.Glow? = null,
     /** P3.6: the profile's depth strength for films with their own 3D; the theater applies it only to [real3d]. */
@@ -231,7 +233,8 @@ object XrViewResolver {
     /**
      * Resolution order: [debug] (xrDebug `TheaterStereoOverride`) > [title] > [defaults] > [detected] (when the mode is
      * AUTO) > MONO. Swap eyes: [title] > [defaults], applied as a flip of the resolved layout (a detected RL layout with
-     * swap on shows LR); it is ignored for MONO and for [debug], which carries its own order.
+     * swap on shows LR); it is ignored for MONO and for [debug], which carries its own order. Without [vrAround] (no
+     * equirect layers) VR video is a film on the user's own screen: its eyes are still found, nothing else is VR.
      */
     fun resolve(
         defaults: XrViewSettings,
@@ -242,14 +245,16 @@ object XrViewResolver {
         detectedProjection: VrProjection? = null,
         frameAspect: Float = 0f,
         unavailable: Set<XrEnvironmentMode> = emptySet(),
+        vrAround: Boolean = true,
     ): XrEffectiveView {
         val d = defaults.clamped()
-        val vr = projectionFor(title, detectedProjection)
+        val wanted = projectionFor(title, detectedProjection)
+        val vr = wanted.takeIf { vrAround }
         val environment = environmentFor(d.environment, vr, unavailable)
         val scene = EnvironmentSpec.of(environment)
         // Detection that took the frame for a flat 2D video says nothing about its eyes once the user names a projection.
-        val auto = if (vr != null && detectedProjection == null && detected?.stereo == false) {
-            StereoLayout(StereoLayoutMapping.guessVrPacking(vr, frameAspect))
+        val auto = if (wanted != null && detectedProjection == null && detected?.stereo == false) {
+            StereoLayout(StereoLayoutMapping.guessVrPacking(wanted, frameAspect))
         } else {
             detected
         }
@@ -257,7 +262,7 @@ object XrViewResolver {
         val rig = if (vr != null) XrVrPanel.rig(yawDeg) else scene?.rig(yawDeg) ?: d.toRig(yawDeg)
         val subtitleDepthM = if (scene != null) d.subtitleDepthM * subtitleDepthScale(d, scene) else d.subtitleDepthM
         return XrEffectiveView(rig, stereo, source, subtitleDepthM, environment, d.depth3d && vr == null, d.depth3dModel,
-            DepthStrength.gain(d.depth3dStrength), d.deviceStats, vr,
+            DepthStrength.gain(d.depth3dStrength), d.deviceStats, vr, wanted.takeIf { vr == null },
             TheaterGlow.forFilm(d.glow, d.glowBrightnessPct, environment, vr != null), d.filmDepthStrength, d.depth3dRuntime,
             if (vr == null) d.sharpness else PictureSharpness.MIN)
     }

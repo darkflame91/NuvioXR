@@ -8,15 +8,20 @@ import java.util.concurrent.TimeUnit
 
 /**
  * P7.2: runs src/test/cpp/glow_math_test.cpp, so the back-glow's native code itself is tested and not a Kotlin copy of it.
- * Skipped where there is no C++ compiler named `c++`.
+ * Also head_fallback_test.cpp, the picture while the head's direction is unknown. Skipped where there is no C++ compiler named `c++`.
  */
 class GlowMathTest {
     @Test
-    fun nativeGlowMath() {
-        val binary = File.createTempFile("glow_math_test", "")
+    fun nativeGlowMath() = runNative("glow_math_test")
+
+    @Test
+    fun nativeHeadFallback() = runNative("head_fallback_test")
+
+    private fun runNative(name: String) {
+        val binary = File.createTempFile(name, "")
         try {
             val compile = runCatching {
-                run("c++", "-std=c++17", "-O1", "-Wall", "-I", "src/main/cpp", "src/test/cpp/glow_math_test.cpp", "-o", binary.path)
+                run("c++", "-std=c++17", "-O1", "-Wall", "-I", "src/main/cpp", "src/test/cpp/$name.cpp", "-o", binary.path)
             }.getOrNull()
             assumeTrue("no C++ compiler", compile != null)
             assertEquals(compile!!.second, 0, compile.first)

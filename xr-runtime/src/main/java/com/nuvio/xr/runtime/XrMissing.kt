@@ -10,6 +10,10 @@ object XrMissing {
     /** The buttons' profiles (Touch, Pico), which leaves hands and the simple controller: [com.nuvio.xr.runtime.input.InteractionProfiles]. */
     const val TOUCH = "touch"
     const val HANDS = "hands"
+    /** The direction of the head, for the first 20 s of a session (as while the headset's tracking starts). No extension: [NO_HEAD_POSE]. */
+    const val HEAD_POSE = "headpose"
+    /** What the native session looks for among the extensions (xr_session_runner.cpp kTestNoHeadPose). */
+    const val NO_HEAD_POSE = "NUVIOXR_test_no_head_pose"
 
     /** Names for the command, and the extension without which the function counts as missing. */
     val EXTENSIONS: Map<String, String> = mapOf(
@@ -32,17 +36,19 @@ object XrMissing {
 
     @Volatile var current: Set<String> = emptySet()
 
-    /** `none`, or names from [EXTENSIONS] and [TOUCH] with commas between; null if one is unknown. */
+    /** `none`, or names from [EXTENSIONS], [TOUCH] and [HEAD_POSE] with commas between; null if one is unknown. */
     fun parse(value: String): Set<String>? {
         val names = value.lowercase().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
         if (names == setOf("none")) return emptySet()
-        return names.takeIf { it.isNotEmpty() && it.all { name -> name == TOUCH || name in EXTENSIONS } }
+        return names.takeIf { it.isNotEmpty() && it.all { name -> name == TOUCH || name == HEAD_POSE || name in EXTENSIONS } }
     }
 
     /** The extensions of [all] that the session may know about. */
     fun offered(all: List<String>, missing: Set<String> = current): List<String> {
         if (missing.isEmpty()) return all
         val hidden = missing.mapNotNull { EXTENSIONS[it] }.toSet()
-        return all.filter { it !in hidden }
+        // Not for the GL extensions, which are asked for one by one.
+        val instance = HEAD_POSE in missing && all.any { it.startsWith("XR_") }
+        return all.filter { it !in hidden } + listOfNotNull(NO_HEAD_POSE.takeIf { instance })
     }
 }

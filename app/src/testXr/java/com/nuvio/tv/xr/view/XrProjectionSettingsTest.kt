@@ -70,6 +70,23 @@ class XrProjectionSettingsTest {
     }
 
     @Test
+    fun withoutALayerAroundTheViewerVrVideoIsAFilmOnTheUsersScreen() {
+        fun flat(o: XrTitleOverride, detected: StereoLayout?, vr: VrProjection?, aspect: Float) =
+            XrViewResolver.resolve(d, o, detected, yawDeg = 20f, detectedProjection = vr, frameAspect = aspect, vrAround = false)
+        val auto = flat(XrTitleOverride.NONE, sbs, VrProjection.ERP_180, 2f)
+        val chosen = flat(title(XrProjectionMode.VR_180), StereoLayout.MONO, null, 2f)
+        for (e in listOf(auto, chosen)) {
+            assertNull(e.projection)
+            assertEquals(VrProjection.ERP_180, e.flatVr, "for the picture's shape")
+            assertEquals(1f, e.flatVr?.eyeAspect)
+            assertEquals(d.toRig(20f), e.rig, "size, distance, tilt and curve of the user's screen")
+            assertEquals(StereoPacking.SBS_FULL, e.stereo.packing, "one eye's picture for each eye")
+        }
+        assertNull(flat(title(XrProjectionMode.FLAT), sbs, VrProjection.ERP_180, 2f).flatVr)
+        assertNull(XrViewResolver.resolve(d, detected = sbs, detectedProjection = VrProjection.ERP_180).flatVr)
+    }
+
+    @Test
     fun projectionIsStoredPerTitleAndOldStoresStillLoad() {
         val prefs = mutablePreferencesOf()
         for (mode in XrProjectionMode.entries) {

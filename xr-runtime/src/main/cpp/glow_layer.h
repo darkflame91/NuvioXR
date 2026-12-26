@@ -15,6 +15,7 @@ namespace nuvioxr {
 class GlowLayer {
 public:
     void Configure(XrSession session, XrSpace space, int64_t format, bool linearOutput, bool cylinderExt);
+    void SetSpace(XrSpace space) { space_ = space; }
     // Frees everything; the glow starts from dark again.
     void Release();
 

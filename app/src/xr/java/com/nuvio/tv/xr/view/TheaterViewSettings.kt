@@ -42,6 +42,8 @@ class TheaterViewSettings(
     private val scope: CoroutineScope,
     private val headPose: () -> Pose? = { null },
     private val debugLayout: () -> StereoLayout? = { null },
+    /** Whether the headset can put VR video around the viewer; asked at every resolve. */
+    private val vrAround: () -> Boolean = { true },
     private val writeScope: CoroutineScope = scope,
     private val writeDelayMs: Long = WRITE_DELAY_MS,
     private val apply: (XrEffectiveView) -> Unit,
@@ -269,13 +271,14 @@ class TheaterViewSettings(
         val s = _state.value
         val effective = XrViewResolver.resolve(s.defaults, s.titleOverride, s.detected, debugLayout(), s.recenterYawDeg,
             s.detectedProjection, s.frameAspect,
-            unavailable = s.failedEnvironments.keys + (XrEnvironmentMode.entries - s.environments.toSet()))
+            unavailable = s.failedEnvironments.keys + (XrEnvironmentMode.entries - s.environments.toSet()),
+            vrAround = vrAround())
             .let { if (s.glowTooSlow) it.copy(glow = null) else it }
         if (effective != s.effective) _state.value = s.copy(effective = effective)
         if (effective == lastApplied) return
         lastApplied = effective
         XrLog.i(COMPONENT, "apply", "stereo" to "${effective.stereo.packing}${if (effective.stereo.swapEyes) "+swap" else ""}",
-            "source" to effective.stereoSource, "projection" to (effective.projection ?: "FLAT"), "widthM" to effective.rig.widthM, "distanceM" to effective.rig.distanceM,
+            "source" to effective.stereoSource, "projection" to (effective.projection ?: effective.flatVr?.let { "FLAT (no layer for $it)" } ?: "FLAT"), "widthM" to effective.rig.widthM, "distanceM" to effective.rig.distanceM,
             "curvature" to effective.rig.curvature, "tiltDeg" to effective.rig.tiltDeg, "heightM" to effective.rig.heightM,
             "yawDeg" to effective.rig.yawDeg, "subtitleDepthM" to effective.subtitleDepthM, "environment" to effective.environment)
         apply(effective)

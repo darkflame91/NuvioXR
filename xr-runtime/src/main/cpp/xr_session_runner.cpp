@@ -13,6 +13,7 @@
 #include <android/asset_manager_jni.h>
 #include <openxr/openxr_reflection.h>
 
+#include "head_fallback.h"
 #include "resource_counters.h"
 
 namespace nuvioxr {
@@ -44,6 +45,9 @@ constexpr int64_t kFormatSrgba8 = GL_SRGB8_ALPHA8;
 constexpr int64_t kFormatRgba8 = GL_RGBA8;
 constexpr float kNearZ = 0.05f;
 constexpr float kFarZ = 100.0f;
+// OH4 (com.nuvio.xr.runtime.XrMissing.HEAD_POSE): a new session acts as if the runtime did not know the head's direction yet.
+constexpr const char* kTestNoHeadPose = "NUVIOXR_test_no_head_pose";
+constexpr int64_t kTestNoHeadPoseNs = 20'000'000'000;
 
 bool HasExtension(const std::vector<XrExtensionProperties>& extensions, const char* name) {
     for (const auto& ext : extensions) {
@@ -349,6 +353,7 @@ bool XrSessionRunner::CreateInstance() {
         std::vector<std::string> names;
         for (const auto& ext : extensions) names.emplace_back(ext.extensionName);
         names = Known(callbacks_, names);
+        hideHead_ = std::find(names.begin(), names.end(), kTestNoHeadPose) != names.end();
         extensions.erase(std::remove_if(extensions.begin(), extensions.end(),
                                         [&names](const XrExtensionProperties& ext) {
                                             return std::find(names.begin(), names.end(), ext.extensionName) == names.end();
@@ -569,6 +574,7 @@ bool XrSessionRunner::CreateSession() {
     XR_CHECK(xrCreateSession(instance_, &createInfo, &session_));
     Resources().xrSessions++;
     XR_LOGI("session created");
+    hideHeadUntilNs_ = hideHead_ ? NowNs() + kTestNoHeadPoseNs : 0;
     state_ = XR_SESSION_STATE_UNKNOWN;
     lastStateChange_ = std::chrono::steady_clock::now();
 
@@ -1309,6 +1315,8 @@ void XrSessionRunner::DestroySessionObjects() {
         Resources().xrSpaces--;
     }
     appSpace_ = XR_NULL_HANDLE;
+    UnlockFromHead();
+    seenViews_.clear();
     perfMetrics_->Detach();
     if (session_ != XR_NULL_HANDLE) {
         xrDestroySession(session_);
@@ -1402,6 +1410,10 @@ bool XrSessionRunner::RenderFrame() {
                          "xrLocateViews")) {
             return recreatePending_;
         }
+        if (hideHeadUntilNs_ != 0) {
+            if (waitEnd < hideHeadUntilNs_) viewState.viewStateFlags = 0;
+            else hideHeadUntilNs_ = 0;
+        }
         const XrViewStateFlags headBits = XR_VIEW_STATE_ORIENTATION_VALID_BIT | XR_VIEW_STATE_POSITION_VALID_BIT;
         headValid_ = (viewState.viewStateFlags & headBits) == headBits && viewCount > 0;
         if (headValid_) {
@@ -1421,13 +1433,22 @@ bool XrSessionRunner::RenderFrame() {
             }
         }
         if ((viewState.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT) != 0 && viewCount == EyeViewCount()) {
+            UnlockFromHead();
+            seenViews_ = views_;
+            frameSpace_ = appSpace_;
+        } else {
+            viewCount = EyeViewCount();
+            frameSpace_ = LockToHead(viewCount);
+        }
+        if (viewCount > 0 && viewCount <= views_.size()) {
+            layers_.SetSpace(frameSpace_);
             if (layerPath) {
                 // P7.1: the surroundings go below everything but passthrough.
                 float screenLight[3] = {0, 0, 0};
                 if (environment_.active()) layers_.MeanPictureColor(screenLight);  // P7.2; keeps black while unknown
                 XrResult sceneResult = XR_SUCCESS;
                 const XrCompositionLayerBaseHeader* sceneLayer =
-                        environment_.Render(appSpace_, views_, frameState.predictedDisplayTime, screenLight, &sceneResult);
+                        environment_.Render(frameSpace_, views_, frameState.predictedDisplayTime, screenLight, &sceneResult);
                 if (!FrameCallOk(sceneResult, "environment")) return recreatePending_;
                 sceneInFrame = sceneLayer != nullptr;
                 if (sceneInFrame) frameLayers_.push_back(sceneLayer);
@@ -1497,6 +1518,45 @@ bool XrSessionRunner::RenderFrame() {
     return true;
 }
 
+XrSpace XrSessionRunner::LockToHead(uint32_t viewCount) {
+    const bool seen = seenViews_.size() == views_.size();
+    if (seen) views_ = seenViews_;
+    else DefaultViews(views_.data(), static_cast<int>(views_.size()));
+    if (lockedSpace_ == XR_NULL_HANDLE && viewCount > 0) {
+        XrReferenceSpaceCreateInfo info{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
+        info.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
+        info.poseInReferenceSpace =
+                InversePose(HeadOf(views_.data(), static_cast<int>(viewCount), views_[0].pose));
+        const XrResult r = xrCreateReferenceSpace(session_, &info, &lockedSpace_);
+        if (XR_FAILED(r)) {
+            lockedSpace_ = XR_NULL_HANDLE;
+            if (lockedSinceNs_ == 0) XR_LOGE("xrCreateReferenceSpace(VIEW) failed: %s", ResultName(r));
+        } else {
+            Resources().xrSpaces++;
+        }
+        if (lockedSinceNs_ == 0) {
+            lockedSinceNs_ = NowNs();
+            ++headLosses_;
+            XR_LOGW("the head's direction is unknown (%s, %u so far): the screen stays in front of it",
+                    seen ? "lost" : "not found yet", headLosses_);
+        }
+    }
+    return lockedSpace_ != XR_NULL_HANDLE ? lockedSpace_ : appSpace_;
+}
+
+void XrSessionRunner::UnlockFromHead() {
+    if (lockedSpace_ != XR_NULL_HANDLE) {
+        xrDestroySpace(lockedSpace_);
+        Resources().xrSpaces--;
+        lockedSpace_ = XR_NULL_HANDLE;
+    }
+    if (lockedSinceNs_ != 0) {
+        XR_LOGI("the head's direction is known again after %.1f s",
+                static_cast<double>(NowNs() - lockedSinceNs_) / 1e9);
+        lockedSinceNs_ = 0;
+    }
+}
+
 bool XrSessionRunner::RenderProjection(const std::vector<QuadDesc>& quads, uint32_t viewCount, bool transparent) {
     if (multiviewActive_) {
         if (!RenderEyesMultiview(quads, viewCount, transparent)) return false;
@@ -1517,7 +1577,7 @@ bool XrSessionRunner::RenderProjection(const std::vector<QuadDesc>& quads, uint3
         pv.subImage.imageArrayIndex = multiviewActive_ ? i : 0;
     }
     projectionLayer_ = {XR_TYPE_COMPOSITION_LAYER_PROJECTION};
-    projectionLayer_.space = appSpace_;
+    projectionLayer_.space = frameSpace_;
     projectionLayer_.viewCount = viewCount;
     projectionLayer_.views = projectionViews_.data();
     // Over passthrough or over quad layers the cleared (alpha 0) areas must let the layers below show through.

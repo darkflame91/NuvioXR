@@ -102,6 +102,11 @@ public:
     // P2.1 session recreation (LOSS_PENDING): frees the swapchains of the old session (call before destroying it) and
     // targets the new session and space. GL objects are kept.
     void Rebind(XrSession session, XrSpace space);
+    // The space the next frames' layers are placed in; keeps the swapchains.
+    void SetSpace(XrSpace space) {
+        config_.space = space;
+        glow_.SetSpace(space);
+    }
     size_t layerCount() const { return layers_.size(); }
     // Transparent edge border on/off (any thread, effective next frame; resizes the swapchains).
     void SetEdgeAa(bool enabled) { edgeAa_ = enabled; }

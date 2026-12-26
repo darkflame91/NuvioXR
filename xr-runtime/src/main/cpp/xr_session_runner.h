@@ -267,6 +267,9 @@ private:
     bool RenderEye(EyeSwapchain& eye, int eyeIndex, const XrView& view, const std::vector<QuadDesc>& quads,
                    bool transparentClear);
     bool RenderEyesMultiview(const std::vector<QuadDesc>& quads, uint32_t viewCount, bool transparentClear);
+    // The space of a frame without a head orientation, fixed to the head as last seen (head_fallback.h); sets views_ to match.
+    XrSpace LockToHead(uint32_t viewCount);
+    void UnlockFromHead();
     // Renders both eyes with quads and fills projectionLayer_. False on a swapchain failure.
     bool RenderProjection(const std::vector<QuadDesc>& quads, uint32_t viewCount, bool transparent);
     uint32_t EyeViewCount() const;
@@ -312,6 +315,14 @@ private:
     std::vector<XrView> views_;
     // P2.5b: head pose of the last located views (FrameInfo::head).
     bool headValid_ = false;
+    // The last views with an orientation; empty = none in this session yet. LockToHead uses them.
+    std::vector<XrView> seenViews_;
+    XrSpace lockedSpace_ = XR_NULL_HANDLE;  // while the head's orientation is unknown
+    int64_t lockedSinceNs_ = 0;
+    uint32_t headLosses_ = 0;
+    XrSpace frameSpace_ = XR_NULL_HANDLE;  // appSpace_ or lockedSpace_: what this frame's layers are placed in
+    int64_t hideHeadUntilNs_ = 0;          // OH4 test: act as if the orientation were unknown until then
+    bool hideHead_ = false;
     XrPosef head_{{0, 0, 0, 1}, {0, 0, 0}};
     float eyeDistance_ = 0.0f;  // P2.12
     std::vector<XrCompositionLayerProjectionView> projectionViews_;

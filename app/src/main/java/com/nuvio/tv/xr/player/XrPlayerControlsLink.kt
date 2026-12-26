@@ -338,6 +338,15 @@ object XrPlayerControlsLink {
     }
 
     /**
+     * The theater opened with the controls up: they get their full time again, most of which entering has taken. Does nothing
+     * while they are hidden.
+     */
+    fun keepControls() {
+        val vm = current?.viewModel ?: return
+        if (controlsVisible(vm.uiState.value)) vm.scheduleHideControls()
+    }
+
+    /**
      * Mirrors upstream's `playerControlsVisible` in `PlayerScreen`: the panel follows the same show/hide as the 2D
      * controls; also off under the end-of-episode question, which covers them. Check at every upstream merge
      * (UPSTREAM_HOOKS "Upstream inputs reused in place").
