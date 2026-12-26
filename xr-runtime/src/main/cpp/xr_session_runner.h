@@ -319,7 +319,8 @@ private:
     std::vector<XrView> seenViews_;
     XrSpace lockedSpace_ = XR_NULL_HANDLE;  // while the head's orientation is unknown
     int64_t lockedSinceNs_ = 0;
-    uint32_t headLosses_ = 0;
+    uint32_t headLosses_ = 0;  // logged ones
+    bool headLossLogged_ = false;
     XrSpace frameSpace_ = XR_NULL_HANDLE;  // appSpace_ or lockedSpace_: what this frame's layers are placed in
     int64_t hideHeadUntilNs_ = 0;          // OH4 test: act as if the orientation were unknown until then
     bool hideHead_ = false;

@@ -34,7 +34,7 @@ case "${1:-}" in
     ;;
   properties)
     printf '%s' "${LOCAL_PROPERTIES_BASE64:-}" | base64 --decode \
-      | sed -E '/^[[:space:]]*(sdk\.dir|NUVIO_RELEASE_[A-Z_]+|SENTRY_AUTH_TOKEN)[[:space:]]*=/d' > local.properties
+      | sed -E '/^[[:space:]]*(sdk\.dir|NUVIO_RELEASE_[A-Z_]+|SENTRY_AUTH_TOKEN|SENTRY_DSN)[[:space:]]*=/d' > local.properties
     ;;
   throwaway-key)
     key="${RUNNER_TEMP:?}/throwaway.jks"

@@ -48,6 +48,7 @@ constexpr float kFarZ = 100.0f;
 // OH4 (com.nuvio.xr.runtime.XrMissing.HEAD_POSE): a new session acts as if the runtime did not know the head's direction yet.
 constexpr const char* kTestNoHeadPose = "NUVIOXR_test_no_head_pose";
 constexpr int64_t kTestNoHeadPoseNs = 20'000'000'000;
+constexpr int64_t kHeadLossLogNs = 100'000'000;
 
 bool HasExtension(const std::vector<XrExtensionProperties>& extensions, const char* name) {
     for (const auto& ext : extensions) {
@@ -1315,6 +1316,7 @@ void XrSessionRunner::DestroySessionObjects() {
         Resources().xrSpaces--;
     }
     appSpace_ = XR_NULL_HANDLE;
+    headLossLogged_ = false;  // the session ends, the head was not found
     UnlockFromHead();
     seenViews_.clear();
     perfMetrics_->Detach();
@@ -1534,12 +1536,13 @@ XrSpace XrSessionRunner::LockToHead(uint32_t viewCount) {
         } else {
             Resources().xrSpaces++;
         }
-        if (lockedSinceNs_ == 0) {
-            lockedSinceNs_ = NowNs();
-            ++headLosses_;
-            XR_LOGW("the head's direction is unknown (%s, %u so far): the screen stays in front of it",
-                    seen ? "lost" : "not found yet", headLosses_);
-        }
+        if (lockedSinceNs_ == 0) lockedSinceNs_ = NowNs();
+    }
+    // Short losses are common, and one can follow the other: only longer ones are worth a line.
+    if (!headLossLogged_ && NowNs() - lockedSinceNs_ > kHeadLossLogNs) {
+        headLossLogged_ = true;
+        XR_LOGW("the head's direction is unknown (%s, %u so far): the screen stays in front of it",
+                seen ? "lost" : "not found yet", ++headLosses_);
     }
     return lockedSpace_ != XR_NULL_HANDLE ? lockedSpace_ : appSpace_;
 }
@@ -1550,11 +1553,12 @@ void XrSessionRunner::UnlockFromHead() {
         Resources().xrSpaces--;
         lockedSpace_ = XR_NULL_HANDLE;
     }
-    if (lockedSinceNs_ != 0) {
+    if (headLossLogged_) {
+        headLossLogged_ = false;
         XR_LOGI("the head's direction is known again after %.1f s",
                 static_cast<double>(NowNs() - lockedSinceNs_) / 1e9);
-        lockedSinceNs_ = 0;
     }
+    lockedSinceNs_ = 0;
 }
 
 bool XrSessionRunner::RenderProjection(const std::vector<QuadDesc>& quads, uint32_t viewCount, bool transparent) {

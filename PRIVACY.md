@@ -12,6 +12,8 @@ The page "Support Nuvio" belongs to the Nuvio team. If you are signed in when yo
 
 NuvioXR talks to the services you set up, such as add-ons, debrid services, media servers and trackers. It also gets titles, artwork, ratings, trailers and skip times from public services, and asks GitHub for new versions. Each of them sees your internet address and what it was asked for, and has its own privacy policy.
 
+If you turn on torrents, other people sharing the same torrent can see your internet address. If you search by voice, the speech recognition of your headset gets the recording.
+
 If you connect Trakt or another tracker, the app reads and updates your history, progress and lists there. You can sign out in the settings or remove the app on the tracker's website. NuvioXR is not endorsed or certified by any of these services.
 
 ## In the headset

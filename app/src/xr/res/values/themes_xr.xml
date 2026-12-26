@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The start screen shows NuvioXR's logo (drawable-nodpi/ic_splash_logo). Upstream's start animation spells out Nuvio's own
+     logo, so it is off (MainActivity skips it without a resource). Same styles as in main/res/values/themes.xml. -->
+<resources>
+    <style name="Theme.MyApplication.Launcher" parent="Theme.SplashScreen">
+        <item name="android:windowFullscreen">true</item>
+        <item name="windowSplashScreenBackground">@color/splash_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo</item>
+        <item name="launchAnimation">@null</item>
+        <item name="postSplashScreenTheme">@style/Theme.MyApplication</item>
+    </style>
+    <style name="Theme.MyApplication.Launcher.ArcticBlue" />
+    <style name="Theme.MyApplication.Launcher.Emerald" />
+    <style name="Theme.MyApplication.Launcher.RoseGold" />
+    <style name="Theme.MyApplication.Launcher.Copper" />
+    <style name="Theme.MyApplication.Launcher.Graphite" />
+</resources>
