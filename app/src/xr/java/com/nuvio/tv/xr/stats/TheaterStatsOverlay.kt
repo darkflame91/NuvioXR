@@ -14,6 +14,7 @@ import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import com.nuvio.tv.ui.screens.player.PlayerViewModel
+import com.nuvio.tv.xr.player.XrHmdMenu
 import com.nuvio.tv.xr.theater.TheaterQuad
 import com.nuvio.xr.runtime.XrExternalTexture
 import com.nuvio.xr.runtime.XrImmersiveSession
@@ -95,6 +96,7 @@ internal class TheaterStatsOverlay(
         private val log = StatsLog()
         private val painter = StatsPainter()
         private var shown: List<List<StatText>>? = null
+        private var shownWithMenu = false
         private var ticking = false
 
         fun start() {
@@ -148,12 +150,13 @@ internal class TheaterStatsOverlay(
                     if (stopped) return@post
                     val player = readPlayer(viewModel())
                     val active = effects()
-                    worker.post { if (!stopped && ticking) sample(player, active) }
+                    val menuOpen = XrHmdMenu.isOpen
+                    worker.post { if (!stopped && ticking) sample(player, active, menuOpen) }
                 }
             }
         }
 
-        private fun sample(p: PlayerNow, active: List<StatText>) {
+        private fun sample(p: PlayerNow, active: List<StatText>, menuOpen: Boolean) {
             sampler.sample()
             val s = sampler.stats
             applyPlayer(s, p)
@@ -162,16 +165,17 @@ internal class TheaterStatsOverlay(
             log.add(s)
             if (log.samples >= LOG_EVERY) XrLog.i(COMPONENT, "sample", *log.take(s))
             val lines = StatFormat.lines(s)
-            if (lines == shown) return
+            if (lines == shown && menuOpen == shownWithMenu) return
             val surface = texture?.surface ?: return
             try {
                 val canvas = surface.lockCanvas(null)
                 try {
-                    painter.draw(canvas, lines)
+                    painter.draw(canvas, lines, menuOpen)
                 } finally {
                     surface.unlockCanvasAndPost(canvas)
                 }
                 shown = lines
+                shownWithMenu = menuOpen
             } catch (e: RuntimeException) {  // the session ended and released the surface
                 if (!stopped) XrLog.w(COMPONENT, "draw failed", throwable = e)
                 return
@@ -294,10 +298,10 @@ internal class StatsPainter {
     }
     private val back = Paint().apply { color = Color.argb(170, 0, 0, 0) }
 
-    fun draw(canvas: Canvas, lines: List<List<StatText>>) {
+    fun draw(canvas: Canvas, lines: List<List<StatText>>, menuOpen: Boolean) {
         canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-        canvas.drawRoundRect(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat(), 14f, 14f, back)
-        val step = linePx(lines.size)
+        val step = linePx(lines.size, menuOpen)
+        canvas.drawRoundRect(0f, 0f, WIDTH.toFloat(), lines.size * step + 2 * PAD_Y, 14f, 14f, back)
         text.textSize = step * TEXT_PX / LINE_PX
         var y = PAD_Y + text.textSize
         for (line in lines) {
@@ -330,10 +334,12 @@ internal class StatsPainter {
         const val PAD_Y = 8f
         const val WIDTH = 848
 
-        /** BL52: more lines than eight get tighter; the overlay keeps its size. */
-        fun linePx(lines: Int): Float = minOf(LINE_PX, (HEIGHT - 2 * PAD_Y) / lines.coerceAtLeast(1))
+        /** The box grows with its lines. Over the open HMD view menu it ends above the menu's title (BL36) and they get tighter. */
+        fun linePx(lines: Int, menuOpen: Boolean = false): Float =
+            minOf(LINE_PX, ((if (menuOpen) MENU_HEIGHT else HEIGHT) - 2 * PAD_Y) / lines.coerceAtLeast(1))
 
-        /** BL36: eight tight lines, so the overlay ends above the title of the HMD view menu. */
-        const val HEIGHT = 216
+        /** Twelve lines: the usual eight, 2D to 3D and three of effects. Below the last line the texture is clear. */
+        const val HEIGHT = 316
+        const val MENU_HEIGHT = 216
     }
 }

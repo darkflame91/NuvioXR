@@ -257,6 +257,7 @@ private fun NonMemberContent() {
         style = MaterialTheme.typography.bodyMedium,
         color = MembershipSecondaryText
     )
+    com.nuvio.tv.xr.XrMaintainer.SupportNote(MembershipSecondaryText) // NuvioXR H72
 }
 
 @Composable
