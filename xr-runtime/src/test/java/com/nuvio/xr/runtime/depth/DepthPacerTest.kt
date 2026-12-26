@@ -120,6 +120,16 @@ class DepthPacerTest {
     }
 
     @Test
+    fun noShareMakesThePauseLongerThanASecond() {
+        val pacer = DepthPacer(maxHz = 15f, duty = 0.5f)
+        assertEquals(1_000L, pacer.delayMs(100f, DepthPacer.Mode.NORMAL, share = 0.05f))
+        assertEquals(1_000L, pacer.delayMs(300f, DepthPacer.Mode.NORMAL, captureMs = 30f, share = 0.1f))
+        // A model that is slow by itself keeps its own pause.
+        assertEquals(1_200L, pacer.delayMs(1_200f, DepthPacer.Mode.NORMAL))
+        assertEquals(1_200L, pacer.delayMs(1_200f, DepthPacer.Mode.NORMAL, share = 0.1f))
+    }
+
+    @Test
     fun aFailedGraphicsChipHandsOverToTheProcessor() {
         val cpu = DepthModelSpec("a.onnx", "A int8")
         val gpu = DepthModelSpec("b.tflite", "B", runtime = DepthRuntime.GPU, processor = cpu)
@@ -134,6 +144,7 @@ class DepthPacerTest {
         assertEquals(DepthTuning(3, 9, 0xF0, true, 0.8f, 20f, false, true), t)
         assertEquals(DepthTuning(3, null, 0xF0, true, 0.8f, 20f, false, true), DepthTuning.parse("nice=default", t!!))
         assertEquals(DepthTuning.DEFAULT, DepthTuning.parse("default", t))
+        assertEquals(DepthTuning(share = 0.1f), DepthTuning.parse("share=10", DepthTuning.DEFAULT))
         for (bad in listOf("threads=9", "threads=x", "threads", "speed=1", "duty=0")) {
             assertEquals(null, DepthTuning.parse(bad, DepthTuning.DEFAULT), bad)
         }

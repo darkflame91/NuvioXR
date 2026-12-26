@@ -58,7 +58,7 @@ class TheaterEnvironment(
             guard.settle()
             restartDepthYield()
         }
-        if (p != null) guard.onPlayer(p.currentPosition, buffering = p.playbackState == Player.STATE_BUFFERING)
+        if (p != null && guard.onPlayer(p.currentPosition, buffering = p.playbackState == Player.STATE_BUFFERING)) depthYield?.settle()
         film = if (p == null) FilmState.BUSY else HouseLights.filmState(p.playWhenReady,
             ready = p.playbackState == Player.STATE_READY, ended = p.playbackState == Player.STATE_ENDED)
     }
@@ -87,25 +87,30 @@ class TheaterEnvironment(
     fun setGlow(on: Boolean) {
         if (closed || on == glowOn) return
         glowOn = on
+        if (on) depthYield?.settle() else restartDepthYield()
         watch()
     }
 
-    /** Something else loads the headset for a moment (the depth model): the guard settles anew. */
-    fun settle() = guard.settle()
+    /** Something else loads the headset for a moment (the depth model): the guards settle anew. */
+    fun settle() {
+        guard.settle()
+        depthYield?.settle()
+    }
 
     /** The scene in [folder] is on the screen: from now on its cost counts. */
     fun onSceneReady(folder: String) {
         if (folder == spec?.folder) sceneReady = true
     }
 
-    /** BL52 b: the depth model of 2D to 3D works on the graphics chip or no longer does. */
+    /** BL52 b: the depth model of 2D to 3D runs on the graphics chip (it is loaded) or no longer does. */
     fun setDepthOnGpu(on: Boolean) {
         if (closed || on == (depthYield != null)) return
         depthYield = if (on) DepthYield() else null
+        guard.settle()
         watch()
     }
 
-    /** Another film or room: the depth model may try its full pace again. */
+    /** Another film, another room or less of it: the depth model may try its full pace again. */
     private fun restartDepthYield() {
         if (depthYield != null) depthYield = DepthYield()
     }
@@ -132,13 +137,14 @@ class TheaterEnvironment(
     /** Render thread. */
     private fun onFrame(displayNs: Long, periodNs: Long, visible: Boolean) {
         val inScene = spec != null
+        val counts = visible && (!inScene || sceneReady)
         depthYield?.let { depth ->
-            if (depth.onFrame(displayNs, periodNs, visible)) {
+            if (depth.onFrame(displayNs, periodNs, counts)) {
                 XrLog.i(COMPONENT, "[depth3d] depth gives way", "missedPct" to depth.missedShare * 100, "share" to depth.share)
                 guard.settle()  // the film and the room are judged again without that load
             }
         }
-        guard.onFrame(displayNs, periodNs, visible && (!inScene || sceneReady), glowOn, inScene)?.let { step ->
+        guard.onFrame(displayNs, periodNs, counts, glowOn, inScene)?.let { step ->
             val missedPct = (guard.missedShare * 100).toInt()
             main.post { giveUp(step, missedPct) }
         }
@@ -151,7 +157,10 @@ class TheaterEnvironment(
     private fun giveUp(step: LoadGuard.Step, missedPct: Int) {
         if (closed || (if (step == LoadGuard.Step.GLOW_OFF) !glowOn else spec == null)) return
         XrLog.w(COMPONENT, "too slow", "missedPct" to missedPct, "environment" to mode, "step" to step)
-        if (step == LoadGuard.Step.LIGHTER_SCENE) session.setSceneQuality(samples = 2, scale = 0.8f, foveation = 3)
+        if (step == LoadGuard.Step.LIGHTER_SCENE) {
+            session.setSceneQuality(samples = 2, scale = 0.8f, foveation = 3)
+            restartDepthYield()
+        }
         onTooSlow(step, mode)
     }
 

@@ -430,10 +430,12 @@ object XrViewMenuActions {
     }
 
     /** BL52 b: the "Depth runs on" row's arrows: processor or graphics chip. */
-    fun toggleDepthRuntime(settings: TheaterViewSettings) {
-        settings.updateDefaults {
-            it.copy(depth3dRuntime = if (it.depth3dRuntime == DepthRuntime.GPU) DepthRuntime.CPU else DepthRuntime.GPU)
-        }
+    fun toggleDepthRuntime(settings: TheaterViewSettings) =
+        setDepthRuntime(settings, if (settings.state.value.defaults.depth3dRuntime == DepthRuntime.GPU) DepthRuntime.CPU else DepthRuntime.GPU)
+
+    private fun setDepthRuntime(settings: TheaterViewSettings, runtime: DepthRuntime) {
+        if (runtime == DepthRuntime.GPU) DepthGpu.retry()
+        settings.updateDefaults { it.copy(depth3dRuntime = runtime) }
     }
 
     /** P3.6: the depth strength of the kind of 3D on the screen, one step. */
@@ -514,7 +516,7 @@ object XrViewMenuActions {
                 "+", "-" -> toggleDepthRuntime(settings)
                 else -> {
                     val runtime = DepthRuntime.entries.firstOrNull { it.name.lowercase(Locale.ROOT) == value } ?: return "$command: bad value"
-                    settings.updateDefaults { it.copy(depth3dRuntime = runtime) }
+                    setDepthRuntime(settings, runtime)
                 }
             }
             "depthstrength" -> when (value) {

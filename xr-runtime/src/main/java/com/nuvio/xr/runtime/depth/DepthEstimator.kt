@@ -25,6 +25,8 @@ import com.nuvio.xr.runtime.XrLog
  *   depends on the size belongs to one [loop].
  * - BL52 b: a model for the graphics chip that does not load or run hands over to the processor ([DepthGpu.failed]).
  *   Going over to the graphics chip, the processor goes on until the driver has prepared the model ([preparing]).
+ * - BL52 b: while the depth gives way ([share] below 1) the pauses are long; the film is still looked at every [LOOK_MS]
+ *   then, so that a cut weakens the old map as soon as at the processor's pace ([pause]).
  * - [stop] (toggle off, stereo content, theater closed) ends the worker; no depth map is published after it returns,
  *   and the worker frees the engine on its way out. A new instance waits for the previous one's engine to be destroyed
  *   (one ORT session at a time). Not restartable: make a new instance.
@@ -42,8 +44,9 @@ class DepthEstimator(
      */
     private val onRunning: (running: DepthModelSpec, failed: DepthModelSpec?) -> Unit = { _, _ -> },
     /** The part of its normal pace that the model may use now ([DepthYield.share]). */
-    private val share: () -> Float = { 1f },
+    share: () -> Float = { 1f },
 ) {
+    private val share: () -> Float = { minOf(share(), DepthTuning.current.share ?: 1f) }
     /** The model the worker should run; [setModel] changes it, the worker swaps at its next loop turn. */
     @Volatile private var requested: DepthModelSpec = model
     private val context = context.applicationContext
@@ -98,7 +101,12 @@ class DepthEstimator(
     }
 
     /** A loaded model and the tuning it was loaded with. */
-    private class Engine(val depth: DepthEngine, val model: DepthModelSpec, val tuning: DepthTuning)
+    private class Engine(val depth: DepthEngine, val model: DepthModelSpec, val tuning: DepthTuning) {
+        fun close() {
+            depth.close()
+            if (model.runtime == DepthRuntime.GPU) DepthGpu.end(worked = false)
+        }
+    }
 
     /** The model to run now: the requested one, or the processor's once the graphics chip failed (BL52 b). */
     private fun wanted(): DepthModelSpec = requested.orProcessor(DepthGpu.failed)
@@ -119,7 +127,7 @@ class DepthEstimator(
                 live.set(next.name, DepthLiveStats.State.LOADING, SystemClock.elapsedRealtime())
                 publish(fallback)
                 engine = null
-                old.depth.close()
+                old.close()
                 engine = createEngine(next)
                 if (engine == null && !stopped) {
                     XrLog.w(COMPONENT, "model swap failed, reloading", "model" to old.model.name)
@@ -137,7 +145,7 @@ class DepthEstimator(
             publish(fallback)
             failed()
         } finally {
-            engine?.depth?.close()
+            engine?.close()
             XrLog.i(COMPONENT, "stopped", "inferences" to inferences)
         }
     }
@@ -155,18 +163,23 @@ class DepthEstimator(
         val started = SystemClock.elapsedRealtime()
         val tuning = DepthTuning.current
         val threads = tuning.threads ?: DepthTuning.DEFAULT_THREADS
+        if (model.runtime == DepthRuntime.GPU && !awaitPreparation()) return null
         val engine = try {
             // The pool threads inherit priority and CPUs from this one, so both are set before the session is made.
             Process.setThreadPriority(tuning.nice ?: DepthTuning.DEFAULT_NICE)
             when (model.runtime) {
                 DepthRuntime.CPU -> OrtDepthEngine.create(context.assets, model.asset, threads, tuning)
-                DepthRuntime.GPU -> LiteRtDepthEngine.create(context, model, tuning).also { gpuPrepared = true }
+                DepthRuntime.GPU -> {
+                    DepthGpu.begin()
+                    LiteRtDepthEngine.create(context, model, tuning).also { gpuPrepared = true }
+                }
             }
         } catch (t: Throwable) {
             XrLog.w(COMPONENT, "depth runtime unavailable", "runtime" to model.runtime, throwable = t)
             null
         }
         if (engine == null) {
+            if (model.runtime == DepthRuntime.GPU) DepthGpu.end(worked = false)
             if (stopped) return null
             if (model.runtime == DepthRuntime.GPU && model.processor != null) {
                 graphicsFailed("the model does not load")
@@ -179,12 +192,13 @@ class DepthEstimator(
             "provider" to engine.provider, "threads" to threads,
             "nice" to Process.getThreadPriority(Process.myTid()), "tuning" to if (tuning == DepthTuning.DEFAULT) "default" else tuning,
             "ms" to (SystemClock.elapsedRealtime() - started))
+        val loaded = Engine(engine, model, tuning)
         if (stopped) {
-            engine.close()
+            loaded.close()
             return null
         }
         running = model.runtime
-        return Engine(engine, model, tuning)
+        return loaded
     }
 
     /** BL52 b: the processor does the work until the app is started again. */
@@ -196,28 +210,23 @@ class DepthEstimator(
     private fun replaced(engine: Engine): Boolean =
         (wanted() != engine.model || DepthTuning.current.session != engine.tuning.session) && !preparing(engine)
 
-    private var preparation: Thread? = null
-
     /**
      * BL52 b: the first time after an installation the driver needs 2 to 3 s to translate the model for the graphics chip;
      * it keeps the result. So it is loaded once beside [engine], on a thread and context of its own, and closed again;
-     * then the change takes a fraction of a second. Worker thread.
+     * then the change takes a fraction of a second. Worker thread, with the [ENGINE_LOCK].
      */
     private fun preparing(engine: Engine): Boolean {
         val next = wanted()
         if (gpuPrepared || next.runtime != DepthRuntime.GPU || engine.model.runtime == DepthRuntime.GPU) return false
-        val thread = preparation ?: Thread({
-            val started = SystemClock.elapsedRealtime()
-            Process.setThreadPriority(DepthTuning.DEFAULT_NICE)
-            // A failure comes again when the worker loads the model, and is handled there.
-            runCatching { LiteRtDepthEngine.create(context, next, DepthTuning.current)?.close() }
-            XrLog.i(COMPONENT, "[depth3d] graphics prepared", "ms" to (SystemClock.elapsedRealtime() - started))
-            gpuPrepared = true
-        }, "nuvio-depth-prepare").also {
-            preparation = it
-            it.start()
-        }
-        return thread.isAlive
+        return (preparation ?: startPreparation(context, next)).isAlive
+    }
+
+    /** One worker's preparation outlives it; the next one must not translate beside it. False = stopped meanwhile. */
+    private fun awaitPreparation(): Boolean = try {
+        preparation?.join()
+        true
+    } catch (e: InterruptedException) {
+        false
     }
 
     private var inferences = 0L
@@ -239,6 +248,15 @@ class DepthEstimator(
         var failures = 0
         var degraded = false
         val window = LogWindow()
+        var newShot = false  // a cut was seen in the pause
+        val onLook = { picture: ByteArray ->
+            if (cuts.isCut(picture)) {
+                window.cuts++
+                newShot = true
+                shown?.let { publish(it.weakened(CUT_HOLD)) }
+                shown = null  // once
+            }
+        }
         while (!stopped) {
             if (replaced(engine)) return true
             if (DepthTuning.current != tuning) {
@@ -256,11 +274,8 @@ class DepthEstimator(
             val waitedMs = (t0 - asked) / 1e6f
             if (waitedMs < LONG_WAIT_MS) captureMs = if (captureMs == 0f) waitedMs else captureMs + 0.2f * (waitedMs - captureMs)
             // P6.7c: on a new shot the old depth would warp the wrong picture: hold it weakened until the new map.
-            val cut = cuts.isCut(rgba)
-            if (cut) {
-                window.cuts++
-                shown?.let { publish(it.weakened(CUT_HOLD)) }
-            }
+            onLook(rgba)
+            val cut = newShot
             engine.depth.load(rgba)
             val prepMs = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6f
             val runUs = engine.depth.run(output)
@@ -278,6 +293,8 @@ class DepthEstimator(
                 continue
             }
             failures = 0
+            newShot = false
+            if (engine.model.runtime == DepthRuntime.GPU) DepthGpu.end(worked = true)
             post.oldEdges = tuning.oldEdges  // BL53 A/B
             val map = post.process(output, width, height, cut)
             val totalMs = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6f
@@ -309,9 +326,41 @@ class DepthEstimator(
             if (window.due()) {
                 window.log(name, mode, thermal, "${width}x$height")
             }
-            Thread.sleep(pacer.delayMs(runMs, mode, if (tuning.early != false) captureMs else 0f, share()))
+            val early = if (tuning.early != false) captureMs else 0f
+            lastSeq = pause(engine, lastSeq, rgba, onLook) { pacer.delayMs(runMs, mode, early, it) }
         }
         return false
+    }
+
+    /**
+     * The pause of [delayMs] (of the [share]) after a map; another [share], model or [stop] counts at once. While the depth
+     * gives way, new pictures come to [onLook] through [rgba] meanwhile. Returns the number of the last picture.
+     */
+    private fun pause(engine: Engine, lastSeq: Long, rgba: ByteArray, onLook: (ByteArray) -> Unit, delayMs: (Float) -> Long): Long {
+        val started = SystemClock.elapsedRealtime()
+        var seq = lastSeq
+        var looked = started
+        var waiting = false
+        while (!stopped && !replaced(engine)) {
+            val now = SystemClock.elapsedRealtime()
+            val share = share()
+            val left = delayMs(share) - (now - started)
+            if (left <= 0) break
+            if (waiting) {
+                val next = session.takeDepthCapture(texture, seq, rgba)
+                if (next > 0) {
+                    seq = next
+                    waiting = false
+                    onLook(rgba)
+                }
+            } else if (share < 1f && now - looked >= LOOK_MS && left > PAUSE_STEP_MS) {
+                looked = now
+                waiting = true
+                session.requestDepthCapture(texture, engine.depth.width, engine.depth.height)
+            }
+            Thread.sleep(minOf(left, if (waiting) FAST_POLL_MS else PAUSE_STEP_MS))
+        }
+        return seq
     }
 
     private fun pacer(model: DepthModelSpec, tuning: DepthTuning, pixels: Int): DepthPacer =
@@ -398,12 +447,32 @@ class DepthEstimator(
         /** A longer wait for a picture is a pause of the video, not the time a capture takes. */
         private const val LONG_WAIT_MS = 150f
         private const val REST_STEP_MS = 250L
+        private const val PAUSE_STEP_MS = 50L
+        /** As often as the slowest model for the processor sees a picture, and as the cut detection was tuned for. */
+        private const val LOOK_MS = 280L
 
         /** Held by the worker for the whole life of its engine (see [run]). */
         private val ENGINE_LOCK = java.util.concurrent.locks.ReentrantLock()
 
         /** The driver has the graphics chip's model ready (or it does not load). */
         @Volatile private var gpuPrepared = false
+
+        /** The one that runs or ran in this process; with the [ENGINE_LOCK]. */
+        @Volatile private var preparation: Thread? = null
+
+        private fun startPreparation(context: Context, model: DepthModelSpec): Thread = Thread({
+            val started = SystemClock.elapsedRealtime()
+            Process.setThreadPriority(DepthTuning.DEFAULT_NICE)
+            DepthGpu.begin()
+            // A failure comes again when the worker loads the model, and is handled there.
+            runCatching { LiteRtDepthEngine.create(context, model, DepthTuning.current)?.close() }
+            DepthGpu.end(worked = false)
+            XrLog.i(COMPONENT, "[depth3d] graphics prepared", "ms" to (SystemClock.elapsedRealtime() - started))
+            gpuPrepared = true
+        }, "nuvio-depth-prepare").also {
+            preparation = it
+            it.start()
+        }
 
         @Volatile private var unavailableLogged = false
 

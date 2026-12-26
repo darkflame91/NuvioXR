@@ -52,14 +52,14 @@ class DepthPacer(
      * Wait (ms) after an inference of [lastMs] before the next capture request, for [mode]. BL52: [captureMs] = how long
      * a request takes until its picture is here (the next film picture, the copy, the readback; the worker idles
      * meanwhile): asked for that much earlier, the next inference starts when the pause is over, not later. BL52 b:
-     * [share] of the duty is used ([DepthYield]).
+     * [share] of the duty is used ([DepthYield]); that never makes the pause longer than [MAX_SHARE_PAUSE_MS].
      */
     fun delayMs(lastMs: Float, mode: Mode, captureMs: Float = 0f, share: Float = 1f): Long {
         if (mode == Mode.DEGRADED) return cooldownMs
-        val d = (if (mode == Mode.SLOW) minOf(slowDuty, duty) else duty) * share
-        val dutyWait = lastMs * (1f / d - 1f)
-        val rateWait = 1000f / maxHz - lastMs
-        return maxOf(maxOf(dutyWait, rateWait) - captureMs, 0f).toLong()
+        val d = if (mode == Mode.SLOW) minOf(slowDuty, duty) else duty
+        fun pause(duty: Float): Long = maxOf(maxOf(lastMs * (1f / duty - 1f), 1000f / maxHz - lastMs) - captureMs, 0f).toLong()
+        val normal = pause(d)
+        return if (share >= 1f) normal else maxOf(normal, minOf(pause(d * share), MAX_SHARE_PAUSE_MS))
     }
 
     /** Forgets the window (after a cool-down or a restart). */
@@ -83,6 +83,7 @@ class DepthPacer(
         }
 
         const val DEFAULT_MAX_HZ = 15f
+        const val MAX_SHARE_PAUSE_MS = 1_000L
         const val MIN_SAMPLES = 3
         const val THERMAL_MODERATE = 2  // PowerManager.THERMAL_STATUS_MODERATE
         const val THERMAL_SEVERE = 3    // PowerManager.THERMAL_STATUS_SEVERE

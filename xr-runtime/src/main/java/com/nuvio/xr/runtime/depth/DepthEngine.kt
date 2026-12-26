@@ -2,6 +2,7 @@ package com.nuvio.xr.runtime.depth
 
 import android.content.Context
 import android.content.res.AssetManager
+import com.nuvio.xr.runtime.XrLog
 import java.io.File
 
 /** BL52 b: where a depth model runs. */
@@ -9,13 +10,67 @@ enum class DepthRuntime { CPU, GPU }
 
 /** BL52 b: whether the graphics chip can run the depth model. */
 object DepthGpu {
-    /** It could not run the model in this process: the processor does it until the app is started again. */
+    /**
+     * It could not run the model in this process: the processor does it until the app is started again. Or the app went
+     * down with the first attempt of an earlier start ([DepthGpuAttempt]): until the user chooses it again ([retry]).
+     */
     @Volatile var failed = false
         internal set
+
+    private var attempt: DepthGpuAttempt? = null
+
+    /** Looks once per app start how the last attempt ended; before [failed] is used. */
+    @Synchronized fun recall(context: Context) {
+        if (attempt != null) return
+        attempt = DepthGpuAttempt(File(context.noBackupFilesDir, "depth-gpu-attempt")).also {
+            if (!it.crashed) return@also
+            failed = true
+            XrLog.w("depth3d", "[depth3d] the app ended while the graphics chip was tried, processor instead")
+        }
+    }
+
+    /** The user chooses the graphics chip (again). */
+    @Synchronized fun retry() {
+        if (attempt?.retry() == true) failed = false
+    }
+
+    @Synchronized internal fun begin() = attempt?.begin()
+    @Synchronized internal fun end(worked: Boolean) = attempt?.end(worked)
 
     /** LiteRT exists for this device's processor type (the app unpacks its libraries when it is installed). */
     fun available(context: Context): Boolean =
         File(context.applicationInfo.nativeLibraryDir, "libLiteRtClGlAccelerator.so").exists()
+}
+
+/**
+ * BL52 b: a crash in the graphics driver takes the app with it, and as the choice is stored, every start would crash
+ * again. So [marker] exists from before a model is first loaded until it has worked once, or has failed or was closed in
+ * an orderly way. Found at the next start ([crashed]), it stays until [retry]. If the user or the system ends the app in
+ * those seconds, that looks the same: the menu says that it failed, and choosing it again helps.
+ */
+internal class DepthGpuAttempt(private val marker: File) {
+    var crashed = marker.exists()
+        private set
+    /** It has worked in this process, so later loads need no marker. */
+    private var worked = false
+
+    fun begin() {
+        if (!worked) runCatching { marker.parentFile?.mkdirs(); marker.createNewFile() }
+    }
+
+    fun end(worked: Boolean) {
+        if (this.worked) return
+        this.worked = worked
+        marker.delete()
+    }
+
+    /** True when there was a crash to forget. */
+    fun retry(): Boolean {
+        if (!crashed) return false
+        crashed = false
+        marker.delete()
+        return true
+    }
 }
 
 /** One loaded depth model. The worker thread of [DepthEstimator] creates it, uses it and closes it. */

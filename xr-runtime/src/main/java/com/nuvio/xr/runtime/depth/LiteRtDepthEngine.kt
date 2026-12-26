@@ -44,9 +44,8 @@ internal class LiteRtDepthEngine private constructor(
     }
 
     override fun close() {
-        (inputs + outputs).forEach { it.close() }
-        model.close()
-        environment.close()
+        // Each on its own: whatever fails, the context goes.
+        (inputs + outputs + model + environment).forEach { runCatching { it.close() } }
         egl.close()
     }
 

@@ -2,6 +2,7 @@ package com.nuvio.tv.xr.env
 
 import com.nuvio.tv.xr.env.LoadGuard.Step
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Test
@@ -138,5 +139,16 @@ class LoadGuardTest {
         var now = 1_000_000_000L
         repeat(120 * 20) { now += 8_333_333; assertNull(guard.onFrame(now, 8_333_333, true, glow = false, scene = true)) }
         repeat(72 * 20) { now += period; assertNull(guard.onFrame(now, period, true, glow = false, scene = true)) }
+    }
+
+    /** BL52 b: the depth model's own guard ([com.nuvio.xr.runtime.depth.DepthYield]) leaves out the same moments. */
+    @Test
+    fun saysWhenThePlayerIsBusy() {
+        val guard = LoadGuard()
+        guard.onPlayer(60_000L, buffering = false)
+        assertFalse(guard.onPlayer(60_200L, buffering = false))
+        assertTrue(guard.onPlayer(60_200L, buffering = true))
+        assertTrue(guard.onPlayer(90_000L, buffering = false), "a seek")
+        assertFalse(guard.onPlayer(90_100L, buffering = false))
     }
 }

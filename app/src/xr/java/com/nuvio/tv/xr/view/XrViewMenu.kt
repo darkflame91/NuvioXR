@@ -84,7 +84,7 @@ fun XrViewMenu(settings: TheaterViewSettings) {
     val context = LocalContext.current
     val gpuAvailable = remember { DepthGpu.available(context) }
     val gpuFailed by produceState(DepthGpu.failed, open) {
-        while (open && !value) {
+        while (open) {
             value = DepthGpu.failed
             delay(500)
         }

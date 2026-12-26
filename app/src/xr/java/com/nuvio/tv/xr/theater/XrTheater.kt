@@ -215,6 +215,10 @@ class XrTheater(
     private var depthTexture: XrExternalTexture? = null
     /** P3.5b: depth worker for [depthTexture] (null while off); the stats overlay reads it from its own thread. */
     @Volatile private var depthEstimator: DepthEstimator? = null
+    /** Counts the workers: what an earlier one still reports is old. */
+    private var depthWorker = 0
+    /** BL52 b: the current worker has loaded its model for the graphics chip. */
+    private var depthGpuRuns = false
     /** What the screen shows of it; null at strength -10. */
     private var depthSynth: SynthStereo? = null
     /** The CPU level while [depthEstimator] runs on the processor. */
@@ -286,6 +290,7 @@ class XrTheater(
         XrPlayerControlsLink.exitHandler = exit
         TheaterStereoOverride.listener = stereoListener
         TheaterViewSettings.current = viewSettings
+        DepthGpu.recall(activity)
         viewSettings.onEnvironments(EnvironmentCatalog.offered(activity.assets))
         viewSettings.start()
         input.start()
@@ -430,15 +435,18 @@ class XrTheater(
 
     /** A worker for [depthTexture] with the chosen model; none without a texture. The one before has stopped or ended. */
     private fun startDepthEstimator() {
+        val worker = ++depthWorker
+        depthGpuRuns = false
         depthEstimator = depthTexture?.let { target ->
             DepthEstimator(activity, session, target, TheaterDepth3d.fallbackMap, TheaterDepth3d.modelSpec(depth3dModel, depth3dRuntime),
-                onRunning = { running, failed -> main.post { onDepthRunning(running, failed) } }, share = { environment.depthShare }).also { it.start() }
+                onRunning = { running, failed -> main.post { if (worker == depthWorker) onDepthRunning(running, failed) } }, share = { environment.depthShare }).also { it.start() }
         }
     }
 
     /** BL52: a depth model was loaded: the asked one, or after a failure another one. */
     private fun onDepthRunning(running: DepthModelSpec, failed: DepthModelSpec?) {
         if (closed) return
+        depthGpuRuns = running.runtime == DepthRuntime.GPU
         if (failed != null) viewSettings.updateDefaults { TheaterDepth3d.afterFailedLoad(it, running, failed) }
         updateDepthPerf()  // BL52 b: the graphics chip may have failed
     }
@@ -448,7 +456,7 @@ class XrTheater(
         val running = depthTexture != null && depthSynth != null
         val onProcessor = TheaterDepth3d.loadsProcessor(depthSynth, depth3dRuntime, DepthGpu.failed)
         depthPerf.setEstimating(running && (onProcessor || DepthPerfOverride.level != null))
-        environment.setDepthOnGpu(running && !onProcessor)
+        environment.setDepthOnGpu(running && !onProcessor && depthGpuRuns)
     }
 
     /**

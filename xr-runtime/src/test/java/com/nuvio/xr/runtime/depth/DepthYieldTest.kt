@@ -31,16 +31,44 @@ class DepthYieldTest {
 
     @Test
     fun givesWayStepByStepBeforeTheRoomsGuardWouldAct() {
-        play(1f)
-        // The room's guard needs 3 s to settle and 5 s to count.
-        assertEquals(listOf(0.5f, 0.25f, 0.1f), play(7.5f, every = 6))
+        // The room's guard needs 3 s to settle and 5 s to count, and settles anew after each of these steps.
+        assertEquals(listOf(0.5f), play(5f, every = 6))
+        assertEquals(listOf(0.25f, 0.1f), play(4.5f, every = 6))
         assertEquals(emptyList(), play(20f, every = 6))  // it has nothing left to give, so the guard counts on
         assertEquals(0.1f, yield.share)
     }
 
+    /** What the room's guard leaves out (a seek, buffering, a loading room) says nothing about the model either. */
+    @Test
+    fun aSeekOrALoadingRoomIsNotTheModelsFault() {
+        assertEquals(emptyList(), play(2.9f, every = 3), "just started")
+        play(10f)
+        repeat(100) {  // buffers: asked ten times a second
+            yield.settle()
+            assertEquals(emptyList(), play(0.1f, every = 3))
+        }
+        assertEquals(emptyList(), play(2.9f, every = 3), "the decoder catches up")
+        assertEquals(emptyList(), play(10f))
+        assertEquals(emptyList(), play(10f, every = 3, visible = false), "the room loads")
+        assertEquals(emptyList(), play(2.9f, every = 3))
+        assertEquals(listOf(0.5f), play(2f, every = 6), "but afterwards it counts")
+    }
+
+    @Test
+    fun aSeekRightAfterComingBackIsNoRelapse() {
+        play(5f, every = 6)
+        play(11f)
+        assertEquals(1f, yield.share)
+        yield.settle()
+        play(5f, every = 6)
+        assertEquals(0.5f, yield.share)
+        play(30f)
+        assertEquals(1f, yield.share, "the full pace stays possible")
+    }
+
     @Test
     fun comesBackOnceButNotToAPaceThatFailsAgain() {
-        play(2f, every = 6)
+        play(5f, every = 6)
         assertEquals(0.5f, yield.share)
         play(8f)
         assertEquals(0.5f, yield.share)
@@ -58,7 +86,7 @@ class DepthYieldTest {
 
     @Test
     fun aSpikeLongAfterComingBackIsNoRelapse() {
-        play(2f, every = 6)
+        play(5f, every = 6)
         play(30f)
         assertEquals(1f, yield.share)
         play(2f, every = 6)

@@ -27,6 +27,8 @@ data class DepthTuning(
     val gpuLow: Boolean? = null,
     /** BL52 b, graphics chip: true = 32-bit numbers instead of 16. */
     val gpuFp32: Boolean? = null,
+    /** BL52 b: as if the depth had given way to this part of its pace ([DepthYield.share]). */
+    val share: Float? = null,
 ) {
     /** The part that needs a new inference session. */
     val session: List<Any?> get() = listOf(threads, nice, cpuMask, spin, gpuLow, gpuFp32)
@@ -66,6 +68,7 @@ data class DepthTuning(
                     "oldedges" -> if (within(0L..1L)) t.copy(oldEdges = number == 1L) else return null
                     "gpulow" -> if (within(0L..1L)) t.copy(gpuLow = number?.let { it == 1L }) else return null
                     "gpufp32" -> if (within(0L..1L)) t.copy(gpuFp32 = number?.let { it == 1L }) else return null
+                    "share" -> if (within(5L..100L)) t.copy(share = number?.let { it / 100f }) else return null
                     else -> return null
                 }
             }

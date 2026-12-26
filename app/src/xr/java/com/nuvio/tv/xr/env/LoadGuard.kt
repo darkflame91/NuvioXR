@@ -32,11 +32,13 @@ class LoadGuard {
 
     /**
      * Main thread, several times a second: where the film is. After a seek and while it buffers, the decoder and the loader
-     * run at full speed for a moment, which says nothing about the scene.
+     * run at full speed for a moment, which says nothing about the scene: true then.
      */
-    fun onPlayer(positionMs: Long, buffering: Boolean) {
-        if (buffering || abs(positionMs - this.positionMs) > SEEK_MS) settle()
+    fun onPlayer(positionMs: Long, buffering: Boolean): Boolean {
+        val busy = buffering || abs(positionMs - this.positionMs) > SEEK_MS
         this.positionMs = positionMs
+        if (busy) settle()
+        return busy
     }
 
     /**
