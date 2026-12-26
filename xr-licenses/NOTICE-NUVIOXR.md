@@ -28,8 +28,8 @@ This list covers what the VR version adds or relies on. NuvioTV's own credits ar
 
 - Authors: the Nightfall authors, from ZipDepth (above)
 - Licence: MIT (text below), Copyright (c) 2026 Fabio Tosi (ZipDepth, the weights this model derives from), Copyright (c) 2026 The Nightfall authors (the fine-tuned weights and the exported graph)
-- Source: https://github.com/tB0nE/nightfall (release edgepad-models-2026-10-08, file zipdepth_wide_512x288.onnx)
-- What we changed: the 512 x 288 model is used as it was published, and a second copy was reduced to 8-bit (int8). No retraining.
+- Source: https://github.com/tB0nE/nightfall (release edgepad-models-2026-10-08, files zipdepth_wide_512x288.onnx for the processor and zipdepth-wide-512x288-edgepad-gpu.tflite for the graphics chip)
+- What we changed: both files are used as they were published, and a copy of the first was reduced to 8-bit (int8). No retraining.
 
 ## Libraries
 
@@ -64,6 +64,13 @@ This list covers what the VR version adds or relies on. NuvioTV's own credits ar
 - Licence: MIT (text below)
 - Source: https://github.com/microsoft/onnxruntime
 - Unchanged. The library comes with sherpa-onnx; NuvioXR also builds with its C headers.
+
+### LiteRT 2.5.0 (runs the depth model on the graphics chip)
+
+- Authors: Google LLC and the TensorFlow Authors
+- Licence: Apache-2.0 (text below)
+- Source: https://github.com/google-ai-edge/LiteRT
+- Unchanged, from Google's Maven repository. The notices of the parts inside it are packed into the app file (assets/litert/THIRD_PARTY_NOTICE.txt).
 
 ### AndroidX Media3 (ExoPlayer)
 

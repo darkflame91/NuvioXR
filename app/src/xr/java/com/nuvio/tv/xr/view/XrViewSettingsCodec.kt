@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.nuvio.tv.xr.theater.DepthStrength
 import com.nuvio.tv.xr.theater.XrGlowMode
+import com.nuvio.xr.runtime.depth.DepthRuntime
 import com.nuvio.xr.runtime.math.ScreenRigSettings
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -48,6 +49,7 @@ object XrViewSettingsCodec {
     val KEY_ENVIRONMENT = stringPreferencesKey("view.environment")
     val KEY_DEPTH3D = booleanPreferencesKey("view.depth3d")  // P3.5
     val KEY_DEPTH3D_MODEL = stringPreferencesKey("view.depth3dModel")  // P3.5c
+    val KEY_DEPTH3D_RUNTIME = stringPreferencesKey("view.depth3dRuntime")  // BL52 b
     val KEY_DEPTH3D_STRENGTH = intPreferencesKey("view.depth3dStrength")  // P3.6
     /** P3.5c, percent; read once as [KEY_DEPTH3D_STRENGTH], then removed. */
     val KEY_DEPTH3D_STRENGTH_PCT = intPreferencesKey("view.depth3dStrengthPct")
@@ -73,6 +75,7 @@ object XrViewSettingsCodec {
             environment = XrEnvironmentMode.parse(prefs[KEY_ENVIRONMENT]) ?: d.environment,
             depth3d = prefs[KEY_DEPTH3D] ?: d.depth3d,
             depth3dModel = XrDepthModel.parse(prefs[KEY_DEPTH3D_MODEL]) ?: d.depth3dModel,
+            depth3dRuntime = DepthRuntime.entries.firstOrNull { it.name == prefs[KEY_DEPTH3D_RUNTIME] } ?: d.depth3dRuntime,
             depth3dStrength = prefs[KEY_DEPTH3D_STRENGTH]
                 ?: prefs[KEY_DEPTH3D_STRENGTH_PCT]?.let(DepthStrength::fromPercent) ?: d.depth3dStrength,
             filmDepthStrength = prefs[KEY_FILM_DEPTH_STRENGTH] ?: d.filmDepthStrength,
@@ -97,6 +100,7 @@ object XrViewSettingsCodec {
         prefs[KEY_ENVIRONMENT] = s.environment.name
         prefs[KEY_DEPTH3D] = s.depth3d
         prefs[KEY_DEPTH3D_MODEL] = s.depth3dModel.name
+        prefs[KEY_DEPTH3D_RUNTIME] = s.depth3dRuntime.name
         prefs[KEY_DEPTH3D_STRENGTH] = s.depth3dStrength
         prefs.remove(KEY_DEPTH3D_STRENGTH_PCT)
         prefs[KEY_FILM_DEPTH_STRENGTH] = s.filmDepthStrength

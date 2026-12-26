@@ -42,6 +42,18 @@ class SceneCutTest {
         return out
     }
 
+    /** [from] stretched to [toWidth] x [toHeight], bilinear as the capture. */
+    private fun stretched(from: ByteArray, toWidth: Int, toHeight: Int): ByteArray = ByteArray(toWidth * toHeight * 4) { i ->
+        val sx = ((i / 4 % toWidth + 0.5f) * width / toWidth - 0.5f).coerceIn(0f, width - 1f)
+        val sy = ((i / 4 / toWidth + 0.5f) * height / toHeight - 0.5f).coerceIn(0f, height - 1f)
+        val x = sx.toInt()
+        val y = sy.toInt()
+        fun at(px: Int, py: Int) = (from[(minOf(py, height - 1) * width + minOf(px, width - 1)) * 4 + i % 4].toInt() and 0xFF).toFloat()
+        val top = at(x, y) + (at(x + 1, y) - at(x, y)) * (sx - x)
+        val bottom = at(x, y + 1) + (at(x + 1, y + 1) - at(x, y + 1)) * (sx - x)
+        (top + (bottom - top) * (sy - y) + 0.5f).toInt().toByte()
+    }
+
     private fun detector() = SceneCutDetector(width, height)
 
     /** The answers for a sequence of pictures. */
@@ -59,9 +71,7 @@ class SceneCutTest {
     fun largerPicturesGiveTheSameAnswers() {
         val shots = listOf(picture(1), picture(1, shift = 20), picture(2, COOL), picture(2, COOL, gain = 0.5f), picture(1, noise = 12))
         val large = SceneCutDetector(512, 288)
-        val answers = shots.map { small ->
-            large.isCut(ByteArray(512 * 288 * 4).also { DepthTensor.resizeRgba(small, width, height, 512, 288, it) })
-        }
+        val answers = shots.map { large.isCut(stretched(it, 512, 288)) }
         assertEquals(cuts(*shots.toTypedArray()), answers)
         assertEquals(listOf(false, false, true, false, true), answers)
     }

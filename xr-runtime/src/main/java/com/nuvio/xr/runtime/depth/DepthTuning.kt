@@ -23,9 +23,13 @@ data class DepthTuning(
     val early: Boolean? = null,
     /** BL53 A/B: the smoothing before near objects were widened. */
     val oldEdges: Boolean = false,
+    /** BL52 b, graphics chip: false = the renderer's priority instead of the lower one ([DepthGpuContext]). */
+    val gpuLow: Boolean? = null,
+    /** BL52 b, graphics chip: true = 32-bit numbers instead of 16. */
+    val gpuFp32: Boolean? = null,
 ) {
     /** The part that needs a new inference session. */
-    val session: List<Any?> get() = listOf(threads, nice, cpuMask, spin)
+    val session: List<Any?> get() = listOf(threads, nice, cpuMask, spin, gpuLow, gpuFp32)
 
     companion object {
         /** The cores left free for the decoder, audio and the compositor (Quest 2: 3 big cores for apps, D84). */
@@ -60,6 +64,8 @@ data class DepthTuning(
                     "hz" -> if (within(1L..30L)) t.copy(maxHz = number?.toFloat()) else return null
                     "early" -> if (within(0L..1L)) t.copy(early = number?.let { it == 1L }) else return null
                     "oldedges" -> if (within(0L..1L)) t.copy(oldEdges = number == 1L) else return null
+                    "gpulow" -> if (within(0L..1L)) t.copy(gpuLow = number?.let { it == 1L }) else return null
+                    "gpufp32" -> if (within(0L..1L)) t.copy(gpuFp32 = number?.let { it == 1L }) else return null
                     else -> return null
                 }
             }

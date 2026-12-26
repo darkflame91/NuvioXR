@@ -1,6 +1,7 @@
 package com.nuvio.tv.xr.stats
 
 import com.nuvio.xr.runtime.depth.DepthLiveStats
+import com.nuvio.xr.runtime.depth.DepthRuntime
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -370,7 +371,8 @@ object StatFormat {
             DepthLiveStats.State.FAILED -> "  failed, fixed depth" to StatLevel.HOT
         }
         return listOf(
-            label("2D3D "), StatText(d.model),
+            label("2D3D "), StatText("${d.model} on ${d.runtime}"),
+            StatText(if (d.gpuFailed) "  GPU failed" else "", StatLevel.WARN),
             StatText("  ${if (d.mapsPerSecond.isNaN()) NA else fixed(d.mapsPerSecond)} maps/s"),
             StatText("  model ${whole(d.inferMs)}  total ${whole(d.totalMs)}"), StatText(note, level),
         )
@@ -484,7 +486,7 @@ class StatsLog {
             "needFps" to s.neededFps, "dropped" to s.droppedTotal, "lost" to s.lostTotal,
             "unevenPct" to s.unevenPct, "stalls" to s.stalls, "rewriteMs" to s.rewriteMs,
             "playing" to s.playing, "video" to s.video,
-            "depth" to s.depth?.let { "${it.model.replace(' ', '-')}/${it.state}" }, "depthHz" to s.depth?.mapsPerSecond,
+            "depth" to s.depth?.let { "${it.model.replace(' ', '-')}/${it.state}" }, "depthOn" to s.depth?.runtime, "depthHz" to s.depth?.mapsPerSecond,
             "depthMs" to s.depth?.inferMs, "depthTotalMs" to s.depth?.totalMs,
         )
         reset()

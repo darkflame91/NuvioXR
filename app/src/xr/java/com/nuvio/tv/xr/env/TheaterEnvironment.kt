@@ -9,6 +9,7 @@ import com.nuvio.xr.runtime.SceneState
 import com.nuvio.xr.runtime.XrEnvironment
 import com.nuvio.xr.runtime.XrImmersiveSession
 import com.nuvio.xr.runtime.XrLog
+import com.nuvio.xr.runtime.depth.DepthYield
 import com.nuvio.xr.runtime.math.ScreenRig
 import com.nuvio.xr.runtime.math.UvRect
 
@@ -28,6 +29,7 @@ class TheaterEnvironment(
     @Volatile private var sceneReady = false
     @Volatile private var glowOn = false
     private val guard = LoadGuard()
+    @Volatile private var depthYield: DepthYield? = null
     private var watchedPlayer: Player? = null
     private var watchedItem: MediaItem? = null
     private var closed = false
@@ -41,7 +43,7 @@ class TheaterEnvironment(
     /** A listener would have to follow every player change; a look ten times a second is enough for lights. */
     private val watchPlayer = object : Runnable {
         override fun run() {
-            if (closed || (spec == null && !glowOn)) return
+            if (closed || (spec == null && !glowOn && depthYield == null)) return
             lookAtPlayer()
             main.postDelayed(this, WATCH_MS)
         }
@@ -54,6 +56,7 @@ class TheaterEnvironment(
             watchedPlayer = p
             watchedItem = item
             guard.settle()
+            restartDepthYield()
         }
         if (p != null) guard.onPlayer(p.currentPosition, buffering = p.playbackState == Player.STATE_BUFFERING)
         film = if (p == null) FilmState.BUSY else HouseLights.filmState(p.playWhenReady,
@@ -71,6 +74,7 @@ class TheaterEnvironment(
             lights = HouseLights(next.lights)
         }
         spec = next
+        restartDepthYield()
         watch()
         val passthrough = value == XrEnvironmentMode.PASSTHROUGH
         if (passthrough != (session.environment == XrEnvironment.PASSTHROUGH)) {
@@ -94,9 +98,24 @@ class TheaterEnvironment(
         if (folder == spec?.folder) sceneReady = true
     }
 
+    /** BL52 b: the depth model of 2D to 3D works on the graphics chip or no longer does. */
+    fun setDepthOnGpu(on: Boolean) {
+        if (closed || on == (depthYield != null)) return
+        depthYield = if (on) DepthYield() else null
+        watch()
+    }
+
+    /** Another film or room: the depth model may try its full pace again. */
+    private fun restartDepthYield() {
+        if (depthYield != null) depthYield = DepthYield()
+    }
+
+    /** Any thread: the part of its normal pace that the depth model may use. */
+    val depthShare: Float get() = depthYield?.share ?: 1f
+
     private fun watch() {
         main.removeCallbacks(watchPlayer)
-        session.surroundingsClock = if (spec != null || glowOn) ::onFrame else null
+        session.surroundingsClock = if (spec != null || glowOn || depthYield != null) ::onFrame else null
         watchPlayer.run()
     }
 
@@ -113,6 +132,12 @@ class TheaterEnvironment(
     /** Render thread. */
     private fun onFrame(displayNs: Long, periodNs: Long, visible: Boolean) {
         val inScene = spec != null
+        depthYield?.let { depth ->
+            if (depth.onFrame(displayNs, periodNs, visible)) {
+                XrLog.i(COMPONENT, "[depth3d] depth gives way", "missedPct" to depth.missedShare * 100, "share" to depth.share)
+                guard.settle()  // the film and the room are judged again without that load
+            }
+        }
         guard.onFrame(displayNs, periodNs, visible && (!inScene || sceneReady), glowOn, inScene)?.let { step ->
             val missedPct = (guard.missedShare * 100).toInt()
             main.post { giveUp(step, missedPct) }

@@ -32,6 +32,11 @@
     <string translatable="false" name="xr_view_depth3d_edgepad_int8">EdgePad int8</string>
     <string translatable="false" name="xr_view_depth3d_zipdepth">ZipDepth</string>
     <string translatable="false" name="xr_view_depth3d_zipdepth_int8">ZipDepth int8</string>
+    <string translatable="false" name="xr_view_depth_runs_on">Depth runs on</string>
+    <string translatable="false" name="xr_view_depth_on_cpu">Processor</string>
+    <string translatable="false" name="xr_view_depth_on_gpu">Graphics</string>
+    <string translatable="false" name="xr_view_depth_gpu_note">EdgePad only</string>
+    <string translatable="false" name="xr_view_depth_gpu_failed">Failed: processor used</string>
     <string translatable="false" name="xr_view_depth_strength">3D depth strength</string>
     <string translatable="false" name="xr_view_depth_strength_note">0 is normal, -10 is flat</string>
     <string translatable="false" name="xr_view_environment">Environment</string>

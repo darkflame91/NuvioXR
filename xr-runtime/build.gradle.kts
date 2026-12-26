@@ -13,6 +13,31 @@ plugins {
 // x86_64, the OpenXR headers via prefab, and the global manifest entries (OPENXR permissions + broker <queries>).
 val openXrLoaderVersion = "1.1.65"
 
+// BL52 b: LiteRT runs the depth model on the graphics chip. The notices of the parts inside it go into the APK
+// (assets/litert/, named in xr-licenses/NOTICE-NUVIOXR.md), taken from the library itself.
+val liteRtVersion = "2.5.0"
+val liteRtAar by configurations.creating { isTransitive = false }
+
+abstract class LiteRtNoticeTask : DefaultTask() {
+    @get:InputFiles abstract val aar: ConfigurableFileCollection
+    @get:OutputDirectory abstract val assets: DirectoryProperty
+    @get:Inject abstract val archives: ArchiveOperations
+    @get:Inject abstract val files: FileSystemOperations
+
+    @TaskAction
+    fun extract() {
+        files.sync {
+            from(archives.zipTree(aar.singleFile)) { include("THIRD_PARTY_NOTICE.txt") }
+            into(assets.dir("litert"))
+        }
+        check(assets.file("litert/THIRD_PARTY_NOTICE.txt").get().asFile.isFile) { "LiteRT's notice file is missing" }
+    }
+}
+val liteRtNotice by tasks.registering(LiteRtNoticeTask::class) { aar.from(liteRtAar) }
+androidComponents {
+    onVariants { it.sources.assets?.addGeneratedSourceDirectory(liteRtNotice, LiteRtNoticeTask::assets) }
+}
+
 // P3.5b ZipDepth inference (notes:ARCHITECTURE-render-zipdepth ZD-3b): the ONNX Runtime C API headers (MIT) of the
 // libonnxruntime.so the app already ships through the sherpa-onnx AAR (1.28.2), downloaded during the build (never at
 // configuration time) and SHA-256 checked, like app/build.gradle.kts does for that AAR. Build-only: nothing is packaged.
@@ -111,6 +136,10 @@ dependencies {
     // Diagnostics report JSON (JsonElement builders only, no serialization compiler plugin). Already a dependency of
     // the app (same catalog entry), so this adds nothing new to the APK.
     implementation(libs.kotlinx.serialization.json)
+    // BL52 b: the depth model on the graphics chip (LiteRT, Apache-2.0; ARCHITECTURE-render-zipdepth.md ZD-3b).
+    implementation("com.google.ai.edge.litert:litert:$liteRtVersion")
+    implementation("com.google.ai.edge.litert:litert-gpu:$liteRtVersion")
+    liteRtAar("com.google.ai.edge.litert:litert:$liteRtVersion@aar")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation(kotlin("test"))

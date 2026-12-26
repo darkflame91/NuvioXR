@@ -18,6 +18,7 @@ import com.nuvio.tv.xr.theater.TheaterPointerOverride
 import com.nuvio.tv.xr.theater.TheaterStereoOverride
 import com.nuvio.tv.xr.view.TheaterViewSettings
 import com.nuvio.tv.xr.view.XrViewMenuActions
+import com.nuvio.xr.runtime.depth.DepthRuntimeCheck
 import com.nuvio.xr.runtime.depth.DepthTuning
 import com.nuvio.xr.runtime.math.StereoLayout
 import com.nuvio.xr.runtime.math.StereoPacking
@@ -44,6 +45,7 @@ import com.nuvio.xr.runtime.math.StereoPacking
  * is already open. Use it with the app started from its launcher icon (`launcher.AppIconDefault`), like a user: Quest
  * then stops that window behind the theater, which it does not do for one opened by `XrTestLaunchActivity`.
  *
+ * `--es depthcheck RUNS` (BL52 b) = compares the processor's and the graphics chip's EdgePad ([DepthRuntimeCheck]).
  * `--es depth "threads=1..4,nice=0..19,cpus=0xf0,spin=0|1,duty=10..100,hz=1..30,early=0|1,oldedges=0|1"` (BL52) = how the
  * 2D to 3D worker runs ([DepthTuning]), at once and until the app ends; `default` = everything back.
  *
@@ -104,6 +106,7 @@ class XrHandoffDebugReceiver : BroadcastReceiver() {
                 Log.i("NuvioXR", "[depth3d] debug tuning: $tuning")
             }
         }
+        intent.getStringExtra("depthcheck")?.let { DepthRuntimeCheck.start(context.applicationContext, it) }  // BL52 b
         intent.getStringExtra("laser")?.let { value ->
             TheaterPointerOverride.mode = when (value.trim().lowercase()) {
                 "on" -> TheaterPointerOverride.Mode.ON_SCREEN

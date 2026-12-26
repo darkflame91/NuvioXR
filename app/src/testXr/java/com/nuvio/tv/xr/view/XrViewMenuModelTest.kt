@@ -1,5 +1,6 @@
 package com.nuvio.tv.xr.view
 
+import com.nuvio.xr.runtime.depth.DepthRuntime
 import com.nuvio.xr.runtime.math.StereoLayout
 import com.nuvio.tv.xr.env.EnvironmentCatalog
 import com.nuvio.tv.xr.env.EnvironmentProblem
@@ -278,5 +279,18 @@ class XrViewMenuModelTest {
         // Off keeps the model, for the debug hook's depth3d=on.
         val off = XrViewMenuModel.nextDepth3d(XrViewSettings(depth3d = true, depth3dModel = XrDepthModel.INT8), up = true)
         assertEquals(XrViewSettings(depth3d = false, depth3dModel = XrDepthModel.INT8), off)
+    }
+
+    /** BL52 b: the graphics chip has one model: off or on, and the processor's model stays for later. */
+    @Test
+    fun onTheGraphicsChipTheDepthRowIsOffOrOn() {
+        val gpu = XrViewSettings(depth3dModel = XrDepthModel.INT8, depth3dRuntime = DepthRuntime.GPU)
+        for (up in listOf(true, false)) {
+            assertEquals(gpu.copy(depth3d = true), XrViewMenuModel.nextDepth3d(gpu, up))
+            assertEquals(gpu, XrViewMenuModel.nextDepth3d(gpu.copy(depth3d = true), up))
+        }
+        // It failed, so the processor runs: its models can be chosen again.
+        assertFalse(XrViewMenuModel.depthOnGpu(gpu, gpuFailed = true))
+        assertEquals(gpu.copy(depth3d = true, depth3dModel = XrDepthModel.EDGEPAD), XrViewMenuModel.nextDepth3d(gpu, up = true, gpuFailed = true))
     }
 }

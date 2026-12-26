@@ -378,10 +378,12 @@ class XrImmersiveSession(private val listener: Listener) {
 
     /**
      * P3.5b ZD-3a: asks for one [width] × [height] RGBA (sRGB-encoded) copy of the next new frame of [texture] that a
-     * synthesising screen quad shows ([XrQuad.synthStereo]); fetched with [takeDepthCapture]. Any thread.
+     * synthesising screen quad shows ([XrQuad.synthStereo]); fetched with [takeDepthCapture]. [restart] = the first
+     * request of a depth worker or model: pictures captured before are forgotten, and the frame on the screen counts as
+     * new (a paused film shows no other). Any thread.
      */
-    fun requestDepthCapture(texture: XrExternalTexture, width: Int, height: Int) {
-        withHandle { XrNative.nativeRequestDepthCapture(it, texture.id, width, height) }
+    fun requestDepthCapture(texture: XrExternalTexture, width: Int, height: Int, restart: Boolean = false) {
+        withHandle { XrNative.nativeRequestDepthCapture(it, texture.id, width, height, restart) }
     }
 
     /**

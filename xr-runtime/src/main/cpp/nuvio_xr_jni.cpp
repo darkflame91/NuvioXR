@@ -602,9 +602,9 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetExternalTextu
 // P3.5b, any thread: one-shot request for a width x height RGBA capture of texture id's next frame (ZD-3a).
 JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeRequestDepthCapture(JNIEnv*, jclass, jlong handle,
                                                                                     jint id, jint width,
-                                                                                    jint height) {
+                                                                                    jint height, jboolean restart) {
     NativeSession* session = FromHandle(handle);
-    if (session != nullptr) session->runner->RequestDepthCapture(id, width, height);
+    if (session != nullptr) session->runner->RequestDepthCapture(id, width, height, restart == JNI_TRUE);
 }
 
 // P3.5b, any thread: copies the newest capture of texture id (rows top-down, RGBA) into out when it is newer than

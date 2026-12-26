@@ -5,6 +5,8 @@ import com.nuvio.tv.xr.detect.StereoLayout as DetectedLayout
 import com.nuvio.tv.xr.theater.DepthStrength
 import com.nuvio.tv.xr.theater.TheaterGlow
 import com.nuvio.tv.xr.theater.XrGlowMode
+import com.nuvio.xr.runtime.depth.DepthGpu
+import com.nuvio.xr.runtime.depth.DepthRuntime
 import com.nuvio.xr.runtime.math.StereoPacking
 import com.nuvio.xr.runtime.math.VrProjection
 import java.util.Locale
@@ -209,11 +211,16 @@ object XrViewMenuModel {
         else -> null
     }
 
+    /** BL52 b: 2D to 3D runs on the graphics chip: chosen, and it has not [gpuFailed]. */
+    fun depthOnGpu(s: XrViewSettings, gpuFailed: Boolean): Boolean = s.depth3dRuntime == DepthRuntime.GPU && !gpuFailed
+
     /**
      * BL52: the "2D to 3D" row: Off, then the models, round and round. One row for two stored values: off keeps the model
-     * (the debug hook's `depth3d=on` goes back to it).
+     * (the debug hook's `depth3d=on` goes back to it). BL52 b: the graphics chip has one model, so there it is Off or on,
+     * and the processor's model is kept.
      */
-    fun nextDepth3d(s: XrViewSettings, up: Boolean): XrViewSettings {
+    fun nextDepth3d(s: XrViewSettings, up: Boolean, gpuFailed: Boolean = false): XrViewSettings {
+        if (depthOnGpu(s, gpuFailed)) return s.copy(depth3d = !s.depth3d)
         val models = XrDepthModel.entries
         val at = if (s.depth3d) 1 + s.depth3dModel.ordinal else 0
         val next = (at + if (up) 1 else models.size) % (models.size + 1)
@@ -419,7 +426,14 @@ object XrViewMenuActions {
 
     /** BL52: the "2D to 3D" row's arrows ([XrViewMenuModel.nextDepth3d]). */
     fun stepDepth3d(settings: TheaterViewSettings, up: Boolean) {
-        settings.updateDefaults { XrViewMenuModel.nextDepth3d(it, up) }
+        settings.updateDefaults { XrViewMenuModel.nextDepth3d(it, up, DepthGpu.failed) }
+    }
+
+    /** BL52 b: the "Depth runs on" row's arrows: processor or graphics chip. */
+    fun toggleDepthRuntime(settings: TheaterViewSettings) {
+        settings.updateDefaults {
+            it.copy(depth3dRuntime = if (it.depth3dRuntime == DepthRuntime.GPU) DepthRuntime.CPU else DepthRuntime.GPU)
+        }
     }
 
     /** P3.6: the depth strength of the kind of 3D on the screen, one step. */
@@ -443,7 +457,7 @@ object XrViewMenuActions {
      * Debug hook (`--es view "<key>=<value>[,…]"`): `size|distance|curve|tilt|height|subdepth` = `+`, `-` or a number
      * (display units); `stereo` = `+`, `-`, `auto` or a layout name / token (`mono`, `hsbs`, `SBS_FULL`, …);
      * `swap` = `on`, `off`, `toggle`; `depth3d` = `on`, `off`, `toggle`; `depthmodel` = `edgepad`, `edgepad_int8`, `fp32`, `int8` (ZipDepth) or, as the menu row, `+`, `-`;
-     * `depthstrength` = `+`, `-` or -10 … 10 (what is on the screen: the film's own 3D or 2D to 3D); `stats` = `on`, `off`, `toggle`; `glow` = `+`, `-`, `off`, `neutral` or `picture`; `glowbrightness` = `+`, `-` or a percent; `projection` = `+`, `-`, `auto`, `flat` or a projection (`180`, `360`, `fisheye200`, `eac`, `cubemap`, …); `environment` = `+`, `-` or a name (`black`, `passthrough`, `test_room`, …); `recenter`, `reset`, `default` (no value); `factory` (debug only: profile defaults
+     * `depthon` = `cpu`, `gpu` or, as the menu row, `+`, `-`; `depthstrength` = `+`, `-` or -10 … 10 (what is on the screen: the film's own 3D or 2D to 3D); `stats` = `on`, `off`, `toggle`; `glow` = `+`, `-`, `off`, `neutral` or `picture`; `glowbrightness` = `+`, `-` or a percent; `projection` = `+`, `-`, `auto`, `flat` or a projection (`180`, `360`, `fisheye200`, `eac`, `cubemap`, …); `environment` = `+`, `-` or a name (`black`, `passthrough`, `test_room`, …); `recenter`, `reset`, `default` (no value); `factory` (debug only: profile defaults
      * back to [XrViewSettings.DEFAULT]). Separate commands with `,` (the parser also accepts `;`, but `adb shell` splits on it, so use `,`). Returns one
      * result line per command.
      */
@@ -494,6 +508,13 @@ object XrViewMenuActions {
                 else -> {
                     val model = XrDepthModel.parse(value.uppercase(Locale.ROOT)) ?: return "$command: bad value"
                     settings.updateDefaults { it.copy(depth3dModel = model) }
+                }
+            }
+            "depthon" -> when (value) {
+                "+", "-" -> toggleDepthRuntime(settings)
+                else -> {
+                    val runtime = DepthRuntime.entries.firstOrNull { it.name.lowercase(Locale.ROOT) == value } ?: return "$command: bad value"
+                    settings.updateDefaults { it.copy(depth3dRuntime = runtime) }
                 }
             }
             "depthstrength" -> when (value) {
@@ -547,7 +568,7 @@ object XrViewMenuActions {
         }
         if (key.startsWith("depth")) {
             val d = settings.state.value.defaults
-            return "$command: depth3d=${d.depth3d} model=${d.depth3dModel} strength=${d.depth3dStrength} " +
+            return "$command: depth3d=${d.depth3d} model=${d.depth3dModel} on=${d.depth3dRuntime} strength=${d.depth3dStrength} " +
                 "film=${d.filmDepthStrength} real3d=${settings.state.value.effective.real3d}"
         }
         val rows = XrViewMenuModel.titleRows(settings.state.value)

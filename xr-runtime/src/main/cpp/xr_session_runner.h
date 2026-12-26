@@ -176,8 +176,8 @@ public:
     // P2.2 YUV diagnostic samples (QuadLayers::YuvSamples). Any thread.
     std::vector<float> YuvSamples(int32_t textureId) const { return layers_.YuvSamples(textureId); }
     // P3.5b depth capture (QuadLayers::RequestDepthCapture / TakeDepthCapture). Any thread.
-    void RequestDepthCapture(int32_t textureId, int32_t width, int32_t height) {
-        layers_.RequestDepthCapture(textureId, width, height);
+    void RequestDepthCapture(int32_t textureId, int32_t width, int32_t height, bool restart) {
+        layers_.RequestDepthCapture(textureId, width, height, restart);
     }
     uint64_t TakeDepthCapture(int32_t textureId, uint64_t lastSeq, std::vector<uint8_t>& out, int32_t& width,
                               int32_t& height) const {

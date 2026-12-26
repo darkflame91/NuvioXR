@@ -86,16 +86,46 @@ class DepthPacerTest {
         assertEquals(DepthPacer.Mode.DEGRADED, modeAt(700f, 512, 288))
     }
 
+    /** BL52 b: the graphics chip's model takes R, G, B side by side. */
     @Test
-    fun picturesAreScaledForAModelWithAnotherInput() {
-        val from = ByteArray(8 * 4 * 4) { i -> if (i % 4 == 0) ((i / 4 % 8) * 30).toByte() else 77 }  // red ramp to the right
-        val to = ByteArray(16 * 8 * 4)
-        DepthTensor.resizeRgba(from, 8, 4, 16, 8, to)
-        val reds = List(16) { to[(3 * 16 + it) * 4].toInt() and 0xFF }
-        assertEquals(reds.sorted(), reds)
-        assertEquals(0, reds.first())
-        assertEquals(210, reds.last())
-        assertEquals(77, to[(5 * 16 + 9) * 4 + 2].toInt())
+    fun rgbaBecomesInterleavedRgb() {
+        val rgba = byteArrayOf(-1, 0, 0, 9, 0, -1, 0, 9, /* second row */ 0, 0, -1, 9, 51, 102, -103, 9)
+        val out = FloatArray(2 * 2 * 3)
+        DepthTensor.rgbaToInterleavedRgb(rgba, 2, 2, out)
+        assertEquals(listOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0.2f, 0.4f, 0.6f), out.toList())
+    }
+
+    /** BL52 b: it gives each 2x2 block as four values. */
+    @Test
+    fun packedMapsAreUnpacked() {
+        val width = 4
+        val rows = 6
+        val map = FloatArray(width * rows) { it.toFloat() }
+        val packed = FloatArray(width * rows) { i ->
+            val block = i / 4
+            val x = block % (width / 2) * 2 + i % 4 % 2
+            val y = block / (width / 2) * 2 + i % 4 / 2
+            map[y * width + x]
+        }
+        assertEquals(map.toList(), FloatArray(width * rows).also { DepthTensor.unpack2x2(packed, width, rows, it) }.toList())
+    }
+
+    /** BL52 b: with half of the duty the pause makes the inferences half as frequent. */
+    @Test
+    fun aSmallerShareMakesTheRateLower() {
+        val pacer = DepthPacer(maxHz = 15f, duty = 0.5f)
+        assertEquals(100L, pacer.delayMs(100f, DepthPacer.Mode.NORMAL))
+        assertEquals(300L, pacer.delayMs(100f, DepthPacer.Mode.NORMAL, share = 0.5f))
+        assertEquals(270L, pacer.delayMs(100f, DepthPacer.Mode.NORMAL, captureMs = 30f, share = 0.5f))
+    }
+
+    @Test
+    fun aFailedGraphicsChipHandsOverToTheProcessor() {
+        val cpu = DepthModelSpec("a.onnx", "A int8")
+        val gpu = DepthModelSpec("b.tflite", "B", runtime = DepthRuntime.GPU, processor = cpu)
+        assertEquals(gpu, gpu.orProcessor(failed = false))
+        assertEquals(cpu, gpu.orProcessor(failed = true))
+        assertEquals(cpu, cpu.orProcessor(failed = true))
     }
 
     @Test

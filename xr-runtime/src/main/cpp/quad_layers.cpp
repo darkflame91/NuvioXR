@@ -736,12 +736,16 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
     return XR_SUCCESS;
 }
 
-void QuadLayers::RequestDepthCapture(int32_t textureId, int32_t width, int32_t height) {
+void QuadLayers::RequestDepthCapture(int32_t textureId, int32_t width, int32_t height, bool restart) {
     std::lock_guard<std::mutex> lock(captureMutex_);
     const bool valid = textureId > 0 && width > 0 && height > 0 && width <= 1024 && height <= 1024;
     captureRequestId_ = valid ? textureId : -1;
     captureRequestWidth_ = width;
     captureRequestHeight_ = height;
+    if (restart) {
+        captureRestarts_++;
+        captureResultId_ = -1;
+    }
 }
 
 uint64_t QuadLayers::TakeDepthCapture(int32_t textureId, uint64_t lastSeq, std::vector<uint8_t>& out,
@@ -755,11 +759,13 @@ uint64_t QuadLayers::TakeDepthCapture(int32_t textureId, uint64_t lastSeq, std::
 }
 
 void QuadLayers::MaybeCaptureDepth(const QuadDesc& quad, const ExternalTexture& texture) {
-    if (capture_.fence != nullptr || texture.frameCounter == capture_.lastFrame || capture_.failed) return;
+    if (capture_.fence != nullptr || capture_.failed) return;
     int32_t w = 0, h = 0;
     {
         std::lock_guard<std::mutex> lock(captureMutex_);
         if (captureRequestId_ != texture.id) return;
+        if (texture.frameCounter == capture_.lastFrame && captureRestarts_ == capture_.restarts) return;
+        capture_.restarts = captureRestarts_;
         w = captureRequestWidth_;
         h = captureRequestHeight_;
         captureRequestId_ = -1;  // one-shot
@@ -825,13 +831,15 @@ void QuadLayers::PollDepthCapture() {
             glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, static_cast<GLsizeiptr>(row * h), GL_MAP_READ_BIT));
     if (mapped != nullptr) {
         std::lock_guard<std::mutex> lock(captureMutex_);
-        captureResult_.resize(row * h);
-        // GL rows are bottom-up (the copy pass draws the picture upright in GL orientation): flip to top-down.
-        for (int32_t y = 0; y < h; y++) std::memcpy(&captureResult_[y * row], mapped + (h - 1 - y) * row, row);
-        captureResultId_ = capture_.textureId;
-        captureResultWidth_ = w;
-        captureResultHeight_ = h;
-        captureSeq_++;
+        if (capture_.restarts == captureRestarts_) {  // else it belongs to the worker before
+            captureResult_.resize(row * h);
+            // GL rows are bottom-up (the copy pass draws the picture upright in GL orientation): flip to top-down.
+            for (int32_t y = 0; y < h; y++) std::memcpy(&captureResult_[y * row], mapped + (h - 1 - y) * row, row);
+            captureResultId_ = capture_.textureId;
+            captureResultWidth_ = w;
+            captureResultHeight_ = h;
+            captureSeq_++;
+        }
         glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
     }
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);

@@ -22,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -32,6 +33,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -49,6 +51,8 @@ import com.nuvio.tv.xr.player.XrHmdMenu
 import com.nuvio.tv.xr.env.EnvironmentProblem
 import com.nuvio.tv.xr.theater.TheaterGlow
 import com.nuvio.tv.xr.theater.XrGlowMode
+import com.nuvio.xr.runtime.depth.DepthGpu
+import com.nuvio.xr.runtime.depth.DepthRuntime
 import com.nuvio.xr.runtime.math.VrProjection
 import kotlinx.coroutines.delay
 
@@ -76,6 +80,15 @@ fun XrViewMenu(settings: TheaterViewSettings) {
     // P5.1: VR video surrounds the viewer; focus starts on the projection instead. P5.3: rows for a flat screen are gone.
     val flat = XrViewMenuModel.flatScreen(state)
     var menuFocused by remember { mutableStateOf(false) }
+    // BL52 b: a failure comes a moment after the choice, while the menu is open.
+    val context = LocalContext.current
+    val gpuAvailable = remember { DepthGpu.available(context) }
+    val gpuFailed by produceState(DepthGpu.failed, open) {
+        while (open && !value) {
+            value = DepthGpu.failed
+            delay(500)
+        }
+    }
 
     LaunchedEffect(open) {
         if (!open) return@LaunchedEffect
@@ -225,7 +238,11 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                         // P3.5, BL52: off or the depth model (all titles); applied live, only while the title plays as 2D.
                         StepRow(
                             label = stringResource(R.string.xr_view_depth3d),
-                            value = stringResource(if (defaults.depth3d) defaults.depth3dModel.labelRes() else R.string.subtitle_off),
+                            value = stringResource(when {
+                                !defaults.depth3d -> R.string.subtitle_off
+                                XrViewMenuModel.depthOnGpu(defaults, gpuFailed) -> R.string.xr_view_depth3d_edgepad
+                                else -> defaults.depth3dModel.labelRes()
+                            }),
                             valueWidth = STEREO_VALUE_WIDTH,
                             decIcon = Icons.Default.ChevronLeft,
                             incIcon = Icons.Default.ChevronRight,
@@ -234,6 +251,27 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                             onDec = { XrViewMenuActions.stepDepth3d(settings, up = false) },
                             onInc = { XrViewMenuActions.stepDepth3d(settings, up = true) },
                         )
+                        // BL52 b: where that model runs (all titles); live as well.
+                        if (gpuAvailable) {
+                            val onGpu = defaults.depth3dRuntime == DepthRuntime.GPU
+                            StepRow(
+                                label = stringResource(R.string.xr_view_depth_runs_on),
+                                note = when {
+                                    !defaults.depth3d || !onGpu -> null
+                                    gpuFailed -> stringResource(R.string.xr_view_depth_gpu_failed)
+                                    else -> stringResource(R.string.xr_view_depth_gpu_note)
+                                },
+                                value = if (!defaults.depth3d) NOT_USED
+                                else stringResource(if (onGpu) R.string.xr_view_depth_on_gpu else R.string.xr_view_depth_on_cpu),
+                                valueWidth = STEREO_VALUE_WIDTH,
+                                decIcon = Icons.Default.ChevronLeft,
+                                incIcon = Icons.Default.ChevronRight,
+                                canDec = defaults.depth3d,
+                                canInc = defaults.depth3d,
+                                onDec = { XrViewMenuActions.toggleDepthRuntime(settings) },
+                                onInc = { XrViewMenuActions.toggleDepthRuntime(settings) },
+                            )
+                        }
                         // P3.6 (D108): one row for the film's own 3D and for 2D to 3D, each with its own value (all titles).
                         val strength = XrViewMenuModel.depthStrengthRow(state)
                         StepRow(

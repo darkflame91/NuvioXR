@@ -51,11 +51,12 @@ class DepthPacer(
     /**
      * Wait (ms) after an inference of [lastMs] before the next capture request, for [mode]. BL52: [captureMs] = how long
      * a request takes until its picture is here (the next film picture, the copy, the readback; the worker idles
-     * meanwhile): asked for that much earlier, the next inference starts when the pause is over, not later.
+     * meanwhile): asked for that much earlier, the next inference starts when the pause is over, not later. BL52 b:
+     * [share] of the duty is used ([DepthYield]).
      */
-    fun delayMs(lastMs: Float, mode: Mode, captureMs: Float = 0f): Long {
+    fun delayMs(lastMs: Float, mode: Mode, captureMs: Float = 0f, share: Float = 1f): Long {
         if (mode == Mode.DEGRADED) return cooldownMs
-        val d = if (mode == Mode.SLOW) minOf(slowDuty, duty) else duty
+        val d = (if (mode == Mode.SLOW) minOf(slowDuty, duty) else duty) * share
         val dutyWait = lastMs * (1f / d - 1f)
         val rateWait = 1000f / maxHz - lastMs
         return maxOf(maxOf(dutyWait, rateWait) - captureMs, 0f).toLong()

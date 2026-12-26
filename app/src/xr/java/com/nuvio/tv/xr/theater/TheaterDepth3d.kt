@@ -1,10 +1,12 @@
 package com.nuvio.tv.xr.theater
 
 import com.nuvio.tv.xr.view.XrDepthModel
+import com.nuvio.tv.xr.view.XrViewSettings
 import com.nuvio.xr.runtime.depth.DepthMap
 import com.nuvio.xr.runtime.depth.DepthModelSpec
 import com.nuvio.xr.runtime.depth.DepthPacer
 import com.nuvio.xr.runtime.depth.DepthPostProcess
+import com.nuvio.xr.runtime.depth.DepthRuntime
 import com.nuvio.xr.runtime.depth.SynthStereo
 import com.nuvio.xr.runtime.math.ScreenRigSettings
 import com.nuvio.xr.runtime.math.StereoLayout
@@ -27,8 +29,33 @@ object TheaterDepth3d {
         return SynthStereo.forScreen(screenWidthM = r.widthM, distanceM = r.distanceM)?.scaled(strength)
     }
 
-    /** P3.5c, BL52: the bundled model and its pace for [model]. */
-    fun modelSpec(model: XrDepthModel): DepthModelSpec = when (model) {
+    /**
+     * P3.5c, BL52: the bundled model and its pace for [model]. BL52 b: on the graphics chip there is only EdgePad, whatever
+     * [model] says; that one is the processor's part if the graphics chip fails.
+     */
+    fun modelSpec(model: XrDepthModel, runtime: DepthRuntime = DepthRuntime.CPU): DepthModelSpec = when (runtime) {
+        DepthRuntime.CPU -> processorSpec(model)
+        DepthRuntime.GPU -> DepthModelSpec(EDGEPAD_GPU_ASSET, "EdgePad", runtime = DepthRuntime.GPU, processor = processorSpec(model))
+    }
+
+    /**
+     * BL52: the settings after the model that they ask for ([failed]) did not load and [running] goes on, so that the menu
+     * shows what really runs. Unchanged when the user has chosen again since.
+     */
+    fun afterFailedLoad(s: XrViewSettings, running: DepthModelSpec, failed: DepthModelSpec): XrViewSettings {
+        if (modelSpec(s.depth3dModel, s.depth3dRuntime) != failed) return s
+        val model = XrDepthModel.entries.firstOrNull { processorSpec(it) == (running.processor ?: running) } ?: return s
+        return s.copy(depth3dModel = model, depth3dRuntime = running.runtime)
+    }
+
+    /**
+     * Whether the processor has work to do for 2D to 3D that needs its high level ([DepthPerf]): not without synthesis
+     * (strength -10: no pictures are taken, so no depth is computed), and not while the graphics chip runs the model.
+     */
+    fun loadsProcessor(synth: SynthStereo?, runtime: DepthRuntime, gpuFailed: Boolean): Boolean =
+        synth != null && (runtime == DepthRuntime.CPU || gpuFailed)
+
+    private fun processorSpec(model: XrDepthModel): DepthModelSpec = when (model) {
         XrDepthModel.EDGEPAD -> DepthModelSpec(EDGEPAD_ASSET, "EdgePad")
         XrDepthModel.EDGEPAD_INT8 -> DepthModelSpec(EDGEPAD_INT8_ASSET, "EdgePad int8", DepthPacer.INT8_DUTY)
         XrDepthModel.FP32 -> DepthModelSpec(MODEL_ASSET, "ZipDepth")
@@ -68,4 +95,8 @@ object TheaterDepth3d {
     /** Its int8 variant, made by xr-scripts/zipdepth_quantize.py --model edgepad. */
     const val EDGEPAD_INT8_ASSET = "zipdepth/zipdepth_wide_512x288_int8.onnx"
     const val EDGEPAD_INT8_SHA256 = "839bd5753fa95ed85da47905bf81ca099bf1b7da6b180aae142be4f859eb6a75"
+
+    /** BL52 b: EdgePad for the graphics chip: `zipdepth-wide-512x288-edgepad-gpu.tflite` of the same release, unchanged. */
+    const val EDGEPAD_GPU_ASSET = "zipdepth/zipdepth-wide-512x288-edgepad-gpu.tflite"
+    const val EDGEPAD_GPU_SHA256 = "dfa40c15155df2a7ae2eb2ccdf78da610ae4722b1cc388fa93e6888bcc78d0df"
 }

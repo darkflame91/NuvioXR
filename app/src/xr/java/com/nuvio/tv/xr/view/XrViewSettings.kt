@@ -6,6 +6,7 @@ import com.nuvio.tv.xr.theater.DepthStrength
 import com.nuvio.tv.xr.theater.TheaterGlow
 import com.nuvio.tv.xr.theater.XrGlowMode
 import com.nuvio.xr.runtime.XrQuad
+import com.nuvio.xr.runtime.depth.DepthRuntime
 import com.nuvio.xr.runtime.math.ScreenRigSettings
 import com.nuvio.xr.runtime.math.StereoLayout
 import com.nuvio.xr.runtime.math.StereoPacking
@@ -115,6 +116,8 @@ data class XrViewSettings(
     val depth3d: Boolean = false,
     /** P3.5c, BL52: which model estimates the depth; kept while [depth3d] is off. */
     val depth3dModel: XrDepthModel = XrDepthModel.FP32,
+    /** BL52 b: "Depth runs on": the graphics chip has one model, so [depth3dModel] is only used on the processor. */
+    val depth3dRuntime: DepthRuntime = DepthRuntime.CPU,
     /** P3.6 (D108): "3D depth strength" of 2D to 3D, -10 (flat) to +10 ([DepthStrength]); 0 = the comfortable depth (D84). */
     val depth3dStrength: Int = 0,
     /** P3.6: the same for films with their own 3D; 0 = as filmed. */
@@ -197,6 +200,8 @@ data class XrEffectiveView(
     val glow: XrQuad.Glow? = null,
     /** P3.6: the profile's depth strength for films with their own 3D; the theater applies it only to [real3d]. */
     val filmDepthStrength: Int = 0,
+    /** BL52 b. */
+    val depth3dRuntime: DepthRuntime = DepthRuntime.CPU,
 ) {
     /** P7.8: a flat or curved screen with the film's own two views (not 2D to 3D, not VR video). */
     val real3d: Boolean get() = stereo.stereo && projection == null
@@ -247,7 +252,7 @@ object XrViewResolver {
         val subtitleDepthM = if (scene != null) d.subtitleDepthM * subtitleDepthScale(d, scene) else d.subtitleDepthM
         return XrEffectiveView(rig, stereo, source, subtitleDepthM, environment, d.depth3d && vr == null, d.depth3dModel,
             DepthStrength.gain(d.depth3dStrength), d.deviceStats, vr,
-            TheaterGlow.forFilm(d.glow, d.glowBrightnessPct, environment, vr != null), d.filmDepthStrength)
+            TheaterGlow.forFilm(d.glow, d.glowBrightnessPct, environment, vr != null), d.filmDepthStrength, d.depth3dRuntime)
     }
 
     /** P7.1: VR video replaces the surroundings; what this device or APK cannot show is black. */

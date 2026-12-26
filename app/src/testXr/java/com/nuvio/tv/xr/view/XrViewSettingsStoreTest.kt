@@ -4,6 +4,7 @@ import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.nuvio.tv.TestPreferencesStore
 import com.nuvio.tv.xr.theater.DepthStrength
+import com.nuvio.xr.runtime.depth.DepthRuntime
 import com.nuvio.xr.runtime.math.ScreenRigSettings
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -42,14 +43,17 @@ class XrViewSettingsStoreTest {
 
     @Test
     fun depthModelAndStrengthRoundTripAndFallBack() {
-        val s = XrViewSettings(depth3d = true, depth3dModel = XrDepthModel.INT8, depth3dStrength = 7, filmDepthStrength = -4)
+        val s = XrViewSettings(depth3d = true, depth3dModel = XrDepthModel.INT8, depth3dStrength = 7, filmDepthStrength = -4,
+            depth3dRuntime = DepthRuntime.GPU)
         val prefs = mutablePreferencesOf()
         XrViewSettingsCodec.writeDefaults(prefs, s)
         assertEquals(s, XrViewSettingsCodec.readDefaults(prefs))
         prefs[XrViewSettingsCodec.KEY_DEPTH3D_MODEL] = "FP16"
+        prefs[XrViewSettingsCodec.KEY_DEPTH3D_RUNTIME] = "NPU"
         prefs[XrViewSettingsCodec.KEY_DEPTH3D_STRENGTH] = 5000
         val r = XrViewSettingsCodec.readDefaults(prefs)
         assertEquals(XrDepthModel.FP32, r.depth3dModel)
+        assertEquals(DepthRuntime.CPU, r.depth3dRuntime)
         assertEquals(DepthStrength.MAX, r.depth3dStrength)
     }
 

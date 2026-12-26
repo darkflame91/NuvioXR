@@ -142,8 +142,10 @@ public:
     // (width x height, RGBA8, sRGB-encoded) of the next new frame of textureId that a synthesising (QuadDesc::synth)
     // visible quad copies. One-shot; a request while a capture is in flight waits for it. Drawn with the copy shader
     // (same colour pipeline), read back into a pixel-pack buffer behind a fence and mapped on a later frame once the
-    // fence has signalled (the render thread never waits on the GPU).
-    void RequestDepthCapture(int32_t textureId, int32_t width, int32_t height);
+    // fence has signalled (the render thread never waits on the GPU). restart = the first request of a depth worker or
+    // model: a picture captured before is not given out any more, and the frame on the screen may be captured once more,
+    // so that a paused film gets its depth as well.
+    void RequestDepthCapture(int32_t textureId, int32_t width, int32_t height, bool restart);
     // Any thread: copies the newest finished capture of textureId (rows top-down, 4 bytes per pixel) into out when its
     // sequence is newer than lastSeq. Returns that sequence (> 0), or 0 if there is none (out untouched).
     uint64_t TakeDepthCapture(int32_t textureId, uint64_t lastSeq, std::vector<uint8_t>& out, int32_t& width,
@@ -234,13 +236,15 @@ private:
         int32_t height = 0;
         GLsync fence = nullptr;      // in flight while non-null
         int32_t textureId = -1;      // texture of the capture in flight
-        uint64_t lastFrame = 0;      // ExternalTexture::frameCounter of the last capture (never the same frame twice)
+        uint64_t lastFrame = 0;      // ExternalTexture::frameCounter of the last capture (once per frame and restart)
+        uint32_t restarts = 0;       // captureRestarts_ when the capture was drawn
         bool failed = false;         // logged once
     } capture_;
     mutable std::mutex captureMutex_;
     int32_t captureRequestId_ = -1;  // guarded by captureMutex_ (-1 = none)
     int32_t captureRequestWidth_ = 0;
     int32_t captureRequestHeight_ = 0;
+    uint32_t captureRestarts_ = 0;  // guarded by captureMutex_
     uint64_t captureSeq_ = 0;  // guarded by captureMutex_
     int32_t captureResultId_ = -1;
     int32_t captureResultWidth_ = 0;

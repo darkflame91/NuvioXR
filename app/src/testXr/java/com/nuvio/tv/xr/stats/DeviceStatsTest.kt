@@ -1,6 +1,7 @@
 package com.nuvio.tv.xr.stats
 
 import com.nuvio.xr.runtime.depth.DepthLiveStats
+import com.nuvio.xr.runtime.depth.DepthRuntime
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -195,11 +196,17 @@ class DeviceStatsTest {
         val s = sample()
         assertEquals(8, StatFormat.lines(s).size)
         s.depth = DepthLiveStats.Snapshot("EdgePad int8", DepthLiveStats.State.RUNNING, 7.42f, 98.3f, 112.4f)
-        assertEquals("2D3D EdgePad int8  7.4 maps/s  model 98 ms  total 112 ms", text(line(s, "2D3D")))
+        assertEquals("2D3D EdgePad int8 on CPU  7.4 maps/s  model 98 ms  total 112 ms", text(line(s, "2D3D")))
         assertEquals(9, StatFormat.lines(s).size)
         s.depth = DepthLiveStats.Snapshot("ZipDepth", DepthLiveStats.State.RESTING, 0f, Float.NaN, Float.NaN)
-        assertEquals("2D3D ZipDepth  0.0 maps/s  model n/a  total n/a  resting, fixed depth", text(line(s, "2D3D")))
+        assertEquals("2D3D ZipDepth on CPU  0.0 maps/s  model n/a  total n/a  resting, fixed depth", text(line(s, "2D3D")))
         assertEquals(StatLevel.HOT, level(s, "2D3D", "resting"))
+        s.depth = DepthLiveStats.Snapshot("EdgePad", DepthLiveStats.State.RUNNING, 9f, 60f, 70f, DepthRuntime.GPU)
+        assertEquals("2D3D EdgePad on GPU  9.0 maps/s  model 60 ms  total 70 ms", text(line(s, "2D3D")))
+        s.depth = DepthLiveStats.Snapshot("ZipDepth", DepthLiveStats.State.RUNNING, 6f, 90f, 99f, DepthRuntime.CPU, gpuFailed = true)
+        assertEquals("2D3D ZipDepth on CPU  GPU failed  6.0 maps/s  model 90 ms  total 99 ms", text(line(s, "2D3D")))
+        assertEquals(StatLevel.WARN, level(s, "2D3D", "GPU failed"))
+        s.depth = DepthLiveStats.Snapshot("ZipDepth", DepthLiveStats.State.RESTING, 0f, Float.NaN, Float.NaN)
         assertEquals("ZipDepth/RESTING", StatsLog().also { it.add(s) }.take(s).toMap()["depth"])
         assertEquals(StatsPainter.LINE_PX, StatsPainter.linePx(8))
         assertTrue(9 * StatsPainter.linePx(9) + 2 * StatsPainter.PAD_Y <= StatsPainter.HEIGHT + 0.01f)

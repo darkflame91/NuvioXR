@@ -53,7 +53,7 @@ internal object XrNative {
     @JvmStatic external fun nativeGetYuvSamples(handle: Long, id: Int): FloatArray?
 
     /** P3.5b ZD-3a: one-shot request for a [width] × [height] RGBA capture of texture [id]'s next frame. Any thread. */
-    @JvmStatic external fun nativeRequestDepthCapture(handle: Long, id: Int, width: Int, height: Int)
+    @JvmStatic external fun nativeRequestDepthCapture(handle: Long, id: Int, width: Int, height: Int, restart: Boolean)
 
     /** P3.5b: copies the newest capture (rows top-down, RGBA) into [out] if newer than [lastSeq]; its sequence or 0. */
     @JvmStatic external fun nativeTakeDepthCapture(handle: Long, id: Int, lastSeq: Long, out: ByteArray): Long

@@ -19,27 +19,33 @@ object DepthTensor {
         }
     }
 
-    /** BL52: [rgba] ([width] x [height]) scaled to [toWidth] x [toHeight] (bilinear), for a model with another input. */
-    fun resizeRgba(rgba: ByteArray, width: Int, height: Int, toWidth: Int, toHeight: Int, out: ByteArray) {
-        require(minOf(width, height, toWidth, toHeight) > 0 && rgba.size >= width * height * 4 && out.size >= toWidth * toHeight * 4) {
-            "bad picture buffers"
+    /** BL52 b: the same for the graphics chip's model: NHWC, i.e. R, G, B of one pixel after the other. */
+    fun rgbaToInterleavedRgb(rgba: ByteArray, width: Int, height: Int, out: FloatArray) {
+        require(width > 0 && height > 0 && rgba.size >= width * height * 4 && out.size >= width * height * 3) { "bad tensor buffers" }
+        var o = 0
+        for (p in 0 until width * height * 4 step 4) {
+            out[o++] = UNIT[rgba[p].toInt() and 0xFF]
+            out[o++] = UNIT[rgba[p + 1].toInt() and 0xFF]
+            out[o++] = UNIT[rgba[p + 2].toInt() and 0xFF]
         }
-        for (y in 0 until toHeight) {
-            val sy = ((y + 0.5f) * height / toHeight - 0.5f).coerceIn(0f, height - 1f)
-            val y0 = sy.toInt()
-            val y1 = minOf(y0 + 1, height - 1)
-            val fy = sy - y0
-            for (x in 0 until toWidth) {
-                val sx = ((x + 0.5f) * width / toWidth - 0.5f).coerceIn(0f, width - 1f)
-                val x0 = sx.toInt()
-                val x1 = minOf(x0 + 1, width - 1)
-                val fx = sx - x0
-                for (c in 0 until 4) {
-                    fun at(px: Int, py: Int) = (rgba[(py * width + px) * 4 + c].toInt() and 0xFF).toFloat()
-                    val top = at(x0, y0) + (at(x1, y0) - at(x0, y0)) * fx
-                    val bottom = at(x0, y1) + (at(x1, y1) - at(x0, y1)) * fx
-                    out[(y * toWidth + x) * 4 + c] = (top + (bottom - top) * fy + 0.5f).toInt().toByte()
-                }
+    }
+
+    /**
+     * BL52 b: a map packed as (rows / 2) x (width / 2) x 4 (the 2x2 block's upper left, upper right, lower left, lower
+     * right) to rows.
+     */
+    fun unpack2x2(packed: FloatArray, width: Int, height: Int, out: FloatArray) {
+        require(width % 2 == 0 && height % 2 == 0 && packed.size >= width * height && out.size >= width * height) { "bad map buffers" }
+        var i = 0
+        for (y in 0 until height step 2) {
+            val upper = y * width
+            val lower = upper + width
+            for (x in 0 until width step 2) {
+                out[upper + x] = packed[i]
+                out[upper + x + 1] = packed[i + 1]
+                out[lower + x] = packed[i + 2]
+                out[lower + x + 1] = packed[i + 3]
+                i += 4
             }
         }
     }

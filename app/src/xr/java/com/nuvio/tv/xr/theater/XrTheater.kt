@@ -40,6 +40,10 @@ import com.nuvio.xr.runtime.XrExternalTexture
 import com.nuvio.xr.runtime.XrImmersiveSession
 import com.nuvio.xr.runtime.XrLog
 import com.nuvio.xr.runtime.depth.DepthEstimator
+import com.nuvio.xr.runtime.depth.DepthGpu
+import com.nuvio.xr.runtime.depth.DepthModelSpec
+import com.nuvio.xr.runtime.depth.DepthRuntime
+import com.nuvio.xr.runtime.depth.SynthStereo
 import com.nuvio.xr.runtime.XrQuad
 import com.nuvio.xr.runtime.XrSessionLifecycle
 import com.nuvio.xr.runtime.math.DepthRange
@@ -198,6 +202,7 @@ class XrTheater(
     private var depth3d = false
     /** P3.5c: the depth model and the parallax scale (1 = comfort-limited) from the view settings. */
     private var depth3dModel = XrDepthModel.FP32
+    private var depth3dRuntime = DepthRuntime.CPU  // BL52 b
     private var depth3dStrength = 1f
     /** P7.2: the light behind the screen. */
     private var glow: XrQuad.Glow? = null
@@ -210,7 +215,9 @@ class XrTheater(
     private var depthTexture: XrExternalTexture? = null
     /** P3.5b: depth worker for [depthTexture] (null while off); the stats overlay reads it from its own thread. */
     @Volatile private var depthEstimator: DepthEstimator? = null
-    /** The CPU level while [depthEstimator] runs. */
+    /** What the screen shows of it; null at strength -10. */
+    private var depthSynth: SynthStereo? = null
+    /** The CPU level while [depthEstimator] runs on the processor. */
     private val depthPerf = DepthPerf(activity, session) { shownPlayer()?.exoPlayer?.isPlaying == true }
 
     /** The panel (null until its texture is ready); P2.5 injects pointer events here. */
@@ -319,9 +326,11 @@ class XrTheater(
         val depthChanged = view.depth3d != depth3d || view.depth3dStrength != depth3dStrength
         depth3d = view.depth3d
         depth3dStrength = view.depth3dStrength
-        if (view.depth3dModel != depth3dModel) {
+        if (view.depth3dModel != depth3dModel || view.depth3dRuntime != depth3dRuntime) {
             depth3dModel = view.depth3dModel
-            depthEstimator?.setModel(TheaterDepth3d.modelSpec(depth3dModel))
+            depth3dRuntime = view.depth3dRuntime
+            // A worker that has ended with a failure is replaced, so that another model still has a chance.
+            if (depthEstimator?.setModel(TheaterDepth3d.modelSpec(depth3dModel, depth3dRuntime)) == false) startDepthEstimator()
             environment.settle()  // P7.1: loading a model is a load spike
         }
         val projectionChanged = view.projection != projection
@@ -371,6 +380,8 @@ class XrTheater(
         val synth = TheaterDepth3d.synthFor(depth3d, stereo, rig.settings, depth3dStrength)
         // P3.6: at strength -10 there is no synthesis, but the model stays loaded for the next step.
         updateDepthMap(if (TheaterDepth3d.synthFor(depth3d, stereo, rig.settings) != null) videoTexture else null)
+        depthSynth = synth
+        updateDepthPerf()
         // P7.8: a deep 3D film comes nearer on a wide screen; not in the small window of the recommendation page.
         val filmWidthM = rect.width * rig.settings.widthM
         val filmShiftM = FilmPosition.eyeShiftM(stereo.stereo && projection == null && !filmInWindow, filmWidthM)
@@ -417,6 +428,29 @@ class XrTheater(
         )
     }
 
+    /** A worker for [depthTexture] with the chosen model; none without a texture. The one before has stopped or ended. */
+    private fun startDepthEstimator() {
+        depthEstimator = depthTexture?.let { target ->
+            DepthEstimator(activity, session, target, TheaterDepth3d.fallbackMap, TheaterDepth3d.modelSpec(depth3dModel, depth3dRuntime),
+                onRunning = { running, failed -> main.post { onDepthRunning(running, failed) } }, share = { environment.depthShare }).also { it.start() }
+        }
+    }
+
+    /** BL52: a depth model was loaded: the asked one, or after a failure another one. */
+    private fun onDepthRunning(running: DepthModelSpec, failed: DepthModelSpec?) {
+        if (closed) return
+        if (failed != null) viewSettings.updateDefaults { TheaterDepth3d.afterFailedLoad(it, running, failed) }
+        updateDepthPerf()  // BL52 b: the graphics chip may have failed
+    }
+
+    /** The load of the depth model: the CPU level, or the graphics chip shared with the film and the room. */
+    private fun updateDepthPerf() {
+        val running = depthTexture != null && depthSynth != null
+        val onProcessor = TheaterDepth3d.loadsProcessor(depthSynth, depth3dRuntime, DepthGpu.failed)
+        depthPerf.setEstimating(running && (onProcessor || DepthPerfOverride.level != null))
+        environment.setDepthOnGpu(running && !onProcessor)
+    }
+
     /**
      * P3.5: sets the depth map on [target] (removing it from a previous texture), or removes it (null). P3.5b: the
      * prior first, then ZipDepth estimates from [DepthEstimator] (background thread) while the target is set.
@@ -429,12 +463,10 @@ class XrTheater(
         if (current != null) session.setTextureDepth(current, null)
         if (target != null) {
             session.setTextureDepth(target, TheaterDepth3d.fallbackMap)
-            depthEstimator = DepthEstimator(activity, session, target, TheaterDepth3d.fallbackMap,
-                TheaterDepth3d.modelSpec(depth3dModel)).also { it.start() }
             environment.settle()  // P7.1
         }
-        depthPerf.setEstimating(target != null)
         depthTexture = target
+        startDepthEstimator()
         XrLog.i(COMPONENT, "depth3d", "on" to (target != null), "source" to if (target != null) "zipdepth" else "none")
     }
 

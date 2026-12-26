@@ -20,7 +20,17 @@ class DepthLiveStats {
     }
 
     /** Rate and means over the last [WINDOW_MS]; NaN while nothing was measured. */
-    data class Snapshot(val model: String, val state: State, val mapsPerSecond: Float, val inferMs: Float, val totalMs: Float)
+    data class Snapshot(
+        val model: String,
+        val state: State,
+        val mapsPerSecond: Float,
+        val inferMs: Float,
+        val totalMs: Float,
+        /** BL52 b: where the model runs. */
+        val runtime: DepthRuntime = DepthRuntime.CPU,
+        /** The graphics chip was chosen but failed, so the processor does the work. */
+        val gpuFailed: Boolean = false,
+    )
 
     private val at = LongArray(SIZE)
     private val infer = FloatArray(SIZE)

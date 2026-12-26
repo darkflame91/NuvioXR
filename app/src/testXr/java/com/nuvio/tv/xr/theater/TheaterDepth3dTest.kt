@@ -3,6 +3,7 @@ package com.nuvio.tv.xr.theater
 import com.nuvio.tv.xr.view.XrDepthModel
 import com.nuvio.tv.xr.view.XrViewResolver
 import com.nuvio.tv.xr.view.XrViewSettings
+import com.nuvio.xr.runtime.depth.DepthRuntime
 import com.nuvio.xr.runtime.math.ScreenRigSettings
 import com.nuvio.xr.runtime.math.StereoLayout
 import com.nuvio.xr.runtime.math.StereoPacking
@@ -26,6 +27,7 @@ class TheaterDepth3dTest {
     fun bundledEdgePadModelsMatchTheirPins() {
         assertPinned(TheaterDepth3d.EDGEPAD_ASSET, TheaterDepth3d.EDGEPAD_SHA256)
         assertPinned(TheaterDepth3d.EDGEPAD_INT8_ASSET, TheaterDepth3d.EDGEPAD_INT8_SHA256)
+        assertPinned(TheaterDepth3d.EDGEPAD_GPU_ASSET, TheaterDepth3d.EDGEPAD_GPU_SHA256)
     }
 
     @Test
@@ -34,10 +36,47 @@ class TheaterDepth3dTest {
         assertEquals(TheaterDepth3d.MODEL_INT8_ASSET, TheaterDepth3d.modelSpec(XrDepthModel.INT8).asset)
         assertEquals(TheaterDepth3d.EDGEPAD_ASSET, TheaterDepth3d.modelSpec(XrDepthModel.EDGEPAD).asset)
         assertEquals(TheaterDepth3d.EDGEPAD_INT8_ASSET, TheaterDepth3d.modelSpec(XrDepthModel.EDGEPAD_INT8).asset)
-        val specs = XrDepthModel.entries.map(TheaterDepth3d::modelSpec)
+        val specs = XrDepthModel.entries.map { TheaterDepth3d.modelSpec(it) }
         assertEquals(specs.size, specs.map { it.name }.toSet().size)
         // Nothing else in the folder: a forgotten model costs the download 20 MB.
-        assertEquals(specs.map { it.asset }.toSet(), java.io.File("src/xr/assets/zipdepth").list()!!.filter { it.endsWith(".onnx") }.map { "zipdepth/$it" }.toSet())
+        assertEquals(specs.map { it.asset }.toSet() + TheaterDepth3d.EDGEPAD_GPU_ASSET,
+            java.io.File("src/xr/assets/zipdepth").list()!!.filterNot { it.startsWith(".") }.map { "zipdepth/$it" }.toSet())
+    }
+
+    /** BL52 b: one model on the graphics chip; the chosen one takes over when that fails. */
+    @Test
+    fun theGraphicsChipAlwaysRunsEdgePad() {
+        for (model in XrDepthModel.entries) {
+            val gpu = TheaterDepth3d.modelSpec(model, DepthRuntime.GPU)
+            assertEquals(TheaterDepth3d.EDGEPAD_GPU_ASSET, gpu.asset)
+            assertEquals(DepthRuntime.GPU, gpu.runtime)
+            assertEquals(TheaterDepth3d.modelSpec(model), gpu.orProcessor(failed = true))
+            assertEquals(DepthRuntime.CPU, gpu.orProcessor(failed = true).runtime)
+        }
+    }
+
+    @Test
+    fun theMenuShowsWhatRunsAfterAFailedLoad() {
+        val asked = XrViewSettings(depth3d = true, depth3dModel = XrDepthModel.EDGEPAD_INT8)
+        val askedSpec = TheaterDepth3d.modelSpec(XrDepthModel.EDGEPAD_INT8)
+        val before = TheaterDepth3d.modelSpec(XrDepthModel.INT8)
+        assertEquals(asked.copy(depth3dModel = XrDepthModel.INT8), TheaterDepth3d.afterFailedLoad(asked, before, askedSpec))
+        // From the graphics chip to a processor's model that does not load: back to the graphics chip.
+        assertEquals(asked.copy(depth3dModel = XrDepthModel.FP32, depth3dRuntime = DepthRuntime.GPU),
+            TheaterDepth3d.afterFailedLoad(asked, TheaterDepth3d.modelSpec(XrDepthModel.FP32, DepthRuntime.GPU), askedSpec))
+        // Another choice since: it stays.
+        val again = asked.copy(depth3dModel = XrDepthModel.EDGEPAD)
+        assertEquals(again, TheaterDepth3d.afterFailedLoad(again, before, askedSpec))
+    }
+
+    @Test
+    fun theProcessorIsOnlySpedUpWhileItComputesDepth() {
+        fun synth(strength: Float) = TheaterDepth3d.synthFor(true, StereoLayout.MONO, rig, strength)
+        assertTrue(TheaterDepth3d.loadsProcessor(synth(1f), DepthRuntime.CPU, gpuFailed = false))
+        assertFalse(TheaterDepth3d.loadsProcessor(synth(0f), DepthRuntime.CPU, gpuFailed = false))
+        assertFalse(TheaterDepth3d.loadsProcessor(synth(1f), DepthRuntime.GPU, gpuFailed = false))
+        assertTrue(TheaterDepth3d.loadsProcessor(synth(1f), DepthRuntime.GPU, gpuFailed = true))
+        assertFalse(TheaterDepth3d.loadsProcessor(null, DepthRuntime.GPU, gpuFailed = true))
     }
 
     @Test
