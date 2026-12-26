@@ -110,16 +110,19 @@ def cmd_find(a):
               if not r.get("draft") and version_key(r["tag_name"]) and "-xr-" not in r["tag_name"]}
     current, _ = gradle_version(a.ref)
     in_file = xr_version(a.ref)
-    xr = a.xr_version or in_file
-    if a.xr_version and not xr_parts(xr):
-        sys.exit(f"Our version must be like 1.1 or 1.1.2, not {xr}")
-    # Our own release stays on the upstream release the branch is on, unless another one is named.
-    tag = a.tag or (current if a.xr_version else
-                    max((t for t, stable in usable.items() if stable or a.track == "all"), key=version_key, default=None))
+    if a.xr_version and not xr_parts(a.xr_version):
+        sys.exit(f"Our version must be like 1.1 or 1.1.2, not {a.xr_version}")
+    ours = [t for t in git("tag", "--list", "*-xr-*").split() if version_key(t)]
+    # A version given by hand is only in that release's commit until the branch has it, so the file can be behind our tags.
+    xr = a.xr_version or max([in_file, *(t.split("-xr-")[1] for t in ours)], key=xr_parts)
+    # By hand: the upstream release the branch is on, unless another one is named, so that a hotfix never brings in upstream's
+    # changes (or its conflicts).
+    tag = a.tag or (current if not a.scheduled else
+                    max((t for t, stable in usable.items() if (stable or a.track == "all") and t not in a.ignore.split()),
+                        key=version_key, default=None))
     if tag not in usable:
         sys.exit(f"No usable upstream release ({tag or 'none found'})")
     version = f"{tag}-xr-{xr}"
-    ours = [t for t in git("tag", "--list", "*-xr-*").split() if version_key(t)]
     newest = max(ours, key=version_key, default=None)
     skip, why = False, f"{version} is new (the fork is on {current}-xr-{in_file}, the last release is {newest or 'none'})"
     if version_key(tag) < version_key(current):
@@ -128,13 +131,13 @@ def cmd_find(a):
         skip, why = True, f"our version never goes down: {xr} is older than {in_file}"
     elif version in ours:
         skip, why = True, f"{version} exists already; for a hotfix raise xrVersion in {XR_VERSION_FILE}"
-    elif newest and version_key(version) < version_key(newest):
+    elif a.scheduled and newest and version_key(version) < version_key(newest):  # by hand: it may be an unwanted draft
         skip, why = True, f"{newest} is newer than {version}"
     elif a.scheduled and any(t.startswith(f"{tag}-xr-") for t in ours):
         skip, why = True, f"{tag} has a release of ours already; {version} goes out with upstream's next one, or by hand"
     elif a.scheduled and not ours:
         skip, why = True, "no release of ours yet: start the first one by hand"
-    if skip and a.xr_version:
+    if skip and not a.scheduled:
         sys.exit(why)
     print(f"upstream_tag={tag}\nxr_version={xr}\nversion={version}\nskip={str(skip).lower()}\nreason={why}")
 
@@ -368,6 +371,7 @@ def main():
     c.add_argument("--releases", required=True, help="JSON of GET /repos/NuvioMedia/NuvioTV/releases")
     c.add_argument("--ref", default="HEAD", help="our branch")
     c.add_argument("--track", choices=["all", "stable"], default="all")
+    c.add_argument("--ignore", default="", help="upstream releases the schedule leaves out, separated by spaces")
     c.add_argument("--tag", default="", help="this upstream release instead of the newest")
     c.add_argument("--xr-version", default="", help="make our own release with this version instead of following upstream")
     c.add_argument("--scheduled", action="store_true", help="do nothing before our first release")

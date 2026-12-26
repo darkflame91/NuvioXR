@@ -1,7 +1,7 @@
 # NuvioXR (fork only): makes a DRAFT release for each new upstream release. GitHub can't tell us about a release in another
 # repo, so the schedule looks once a day and does nothing when there is none. Our own changes only raise xrVersion in
 # app/xr-version.properties and go out with upstream's next release. Hotfix: raise it, push, then Actions > XR release >
-# Run workflow. Version and tag: <upstream version>-xr-<xr version>.
+# Run workflow, all fields empty: it stays on the upstream release xr is on. Version and tag: <upstream version>-xr-<xr version>.
 #
 #   prepare  upstream release -> merge into xr (in memory) -> hook and risk checks
 #   test     xr unit tests; only the failures in xr-scripts/upstream_known_failures.txt are allowed
@@ -11,7 +11,8 @@
 #   promote  you published a draft after testing it in the headset -> the xr branch moves to that release
 #
 # A clean merge says nothing about the picture in the headset, so no step here ever publishes a release.
-# To drop a draft and build the same version again: gh release delete <version> --cleanup-tag, then run this again.
+# To drop a draft: gh release delete <version> --cleanup-tag. The schedule then builds it again; to leave that upstream release
+# out for good, first add its tag to the variable XR_IGNORE_UPSTREAM.
 #
 # ONE-TIME SETUP in darkflame91/NuvioXR (until it is done, nothing here does any harm: no release by schedule before the
 # first one made by hand, and in any other repo every job is skipped):
@@ -27,7 +28,8 @@
 #      XR_LOCAL_PROPERTIES_BASE64 (local.properties for a release build; signing entries in it are ignored; everything
 #      else in it ends up in the APK, so the build job may read it).
 #   5. Variables (optional): XR_CERT_SHA256 = our certificate's SHA-256 in lower-case hex, to stop a release signed with a
-#      wrong key; XR_TRACK = all (default) or stable (no upstream betas).
+#      wrong key; XR_TRACK = all (default) or stable (no upstream betas); XR_IGNORE_UPSTREAM = upstream tags the
+#      schedule leaves out, separated by spaces.
 #   6. The first release: Actions > XR release > Run workflow, xr_version 1.0. The schedule works from then on.
 name: XR release
 
@@ -37,7 +39,7 @@ on:
   workflow_dispatch:
     inputs:
       upstream_tag:
-        description: Upstream release to use (empty = the newest; with xr_version, the one xr is on)
+        description: Upstream release to use (empty = the one xr is on)
         type: string
         default: ""
       xr_version:
@@ -97,9 +99,10 @@ jobs:
           TAG: ${{ inputs.upstream_tag }}
           XR_VERSION: ${{ inputs.xr_version }}
           TRACK: ${{ vars.XR_TRACK || 'all' }}
+          IGNORE: ${{ vars.XR_IGNORE_UPSTREAM }}
         run: |
           gh api "repos/${UPSTREAM}/releases?per_page=50" > "${RUNNER_TEMP}/releases.json"
-          args=(--releases "${RUNNER_TEMP}/releases.json" --track "${TRACK}" --tag "${TAG}" --xr-version "${XR_VERSION}")
+          args=(--releases "${RUNNER_TEMP}/releases.json" --track "${TRACK}" --ignore "${IGNORE}" --tag "${TAG}" --xr-version "${XR_VERSION}")
           if [[ "${GITHUB_EVENT_NAME}" == "schedule" ]]; then args+=(--scheduled); fi
           python3 xr-scripts/upstream_sync.py find "${args[@]}" | tee "${RUNNER_TEMP}/find.txt"
           cat "${RUNNER_TEMP}/find.txt" >> "${GITHUB_OUTPUT}"

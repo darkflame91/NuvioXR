@@ -217,7 +217,7 @@ class XrTheater(
     private var pairAgainMs = 1L
     private val showPairAgain = Runnable {
         val player = shownPlayer()?.exoPlayer ?: return@Runnable
-        if (closed || player.playWhenReady) return@Runnable
+        if (closed || player.playWhenReady || player.playbackState != Player.STATE_READY || !player.isCurrentMediaItemSeekable) return@Runnable
         // Not the very same position, the player would skip that seek; forth and back, so that many changes do not add up. Exact:
         // the player may still be set to jump to the nearest sync picture.
         pairAgainMs = -pairAgainMs
@@ -229,6 +229,11 @@ class XrTheater(
                 if (playbackState == Player.STATE_BUFFERING) return
                 player.removeListener(this)
                 if (playbackState == Player.STATE_READY && player.playWhenReady) player.pause()
+            }
+
+            // Play pressed while it still loads: that is the user, the player screen's own start comes at ready.
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (playWhenReady && player.playbackState == Player.STATE_BUFFERING) player.removeListener(this)
             }
         })
         player.setSeekParameters(SeekParameters.EXACT)

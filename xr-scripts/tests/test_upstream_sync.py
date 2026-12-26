@@ -110,11 +110,24 @@ class Repo(unittest.TestCase):
         self.assertEqual((found["version"], found["skip"]), ("1.2.0-beta.9-xr-1.0.1", "false"))
         self.assertEqual(self.find("--scheduled")["version"], "1.2.0-beta.10-xr-1.0.1")
         self.git("tag", "1.2.0-beta.9-xr-1.0.1")
-        self.assertEqual(self.find(upstream=only9)["skip"], "true")
+        with self.assertRaises(SystemExit):  # by hand, a run that would do nothing is red
+            self.find(upstream=only9)
 
     def test_stable_track_ignores_betas(self):
-        found = self.find("--track", "stable")
+        found = self.find("--scheduled", "--track", "stable")
         self.assertEqual((found["upstream_tag"], found["skip"]), ("1.1.1", "true"))  # older than the branch
+        self.git("tag", "1.2.0-beta.9-xr-1.0")
+        self.assertEqual(self.find("--scheduled", "--ignore", "1.2.0-beta.11 1.2.0-beta.10")["skip"], "true")
+
+    def test_version_given_by_hand_is_kept_while_the_branch_is_behind(self):
+        self.git("tag", "1.2.0-beta.9-xr-1.1")  # the file still says 1.0
+        self.assertEqual(self.find("--scheduled")["version"], "1.2.0-beta.10-xr-1.1")
+
+    def test_hotfix_beside_an_unwanted_draft_stays_on_the_branch_s_upstream_release(self):
+        self.git("tag", "1.2.0-beta.9-xr-1.0")
+        self.git("tag", "1.2.0-beta.10-xr-1.0")
+        self.commit("fix", version="# text\nxrVersion=1.0.1\n")
+        self.assertEqual(self.find()["version"], "1.2.0-beta.9-xr-1.0.1")
 
     def test_own_release(self):
         self.git("tag", "1.2.0-beta.9-xr-1.0")
@@ -126,7 +139,7 @@ class Repo(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.find("--tag", "1.2.0-beta.12")
         self.git("tag", "1.2.0-beta.9-xr-1.1")  # not merged into the branch yet; the older version in the code stays unreleased
-        self.assertEqual(self.find(upstream=("1.2.0-beta.9",))["skip"], "true")
+        self.assertEqual(self.find("--scheduled", upstream=("1.2.0-beta.9",))["skip"], "true")
 
     def test_merge(self):
         before = self.git("rev-parse", "HEAD")
