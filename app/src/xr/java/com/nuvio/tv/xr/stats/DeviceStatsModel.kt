@@ -65,6 +65,9 @@ class DeviceStats {
     /** BL52: the depth worker; null while 2D to 3D is off. */
     var depth: DepthLiveStats.Snapshot? = null
 
+    /** [ActiveEffects]: the processing that is on for this picture and sound; empty = none. */
+    var effects: List<StatText> = emptyList()
+
     /** Where [neededBps] comes from: file size over duration, the tracks' declared rates, or [NeededRate]. */
     enum class NeededSource { NONE, FILE, DECLARED, MEASURED }
 
@@ -313,9 +316,29 @@ class RecentDrops {
 
 object StatFormat {
     private const val NA = "n/a"
+    /** What a line holds without being squeezed, in characters of the monospace font. */
+    const val LINE_CHARS = 62
 
     /** The overlay's lines. English diagnostics like the log, so not in the string resources. */
-    fun lines(s: DeviceStats): List<List<StatText>> = deviceLines(s) + listOfNotNull(s.depth?.let(::depth))
+    fun lines(s: DeviceStats): List<List<StatText>> =
+        deviceLines(s) + listOfNotNull(s.depth?.let(::depth)) + effects(s.effects)
+
+    /** "FX" and as many lines under it as the entries need; an entry is never cut in two. None without entries. */
+    private fun effects(entries: List<StatText>): List<List<StatText>> {
+        val lines = ArrayList<ArrayList<StatText>>()
+        var used = 0
+        for (e in entries) {
+            if (lines.isEmpty() || used + 2 + e.text.length > LINE_CHARS) {
+                val head = label(if (lines.isEmpty()) "FX   " else "     ")
+                lines += arrayListOf(head, e)
+                used = head.text.length + e.text.length
+            } else {
+                lines.last() += e.copy(text = "  ${e.text}")
+                used += 2 + e.text.length
+            }
+        }
+        return lines
+    }
 
     private fun deviceLines(s: DeviceStats): List<List<StatText>> = listOf(
         listOf(
@@ -488,6 +511,7 @@ class StatsLog {
             "playing" to s.playing, "video" to s.video,
             "depth" to s.depth?.let { "${it.model.replace(' ', '-')}/${it.state}" }, "depthOn" to s.depth?.runtime, "depthHz" to s.depth?.mapsPerSecond,
             "depthMs" to s.depth?.inferMs, "depthTotalMs" to s.depth?.totalMs,
+            "fx" to s.effects.joinToString(", ") { it.text }.ifEmpty { "none" },
         )
         reset()
         return Array(fields.size) { i ->

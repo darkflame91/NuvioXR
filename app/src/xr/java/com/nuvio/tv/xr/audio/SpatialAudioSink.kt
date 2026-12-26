@@ -38,6 +38,18 @@ internal class SpatialAudioSink(
                 "rate" to inputFormat.sampleRate)
         }
         super.configure(inputFormat, specifiedBufferSize, if (layout != null) null else outputChannels)
+        running = layout != null && processor.isActive
+        corePct = Float.NaN
+    }
+
+    override fun reset() {
+        running = false
+        super.reset()
+    }
+
+    override fun release() {
+        running = false
+        super.release()
     }
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
@@ -50,7 +62,10 @@ internal class SpatialAudioSink(
             val now = clock()
             if (now - measuredAtNs > LOG_EVERY_NS) {
                 measuredAtNs = now
-                processor.takeLoad()?.let { XrLog.i(COMPONENT, "running", "heard after ms" to aheadUs / 1000, "core percent" to it) }
+                processor.takeLoad()?.let {
+                    corePct = it
+                    XrLog.i(COMPONENT, "running", "heard after ms" to aheadUs / 1000, "core percent" to it)
+                }
             }
         }
         return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
@@ -69,6 +84,13 @@ internal class SpatialAudioSink(
         private const val LOG_EVERY_NS = 30_000_000_000L
 
         @Volatile private var filters: HeadFilters? = null
+
+        /** For the stats overlay: a sound field is being turned into head-tracked stereo. */
+        @Volatile var running = false
+            private set
+        /** Its last measured share of one core; NaN = not yet. */
+        @Volatile var corePct = Float.NaN
+            private set
 
         /** For [com.nuvio.tv.xr.player.XrMediaHooks.audioSinkFactory]. */
         fun factory(context: Context): (DefaultAudioSink.Builder, Array<AudioProcessor>) -> AudioSink = { builder, processors ->

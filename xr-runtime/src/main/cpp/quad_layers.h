@@ -68,6 +68,7 @@ struct LayerStats {
     float texelsPerPixel = 0.0f;  // top-mip texels per eye-buffer pixel across the quad, from the left eye
     float footprintPx = 0.0f;     // quad width in eye-buffer pixels
     float distanceM = 0.0f;       // left eye to quad centre
+    float rangeGpuMs = -1.0f;     // P3.6: last GPU time of the depth strength passes for one picture; < 0 = none or unknown
     uint32_t settingsFlags = 0;   // XrCompositionLayerSettingsFlagsFB applied (0 without the extension)
     bool visible = false;
     bool cylinder = false;        // P2.3: submitted as XrCompositionLayerCylinderKHR

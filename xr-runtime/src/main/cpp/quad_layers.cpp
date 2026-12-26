@@ -775,6 +775,7 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
         layer.stats.mipLevels = layer.mipLevels;
         layer.stats.borderPx = layer.border;
         layer.stats.distanceM = distance;
+        layer.stats.rangeGpuMs = quad.ranged() && !quad.flattened() ? range_.gpuMs() : -1.0f;
         // Content texels per eye pixel: the inner region spans the scene quad.
         layer.stats.footprintPx = FootprintPx(quad.width, distance, pixelsPerTangent);
         if (layer.sphere) layer.stats.footprintPx = quad.vrCoverage * pixelsPerTangent;  // at the view's centre

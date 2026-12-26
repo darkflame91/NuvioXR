@@ -856,10 +856,10 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetEdgeAa(JNIEnv
 }
 
 // kLayerStatFloats floats per layer: id, width, height, mipLevels, copies, texelsPerPixel, footprintPx, distanceM,
-// settingsFlags, visible (1/0), borderPx, shape (0 quad, 1 cylinder P2.3, 2 sphere P5.1), frames. Mirrored by com.nuvio.xr.runtime.XrLayerStats.fromNative.
+// settingsFlags, visible (1/0), borderPx, shape (0 quad, 1 cylinder P2.3, 2 sphere P5.1), frames, rangeGpuMs. Mirrored by com.nuvio.xr.runtime.XrLayerStats.fromNative.
 JNIEXPORT jfloatArray JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeGetLayerStats(JNIEnv* env, jclass,
                                                                                      jlong handle) {
-    constexpr int kLayerStatFloats = 13;
+    constexpr int kLayerStatFloats = 14;
     NativeSession* session = FromHandle(handle);
     std::vector<nuvioxr::LayerStats> stats;
     if (session != nullptr) stats = session->runner->LayerStatsSnapshot();
@@ -879,6 +879,7 @@ JNIEXPORT jfloatArray JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeGetLayerS
         flat.push_back(static_cast<float>(s.borderPx));
         flat.push_back(s.sphere ? 2.0f : s.cylinder ? 1.0f : 0.0f);
         flat.push_back(static_cast<float>(s.frames));
+        flat.push_back(s.rangeGpuMs);
     }
     jfloatArray out = env->NewFloatArray(static_cast<jsize>(flat.size()));
     if (out != nullptr && !flat.empty()) env->SetFloatArrayRegion(out, 0, static_cast<jsize>(flat.size()), flat.data());

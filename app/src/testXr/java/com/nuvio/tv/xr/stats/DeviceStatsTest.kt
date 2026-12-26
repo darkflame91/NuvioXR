@@ -1,7 +1,17 @@
 package com.nuvio.tv.xr.stats
 
+import com.nuvio.tv.xr.env.EnvironmentProblem
+import com.nuvio.tv.xr.mvstereo.MvCodec
+import com.nuvio.tv.xr.theater.XrGlowMode
+import com.nuvio.tv.xr.view.TheaterViewSettings
+import com.nuvio.tv.xr.view.XrEnvironmentMode
+import com.nuvio.tv.xr.view.XrViewResolver
+import com.nuvio.tv.xr.view.XrViewSettings
 import com.nuvio.xr.runtime.depth.DepthLiveStats
 import com.nuvio.xr.runtime.depth.DepthRuntime
+import com.nuvio.xr.runtime.math.StereoLayout
+import com.nuvio.xr.runtime.math.StereoPacking
+import com.nuvio.xr.runtime.math.VrProjection
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -210,6 +220,101 @@ class DeviceStatsTest {
         assertEquals("ZipDepth/RESTING", StatsLog().also { it.add(s) }.take(s).toMap()["depth"])
         assertEquals(StatsPainter.LINE_PX, StatsPainter.linePx(8))
         assertTrue(9 * StatsPainter.linePx(9) + 2 * StatsPainter.PAD_Y <= StatsPainter.HEIGHT + 0.01f)
+    }
+
+    private fun view(settings: XrViewSettings = XrViewSettings.DEFAULT, stereo: StereoPacking? = null,
+                     projection: VrProjection? = null, failed: Map<XrEnvironmentMode, EnvironmentProblem> = emptyMap()) =
+        TheaterViewSettings.State(
+            defaults = settings,
+            environments = XrEnvironmentMode.entries,
+            failedEnvironments = failed,
+            effective = XrViewResolver.resolve(settings, detected = stereo?.let { StereoLayout(it) },
+                detectedProjection = projection, unavailable = failed.keys),
+        )
+
+    private fun fx(state: TheaterViewSettings.State, picture: ActiveEffects.Picture = ActiveEffects.Picture(state.effective.stereo)) =
+        StatFormat.lines(DeviceStats().apply { effects = ActiveEffects.of(state, picture) }).drop(8).map(::text)
+
+    @Test
+    fun noEffectsLineWhenNothingIsOn() {
+        assertEquals(emptyList(), fx(view()))
+        assertEquals(8, StatFormat.lines(sample()).size)
+        assertEquals("none", StatsLog().take(sample()).toMap()["fx"])
+    }
+
+    @Test
+    fun listsWhatIsOn() {
+        val settings = XrViewSettings(environment = XrEnvironmentMode.HOME_THEATER, glow = XrGlowMode.PICTURE,
+            glowBrightnessPct = 40, sharpness = 3, filmDepthStrength = 3)
+        val state = view(settings, StereoPacking.FRAME_SEQUENTIAL).copy(discSubtitleDepth = true)
+        val picture = ActiveEffects.Picture(state.effective.stereo, mvCodec = MvCodec.MVC, depthRange = true,
+            depthRangeMs = 0.83f, dovi = true, doviMs = 4.2f, spatialAudio = true, spatialCorePct = 3.4f)
+        assertEquals(
+            listOf(
+                "FX   MVC  home theater  glow picture 40%  sharp 3",
+                "     3D depth +3 0.8 ms  DoVi to SDR 4.2 ms",
+                "     subs at disc depth  spatial audio 3% core",
+            ),
+            fx(state, picture),
+        )
+        val s = sample().apply { effects = ActiveEffects.of(state, picture) }
+        assertTrue((StatsLog().take(s).toMap()["fx"] as String).startsWith("MVC, home theater, glow picture 40%"))
+    }
+
+    @Test
+    fun aSettingWithoutEffectIsNotListed() {
+        val settings = XrViewSettings(glow = XrGlowMode.NEUTRAL, sharpness = 2, filmDepthStrength = -4)
+        // A 2D film has no depth of its own, whatever the setting says.
+        val flat = view(settings)
+        assertEquals(listOf("FX   glow neutral 20%  sharp 2"),
+            fx(flat, ActiveEffects.Picture(flat.effective.stereo, depthRange = true)))
+        // Without compositor layers there is no glow, sharpness or depth strength.
+        val threeD = view(settings, StereoPacking.SBS_HALF)
+        assertEquals(listOf("FX   SBS half"),
+            fx(threeD, ActiveEffects.Picture(threeD.effective.stereo, layers = false, depthRange = true)))
+        // No glow around the small window of the recommendation page.
+        assertEquals(listOf("FX   SBS half  sharp 2  3D depth -4"),
+            fx(threeD, ActiveEffects.Picture(threeD.effective.stereo, filmWindow = true, depthRange = true, depthRangeMs = -1f)))
+        // VR video has no surroundings, glow, sharpness or depth strength.
+        val vr = view(settings.copy(environment = XrEnvironmentMode.CAMP), StereoPacking.SBS_HALF, VrProjection.ERP_180)
+        assertEquals(listOf("FX   180 SBS half  camp off: VR video"), fx(vr))
+        // A disc's subtitle depth without two views on the screen.
+        assertEquals(emptyList(), fx(view().copy(discSubtitleDepth = true)))
+        // No film yet.
+        assertEquals(emptyList(), fx(threeD, ActiveEffects.Picture(threeD.effective.stereo, shown = false, dovi = true)))
+    }
+
+    @Test
+    fun saysWhyTheSurroundingsAreNotShown() {
+        val chosen = XrViewSettings(environment = XrEnvironmentMode.GRAND_THEATER)
+        assertEquals(listOf("FX   grand theater"), fx(view(chosen)))
+        val slow = view(chosen, failed = mapOf(XrEnvironmentMode.GRAND_THEATER to EnvironmentProblem.TOO_SLOW))
+        assertEquals(listOf("FX   grand theater off: too slow"), fx(slow))
+        assertEquals(listOf("FX   grand theater off: not available"), fx(view(chosen).let {
+            it.copy(environments = listOf(XrEnvironmentMode.BLACK),
+                effective = XrViewResolver.resolve(chosen, unavailable = setOf(XrEnvironmentMode.GRAND_THEATER)))
+        }))
+        val glow = view(XrViewSettings(glow = XrGlowMode.PICTURE))
+        assertEquals(listOf("FX   glow off: too slow"),
+            fx(glow.copy(glowTooSlow = true, effective = glow.effective.copy(glow = null))))
+    }
+
+    @Test
+    fun theLongestEffectsStillFitThePanel() {
+        val failed = mapOf(XrEnvironmentMode.GRAND_THEATER to EnvironmentProblem.TOO_SLOW)
+        val settings = XrViewSettings(environment = XrEnvironmentMode.GRAND_THEATER, glow = XrGlowMode.NEUTRAL,
+            glowBrightnessPct = 100, sharpness = 5, filmDepthStrength = -10)
+        val state = view(settings, StereoPacking.FRAME_SEQUENTIAL, failed = failed).copy(discSubtitleDepth = true)
+        val s = sample().apply {
+            depth = DepthLiveStats.Snapshot("ZipDepth int8", DepthLiveStats.State.RESTING, 0f, 100f, 100f, gpuFailed = true)
+            effects = ActiveEffects.of(state, ActiveEffects.Picture(state.effective.stereo, mvCodec = MvCodec.MV_HEVC,
+                depthRange = true, depthRangeMs = 12.3f, dovi = true, doviMs = 14.2f, spatialAudio = true, spatialCorePct = 100f))
+        }
+        val lines = StatFormat.lines(s)
+        val added = lines.drop(9).map(::text)
+        assertEquals(3, added.size, added.toString())
+        assertTrue(added.all { it.length <= StatFormat.LINE_CHARS }, added.toString())
+        assertTrue(lines.size * StatsPainter.linePx(lines.size) + 2 * StatsPainter.PAD_Y <= StatsPainter.HEIGHT + 0.01f)
     }
 
     /** The overlay belongs to every build: nothing of it may depend on the build type or on the debug sources. */

@@ -30,6 +30,8 @@ import com.nuvio.tv.xr.player.XrPlayerControlsSlot
 import com.nuvio.tv.xr.player.XrPlayerPrompts
 import com.nuvio.tv.xr.input.XrTheaterInputModel
 import com.nuvio.tv.xr.pointer.XrPointerInput
+import com.nuvio.tv.xr.stats.ActiveEffects
+import com.nuvio.tv.xr.stats.StatText
 import com.nuvio.tv.xr.stats.TheaterStatsOverlay
 import com.nuvio.tv.xr.view.TheaterViewSettings
 import com.nuvio.tv.xr.view.XrDepthModel
@@ -124,7 +126,8 @@ class XrTheater(
         onDiscDepth = { viewSettings.onDiscSubtitleDepth(it) }) { shownPlayer() }  // P4.5h
 
     /** HF20: device stats in the corner of the screen; does nothing while the view setting is off. */
-    private val stats = TheaterStatsOverlay(activity, session, depth = { depthEstimator?.stats() }) { shownPlayer() }
+    private val stats = TheaterStatsOverlay(activity, session, depth = { depthEstimator?.stats() },
+        effects = { activeEffects() }) { shownPlayer() }
 
     /** P7.1 (D98): black, passthrough or a scene around the screen; [scene] = that scene's fixed screen. */
     private val environment = TheaterEnvironment(session, onTooSlow = { step, mode ->
@@ -471,6 +474,29 @@ class XrTheater(
         )
     }
 
+    /** HF20: the processing that is on for the picture and sound now, as [updateScreenQuad] gave it to the screen. */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun activeEffects(): List<StatText> {
+        val range = loggedDepthRange != null
+        return ActiveEffects.of(viewSettings.state.value, ActiveEffects.Picture(
+            stereo = TheaterStereoOverride.layout ?: stereoLayout,
+            shown = videoAspect > 0f,
+            layers = layerPath,
+            filmWindow = filmInWindow && projection == null && panelLayout != null,
+            depthRange = range,
+            depthRangeMs = if (range) session.layerStats().firstOrNull { it.id == SCREEN_QUAD }?.rangeGpuMs ?: Float.NaN else Float.NaN,
+            mvCodec = com.nuvio.tv.xr.mvstereo.MvStereoInfo.from(shownPlayer()?.exoPlayer?.videoFormat)?.codec,
+            dovi = com.nuvio.tv.xr.dovi.DoviVideoStage.converting,
+            doviMs = com.nuvio.tv.xr.dovi.DoviGlStage.drawMs,
+            spatialAudio = com.nuvio.tv.xr.audio.SpatialAudioSink.running,
+            spatialCorePct = com.nuvio.tv.xr.audio.SpatialAudioSink.corePct,
+        ))
+    }
+
+    private val layerPath: Boolean
+        get() = session.renderPath == XrImmersiveSession.RenderPath.COMPOSITOR_LAYERS &&
+            (session.features and XrImmersiveSession.FEATURE_COMPOSITOR_LAYERS) != 0
+
     /** A worker for [depthTexture] with the chosen model; none without a texture. The one before has stopped or ended. */
     private fun startDepthEstimator() {
         val worker = ++depthWorker
@@ -634,10 +660,7 @@ class XrTheater(
      * Re-evaluated only when the scene is pushed (phase / content / layer changes), not per frame.
      */
     private fun hitSurface() = panelSurface.let { s ->
-        val features = session.features
-        val layerPath = session.renderPath == XrImmersiveSession.RenderPath.COMPOSITOR_LAYERS &&
-            (features and XrImmersiveSession.FEATURE_COMPOSITOR_LAYERS) != 0
-        val drawnFlat = layerPath && (features and XrImmersiveSession.FEATURE_CYLINDER_LAYERS) == 0
+        val drawnFlat = layerPath && (session.features and XrImmersiveSession.FEATURE_CYLINDER_LAYERS) == 0
         if (drawnFlat && s.curved) s.copy(radius = 0f) else s
     }
 

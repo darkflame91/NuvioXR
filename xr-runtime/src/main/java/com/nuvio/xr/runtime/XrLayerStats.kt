@@ -28,6 +28,8 @@ data class XrLayerStats(
     val frames: Long = 0,
     /** P5.1: submitted as an equirectangular layer around the viewer (VR video). */
     val sphere: Boolean = false,
+    /** P3.6: GPU time of the depth strength passes for one picture, milliseconds; < 0 = not applied or not measured. */
+    val rangeGpuMs: Float = -1f,
 ) {
     /** For probe reports. */
     fun toMap(): Map<String, Any?> = linkedMapOf(
@@ -47,9 +49,9 @@ data class XrLayerStats(
 
     companion object {
         /** Floats per layer in the native array (nuvio_xr_jni.cpp nativeGetLayerStats). */
-        const val FLOATS_PER_LAYER = 13
+        const val FLOATS_PER_LAYER = 14
 
-        /** Parses the native layout: id, width, height, mips, copies, texels/px, footprint px, distance, flags, visible, border px, shape (0 quad, 1 cylinder, 2 sphere), frames. */
+        /** Parses the native layout: id, width, height, mips, copies, texels/px, footprint px, distance, flags, visible, border px, shape (0 quad, 1 cylinder, 2 sphere), frames, range GPU ms. */
         fun fromNative(values: FloatArray): List<XrLayerStats> =
             (0 until values.size / FLOATS_PER_LAYER).map { i ->
                 val v = i * FLOATS_PER_LAYER
@@ -68,6 +70,7 @@ data class XrLayerStats(
                     cylinder = values[v + 11] == 1f,
                     sphere = values[v + 11] == 2f,
                     frames = values[v + 12].toLong(),
+                    rangeGpuMs = values[v + 13],
                 )
             }
     }

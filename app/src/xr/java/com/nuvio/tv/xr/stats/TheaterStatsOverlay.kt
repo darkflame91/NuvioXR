@@ -40,6 +40,8 @@ internal class TheaterStatsOverlay(
     private val session: XrImmersiveSession,
     /** BL52: the 2D to 3D worker's numbers, null while it is off; read on the overlay's own thread. */
     private val depth: () -> DepthLiveStats.Snapshot?,
+    /** [ActiveEffects] for the picture now; read on the main thread. */
+    private val effects: () -> List<StatText>,
     private val viewModel: () -> PlayerViewModel?,
 ) {
     private val main = Handler(Looper.getMainLooper())
@@ -145,16 +147,18 @@ internal class TheaterStatsOverlay(
                 main.post {
                     if (stopped) return@post
                     val player = readPlayer(viewModel())
-                    worker.post { if (!stopped && ticking) sample(player) }
+                    val active = effects()
+                    worker.post { if (!stopped && ticking) sample(player, active) }
                 }
             }
         }
 
-        private fun sample(p: PlayerNow) {
+        private fun sample(p: PlayerNow, active: List<StatText>) {
             sampler.sample()
             val s = sampler.stats
             applyPlayer(s, p)
             s.depth = depth()
+            s.effects = active
             log.add(s)
             if (log.samples >= LOG_EVERY) XrLog.i(COMPONENT, "sample", *log.take(s))
             val lines = StatFormat.lines(s)

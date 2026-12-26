@@ -72,6 +72,7 @@ class DoviGlStage private constructor(private val thread: HandlerThread, private
     }
 
     fun release() {
+        drawMs = Float.NaN
         run("release") {
             texture?.setOnFrameAvailableListener(null)
             input.release()
@@ -158,6 +159,7 @@ class DoviGlStage private constructor(private val thread: HandlerThread, private
             XrLog.i(COMPONENT, "IPT to SDR stage", "frames" to frames, "drawnOnSurface" to drawn, "unmatchedRpu" to unmatched,
                 "output" to "${size[0]}x${size[1]}", "avgMs" to "%.1f".format(drawNs / 1e6 / (drawn - reportedAt)),
                 "glError" to 0, "rgb" to pixels, "rpu" to r.describe())
+            if (sample) drawMs = (drawNs / 1e6 / (drawn - reportedAt)).toFloat()
             drawNs = 0
             reportedAt = drawn
         }
@@ -189,6 +191,10 @@ class DoviGlStage private constructor(private val thread: HandlerThread, private
         private const val MAX_RPUS = 32
         private const val STATS_EVERY = 480L
         private const val FIRST_SAMPLE = 240L
+
+        /** For the stats overlay: the average time per picture of the last logged interval; NaN until measured. */
+        @Volatile var drawMs = Float.NaN
+            private set
 
         /** Null when the GPU or driver cannot do it (logged). */
         fun create(): DoviGlStage? {
