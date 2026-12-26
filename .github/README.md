@@ -4,7 +4,7 @@
 
 **Nuvio TV for VR headsets: your films on a huge screen, in 2D and real 3D.**
 
-[Download](https://github.com/darkflame91/NuvioXR/releases/latest) · [All releases](https://github.com/darkflame91/NuvioXR/releases) · [Report a problem](https://github.com/darkflame91/NuvioXR/issues/new/choose)
+[Download](https://github.com/darkflame91/NuvioXR/releases) · [Report a problem](https://github.com/darkflame91/NuvioXR/issues/new/choose)
 
 </div>
 

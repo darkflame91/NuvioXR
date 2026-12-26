@@ -1,18 +1,22 @@
-# NuvioXR (fork only): makes a DRAFT release for each new upstream release. GitHub can't tell us about a release in another
-# repo, so the schedule looks once a day and does nothing when there is none. Our own changes only raise xrVersion in
-# app/xr-version.properties and go out with upstream's next release. Hotfix: raise it, push, then Actions > XR release >
-# Run workflow, all fields empty: it stays on the upstream release xr is on. Version and tag: <upstream version>-xr-<xr version>.
+# NuvioXR (fork only): makes and publishes our release for each new upstream release, without anybody's help. GitHub can't
+# tell us about a release in another repo, so the schedule looks once a day and does nothing when there is none. Our own changes
+# only raise xrVersion in app/xr-version.properties, get a section in XR_CHANGELOG.md and go out with upstream's next release.
+# Hotfix: do the same, push, then Actions > XR release > Run workflow, all fields empty: it stays on the upstream release xr is
+# on. Version and tag: <upstream version>-xr-<xr version>.
 #
-#   prepare  upstream release -> merge into xr (in memory) -> hook and risk checks
+#   prepare  upstream release -> merge into xr (in memory) -> hook check; what to look at in the headset: summary of the run
 #   test     xr unit tests; only the failures in xr-scripts/upstream_known_failures.txt are allowed
 #   build    release APK, signed with a throwaway key (this job runs upstream's code, so it never sees our key)
-#   publish  signs with our key, pushes the tag, makes the draft release
-#   report   merge conflict or failed job -> the one issue with the label xr-upstream; nothing is published
-#   promote  you published a draft after testing it in the headset -> the xr branch moves to that release
+#   publish  signs with our key, moves xr to the merged commit, publishes; steps and recovery: "publish" in upstream_ci.sh
+#   report   merge conflict, new upstream workflow or failed job -> the one issue with the label xr-upstream; nothing is published
+#   promote  only after you published a draft yourself: moves xr to that release
 #
-# A clean merge says nothing about the picture in the headset, so no step here ever publishes a release.
-# To drop a draft: gh release delete <version> --cleanup-tag. The schedule then builds it again; to leave that upstream release
-# out for good, first add its tag to the variable XR_IGNORE_UPSTREAM.
+# Nobody has seen the picture in a headset before such a release goes out. To test one first, start it by hand with "draft" on,
+# then publish the draft. The schedule leaves its upstream release alone until you publish it or remove it with
+# gh release delete <version> --cleanup-tag
+#
+# TO STOP IT: Actions > XR release > ... > Disable workflow (and cancel a run in progress). To leave out one upstream release,
+# add its tag to the variable XR_IGNORE_UPSTREAM; do that too before you delete a published release, or it is built again.
 #
 # ONE-TIME SETUP in darkflame91/NuvioXR (until it is done, nothing here does any harm: no release by schedule before the
 # first one made by hand, and in any other repo every job is skipped):
@@ -21,7 +25,7 @@
 #        for w in android-release close-stale-issues close-unlabeled-issues pr-full-debug-build \
 #            pr-full-debug-build-comment pr-template-check stale-needs-info triage-needs-info; do
 #          gh workflow disable "$w.yml" --repo darkflame91/NuvioXR; done
-#      A workflow that upstream adds later starts switched on; the draft's notes name it.
+#      A release in which upstream adds a workflow stops and opens the issue: a new one starts switched on.
 #   3. Deploy key with write access (Settings > Deploy keys): ssh-keygen -t ed25519 -N "" -f xr_deploy_key
 #      Its private half is the secret XR_DEPLOY_KEY. GITHUB_TOKEN can't push commits that change workflow files.
 #   4. Secrets: XR_DEPLOY_KEY, XR_KEYSTORE_BASE64, XR_KEYSTORE_PASSWORD, XR_KEY_ALIAS, XR_KEY_PASSWORD, and
@@ -30,7 +34,8 @@
 #   5. Variables (optional): XR_CERT_SHA256 = our certificate's SHA-256 in lower-case hex, to stop a release signed with a
 #      wrong key; XR_TRACK = all (default) or stable (no upstream betas); XR_IGNORE_UPSTREAM = upstream tags the
 #      schedule leaves out, separated by spaces.
-#   6. The first release: Actions > XR release > Run workflow, xr_version 1.0. The schedule works from then on.
+#   6. The first release: Actions > XR release > Run workflow, xr_version 1.0, "draft" on. Test it, publish the draft.
+#      From then on everything goes by itself.
 name: XR release
 
 on:
@@ -46,10 +51,10 @@ on:
         description: Version of ours, such as 1.1 (empty = the one in app/xr-version.properties)
         type: string
         default: ""
-      publish:
-        description: Make the draft release (off = only merge, test and build)
+      draft:
+        description: Stop at a draft that you test and publish yourself
         type: boolean
-        default: true
+        default: false
   release:
     types: [published]
 
@@ -81,6 +86,7 @@ jobs:
       upstream_tag: ${{ steps.find.outputs.upstream_tag }}
       xr_version: ${{ steps.find.outputs.xr_version }}
       version: ${{ steps.find.outputs.version }}
+      prerelease: ${{ steps.find.outputs.prerelease }}
       base: ${{ steps.find.outputs.base }}
       commit: ${{ steps.merge.outputs.commit }}
       conflicts: ${{ steps.merge.outputs.conflicts }}
@@ -101,8 +107,10 @@ jobs:
           TRACK: ${{ vars.XR_TRACK || 'all' }}
           IGNORE: ${{ vars.XR_IGNORE_UPSTREAM }}
         run: |
-          gh api "repos/${UPSTREAM}/releases?per_page=50" > "${RUNNER_TEMP}/releases.json"
-          args=(--releases "${RUNNER_TEMP}/releases.json" --track "${TRACK}" --ignore "${IGNORE}" --tag "${TAG}" --xr-version "${XR_VERSION}")
+          gh api "repos/${UPSTREAM}/releases?per_page=100" > "${RUNNER_TEMP}/releases.json"
+          gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" > "${RUNNER_TEMP}/own.json"
+          args=(--releases "${RUNNER_TEMP}/releases.json" --own "${RUNNER_TEMP}/own.json" --track "${TRACK}" \
+            --ignore "${IGNORE}" --tag "${TAG}" --xr-version "${XR_VERSION}")
           if [[ "${GITHUB_EVENT_NAME}" == "schedule" ]]; then args+=(--scheduled); fi
           python3 xr-scripts/upstream_sync.py find "${args[@]}" | tee "${RUNNER_TEMP}/find.txt"
           cat "${RUNNER_TEMP}/find.txt" >> "${GITHUB_OUTPUT}"
@@ -142,9 +150,18 @@ jobs:
           fi
           [[ "${status}" == "0" ]] || exit "${status}"
           commit="$(sed -n 's/^commit=//p' merge.txt)"
+          # A workflow new from upstream would be switched on in our repo and could read our secrets: somebody looks first.
+          git diff --diff-filter=ARC --name-only HEAD "${commit}" -- .github/workflows > workflows.txt
+          if [[ -s workflows.txt ]]; then
+            delimiter="$(openssl rand -hex 16)"
+            { echo "result=conflict"; echo "conflicts<<${delimiter}"
+              echo "New workflow files. Read them; right after the push switch them off (gh workflow disable):"
+              cat workflows.txt; echo "${delimiter}"; } >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
           python3 xr-scripts/upstream_sync.py hooks check --ref "${commit}"
-          python3 xr-scripts/upstream_sync.py risk "refs/upstream/${TAG}" --name "${TAG}" > risk.md
-          cat risk.md >> "${GITHUB_STEP_SUMMARY}"
+          { echo "### ${TAG}: look at this in the headset"; echo; } >> "${GITHUB_STEP_SUMMARY}"
+          python3 xr-scripts/upstream_sync.py risk "refs/upstream/${TAG}" --name "${TAG}" >> "${GITHUB_STEP_SUMMARY}"
           git update-ref refs/heads/xr-merged "${commit}"
           git bundle create merged.bundle refs/heads/xr-merged "^HEAD^1"
           { echo "result=ok"; echo "commit=${commit}"; } >> "${GITHUB_OUTPUT}"
@@ -153,9 +170,7 @@ jobs:
         if: steps.merge.outputs.result == 'ok'
         with:
           name: merged
-          path: |
-            merged.bundle
-            risk.md
+          path: merged.bundle
           if-no-files-found: error
           retention-days: 7
 
@@ -267,7 +282,6 @@ jobs:
 
   publish:
     needs: [prepare, test, build]
-    if: github.event_name == 'schedule' || inputs.publish
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -276,6 +290,7 @@ jobs:
       VERSION: ${{ needs.prepare.outputs.version }}
       COMMIT: ${{ needs.prepare.outputs.commit }}
     steps:
+      # This job has our keys, so it stays on xr's own commit and never switches to the merged one: no script of upstream's runs.
       # The deploy key, not GITHUB_TOKEN, does the push: GITHUB_TOKEN may not push commits that change workflow files,
       # and upstream changes its own workflows now and then.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -299,44 +314,22 @@ jobs:
           KEY_PASSWORD: ${{ secrets.XR_KEY_PASSWORD }}
           EXPECTED_CERT_SHA256: ${{ vars.XR_CERT_SHA256 }}
         run: xr-scripts/upstream_ci.sh sign apk/unsigned.apk "NuvioXR-${VERSION}-arm64-v8a.apk"
-      - name: Push the tag and make the draft release
+      - name: Write the notes and publish
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.prepare.outputs.upstream_tag }}
+          GH_REPO: ${{ github.repository }}
+          BASE: ${{ needs.prepare.outputs.base }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+          DRAFT: ${{ inputs.draft }}
         run: |
           apk="NuvioXR-${VERSION}-arm64-v8a.apk"
-          xr-scripts/upstream_ci.sh checkout "${COMMIT}"
-          last="$(git describe --tags --abbrev=0 --match '*-xr-*' "${COMMIT}" 2> /dev/null || true)"
-          changes=""
-          if [[ -n "${last}" ]]; then
-            changes="$(git log --first-parent --no-merges --max-count=100 --format='- %s' "${last}..${COMMIT}")"
-          fi
-          {
-            echo "NuvioXR ${VERSION#*-xr-} on NuvioTV [${TAG}](https://github.com/${UPSTREAM}/releases/tag/${TAG})."
-            echo
-            echo "Source of exactly this build: [${VERSION}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/tree/${VERSION}) (commit ${COMMIT}). Licence: GPL-3.0."
-            echo
-            echo "SHA-256: \`$(sha256sum "${apk}" | cut -d' ' -f1)\`"
-            if [[ -n "${changes}" ]]; then
-              echo
-              echo "### Our changes since ${last}"
-              echo "${changes}"
-            fi
-            echo
-            echo "### Remove before publishing"
-            echo "**Not tested in a headset.** Built automatically. Test it, edit this text, then publish. Check first:"
-            echo
-            cat merged/risk.md
-          } > notes.md
-          # Upstream's betas are pre-releases, so a build on one is one too: the app's stable channel doesn't offer it.
-          flags=(--draft)
-          if [[ "${TAG}" == *-* ]]; then flags+=(--prerelease); fi
-          git push origin "${COMMIT}:refs/tags/${VERSION}"
-          if ! gh release create "${VERSION}" --verify-tag "${flags[@]}" --title "NuvioXR ${VERSION}" \
-              --notes-file notes.md "${apk}"; then
-            git push origin ":refs/tags/${VERSION}"
-            exit 1
-          fi
+          xr-scripts/upstream_ci.sh fetch "${COMMIT}"
+          # Upstream's texts are foreign input: they go from file to file, never through a variable or the log.
+          gh api "repos/${UPSTREAM}/releases?per_page=100" > "${RUNNER_TEMP}/releases.json"
+          gh api "repos/${GH_REPO}/releases?per_page=100" > "${RUNNER_TEMP}/own.json"
+          python3 xr-scripts/upstream_sync.py notes --version "${VERSION}" --ref "${COMMIT}" --repo "${GH_REPO}" --apk "${apk}" \
+            --releases "${RUNNER_TEMP}/releases.json" --own "${RUNNER_TEMP}/own.json" > "${RUNNER_TEMP}/notes.md"
+          xr-scripts/upstream_ci.sh publish "${apk}" "${RUNNER_TEMP}/notes.md"
 
   report:
     needs: [prepare, test, build, publish]
@@ -355,39 +348,46 @@ jobs:
       MERGE: ${{ needs.prepare.outputs.result }}
       FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
       JOBS: "prepare: ${{ needs.prepare.result }}, test: ${{ needs.test.result }}, build: ${{ needs.build.result }}, publish: ${{ needs.publish.result }}"
-      PUBLISHED: ${{ needs.publish.result == 'success' }}
+      PUBLISH: ${{ needs.publish.result }}
       RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - name: Open, update or close the issue
         run: |
           number="$(gh issue list --label xr-upstream --state open --json number --jq '.[0].number // empty')"
-          if [[ "${PUBLISHED}" == "true" ]]; then
-            if [[ -n "${number}" ]]; then gh issue close "${number}" --comment "Draft release ${VERSION} built: ${RUN}"; fi
+          if [[ "${PUBLISH}" == "success" ]]; then
+            if [[ -n "${number}" ]]; then gh issue close "${number}" --comment "Release ${VERSION} is made: ${RUN}"; fi
             exit 0
           fi
           if [[ "${MERGE}" != "conflict" && "${FAILED}" != "true" ]]; then exit 0; fi
           {
             if [[ "${MERGE}" == "conflict" ]]; then
-              echo "Upstream ${TAG} does not merge cleanly into \`xr\`. Nothing was built or published."
+              echo "Upstream ${TAG} can't be merged into \`xr\` without you. Nothing was built or published."
               echo
               echo "${CONFLICTS}"
+            elif [[ "${PUBLISH}" != "skipped" ]]; then
+              echo "${VERSION} was merged, tested and built, but not published: \`xr\` got new commits during the run, or signing or publishing failed (see the log)."
+              echo
+              echo "Nothing to merge by hand. The next daily run tries again; a hotfix you start again yourself (Actions > XR release)."
             else
               echo "${VERSION} was not released: a step failed (${JOBS}). If \`prepare\` succeeded, the merge itself is clean."
             fi
             echo
             echo "Log: ${RUN}"
-            echo
-            echo "To fix it, in a clone with the \`upstream\` remote:"
-            echo
-            echo '```'
-            echo "git switch xr && git pull"
-            echo "git fetch --no-tags upstream refs/tags/${TAG}:refs/upstream/${TAG}"
-            echo "git merge refs/upstream/${TAG}      # resolve, commit"
-            echo "python3 xr-scripts/upstream_sync.py hooks check    # or: hooks generate, if a hook changed on purpose"
-            echo "git push origin xr"
-            echo '```'
-            echo
-            echo "The next run (daily, or by hand for a new version of ours) then builds the release. xr was at ${BASE}."
+            # The schedule doesn't repeat a run whose xr commit is named here, so a failed publish job leaves it out.
+            if [[ "${PUBLISH}" == "skipped" ]]; then
+              echo
+              echo "To fix it, in a clone with the \`upstream\` remote:"
+              echo
+              echo '```'
+              echo "git switch xr && git pull"
+              echo "git fetch --no-tags upstream refs/tags/${TAG}:refs/upstream/${TAG}"
+              echo "git merge refs/upstream/${TAG}      # resolve, commit"
+              echo "python3 xr-scripts/upstream_sync.py hooks check    # or: hooks generate, if a hook changed on purpose"
+              echo "git push origin xr"
+              echo '```'
+              echo
+              echo "The next run (daily, or by hand for a new version of ours) then builds the release. xr was at ${BASE}."
+            fi
           } > body.md
           gh label create xr-upstream --description "Automatic upstream sync" --color B60205 --force
           title="NuvioXR ${VERSION} needs work"

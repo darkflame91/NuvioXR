@@ -11,6 +11,9 @@ here pushes or publishes. Tests: python3 -m unittest discover -s xr-scripts/test
   tests    check JUnit results against xr-scripts/upstream_known_failures.txt (run the tests with -PxrAllTests: our builds
            leave the listed ones out, app/xr.gradle)
   apk      check the built APK's version and application ID
+  notes    write the release notes (Markdown): our part from XR_CHANGELOG.md, then upstream's release texts, then source and
+           SHA-256
+  changelog  warn when xrVersion has no section in XR_CHANGELOG.md
 
 Results that a workflow step needs are printed as key=value lines (append them to $GITHUB_OUTPUT).
 Exit codes: 0 ok, 1 failed check or error, 2 merge conflict.
@@ -18,6 +21,7 @@ Exit codes: 0 ok, 1 failed check or error, 2 merge conflict.
 import argparse
 import collections
 import glob
+import hashlib
 import json
 import os
 import re
@@ -32,6 +36,8 @@ KNOWN_FAILURES = os.path.join(HERE, "upstream_known_failures.txt")
 WATCH = os.path.join(HERE, "upstream_watch.txt")
 GRADLE = "app/build.gradle.kts"
 XR_VERSION_FILE = "app/xr-version.properties"
+CHANGELOG = "XR_CHANGELOG.md"
+UPSTREAM_REPO = "NuvioMedia/NuvioTV"
 APPLICATION_ID = "com.nuvio.xr"
 
 # Upstream tag names end up in shell commands, refs and file names, so only plain versions pass.
@@ -44,6 +50,7 @@ OURS = re.compile(
     r"|app/src/[^/]+/res/.*/strings_xr_|\.github/workflows/xr-)")
 MARKER = re.compile(r"NuvioXR|com\.nuvio\.tv\.xr\.|\":xr-")
 HOOK_ID = re.compile(r"\bH\d+[a-z]?\b")
+NOTES_LIMIT = 120000  # characters; GitHub refuses a release text over 125000
 NEAR = 15  # lines between an upstream change and a hook that still count as "next to it"
 
 
@@ -102,19 +109,29 @@ def xr_version(ref):
     return m[1].strip()
 
 
+def load_releases(path):
+    """{tag: release} for the published releases with a usable name."""
+    with open(path) as f:
+        return {r["tag_name"]: r for r in json.load(f) if not r.get("draft") and version_key(r["tag_name"])}
+
+
 def cmd_find(a):
-    with open(a.releases) as f:
-        releases = json.load(f)
     # "-xr-" is our marker; an upstream tag with it could not be told from ours.
-    usable = {r["tag_name"]: not (r.get("prerelease") or "-" in r["tag_name"]) for r in releases
-              if not r.get("draft") and version_key(r["tag_name"]) and "-xr-" not in r["tag_name"]}
+    usable = {t: not (r.get("prerelease") or "-" in t) for t, r in load_releases(a.releases).items() if "-xr-" not in t}
     current, _ = gradle_version(a.ref)
     in_file = xr_version(a.ref)
     if a.xr_version and not xr_parts(a.xr_version):
         sys.exit(f"Our version must be like 1.1 or 1.1.2, not {a.xr_version}")
-    ours = [t for t in git("tag", "--list", "*-xr-*").split() if version_key(t)]
-    # A version given by hand is only in that release's commit until the branch has it, so the file can be behind our tags.
-    xr = a.xr_version or max([in_file, *(t.split("-xr-")[1] for t in ours)], key=xr_parts)
+    # A tag of ours without a published release: annotated = a draft that waits for the user, plain = a run that was
+    # interrupted between its push and the release (see "publish" in upstream_ci.sh), so it is built again.
+    published = [t for t in load_releases(a.own) if "-xr-" in t]
+    waiting, unfinished = [], []
+    for line in git("for-each-ref", "--format=%(refname:lstrip=2) %(objecttype)", "refs/tags/*-xr-*").splitlines():
+        name, kind = line.split()
+        if version_key(name) and name not in published:
+            (waiting if kind == "tag" else unfinished).append(name)
+    # A version given by hand is only in that draft's commit until it is published, so the file can be behind our tags.
+    xr = a.xr_version or max([in_file, *(t.split("-xr-")[1] for t in published + waiting + unfinished)], key=xr_parts)
     # By hand: the upstream release the branch is on, unless another one is named, so that a hotfix never brings in upstream's
     # changes (or its conflicts).
     tag = a.tag or (current if not a.scheduled else
@@ -123,23 +140,29 @@ def cmd_find(a):
     if tag not in usable:
         sys.exit(f"No usable upstream release ({tag or 'none found'})")
     version = f"{tag}-xr-{xr}"
-    newest = max(ours, key=version_key, default=None)
-    skip, why = False, f"{version} is new (the fork is on {current}-xr-{in_file}, the last release is {newest or 'none'})"
+    newest = max(published, key=version_key, default=None)
+    skip, why = True, ""
     if version_key(tag) < version_key(current):
-        skip, why = True, f"the fork is on {current}, newer than upstream's {tag}"
+        why = f"the fork is on {current}, newer than upstream's {tag}"
     elif xr_parts(xr) < xr_parts(in_file):
-        skip, why = True, f"our version never goes down: {xr} is older than {in_file}"
-    elif version in ours:
-        skip, why = True, f"{version} exists already; for a hotfix raise xrVersion in {XR_VERSION_FILE}"
-    elif a.scheduled and newest and version_key(version) < version_key(newest):  # by hand: it may be an unwanted draft
-        skip, why = True, f"{newest} is newer than {version}"
-    elif a.scheduled and any(t.startswith(f"{tag}-xr-") for t in ours):
-        skip, why = True, f"{tag} has a release of ours already; {version} goes out with upstream's next one, or by hand"
-    elif a.scheduled and not ours:
-        skip, why = True, "no release of ours yet: start the first one by hand"
+        why = f"our version never goes down: {xr} is older than {in_file}"
+    elif version in published:
+        why = f"{version} exists already; for a hotfix raise xrVersion in {XR_VERSION_FILE}"
+    elif version in waiting:
+        why = f"{version} waits as a draft: publish it, or remove it with gh release delete {version} --cleanup-tag"
+    elif newest and version_key(version) < version_key(newest):
+        why = f"{newest} is newer than {version}"
+    elif a.scheduled and version not in unfinished and any(t.startswith(f"{tag}-xr-") for t in published + waiting):
+        why = f"{tag} has a release of ours already; {version} goes out with upstream's next one, or by hand"
+    elif a.scheduled and version not in unfinished and not published:
+        why = "no release of ours yet: start the first one by hand"
+    else:
+        skip, why = False, f"{version} is new (the fork is on {current}-xr-{in_file}, the last release is {newest or 'none'})"
+        warn_without_changelog(a.ref, xr)
     if skip and not a.scheduled:
         sys.exit(why)
-    print(f"upstream_tag={tag}\nxr_version={xr}\nversion={version}\nskip={str(skip).lower()}\nreason={why}")
+    print(f"upstream_tag={tag}\nxr_version={xr}\nversion={version}\nprerelease={str(not usable[tag]).lower()}\n"
+          f"skip={str(skip).lower()}\nreason={why}")
 
 
 # --- merge ----------------------------------------------------------------------------------------------------------
@@ -364,11 +387,115 @@ def cmd_apk(a):
     return 1 if bad else 0
 
 
+# --- release notes --------------------------------------------------------------------------------------------------
+
+def changelog(ref):
+    """{version: text} from XR_CHANGELOG.md, in the file's order."""
+    sections = re.findall(r"^## +(\S+)[^\n]*\n(.*?)(?=^## |\Z)", show(ref, CHANGELOG), re.M | re.S)
+    return {version: text.strip() for version, text in sections if xr_parts(version)}
+
+
+def warn_without_changelog(ref, version):
+    if not changelog(ref).get(version):
+        print(f"::warning file={CHANGELOG}::NuvioXR {version} has no section in {CHANGELOG}: its release notes will only "
+              "link to the commits", file=sys.stderr)
+
+
+def cmd_changelog(a):
+    warn_without_changelog(a.ref, xr_version(a.ref))
+
+
+# What to change in upstream's text, and before it what to step over: fenced code, code in a line, links. Nobody may be
+# notified by our release, so a mention counts however it is written (HTML entity, backslash) and loses its @.
+AT = r"(?:\\?@|&#0*64;|&#[xX]0*40;|&commat;)"
+FOREIGN = re.compile(
+    r"(?P<keep>^[ \t]*(?P<fence>`{3,}|~{3,})[^`\n]*\n.*?^[ \t]*(?P=fence)[`~]*[ \t]*$"
+    r"|(?<![\\`])(?P<ticks>`+)(?!`)[^\n]*?(?<!`)(?P=ticks)(?!`)"
+    r"|(?<![A-Za-z0-9])(?:https?://|www\.)[^\s<>()\[\]\"`|]+)"
+    r"|(?P<comment><!--.*?(?:-->|\Z))"
+    r"|(?P<heading>^\#{1,2}(?=[ \t]))"
+    rf"|(?P<mention>(?<![A-Za-z0-9]){AT}+(?=[A-Za-z0-9&]))"
+    r"|(?:(?<![A-Za-z0-9_&/#])\#|\b[Gg][Hh]-)(?P<issue>\d+)\b", re.M | re.S)
+
+
+def neutral(text):
+    """Upstream's release text, safe to show in our repo and below our headings."""
+    def change(m):
+        if m["keep"]:
+            return m[0]
+        if m["issue"]:
+            return f"{UPSTREAM_REPO}#{m['issue']}"
+        return "###" if m["heading"] else ""
+    return FOREIGN.sub(change, text.replace("\r\n", "\n")).strip()
+
+
+def cut(text, limit):
+    """At most limit characters, whole lines."""
+    return text if len(text) <= limit else text[:max(limit, 0)].rpartition("\n")[0]
+
+
+def closed(text):
+    """Ends a code block that is still open, so that it can't swallow what comes after it."""
+    fence = ""
+    for line in text.split("\n"):
+        m = re.match(r"\s*(`{3,}|~{3,})([^`]*)$", line)
+        if m and not fence:
+            fence = m[1]
+        elif m and m[1].startswith(fence) and not m[2].strip():
+            fence = ""
+    return f"{text}\n{fence}" if fence else text
+
+
+def cmd_notes(a):
+    tag, _, xr = a.version.partition("-xr-")
+    releases, key = load_releases(a.releases), version_key(a.version)
+    last = max((t for t in load_releases(a.own) if "-xr-" in t and version_key(t) < key), key=version_key, default=None)
+    last_tag, _, last_xr = (last or "").partition("-xr-")
+    ours, theirs = f"https://github.com/{a.repo}", f"https://github.com/{UPSTREAM_REPO}/releases"
+
+    head = [f"NuvioXR {xr}, built on NuvioTV [{tag}]({theirs}/tag/{tag})."]
+    if last and xr == last_xr:
+        head.append(f"NuvioXR itself is unchanged since [{last}]({ours}/releases/tag/{last}). "
+                    "This release was built and tested automatically, without a try in a headset.")
+    else:
+        sections = {v: text for v, text in changelog(a.ref).items()
+                    if text and xr_parts(v) <= xr_parts(xr) and (not last or xr_parts(v) > xr_parts(last_xr))}
+        if xr not in sections:
+            link = f"{ours}/compare/{last}...{a.version}" if last else f"{ours}/commits/{a.version}"
+            sections[xr] = f"All changes: [commits]({link})."
+        head += [f"## NuvioXR {v}\n\n{sections[v]}" for v in sorted(sections, key=xr_parts, reverse=True)]
+    if tag == last_tag:
+        head.append(f"NuvioTV is the same as in [{last}]({ours}/releases/tag/{last}).")
+
+    with open(a.apk, "rb") as f:
+        sha256 = hashlib.sha256(f.read()).hexdigest()
+    commit = git("rev-parse", a.ref + "^{commit}").strip()
+    foot = (f"---\n\nSource of exactly this build: [{a.version}]({ours}/tree/{a.version}) (commit {commit}). "
+            f"Licence: GPL-3.0.\n\nSHA-256 of the APK: `{sha256}`")
+
+    # The first release of ours names only the upstream release it is built on, not all of upstream's history.
+    new = [t for t in releases if "-xr-" not in t and
+           (version_key(last_tag) < version_key(t) <= version_key(tag) if last else t == tag)]
+    room = NOTES_LIMIT - len("\n\n".join([*head, foot]))
+    parts = []
+    for t in sorted(new, key=version_key, reverse=True):
+        title, body = f"## NuvioTV [{t}]({theirs}/tag/{t})\n\n", neutral(releases[t].get("body") or "") or "No release text."
+        rest = f"The text is cut here. NuvioTV's releases in full: [{UPSTREAM_REPO}]({theirs})."
+        room -= len(title) + len(rest) + 20  # 20: blank lines and the end of a cut code block
+        short = cut(body, room)
+        room -= len(short)
+        parts.append(title + closed(short) + ("" if short == body else f"\n\n{rest}"))
+        if short != body:
+            break
+    print("\n\n".join([*head, *parts, foot]))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     s = p.add_subparsers(dest="command", required=True)
     c = s.add_parser("find")
     c.add_argument("--releases", required=True, help="JSON of GET /repos/NuvioMedia/NuvioTV/releases")
+    c.add_argument("--own", required=True, help="JSON of our own repo's releases")
     c.add_argument("--ref", default="HEAD", help="our branch")
     c.add_argument("--track", choices=["all", "stable"], default="all")
     c.add_argument("--ignore", default="", help="upstream releases the schedule leaves out, separated by spaces")
@@ -393,6 +520,15 @@ def main():
     c = s.add_parser("apk")
     c.add_argument("metadata", help="output-metadata.json next to the APKs")
     c.add_argument("--version", required=True)
+    c.add_argument("--ref", default="HEAD")
+    c = s.add_parser("notes")
+    c.add_argument("--version", required=True, help="<upstream>-xr-<xr version>")
+    c.add_argument("--releases", required=True, help="JSON of upstream's releases")
+    c.add_argument("--own", required=True, help="JSON of our own repo's releases")
+    c.add_argument("--apk", required=True)
+    c.add_argument("--repo", default="darkflame91/NuvioXR")
+    c.add_argument("--ref", default="HEAD", help="the commit that was built")
+    c = s.add_parser("changelog")
     c.add_argument("--ref", default="HEAD")
     a = p.parse_args()
     return globals()[f"cmd_{a.command}"](a) or 0

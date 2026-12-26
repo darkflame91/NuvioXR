@@ -1,8 +1,10 @@
-"""Tests of upstream_sync.py: version rules, and find / merge in a small throwaway repo.
+"""Tests of upstream_sync.py: version rules, find / merge / notes in a small throwaway repo, and the clean-up of foreign text.
 
   python3 -m unittest discover -s xr-scripts/tests -p test_upstream_sync.py
 """
+import argparse
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -45,8 +47,8 @@ class Repo(unittest.TestCase):
 
     def commit(self, message, tag=None, **files):
         for path, text in files.items():
-            path = {"gradle": sync.GRADLE, "version": sync.XR_VERSION_FILE, "code": "app/Code.kt"}[path]
-            os.makedirs(os.path.dirname(path), exist_ok=True)
+            path = {"gradle": sync.GRADLE, "version": sync.XR_VERSION_FILE, "code": "app/Code.kt", "changelog": sync.CHANGELOG}[path]
+            os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
             with open(path, "w") as f:
                 f.write(text)
         self.git("add", "-A")
@@ -74,6 +76,20 @@ class Repo(unittest.TestCase):
         self.commit("b10", "1.2.0-beta.10", gradle=self.gradle(10))
         self.commit("b11", "1.2.0-beta.11", gradle=self.gradle(11), code="b\n")
         self.git("switch", "-q", "xr")
+        self.published = []
+
+    def release(self, version):
+        self.git("tag", version)
+        self.published.append(version)
+
+    def json(self, name, releases):
+        path = os.path.join(".git", name)
+        with open(path, "w") as f:
+            json.dump(releases, f)
+        return path
+
+    def own(self):
+        return self.json("own.json", [{"tag_name": t} for t in self.published] + [{"tag_name": "9.0.0-xr-1.0", "draft": True}])
 
     def run_command(self, *argv):
         out, err = io.StringIO(), io.StringIO()
@@ -86,51 +102,165 @@ class Repo(unittest.TestCase):
         return status, dict(line.split("=", 1) for line in out.getvalue().splitlines() if "=" in line), err.getvalue()
 
     def find(self, *args, upstream=("1.2.0-beta.9", "1.2.0-beta.10", "1.1.1")):
-        with open(os.path.join(".git", "releases.json"), "w") as f:
-            json.dump([{"tag_name": t, "prerelease": "-" in t} for t in upstream] + [{"tag_name": "9.0.0", "draft": True}], f)
-        return self.run_command("find", "--releases", f.name, *args)[1]
+        releases = self.json("releases.json", [{"tag_name": t, "prerelease": "-" in t} for t in upstream]
+                             + [{"tag_name": "9.0.0", "draft": True}])
+        status, out, self.warnings = self.run_command("find", "--releases", releases, "--own", self.own(), *args)
+        return out
 
     def test_nothing_is_built_by_schedule_before_the_first_release(self):
         self.assertEqual(self.find("--scheduled")["skip"], "true")
         self.assertEqual(self.find()["skip"], "false")
 
     def test_new_upstream_release_keeps_our_version(self):
-        self.git("tag", "1.2.0-beta.9-xr-1.0")
+        self.release("1.2.0-beta.9-xr-1.0")
         found = self.find("--scheduled")
         self.assertEqual((found["version"], found["upstream_tag"], found["skip"]), ("1.2.0-beta.10-xr-1.0", "1.2.0-beta.10", "false"))
-        self.git("tag", "1.2.0-beta.10-xr-1.0")
+        self.release("1.2.0-beta.10-xr-1.0")
         self.assertEqual(self.find("--scheduled")["skip"], "true")
 
     def test_hotfix_raised_in_the_code_waits_for_upstream_or_a_hand(self):
-        self.git("tag", "1.2.0-beta.9-xr-1.0")
+        self.release("1.2.0-beta.9-xr-1.0")
         self.commit("fix", version="# text\nxrVersion=1.0.1\n")
         only9 = ("1.2.0-beta.9",)
         self.assertEqual(self.find("--scheduled", upstream=only9)["skip"], "true")
         found = self.find(upstream=only9)
         self.assertEqual((found["version"], found["skip"]), ("1.2.0-beta.9-xr-1.0.1", "false"))
         self.assertEqual(self.find("--scheduled")["version"], "1.2.0-beta.10-xr-1.0.1")
-        self.git("tag", "1.2.0-beta.9-xr-1.0.1")
+        self.release("1.2.0-beta.9-xr-1.0.1")
         with self.assertRaises(SystemExit):  # by hand, a run that would do nothing is red
             self.find(upstream=only9)
 
     def test_stable_track_ignores_betas(self):
         found = self.find("--scheduled", "--track", "stable")
         self.assertEqual((found["upstream_tag"], found["skip"]), ("1.1.1", "true"))  # older than the branch
-        self.git("tag", "1.2.0-beta.9-xr-1.0")
+        self.release("1.2.0-beta.9-xr-1.0")
         self.assertEqual(self.find("--scheduled", "--ignore", "1.2.0-beta.11 1.2.0-beta.10")["skip"], "true")
 
     def test_version_given_by_hand_is_kept_while_the_branch_is_behind(self):
-        self.git("tag", "1.2.0-beta.9-xr-1.1")  # the file still says 1.0
+        self.release("1.2.0-beta.9-xr-1.0")
+        self.draft("1.2.0-beta.9-xr-1.1")  # the file still says 1.0
         self.assertEqual(self.find("--scheduled")["version"], "1.2.0-beta.10-xr-1.1")
 
+    def draft(self, version):
+        self.git("tag", "-a", "-m", "draft", version)
+
     def test_hotfix_beside_an_unwanted_draft_stays_on_the_branch_s_upstream_release(self):
-        self.git("tag", "1.2.0-beta.9-xr-1.0")
-        self.git("tag", "1.2.0-beta.10-xr-1.0")
+        self.release("1.2.0-beta.9-xr-1.0")
+        self.draft("1.2.0-beta.10-xr-1.0")
         self.commit("fix", version="# text\nxrVersion=1.0.1\n")
         self.assertEqual(self.find()["version"], "1.2.0-beta.9-xr-1.0.1")
 
+    def test_draft_is_left_to_the_user(self):
+        self.release("1.2.0-beta.9-xr-1.0")
+        self.draft("1.2.0-beta.10-xr-1.0")
+        found = self.find("--scheduled")
+        self.assertEqual(found["skip"], "true")
+        self.assertIn("waits as a draft", found["reason"])
+        with self.assertRaises(SystemExit):
+            self.find("--tag", "1.2.0-beta.10")
+        self.assertEqual(self.find("--scheduled", upstream=("1.2.0-beta.11",))["version"], "1.2.0-beta.11-xr-1.0")
+
+    def test_interrupted_release_is_built_again(self):
+        self.git("tag", "1.2.0-beta.9-xr-1.0")  # pushed, but never published; also our first release
+        only9 = ("1.2.0-beta.9",)
+        self.assertEqual(self.find("--scheduled", upstream=only9)["skip"], "false")
+        self.published.append("1.2.0-beta.9-xr-1.0")
+        self.assertEqual(self.find("--scheduled", upstream=only9)["skip"], "true")
+        self.commit("fix", version="# text\nxrVersion=1.0.1\n")
+        self.git("tag", "1.2.0-beta.9-xr-1.0.1")  # a hotfix, which the schedule doesn't start by itself
+        found = self.find("--scheduled", upstream=only9)
+        self.assertEqual((found["version"], found["skip"]), ("1.2.0-beta.9-xr-1.0.1", "false"))
+
+    def test_never_older_than_the_last_release(self):
+        self.release("1.2.0-beta.10-xr-1.0")  # a published draft that the branch hasn't got yet
+        with self.assertRaises(SystemExit):
+            self.find("--xr-version", "1.1")
+
+    def test_beta_is_a_prerelease(self):
+        self.assertEqual(self.find()["prerelease"], "true")
+        self.assertEqual(self.find("--tag", "1.2.0", upstream=("1.2.0",))["prerelease"], "false")
+
+    def test_warning_without_a_changelog_section(self):
+        self.assertEqual(self.find()["skip"], "false")
+        self.assertIn("::warning", self.warnings)
+        self.assertIn("::warning", self.run_command("changelog")[2])
+        self.commit("log", changelog="## 1.0\n\n- First\n")
+        self.find()
+        self.assertEqual(self.warnings + self.run_command("changelog")[2], "")
+
+    def notes(self, version, bodies=None):
+        """bodies: {upstream tag: release text}"""
+        bodies = bodies or {f"1.2.0-beta.{n}": f"Text of beta {n}" for n in (9, 10, 11)}
+        releases = self.json("releases.json", [{"tag_name": t, "body": b} for t, b in bodies.items()]
+                             + [{"tag_name": "1.2.0-beta.11", "draft": True, "body": "secret"}] * ("1.2.0-beta.11" not in bodies))
+        with open(os.path.join(".git", "apk"), "wb") as f:
+            f.write(b"apk")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            sync.cmd_notes(argparse.Namespace(version=version, releases=releases, own=self.own(), apk=f.name,
+                                              repo="me/NuvioXR", ref="HEAD"))
+        return out.getvalue()
+
+    CHANGELOG = "<!-- ## how to -->\n# Changes\n\n## 1.2\n\n- Later\n\n## 1.1\n\n- Second\n\n## 1.0.1\n\n- Fix\n\n## 1.0\n\n- First\n"
+
+    def assertOrder(self, text, *parts):
+        places = [text.find(p) for p in parts]
+        self.assertNotIn(-1, places, text)
+        self.assertEqual(places, sorted(places), text)
+
+    def test_notes_of_the_first_release(self):
+        self.commit("log", changelog=self.CHANGELOG)
+        text = self.notes("1.2.0-beta.10-xr-1.0")
+        self.assertOrder(text, "NuvioXR 1.0, built on NuvioTV [1.2.0-beta.10](https://github.com/NuvioMedia/NuvioTV/releases/tag/1.2.0-beta.10)",
+                         "## NuvioXR 1.0\n\n- First", "## NuvioTV [1.2.0-beta.10]", "Text of beta 10", "\n\n---\n\n",
+                         "https://github.com/me/NuvioXR/tree/1.2.0-beta.10-xr-1.0", self.git("rev-parse", "HEAD"), "GPL-3.0",
+                         hashlib.sha256(b"apk").hexdigest())
+        for other in ("Second", "how to", "beta 9", "beta 11"):
+            self.assertNotIn(other, text)
+
+    def test_notes_when_only_upstream_moved(self):
+        self.commit("log", changelog=self.CHANGELOG)
+        self.release("1.2.0-beta.9-xr-1.0")
+        text = self.notes("1.2.0-beta.11-xr-1.0")
+        self.assertOrder(text, "NuvioXR itself is unchanged since [1.2.0-beta.9-xr-1.0]", "Text of beta 11", "Text of beta 10")
+        self.assertNotIn("Text of beta 9", text)
+        self.assertNotIn("- First", text)
+
+    def test_notes_with_several_versions_of_ours(self):
+        self.commit("log", changelog=self.CHANGELOG)
+        self.release("1.2.0-beta.9-xr-1.0")
+        text = self.notes("1.2.0-beta.10-xr-1.1")
+        self.assertOrder(text, "## NuvioXR 1.1\n\n- Second", "## NuvioXR 1.0.1\n\n- Fix", "Text of beta 10")
+        self.assertNotIn("- First", text)
+        self.assertNotIn("- Later", text)
+
+    def test_notes_of_a_hotfix(self):
+        self.commit("log", changelog=self.CHANGELOG)
+        self.release("1.2.0-beta.10-xr-1.0")
+        text = self.notes("1.2.0-beta.10-xr-1.0.1")
+        self.assertOrder(text, "[1.2.0-beta.10](https://github.com/NuvioMedia/", "- Fix",
+                         "NuvioTV is the same as in [1.2.0-beta.10-xr-1.0](https://github.com/me/NuvioXR/releases/tag/")
+        self.assertNotIn("Text of", text)
+
+    def test_notes_without_a_changelog_section(self):
+        self.assertIn("(https://github.com/me/NuvioXR/commits/1.2.0-beta.10-xr-1.0)", self.notes("1.2.0-beta.10-xr-1.0"))
+        self.release("1.2.0-beta.9-xr-1.0")
+        text = self.notes("1.2.0-beta.10-xr-1.1")
+        self.assertIn("(https://github.com/me/NuvioXR/compare/1.2.0-beta.9-xr-1.0...1.2.0-beta.10-xr-1.1)", text)
+        self.assertNotIn("unchanged", text)
+
+    def test_long_notes_lose_upstream_s_oldest_text_first(self):
+        self.commit("log", changelog=self.CHANGELOG)
+        self.release("1.2.0-beta.9-xr-0.9")
+        text = self.notes("1.2.0-beta.12-xr-1.0", {
+            "1.2.0-beta.12": "newest\n" * 10000, "1.2.0-beta.11": "```\n" + "middle\n" * 10000, "1.2.0-beta.10": "oldest"})
+        self.assertLessEqual(len(text), sync.NOTES_LIMIT + 1)
+        self.assertGreater(len(text), sync.NOTES_LIMIT - 200)
+        self.assertEqual((text.count("newest\n"), text.count("oldest")), (10000, 0))
+        self.assertOrder(text, "- First", "newest", "middle\n```\n\nThe text is cut here.", "SHA-256")
+
     def test_own_release(self):
-        self.git("tag", "1.2.0-beta.9-xr-1.0")
+        self.release("1.2.0-beta.9-xr-1.0")
         self.assertEqual(self.find("--xr-version", "1.1")["version"], "1.2.0-beta.9-xr-1.1")
         self.assertEqual(self.find("--xr-version", "1.1", "--tag", "1.2.0-beta.10")["version"], "1.2.0-beta.10-xr-1.1")
         for bad in ("1.0", "0.9", "1", "1.1;ls"):
@@ -138,7 +268,7 @@ class Repo(unittest.TestCase):
                 self.find("--xr-version", bad)
         with self.assertRaises(SystemExit):
             self.find("--tag", "1.2.0-beta.12")
-        self.git("tag", "1.2.0-beta.9-xr-1.1")  # not merged into the branch yet; the older version in the code stays unreleased
+        self.release("1.2.0-beta.9-xr-1.1")  # not merged into the branch yet; the older version in the code stays unreleased
         self.assertEqual(self.find("--scheduled", upstream=("1.2.0-beta.9",))["skip"], "true")
 
     def test_merge(self):
@@ -169,6 +299,37 @@ class Repo(unittest.TestCase):
         self.assertEqual((status, out), (2, {"merged": "conflict"}))
         self.assertIn("`app/Code.kt` (our hooks: H5; 1 upstream commits)", err)
         self.assertEqual((self.git("rev-parse", "HEAD"), self.git("status", "--porcelain")), (before, ""))
+
+
+class ForeignText(unittest.TestCase):
+    def check(self, *cases):
+        for before, after in cases:
+            self.assertEqual(sync.neutral(before), after)
+
+    def test_mentions(self):
+        self.check(("- Fix (@some-one, @other)", "- Fix (some-one, other)"), ("@a and *@b* _@c_ @@d", "a and *b* _c_ d"),
+                   ("@org/team", "org/team"), ("&#64;a &#x40;b &commat;c \\@d", "a b c d"), ("a.@b", "a.b"))
+
+    def test_what_only_looks_like_a_mention(self):
+        for text in ("me@example.org", "https://example.org/@name/post", "[x](https://example.org/@name)", "at 5 @ home",
+                     "`@Composable fun`", "``a ` @b``"):
+            self.check((text, text))
+        self.check(("https://example.org) @a", "https://example.org) a"), ("it\\`s @a `b`", "it\\`s a `b`"))
+
+    def test_issue_numbers(self):
+        full = "NuvioMedia/NuvioTV#12"
+        self.check(("#12, (#12) gh-12", f"{full}, ({full}) {full}"), ("other/repo#12", "other/repo#12"),
+                   ("color #1DA1F3", "color #1DA1F3"), ("https://example.org/a#12", "https://example.org/a#12"), ("`#12`", "`#12`"))
+
+    def test_code_blocks_stay(self):
+        block = "```kotlin\n@Test // #12\n# text\n```"
+        self.check((f"@a\r\n{block}\r\n@b", f"a\n{block}\nb"), (f"  ~~~\n@a\n  ~~~~\n@b", "~~~\n@a\n  ~~~~\nb"))
+        self.check(("```\n@never-closed", "```\nnever-closed"))
+        self.assertEqual(sync.closed("```\nx"), "```\nx\n```")
+        self.assertEqual(sync.closed(block), block)
+
+    def test_headings_and_comments(self):
+        self.check(("# A\n## B\n### C\n#### D", "### A\n### B\n### C\n#### D"), ("a<!-- b\nc -->d", "ad"), ("a <!-- open\nb", "a"))
 
 
 if __name__ == "__main__":

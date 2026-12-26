@@ -37,6 +37,7 @@ jobs:
         run: |
           python3 -m unittest discover -s xr-scripts/tests -p test_upstream_sync.py
           python3 xr-scripts/upstream_sync.py hooks check
+          python3 xr-scripts/upstream_sync.py changelog
       - name: Prepare the runner
         run: |
           xr-scripts/upstream_ci.sh runner
