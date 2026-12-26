@@ -9,6 +9,7 @@ app/src/main/java/com/nuvio/tv/core/cloud/PremiumizeCloudLibraryProviderApi.kt	H
 app/src/main/java/com/nuvio/tv/core/cloud/TorboxCloudLibraryProviderApi.kt	H45	1
 app/src/main/java/com/nuvio/tv/core/debrid/DebridFileSelection.kt	H45	1
 app/src/main/java/com/nuvio/tv/core/di/NetworkModule.kt	H24	1
+app/src/main/java/com/nuvio/tv/core/di/NetworkModule.kt	H70	1
 app/src/main/java/com/nuvio/tv/core/player/DolbyVisionExtractorsFactory.kt	H30	2
 app/src/main/java/com/nuvio/tv/data/local/AmbientModeDataStore.kt	H15	1
 app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt	H11	1
@@ -62,6 +63,7 @@ app/src/main/java/com/nuvio/tv/ui/screens/settings/PlaybackPlayerSettings.kt	H19
 app/src/main/java/com/nuvio/tv/ui/screens/settings/PlaybackSettingsModel.kt	H13	1
 app/src/main/java/com/nuvio/tv/ui/screens/settings/ThemeSettingsScreen.kt	H16	2
 app/src/main/java/com/nuvio/tv/ui/screens/tmdb/TmdbEntityBrowseScreen.kt	H21	2
+app/src/main/java/com/nuvio/tv/updater/VersionUtils.kt	H69	1
 app/src/test/java/com/nuvio/tv/ui/screens/settings/SettingsStructureTest.kt	H18	2
 settings.gradle.kts	-	2
 settings.gradle.kts	H1	1

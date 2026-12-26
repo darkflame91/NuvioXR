@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Puts the NuvioXR fork on a new upstream (NuvioMedia/NuvioTV) release. Used by .github/workflows/xr-upstream-release.yml;
-every command also runs locally. Needs only git 2.40+ and Python 3.9+. Nothing here pushes or publishes.
+"""Prepares NuvioXR releases, on a new upstream (NuvioMedia/NuvioTV) release or on our own. Used by
+.github/workflows/xr-upstream-release.yml; every command also runs locally. Needs only git 2.40+ and Python 3.9+. Nothing
+here pushes or publishes. Tests: python3 -m unittest discover -s xr-scripts/tests -p test_upstream_sync.py
 
-  find     pick the upstream release to build, and our version for it
-  merge    merge an upstream tag into our branch without touching the working tree; prints the commit or the conflicts
+  find     pick the upstream release and our version for it (<upstream>-xr-<xr version>, also the tag)
+  merge    merge an upstream tag into our branch without touching the working tree, and set app/xr-version.properties;
+           prints the commit or the conflicts
   risk     list what a clean merge may have broken anyway (Markdown)
   hooks    write or check xr-scripts/upstream_hooks.txt, the list of our lines in upstream-owned files
   tests    check JUnit results against xr-scripts/upstream_known_failures.txt (run the tests with -PxrAllTests: our builds
@@ -21,6 +23,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -28,21 +31,24 @@ REGISTER = os.path.join(HERE, "upstream_hooks.txt")
 KNOWN_FAILURES = os.path.join(HERE, "upstream_known_failures.txt")
 WATCH = os.path.join(HERE, "upstream_watch.txt")
 GRADLE = "app/build.gradle.kts"
+XR_VERSION_FILE = "app/xr-version.properties"
 APPLICATION_ID = "com.nuvio.xr"
 
 # Upstream tag names end up in shell commands, refs and file names, so only plain versions pass.
 VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?")
+# Our own version, as in app/xr.gradle.
+XR_VERSION = re.compile(r"(\d)\.(\d{1,2})(?:\.(\d{1,2}))?")
 # Files we own: everything else that contains a marker is an upstream file with a hook in it.
 OURS = re.compile(
-    r"^(xr-[^/]+/|app/xr\.gradle$|app/src/(xr|testXr|androidTestXr)[^/]*/|app/src/[^/]+/java/com/nuvio/tv/xr/"
+    r"^(xr-[^/]+/|app/xr[.-][a-z.]+$|app/src/(xr|testXr|androidTestXr)[^/]*/|app/src/[^/]+/java/com/nuvio/tv/xr/"
     r"|app/src/[^/]+/res/.*/strings_xr_|\.github/workflows/xr-)")
 MARKER = re.compile(r"NuvioXR|com\.nuvio\.tv\.xr\.|\":xr-")
 HOOK_ID = re.compile(r"\bH\d+[a-z]?\b")
 NEAR = 15  # lines between an upstream change and a hook that still count as "next to it"
 
 
-def git(*args, ok=(0,), text=None):
-    r = subprocess.run(["git", *args], input=text, capture_output=True, text=True, errors="replace")
+def git(*args, ok=(0,), text=None, env=None):
+    r = subprocess.run(["git", *args], input=text, capture_output=True, text=True, errors="replace", env=env)
     if r.returncode not in ok:
         sys.exit(f"git {' '.join(args[:3])} failed: {r.stderr.strip()}")
     return r.stdout
@@ -58,19 +64,26 @@ def show(ref, path):
 
 # --- versions -------------------------------------------------------------------------------------------------------
 
+def xr_parts(version):
+    m = XR_VERSION.fullmatch(version)
+    return tuple(int(p or 0) for p in m.groups()) if m else None
+
+
 def version_key(name):
-    """Same order as VersionUtils.kt in the app, so what we call newer is what the updater calls newer."""
-    m = VERSION.fullmatch(name)
-    if not m:
+    """Same order as VersionUtils.kt and XrVersion.kt in the app, so what we call newer is what the updater calls newer."""
+    upstream, marker, ours = name.partition("-xr-")
+    m = VERSION.fullmatch(upstream)
+    xr = xr_parts(ours) if marker else ()
+    if not m or xr is None:
         return None
-    pre = m[4]
-    parts = [(0, int(p), "") if p.isdigit() else (1, 0, p) for p in pre.split(".")] if pre else []
-    return int(m[1]), int(m[2]), int(m[3]), 0 if pre else 1, parts
+    parts = [(0, int(p), "") if p.isdigit() else (1, 0, p) for p in m[4].split(".")] if m[4] else []
+    return int(m[1]), int(m[2]), int(m[3]), 0 if m[4] else 1, parts, xr
 
 
-def our_version(upstream, revision):
-    # The revision must be a pre-release part: the updater ignores "+build" when it compares versions.
-    return f"{upstream}{'.' if '-' in upstream else '-'}xr.{revision}"
+def our_code(upstream_code, xr):
+    """versionCode, as in app/xr.gradle: rises with a new upstream release and with a new version of ours."""
+    major, minor, patch = xr_parts(xr)
+    return upstream_code * 100000 + major * 10000 + minor * 100 + patch
 
 
 def gradle_version(ref):
@@ -82,29 +95,48 @@ def gradle_version(ref):
     return name[1], int(code[1])
 
 
+def xr_version(ref):
+    m = re.search(r"^xrVersion=(.*)$", show(ref, XR_VERSION_FILE), re.M)
+    if not m or not xr_parts(m[1].strip()):
+        sys.exit(f"No usable xrVersion in {XR_VERSION_FILE} at {ref}")
+    return m[1].strip()
+
+
 def cmd_find(a):
     with open(a.releases) as f:
         releases = json.load(f)
-    tags = [r["tag_name"] for r in releases if not r.get("draft") and version_key(r["tag_name"])
-            and (a.track == "all" or not (r.get("prerelease") or "-" in r["tag_name"]))]
-    tag = a.tag or max(tags, key=version_key, default=None)
-    if not tag or not version_key(tag) or (a.tag and a.tag not in tags):
-        sys.exit(f"No usable upstream release ({a.tag or 'none found'})")
+    # "-xr-" is our marker; an upstream tag with it could not be told from ours.
+    usable = {r["tag_name"]: not (r.get("prerelease") or "-" in r["tag_name"]) for r in releases
+              if not r.get("draft") and version_key(r["tag_name"]) and "-xr-" not in r["tag_name"]}
     current, _ = gradle_version(a.ref)
-    ours = re.compile(re.escape(tag) + r"[.-]xr\.(\d+)")
-    revisions = [int(m[1]) for m in map(ours.fullmatch, git("tag", "--list").split()) if m]
-    revision = max(revisions, default=0) + 1
-    skip, why = False, f"{tag} is new (the fork is on {current})"
+    in_file = xr_version(a.ref)
+    xr = a.xr_version or in_file
+    if a.xr_version and not xr_parts(xr):
+        sys.exit(f"Our version must be like 1.1 or 1.1.2, not {xr}")
+    # Our own release stays on the upstream release the branch is on, unless another one is named.
+    tag = a.tag or (current if a.xr_version else
+                    max((t for t, stable in usable.items() if stable or a.track == "all"), key=version_key, default=None))
+    if tag not in usable:
+        sys.exit(f"No usable upstream release ({tag or 'none found'})")
+    version = f"{tag}-xr-{xr}"
+    ours = [t for t in git("tag", "--list", "*-xr-*").split() if version_key(t)]
+    newest = max(ours, key=version_key, default=None)
+    skip, why = False, f"{version} is new (the fork is on {current}-xr-{in_file}, the last release is {newest or 'none'})"
     if version_key(tag) < version_key(current):
         skip, why = True, f"the fork is on {current}, newer than upstream's {tag}"
-    elif revisions and not a.force:
-        skip, why = True, f"{our_version(tag, revision - 1)} exists already"
-    elif revisions:
-        why = f"new revision of {tag} (forced)"
-    if revision > 99:
-        sys.exit("More than 99 revisions of one upstream release: versionCode would overlap the next one")
-    print(f"upstream_tag={tag}\nxr_version={our_version(tag, revision)}\nxr_revision={revision}\n"
-          f"skip={str(skip).lower()}\nreason={why}")
+    elif xr_parts(xr) < xr_parts(in_file):
+        skip, why = True, f"our version never goes down: {xr} is older than {in_file}"
+    elif version in ours:
+        skip, why = True, f"{version} exists already"
+    elif newest and version_key(version) < version_key(newest):
+        skip, why = True, f"{newest} is newer than {version}"
+    elif not a.xr_version and any(t.startswith(f"{tag}-xr-") for t in ours):
+        skip, why = True, f"{tag} has a release of ours already; name our version to make another one"
+    elif a.scheduled and not ours:
+        skip, why = True, "no release of ours yet: start the first one by hand"
+    if skip and a.xr_version:
+        sys.exit(why)
+    print(f"upstream_tag={tag}\nxr_version={xr}\nversion={version}\nskip={str(skip).lower()}\nreason={why}")
 
 
 # --- merge ----------------------------------------------------------------------------------------------------------
@@ -118,23 +150,41 @@ def merge_tree(ours, theirs):
     return tree, files
 
 
+def with_xr_version(tree, version):
+    """The tree with another version in app/xr-version.properties; index and working tree stay as they are."""
+    text = re.sub(r"^xrVersion=.*$", f"xrVersion={version}", show(tree, XR_VERSION_FILE), flags=re.M)
+    blob = git("hash-object", "-w", "--stdin", text=text).strip()
+    with tempfile.TemporaryDirectory() as folder:
+        env = {**os.environ, "GIT_INDEX_FILE": os.path.join(folder, "index")}
+        git("read-tree", tree, env=env)
+        git("update-index", "--cacheinfo", f"100644,{blob},{XR_VERSION_FILE}", env=env)
+        return git("write-tree", env=env).strip()
+
+
 def cmd_merge(a):
-    if git_ok("merge-base", "--is-ancestor", a.upstream, a.ref):
-        print(f"commit={git('rev-parse', a.ref + '^{commit}').strip()}\nmerged=already")
+    name = a.name or a.upstream
+    head = git("rev-parse", a.ref + "^{commit}").strip()
+    tree, parents, steps = git("rev-parse", head + "^{tree}").strip(), ["-p", head], []
+    if not git_ok("merge-base", "--is-ancestor", a.upstream, head):
+        tree, conflicts = merge_tree(head, a.upstream)
+        if conflicts:
+            base = git("merge-base", head, a.upstream).strip()
+            print("merged=conflict")
+            for path in conflicts:
+                ids = sorted(set(HOOK_ID.findall("\n".join(
+                    line for line in show(head, path).split("\n") if MARKER.search(line)))), key=lambda h: (len(h), h))
+                n = git("rev-list", "--count", f"{base}..{a.upstream}", "--", path).strip()
+                print(f"- `{path}` (our hooks: {', '.join(ids) or 'none tagged'}; {n} upstream commits)", file=sys.stderr)
+            return 2
+        parents += ["-p", a.upstream]
+        steps.append(f"Merge upstream release {name} into NuvioXR")
+    if a.xr_version and a.xr_version != xr_version(head):
+        tree = with_xr_version(tree, a.xr_version)
+        steps.append(f"NuvioXR {a.xr_version}")
+    if not steps:
+        print(f"commit={head}\nmerged=already")
         return 0
-    tree, conflicts = merge_tree(a.ref, a.upstream)
-    if conflicts:
-        base = git("merge-base", a.ref, a.upstream).strip()
-        print("merged=conflict")
-        for path in conflicts:
-            ids = sorted(set(HOOK_ID.findall("\n".join(
-                line for line in show(a.ref, path).split("\n") if MARKER.search(line)))), key=lambda h: (len(h), h))
-            n = git("rev-list", "--count", f"{base}..{a.upstream}", "--", path).strip()
-            print(f"- `{path}` (our hooks: {', '.join(ids) or 'none tagged'}; {n} upstream commits)", file=sys.stderr)
-        return 2
-    message = f"Merge upstream release {a.name or a.upstream} into NuvioXR"
-    commit = git("commit-tree", tree, "-p", a.ref, "-p", a.upstream, "-m", message).strip()
-    print(f"commit={commit}\nmerged=new")
+    print(f"commit={git('commit-tree', tree, *parents, '-m', '; '.join(steps)).strip()}\nmerged=new")
     return 0
 
 
@@ -171,11 +221,11 @@ def hook_files(ref):
 def cmd_risk(a):
     merged = None
     if git_ok("merge-base", "--is-ancestor", a.upstream, a.ref):
-        # Merged by hand before: compare with our last release instead.
-        merged, last = a.ref, subprocess.run(["git", "describe", "--tags", "--abbrev=0", "--match", "*xr.*", a.ref],
+        # Merged before (our own release, or a conflict settled by hand): compare with our last release instead.
+        merged, last = a.ref, subprocess.run(["git", "describe", "--tags", "--abbrev=0", "--match", "*-xr-*", a.ref],
                                              capture_output=True, text=True).stdout.strip()
         if not last or git_ok("merge-base", "--is-ancestor", a.upstream, last):
-            print(f"{a.name or a.upstream} was merged by hand; no earlier XR release to compare with.")
+            print(f"{a.name or a.upstream} is in our branch already; no earlier XR release to compare with.")
             return 0
         a.ref = last
     base = git("merge-base", a.ref, a.upstream).strip()
@@ -215,6 +265,8 @@ def cmd_risk(a):
             elif "/player/" in path and re.search(r"(^|\s)(Dialog|Popup)\(", text):
                 sites.append(f"`{path}:{n}`: new dialog, not in the headset panel (H48)")
     section("New upstream code that may need a hook", sites)
+    section("New upstream workflows (Actions tab: disable what should not run in the fork)",
+            [f"`{p}`" for p in git("diff", "--name-only", "--diff-filter=A", base, a.upstream, "--", ".github/workflows").split()])
     section("Prebuilt player libraries changed (we override and reflect into their classes)",
             [f"`{p}`" for p in sorted(touched) if p.startswith("app/libs/")])
     watched = []
@@ -300,7 +352,7 @@ def cmd_apk(a):
     with open(a.metadata) as f:
         meta = json.load(f)
     _, upstream_code = gradle_version(a.ref)
-    code = upstream_code * 100 + int(re.fullmatch(r".*xr\.(\d+)", a.version)[1])
+    code = our_code(upstream_code, a.version.partition("-xr-")[2])
     bad = [] if meta["applicationId"] == APPLICATION_ID else [f"application ID {meta['applicationId']}"]
     for e in meta["elements"]:
         if e["versionName"] != a.version or e["versionCode"] != code:
@@ -317,11 +369,13 @@ def main():
     c.add_argument("--ref", default="HEAD", help="our branch")
     c.add_argument("--track", choices=["all", "stable"], default="all")
     c.add_argument("--tag", default="", help="this upstream release instead of the newest")
-    c.add_argument("--force", action="store_true", help="build again although we have a version for it")
+    c.add_argument("--xr-version", default="", help="make our own release with this version instead of following upstream")
+    c.add_argument("--scheduled", action="store_true", help="do nothing before our first release")
     c = s.add_parser("merge")
     c.add_argument("upstream", help="upstream ref")
     c.add_argument("--ref", default="HEAD")
     c.add_argument("--name", help="release name for the commit message")
+    c.add_argument("--xr-version", default="", help="write this version into app/xr-version.properties")
     c = s.add_parser("risk")
     c.add_argument("upstream")
     c.add_argument("--name", help="release name for the text")

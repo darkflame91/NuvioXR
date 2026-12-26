@@ -478,7 +478,7 @@ object NetworkModule {
     @Provides
     @Singleton
     fun provideGitHubReleaseApi(@Named("github") retrofit: Retrofit): GitHubReleaseApi =
-        retrofit.create(GitHubReleaseApi::class.java)
+        com.nuvio.tv.xr.XrUpdates.releases(retrofit.create(GitHubReleaseApi::class.java)) // NuvioXR H70
 
     @Provides
     @Singleton

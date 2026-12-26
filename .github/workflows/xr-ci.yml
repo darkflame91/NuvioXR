@@ -1,0 +1,81 @@
+# NuvioXR (fork only): tests and builds every push and pull request to xr. Needs no secrets. The debug APK is signed with a
+# throwaway key, so it doesn't install over another build. Releases and the one-time setup: xr-upstream-release.yml.
+name: XR build and test
+
+on:
+  push:
+    branches: [xr]
+    paths-ignore: ["**/*.md"]
+  pull_request:
+    branches: [xr]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xr-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GRADLE_ARGS: -PuseLocalFfmpegDecoder=false -Pkotlin.daemon.jvmargs=-Xmx8g --stacktrace
+
+jobs:
+  build:
+    if: github.repository == 'darkflame91/NuvioXR'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Check the scripts and our hooks
+        run: |
+          python3 -m unittest discover -s xr-scripts/tests -p test_upstream_sync.py
+          python3 xr-scripts/upstream_sync.py hooks check
+      - name: Prepare the runner
+        run: |
+          xr-scripts/upstream_ci.sh runner
+          xr-scripts/upstream_ci.sh properties
+          xr-scripts/upstream_ci.sh throwaway-key
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - name: Compile
+        run: |
+          python3 native/usenet/scripts/fetch_prebuilts.py
+          python3 native/usenet/scripts/check_prebuilts.py
+          read -ra gradle_args <<< "${GRADLE_ARGS}"
+          ./gradlew "${gradle_args[@]}" :app:compileXrDebugUnitTestKotlin
+          xr-scripts/upstream_ci.sh stop
+      - name: Test
+        # app/xr.gradle leaves out the tests that fail in upstream too.
+        run: |
+          read -ra gradle_args <<< "${GRADLE_ARGS}"
+          ./gradlew "${gradle_args[@]}" :xr-runtime:testDebugUnitTest :xr-bitstream:test :app:testXrDebugUnitTest --continue
+      - name: Build
+        run: |
+          read -ra gradle_args <<< "${GRADLE_ARGS}"
+          ./gradlew "${gradle_args[@]}" :app:assembleXrDebug
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: xr-debug-apk
+          path: app/build/outputs/apk/xr/debug/app-xr-arm64-v8a-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: failure()
+        with:
+          name: test-reports
+          path: |
+            app/build/reports/tests/testXrDebugUnitTest
+            xr-runtime/build/reports/tests
+            xr-bitstream/build/reports/tests
+          if-no-files-found: ignore
+          retention-days: 7

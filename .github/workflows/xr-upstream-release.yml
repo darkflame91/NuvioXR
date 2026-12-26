@@ -1,27 +1,33 @@
-# NuvioXR (fork only): puts the fork on a new upstream release and builds it as a DRAFT release.
+# NuvioXR (fork only): makes a DRAFT release, on a new upstream release (daily, or by hand) or with a new version of ours
+# (by hand, xr_version). Version and tag: <upstream version>-xr-<xr version>, see app/xr-version.properties.
 #
-#   prepare  newest upstream release -> merge into xr (in memory) -> hook and risk checks
+#   prepare  upstream release -> merge into xr (in memory) -> hook and risk checks
 #   test     xr unit tests; only the failures in xr-scripts/upstream_known_failures.txt are allowed
 #   build    release APK, signed with a throwaway key (this job runs upstream's code, so it never sees our key)
 #   publish  signs with our key, pushes the tag, makes the draft release
-#   report   merge conflict or failed job -> one issue in the fork; nothing is published
+#   report   merge conflict or failed job -> the one issue with the label xr-upstream; nothing is published
 #   promote  you published a draft after testing it in the headset -> the xr branch moves to that release
 #
 # A clean merge says nothing about the picture in the headset, so no step here ever publishes a release.
+# To drop a draft and build the same version again: gh release delete <version> --cleanup-tag, then run this again.
 #
-# Setup in the fork (once):
-#   Settings: default branch xr (schedules only run from the default branch); Issues on; Actions on.
-#   Disable upstream's own workflows that would act on the fork's issues, in the Actions tab or with
-#     gh workflow disable <file>: close-stale-issues.yml, close-unlabeled-issues.yml, stale-needs-info.yml,
-#     triage-needs-info.yml, and android-release.yml. Do not delete the files: that conflicts when upstream edits them.
-#   Deploy key with write access; its private half is the secret XR_DEPLOY_KEY.
-#   Secrets: XR_DEPLOY_KEY, XR_KEYSTORE_BASE64, XR_KEYSTORE_PASSWORD, XR_KEY_ALIAS, XR_KEY_PASSWORD,
-#     XR_LOCAL_PROPERTIES_BASE64 (local.properties for a release build; signing entries in it are ignored).
-#   Variables (optional): XR_TRACK = all (default) or stable (no upstream betas);
-#     XR_CERT_SHA256 = our certificate's SHA-256 in lower-case hex, to stop a release signed with a wrong key.
-#   app/xr.gradle: read -PxrRevision=N (versionCode = upstream's * 100 + N, versionName = the xr_version of
-#     xr-scripts/upstream_sync.py) and set GITHUB_REPO to the fork.
-name: XR upstream release
+# ONE-TIME SETUP in darkflame91/NuvioXR (until it is done, nothing here does any harm: no release by schedule before the
+# first one made by hand, and in any other repo every job is skipped):
+#   1. Settings: default branch xr (schedules only run from the default branch); Issues on; Actions on.
+#   2. Switch upstream's own workflows off. Don't delete or edit the files: that conflicts when upstream changes them.
+#        for w in android-release close-stale-issues close-unlabeled-issues pr-full-debug-build \
+#            pr-full-debug-build-comment pr-template-check stale-needs-info triage-needs-info; do
+#          gh workflow disable "$w.yml" --repo darkflame91/NuvioXR; done
+#      A workflow that upstream adds later starts switched on; the draft's notes name it.
+#   3. Deploy key with write access (Settings > Deploy keys): ssh-keygen -t ed25519 -N "" -f xr_deploy_key
+#      Its private half is the secret XR_DEPLOY_KEY. GITHUB_TOKEN can't push commits that change workflow files.
+#   4. Secrets: XR_DEPLOY_KEY, XR_KEYSTORE_BASE64, XR_KEYSTORE_PASSWORD, XR_KEY_ALIAS, XR_KEY_PASSWORD, and
+#      XR_LOCAL_PROPERTIES_BASE64 (local.properties for a release build; signing entries in it are ignored; everything
+#      else in it ends up in the APK, so the build job may read it).
+#   5. Variables (optional): XR_CERT_SHA256 = our certificate's SHA-256 in lower-case hex, to stop a release signed with a
+#      wrong key; XR_TRACK = all (default) or stable (no upstream betas).
+#   6. The first release: Actions > XR release > Run workflow, xr_version 1.0. The schedule works from then on.
+name: XR release
 
 on:
   schedule:
@@ -29,13 +35,13 @@ on:
   workflow_dispatch:
     inputs:
       upstream_tag:
-        description: Upstream release to use (empty = the newest)
+        description: Upstream release to use (empty = the newest; with xr_version, the one xr is on)
         type: string
         default: ""
-      force:
-        description: Build again although this upstream release already has an XR version
-        type: boolean
-        default: false
+      xr_version:
+        description: New version of ours, such as 1.1 (empty = keep it, only follow upstream)
+        type: string
+        default: ""
       publish:
         description: Make the draft release (off = only merge, test and build)
         type: boolean
@@ -60,7 +66,7 @@ env:
 
 jobs:
   prepare:
-    if: github.event_name != 'release' && github.repository != 'NuvioMedia/NuvioTV'
+    if: github.event_name != 'release' && github.repository == 'darkflame91/NuvioXR'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -70,7 +76,7 @@ jobs:
       result: ${{ steps.merge.outputs.result }}
       upstream_tag: ${{ steps.find.outputs.upstream_tag }}
       xr_version: ${{ steps.find.outputs.xr_version }}
-      xr_revision: ${{ steps.find.outputs.xr_revision }}
+      version: ${{ steps.find.outputs.version }}
       base: ${{ steps.find.outputs.base }}
       commit: ${{ steps.merge.outputs.commit }}
       conflicts: ${{ steps.merge.outputs.conflicts }}
@@ -87,12 +93,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.upstream_tag }}
-          FORCE: ${{ inputs.force }}
+          XR_VERSION: ${{ inputs.xr_version }}
           TRACK: ${{ vars.XR_TRACK || 'all' }}
         run: |
           gh api "repos/${UPSTREAM}/releases?per_page=50" > "${RUNNER_TEMP}/releases.json"
-          args=(--releases "${RUNNER_TEMP}/releases.json" --track "${TRACK}" --tag "${TAG}")
-          if [[ "${FORCE}" == "true" ]]; then args+=(--force); fi
+          args=(--releases "${RUNNER_TEMP}/releases.json" --track "${TRACK}" --tag "${TAG}" --xr-version "${XR_VERSION}")
+          if [[ "${GITHUB_EVENT_NAME}" == "schedule" ]]; then args+=(--scheduled); fi
           python3 xr-scripts/upstream_sync.py find "${args[@]}" | tee "${RUNNER_TEMP}/find.txt"
           cat "${RUNNER_TEMP}/find.txt" >> "${GITHUB_OUTPUT}"
           base="$(git rev-parse HEAD)"
@@ -100,30 +106,28 @@ jobs:
 
           # A scheduled run does not repeat a failure that is already reported for this exact xr commit.
           if [[ "${GITHUB_EVENT_NAME}" == "schedule" ]]; then
-            tag="$(sed -n 's/^upstream_tag=//p' "${RUNNER_TEMP}/find.txt")"
+            version="$(sed -n 's/^version=//p' "${RUNNER_TEMP}/find.txt")"
             reported="$( (gh issue list --label xr-upstream --state open --json title,body || echo '[]') \
-              | TAG="${tag}" BASE="${base}" jq '[.[] | select((.title == "Upstream " + env.TAG + " needs work") and (.body | contains(env.BASE)))] | length')"
+              | VERSION="${version}" BASE="${base}" jq '[.[] | select((.title == "NuvioXR " + env.VERSION + " needs work") and (.body | contains(env.BASE)))] | length')"
             if [[ "${reported}" != "0" ]]; then echo "skip=true" >> "${GITHUB_OUTPUT}"; fi
           fi
 
-      - name: Check that the fork is ready for a release
+      - name: Check our hooks
         if: steps.find.outputs.skip != 'true'
-        run: |
-          grep -q xrRevision app/xr.gradle || { echo "::error::app/xr.gradle does not read -PxrRevision (see the setup notes in this workflow)"; exit 1; }
-          if grep -q updates-not-configured app/xr.gradle; then echo "::warning::GITHUB_REPO in app/xr.gradle is still the placeholder: installed apps will not find this release"; fi
-          python3 xr-scripts/upstream_sync.py hooks check
+        run: python3 xr-scripts/upstream_sync.py hooks check
 
       - name: Merge
         id: merge
         if: steps.find.outputs.skip != 'true'
         env:
           TAG: ${{ steps.find.outputs.upstream_tag }}
+          XR_VERSION: ${{ steps.find.outputs.xr_version }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch --no-tags "https://github.com/${UPSTREAM}.git" "refs/tags/${TAG}:refs/upstream/${TAG}"
           status=0
-          python3 xr-scripts/upstream_sync.py merge "refs/upstream/${TAG}" --name "${TAG}" \
+          python3 xr-scripts/upstream_sync.py merge "refs/upstream/${TAG}" --name "${TAG}" --xr-version "${XR_VERSION}" \
             > merge.txt 2> conflicts.txt || status=$?
           cat merge.txt conflicts.txt
           if [[ "${status}" == "2" ]]; then
@@ -233,20 +237,19 @@ jobs:
       - name: Build
         env:
           LOCAL_PROPERTIES_BASE64: ${{ secrets.XR_LOCAL_PROPERTIES_BASE64 }}
-          XR_REVISION: ${{ needs.prepare.outputs.xr_revision }}
-          XR_VERSION: ${{ needs.prepare.outputs.xr_version }}
+          VERSION: ${{ needs.prepare.outputs.version }}
           CI_USE_DEBUG_SIGNING: "true"
         run: |
           [[ -n "${LOCAL_PROPERTIES_BASE64}" ]] || { echo "::error::Secret XR_LOCAL_PROPERTIES_BASE64 is missing"; exit 1; }
           xr-scripts/upstream_ci.sh properties
           python3 native/usenet/scripts/fetch_prebuilts.py
           python3 native/usenet/scripts/check_prebuilts.py
-          read -ra gradle_args <<< "${GRADLE_ARGS} -PxrRevision=${XR_REVISION}"
+          read -ra gradle_args <<< "${GRADLE_ARGS}"
           # Two phases: the Kotlin daemon's memory is given back before R8 runs in the Gradle daemon.
           ./gradlew "${gradle_args[@]}" :app:compileXrReleaseKotlin
           xr-scripts/upstream_ci.sh stop
           ./gradlew "${gradle_args[@]}" :app:assembleXrRelease
-          python3 xr-scripts/upstream_sync.py apk app/build/outputs/apk/xr/release/output-metadata.json --version "${XR_VERSION}"
+          python3 xr-scripts/upstream_sync.py apk app/build/outputs/apk/xr/release/output-metadata.json --version "${VERSION}"
           mkdir out
           cp app/build/outputs/apk/xr/release/app-xr-arm64-v8a-release.apk out/unsigned.apk
           cp app/build/outputs/mapping/xrRelease/mapping.txt out/
@@ -265,7 +268,7 @@ jobs:
     permissions:
       contents: write
     env:
-      XR_VERSION: ${{ needs.prepare.outputs.xr_version }}
+      VERSION: ${{ needs.prepare.outputs.version }}
       COMMIT: ${{ needs.prepare.outputs.commit }}
     steps:
       # The deploy key, not GITHUB_TOKEN, does the push: GITHUB_TOKEN may not push commits that change workflow files,
@@ -290,34 +293,49 @@ jobs:
           STORE_PASSWORD: ${{ secrets.XR_KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.XR_KEY_PASSWORD }}
           EXPECTED_CERT_SHA256: ${{ vars.XR_CERT_SHA256 }}
-        run: xr-scripts/upstream_ci.sh sign apk/unsigned.apk "NuvioXR-${XR_VERSION}-arm64-v8a.apk"
+        run: xr-scripts/upstream_ci.sh sign apk/unsigned.apk "NuvioXR-${VERSION}-arm64-v8a.apk"
       - name: Push the tag and make the draft release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.prepare.outputs.upstream_tag }}
         run: |
-          apk="NuvioXR-${XR_VERSION}-arm64-v8a.apk"
+          apk="NuvioXR-${VERSION}-arm64-v8a.apk"
+          xr-scripts/upstream_ci.sh checkout "${COMMIT}"
+          last="$(git describe --tags --abbrev=0 --match '*-xr-*' "${COMMIT}" 2> /dev/null || true)"
+          changes=""
+          if [[ -n "${last}" ]]; then
+            changes="$(git log --first-parent --no-merges --max-count=100 --format='- %s' "${last}..${COMMIT}")"
+          fi
           {
-            echo "NuvioXR on upstream [${TAG}](https://github.com/${UPSTREAM}/releases/tag/${TAG})."
+            echo "NuvioXR ${VERSION#*-xr-} on NuvioTV [${TAG}](https://github.com/${UPSTREAM}/releases/tag/${TAG})."
             echo
-            echo "> **Not tested in a headset.** Built automatically. Test it, replace this text, then publish."
+            echo "Source of exactly this build: [${VERSION}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/tree/${VERSION}) (commit ${COMMIT}). Licence: GPL-3.0."
             echo
             echo "SHA-256: \`$(sha256sum "${apk}" | cut -d' ' -f1)\`"
+            if [[ -n "${changes}" ]]; then
+              echo
+              echo "### Our changes since ${last}"
+              echo "${changes}"
+            fi
             echo
-            echo "### Check in the headset first"
+            echo "### Remove before publishing"
+            echo "**Not tested in a headset.** Built automatically. Test it, edit this text, then publish. Check first:"
+            echo
             cat merged/risk.md
           } > notes.md
-          xr-scripts/upstream_ci.sh checkout "${COMMIT}"
-          git push origin "${COMMIT}:refs/tags/${XR_VERSION}"
-          if ! gh release create "${XR_VERSION}" --verify-tag --draft --prerelease --title "NuvioXR ${XR_VERSION} (untested)" \
+          # Upstream's betas are pre-releases, so a build on one is one too: the app's stable channel doesn't offer it.
+          flags=(--draft)
+          if [[ "${TAG}" == *-* ]]; then flags+=(--prerelease); fi
+          git push origin "${COMMIT}:refs/tags/${VERSION}"
+          if ! gh release create "${VERSION}" --verify-tag "${flags[@]}" --title "NuvioXR ${VERSION}" \
               --notes-file notes.md "${apk}"; then
-            git push origin ":refs/tags/${XR_VERSION}"
+            git push origin ":refs/tags/${VERSION}"
             exit 1
           fi
 
   report:
     needs: [prepare, test, build, publish]
-    if: always() && !cancelled() && github.event_name != 'release' && github.repository != 'NuvioMedia/NuvioTV' && needs.prepare.outputs.upstream_tag != ''
+    if: always() && !cancelled() && github.event_name != 'release' && github.repository == 'darkflame91/NuvioXR' && needs.prepare.outputs.upstream_tag != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -326,6 +344,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TAG: ${{ needs.prepare.outputs.upstream_tag }}
+      VERSION: ${{ needs.prepare.outputs.version }}
       BASE: ${{ needs.prepare.outputs.base }}
       CONFLICTS: ${{ needs.prepare.outputs.conflicts }}
       MERGE: ${{ needs.prepare.outputs.result }}
@@ -336,11 +355,9 @@ jobs:
     steps:
       - name: Open, update or close the issue
         run: |
-          title="Upstream ${TAG} needs work"
-          number="$(gh issue list --label xr-upstream --state open --limit 100 --json number,title \
-            | TITLE="${title}" jq -r '[.[] | select(.title == env.TITLE) | .number][0] // empty')"
+          number="$(gh issue list --label xr-upstream --state open --json number --jq '.[0].number // empty')"
           if [[ "${PUBLISHED}" == "true" ]]; then
-            if [[ -n "${number}" ]]; then gh issue close "${number}" --comment "Draft release built: ${RUN}"; fi
+            if [[ -n "${number}" ]]; then gh issue close "${number}" --comment "Draft release ${VERSION} built: ${RUN}"; fi
             exit 0
           fi
           if [[ "${MERGE}" != "conflict" && "${FAILED}" != "true" ]]; then exit 0; fi
@@ -350,7 +367,7 @@ jobs:
               echo
               echo "${CONFLICTS}"
             else
-              echo "Upstream ${TAG} was not released: a step failed (${JOBS}). If \`prepare\` succeeded, the merge itself is clean."
+              echo "${VERSION} was not released: a step failed (${JOBS}). If \`prepare\` succeeded, the merge itself is clean."
             fi
             echo
             echo "Log: ${RUN}"
@@ -365,11 +382,12 @@ jobs:
             echo "git push origin xr"
             echo '```'
             echo
-            echo "The next run (daily, or started by hand) then builds the release. xr was at ${BASE}."
+            echo "The next run (daily, or by hand for a new version of ours) then builds the release. xr was at ${BASE}."
           } > body.md
           gh label create xr-upstream --description "Automatic upstream sync" --color B60205 --force
+          title="NuvioXR ${VERSION} needs work"
           if [[ -n "${number}" ]]; then
-            gh issue edit "${number}" --body-file body.md
+            gh issue edit "${number}" --title "${title}" --body-file body.md
           else
             gh issue create --title "${title}" --label xr-upstream --body-file body.md
           fi
@@ -377,7 +395,7 @@ jobs:
           if [[ "${MERGE}" == "conflict" ]]; then exit 1; fi
 
   promote:
-    if: github.event_name == 'release' && contains(github.event.release.tag_name, 'xr.')
+    if: github.event_name == 'release' && github.repository == 'darkflame91/NuvioXR' && contains(github.event.release.tag_name, '-xr-')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

@@ -10,6 +10,23 @@ def xrFlavor = "xr"
 def xrApplicationId = "com.nuvio.xr"
 def xrDebugApplicationId = "com.nuvio.xr.debug"
 
+// P6.5: the version, for every xr build without any flag. Name: <upstream versionName>-xr-<xrVersion> (xr-version.properties),
+// ordered by XrVersion (hook H69). Code: upstream's versionCode * 100000 + major * 10000 + minor * 100 + patch, so it rises
+// with a new upstream release and with a new xrVersion on the same one: 1.0 on 1088 is 108810000. Same rule in
+// xr-scripts/upstream_sync.py (our_code).
+def xrVersionFields = new Properties()
+file("xr-version.properties").withReader("UTF-8") { xrVersionFields.load(it) }
+def xrVersion = xrVersionFields.getProperty("xrVersion", "").trim()
+def xrVersionParts = (xrVersion =~ /^(\d)\.(\d{1,2})(?:\.(\d{1,2}))?$/)
+if (!xrVersionParts.matches()) {
+    throw new GradleException("app/xr-version.properties: xrVersion must be like 1.0 or 1.0.1 (major up to 9, the others up to 99), not '$xrVersion'")
+}
+def xrVersionCode = android.defaultConfig.versionCode * 100000L + (xrVersionParts.group(1) as int) * 10000 +
+        (xrVersionParts.group(2) as int) * 100 + ((xrVersionParts.group(3) ?: "0") as int)
+if (xrVersionCode > 2100000000L) {
+    throw new GradleException("xr versionCode $xrVersionCode is over Android's limit of 2100000000: change the rule in app/xr.gradle")
+}
+
 android {
     defaultConfig {
         // False for every flavor; the xr flavor overrides it.
@@ -23,18 +40,8 @@ android {
         // Release ID. The benchmark build type appends ".debug"; debug is set in onVariants below (hook H3).
         applicationId = xrApplicationId
         buildConfigField "boolean", "IS_XR_BUILD", "true"
-        // P6.7b: `-PxrRevision=N` (the release workflow) numbers our N-th build of an upstream release: versionCode =
-        // upstream's * 100 + N, versionName = upstream's + "-xr.N" (".xr.N" after a pre-release part), as our_version in
-        // xr-scripts/upstream_sync.py; the revision must be a pre-release part for the updater to compare it. Without
-        // the property both stay upstream's.
-        def xrRevision = project.findProperty("xrRevision")
-        if (xrRevision != null) {
-            def revision = xrRevision.toString().toInteger()
-            if (revision < 1 || revision > 99) throw new GradleException("xrRevision must be 1..99, not $revision")
-            def upstreamName = android.defaultConfig.versionName
-            versionCode android.defaultConfig.versionCode * 100 + revision
-            versionName upstreamName + (upstreamName.contains("-") ? "." : "-") + "xr." + revision
-        }
+        versionCode xrVersionCode as int
+        versionName android.defaultConfig.versionName + "-xr-" + xrVersion
         // P6.7a: R8 keep rules for xr's by-name lookups; applies to every minified xr build type.
         proguardFile "src/xr/proguard-rules-xr.pro"
         // Same FEATURE_* flags as full, unchanged (copied, so new upstream flags follow automatically), including
@@ -43,17 +50,11 @@ android {
         // F12: no foreground keep-alive service while an external player is in front (its <service> is removed in
         // src/xr/AndroidManifest.xml). Same value as playstore, so start()/stop() returning early is a proven path.
         buildConfigField "boolean", "FEATURE_EXTERNAL_PLAYBACK_KEEP_ALIVE_ENABLED", "false"
-        // In-app updater release coordinates (defaultConfig in app/build.gradle.kts: NuvioMedia/NuvioTV). Upstream's
-        // releases carry full-flavor APKs with another application ID, so xr must not look there. The owner is the
-        // fork's own GitHub account (so nobody else can create a repo under it and serve fake releases); the repo does
-        // not exist: the release lookup gets a 404, UpdateRepository returns a failure and no update is
-        // offered (a manual "check for updates" shows "GitHub API error: 404"; the background job retries with
-        // JobScheduler backoff).
-        // To ship xr updates later (P6.5): set these to the fork's GitHub owner and repo, and publish releases whose
-        // tag is a version newer than versionName, with the xr APK(s) as assets (AbiSelector picks the asset by ABI
-        // from its file name; the APK must be signed with the same key as the installed app).
+        // In-app updater release coordinates (defaultConfig in app/build.gradle.kts: NuvioMedia/NuvioTV, whose APKs have
+        // another application ID). The repo doesn't exist before 1.0; XrUpdates (hook H70) turns its 404 into "no update".
+        // A release is found by its tag, which is our versionName; its APK must be signed with the installed app's key.
         buildConfigField "String", "GITHUB_OWNER", '"darkflame91"'
-        buildConfigField "String", "GITHUB_REPO", '"NuvioXR-updates-not-configured"'
+        buildConfigField "String", "GITHUB_REPO", '"NuvioXR"'
     }
 }
 
@@ -98,8 +99,8 @@ androidComponents {
         // (its onVariants callback selects only full). Reuses upstream's EmbedUpdateDexMetadataTask: the class is
         // declared inside build.gradle.kts and cannot be named here, so its type is taken from the matching full
         // variant's task, which upstream registered earlier (variants are created in flavor order, full before xr).
-        // If that ever fails, the xr variant just ships without .dm files: the updater still works and installs
-        // updates without the baseline profile (UpdateDexMetadata.extract returns null).
+        // Without .dm files the updater still works, but updates install without the baseline profile and start slowly
+        // (UpdateDexMetadata.extract returns null), so the release build stops then (BL55). Other build types only warn.
         if (variant.debuggable) return
         def variantName = variant.name.capitalize()
         def fullTaskName = "embed${variantName.replaceFirst(xrFlavor.capitalize(), "Full")}UpdateDexMetadata"
@@ -110,7 +111,14 @@ androidComponents {
             logger.warn("NuvioXR: cannot read the type of $fullTaskName (${e.class.simpleName}: ${e.message})")
         }
         if (embedTaskType == null) {
-            logger.warn("NuvioXR: $fullTaskName not found; ${variant.name} ships without embedded updater dex metadata")
+            def missing = "NuvioXR: $fullTaskName not found, so ${variant.name} has no updater dex metadata (.dm files). " +
+                    "Upstream changed the step in app/build.gradle.kts; mirror it in app/xr.gradle."
+            logger.warn(missing)
+            if (variant.buildType == "release") {
+                tasks.named { it == "merge${variantName}Assets" }.configureEach {
+                    doFirst { throw new GradleException(missing) }
+                }
+            }
             return
         }
         def embedTask = tasks.register("embed${variantName}UpdateDexMetadata", embedTaskType) { task ->
@@ -118,6 +126,21 @@ androidComponents {
                 // named(Spec) only realizes the matching task; the task does not exist yet when this callback runs.
                 tasks.named { it == "compile${variantName}ArtProfile" }.collect { it.dexMetadataDirectory }
             })
+            // Upstream's task succeeds without writing anything when it finds no profile.
+            if (variant.buildType == "release") {
+                task.doLast { done ->
+                    def folder = new File(done.outputDirectory.get().asFile, "updater_dm")
+                    def index = new Properties()
+                    def indexFile = new File(folder, "index.properties")
+                    if (indexFile.isFile()) indexFile.withInputStream { index.load(it) }
+                    def lost = index.values().findAll { new File(folder, it.toString()).length() == 0L }
+                    if (index.isEmpty() || !lost.isEmpty()) {
+                        throw new GradleException("NuvioXR: the updater dex metadata (.dm files in assets/updater_dm) is " +
+                                (index.isEmpty() ? "missing" : "incomplete: $lost") + ", so updates would install without " +
+                                "the baseline profile. Check what compile${variantName}ArtProfile wrote.")
+                    }
+                }
+            }
         }
         variant.sources.assets?.addGeneratedSourceDirectory(embedTask) { it.outputDirectory }
     }

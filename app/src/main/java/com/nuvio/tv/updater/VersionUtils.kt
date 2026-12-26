@@ -56,6 +56,7 @@ internal object VersionUtils {
     }
 
     fun parse(raw: String?): SemanticVersion? {
+        com.nuvio.tv.xr.XrVersion.parse(normalize(raw))?.let { return it } // NuvioXR H69
         val match = versionPattern.matchEntire(normalize(raw)) ?: return null
         return SemanticVersion(
             major = match.groupValues[1].toLongOrNull() ?: return null,

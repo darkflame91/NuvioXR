@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Steps shared by the jobs of .github/workflows/xr-upstream-release.yml. Meant for a GitHub-hosted Ubuntu runner.
+# Steps shared by .github/workflows/xr-ci.yml and xr-upstream-release.yml. Meant for a GitHub-hosted Ubuntu runner.
 #   runner           free disk space, add swap, install the NDK and CMake versions the build pins
 #   checkout COMMIT  switch to the merged commit from merged.bundle (artifact of the prepare job)
 #   properties       write local.properties from $LOCAL_PROPERTIES_BASE64 (may be empty), without any signing entries
+#   throwaway-key    make a signing key for a build that needs one but is not released (goes to $GITHUB_ENV)
 #   stop             stop the Gradle and Kotlin daemons, so that one phase's memory is free for the next
 #   sign IN OUT      sign an APK with the key in $KEYSTORE_BASE64, $KEY_ALIAS, $STORE_PASSWORD, $KEY_PASSWORD
 set -euo pipefail
@@ -33,6 +34,17 @@ case "${1:-}" in
     printf '%s' "${LOCAL_PROPERTIES_BASE64:-}" | base64 --decode \
       | sed -E '/^[[:space:]]*(sdk\.dir|NUVIO_RELEASE_[A-Z_]+)[[:space:]]*=/d' > local.properties
     ;;
+  throwaway-key)
+    key="${RUNNER_TEMP:?}/throwaway.jks"
+    keytool -genkeypair -keystore "${key}" -storepass android -alias throwaway -keypass android \
+      -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000 2> /dev/null
+    {
+      echo "NUVIO_RELEASE_STORE_FILE=${key}"
+      echo "NUVIO_RELEASE_KEY_ALIAS=throwaway"
+      echo "NUVIO_RELEASE_KEY_PASSWORD=android"
+      echo "NUVIO_RELEASE_STORE_PASSWORD=android"
+    } >> "${GITHUB_ENV:?}"
+    ;;
   stop)
     ./gradlew --stop > /dev/null
     pkill -f KotlinCompileDaemon || true
@@ -56,7 +68,7 @@ case "${1:-}" in
     fi
     ;;
   *)
-    sed -n '2,8p' "$0" >&2
+    sed -n '2,9p' "$0" >&2
     exit 1
     ;;
 esac
