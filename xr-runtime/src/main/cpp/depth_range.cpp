@@ -220,14 +220,39 @@ void main() {
 }
 )";
 
+// The difference of the two eyes' mean colours, once per picture instead of per point. Level 4 of the small pictures is
+// 30 x 7..22 texels and each sample averages 2 x 2 of them, so the whole picture counts. (Not the smallest level: drivers halve
+// odd sizes by dropping texels, so the last one shows mostly the middle.) An edge, which the parallax alone makes different in
+// the two eyes, then weighs next to nothing.
+constexpr const char* kRefineVertex = R"(#version 300 es
+out highp vec2 vUv;
+flat out highp float vApart;
+uniform highp sampler2D uT1;
+uniform highp sampler2D uT3;
+void main() {
+    vUv = vec2(gl_VertexID == 1 ? 2.0 : 0.0, gl_VertexID == 2 ? 2.0 : 0.0);
+    gl_Position = vec4(vUv * 2.0 - 1.0, 0.0, 1.0);
+    highp vec3 sum = vec3(0.0);
+    for (int j = 0; j < 8; ++j) {
+        for (int i = 0; i < 15; ++i) {
+            highp vec2 at = (vec2(float(i), float(j)) + 0.5) / vec2(15.0, 8.0);
+            sum += textureLod(uT1, at, 4.0).rgb - textureLod(uT3, at, 4.0).rgb;
+        }
+    }
+    sum = abs(sum) / 120.0;
+    vApart = max(sum.r, max(sum.g, sum.b));
+}
+)";
+
 // 5. To the size of the small picture: neighbours that look like this point count most; holes are filled from ever larger
 // surroundings. uT0 = cleaned (with levels), uT1 = the small picture of the eye to warp, uT2 = the map of the picture before,
-// uT3 = the small picture of the reference. uA = (1 / size of uT0, keep the past 1/0). Out: (parallax, trust, luma).
+// uT3 (in the vertex shader) = the small picture of the reference. uA = (1 / size of uT0, keep the past 1/0). Out: (parallax, trust, luma, difference of
+// the eyes' mean colours).
 constexpr const char* kRefine = R"(
 uniform sampler2D uT0;
 uniform sampler2D uT1;
 uniform sampler2D uT2;
-uniform sampler2D uT3;
+flat in float vApart;
 out vec4 o;
 void main() {
     vec4 here = textureLod(uT1, vUv, 0.0);
@@ -242,17 +267,19 @@ void main() {
     vec2 all = sum + textureLod(uT0, vUv, 2.0).rg * 0.5 + textureLod(uT0, vUv, 4.0).rg * 0.08 + textureLod(uT0, vUv, 6.0).rg * 0.02;
     float d = all.x / max(all.y, 1e-4);
     float t = clamp(all.y * 6.0, 0.0, 1.0);
+    float apart = vApart;
     if (uA.z > 0.5) {
         // Steady where the picture is: small changes of a point that still looks the same are noise.
         vec4 old = textureLod(uT2, vUv, 0.0);
         float same = (1.0 - smoothstep(0.02, 0.06, abs(old.b - here.a))) * (1.0 - smoothstep(0.0015, 0.004, abs(old.r - d)));
         d = mix(d, old.r, 0.6 * same);
         t = mix(t, old.g, 0.6 * same);
+        // Slowly: an object that flies past close by covers one eye for a picture or two (seen up to 0.42).
+        apart = mix(old.a, apart, 0.1);
     }
     // Eyes of quite different colour (test cards) are no pair of views: what seems to match does so by chance.
-    vec3 apart = abs(textureLod(uT1, vec2(0.5), 12.0).rgb - textureLod(uT3, vec2(0.5), 12.0).rgb);
-    t *= 1.0 - smoothstep(0.1, 0.2, max(apart.r, max(apart.g, apart.b)));
-    o = vec4(d, t, here.a, 1.0);
+    t *= 1.0 - smoothstep(0.1, 0.2, apart);
+    o = vec4(d, t, here.a, apart);
 }
 )";
 
@@ -361,11 +388,11 @@ bool HalfFloatTargets() {
 
 }  // namespace
 
-bool DepthRangeRenderer::Build(Pass& pass, const char* name, const char* fragment, const char* defines) {
+bool DepthRangeRenderer::Build(Pass& pass, const char* name, const char* fragment, const char* defines, const char* vertex) {
     const bool oes = strstr(defines, "OES") != nullptr;
     const std::string source = std::string("#version 300 es\n") +
                                (oes ? "#extension GL_OES_EGL_image_external_essl3 : require\n" : "") + defines + kPrelude + fragment;
-    const GLuint vs = Compile(GL_VERTEX_SHADER, name, kVertex);
+    const GLuint vs = Compile(GL_VERTEX_SHADER, name, vertex != nullptr ? vertex : kVertex);
     const GLuint fs = Compile(GL_FRAGMENT_SHADER, name, source);
     if (vs == 0 || fs == 0) {
         if (vs != 0) glDeleteShader(vs);
@@ -408,11 +435,12 @@ void DepthRangeRenderer::InitStep() {
         const char* name;
         const char* fragment;
         const char* defines;
+        const char* vertex = nullptr;
     } kPasses[] = {
             {&captureOes_, "capture", kCapture, "#define OES 1\n"}, {&capture2d_, "capture2d", kCapture, ""},
             {&feature_, "feature", kFeature, ""},                   {&volume_, "volume", kVolume, ""},
             {&aggregate_, "aggregate", kAggregate, ""},             {&pick_, "pick", kPick, ""},
-            {&clean_, "clean", kClean, ""},                         {&refine_, "refine", kRefine, ""},
+            {&clean_, "clean", kClean, ""},                         {&refine_, "refine", kRefine, "", kRefineVertex},
             {&map_, "map", kMap, ""},                               {&invert_, "invert", kInvert, ""},
     };
     constexpr int kCount = sizeof(kPasses) / sizeof(kPasses[0]);
@@ -428,7 +456,7 @@ void DepthRangeRenderer::InitStep() {
         Resources().glFramebuffers++;
     }
     const auto& next = kPasses[built_++];
-    if (!Build(*next.pass, next.name, next.fragment, next.defines)) {
+    if (!Build(*next.pass, next.name, next.fragment, next.defines, next.vertex)) {
         Destroy();
         failed_ = true;
         return;
@@ -542,7 +570,7 @@ bool DepthRangeRenderer::Allocate(int32_t height) {
     FreeTextures();
     const int32_t w = kWidth, h = height, w2 = w / 2, h2 = h / 2;
     for (int e = 0; e < 2; ++e) {
-        small_[e] = Texture(GL_RGBA8, w, h, 2, true);
+        small_[e] = Texture(GL_RGBA8, w, h, 5, true);  // the last two for kRefineVertex
         features_[e] = Texture(GL_RGBA8, w, h, 2, true);
         parallax_[e] = Texture(GL_RGBA16F, w, h, 1, true);
         for (GLuint& t : volumes_[e]) t = Texture(GL_RGBA8, w2, h2, e == 0 ? 5 : 1, true);

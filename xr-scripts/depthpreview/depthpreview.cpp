@@ -32,6 +32,8 @@ W = both eyes. Options:
   --layouts              instead: packs the pair in every 3D layout, copies each eye out of it as the headset does and lets the judge
                          compare its parallax with the pair's
   --map-only             judges only the parallax the shaders find (fast); --out then also writes where it is off
+  --gate                 instead, for consecutive pictures: the difference of the eyes' mean colours as the shaders follow it (the depth
+                         fades out from 0.1 to 0.2, "Eyes of quite different colour" in depth_range.cpp)
 Prints for each level what the judge finds: how much of the wanted change arrived (1 = all), the error of the parallax in percent of
 the width (median, 90 % of the points), points that are more than 0.15 % off, and the sharpness against the source ("seen": at the size it has
 in the headset).)";
@@ -41,7 +43,7 @@ struct Args {
     float screen = 6.64f, distance = 5.25f;
     std::vector<int> levels{-10, -5, 5, 10};
     std::string out;
-    bool measure = true, mapOnly = false, layouts = false, steady = false;
+    bool measure = true, mapOnly = false, layouts = false, steady = false, gate = false;
 } args;
 
 // Kotlin DepthRange.forFilm and map, written again from the definition: distances, not shares.
@@ -197,6 +199,7 @@ int main(int argc, char** argv) {
         const char* v = i + 1 < argc ? argv[i + 1] : "";
         if (a == "--no-measure") { args.measure = false; continue; }
         if (a == "--steady") { args.steady = true; continue; }
+        if (a == "--gate") { args.gate = true; continue; }
         if (a == "--layouts") { args.layouts = true; continue; }
         if (a == "--map-only") { args.mapOnly = true; continue; }
         ++i;
@@ -264,6 +267,14 @@ int main(int argc, char** argv) {
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
         for (int e = 0; e < 2; ++e) range.Capture(e, true, film.name, flip, rects[e], w, H, 16.0f / 9);
         range.Measure(args.eye);
+        if (args.gate) {
+            float at[4] = {};
+            glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, range.parallaxForTest(), 0);
+            glReadPixels(range.width() / 2, range.height() / 2, 1, 1, GL_RGBA, GL_FLOAT, at);
+            printf("%d gate %.4f\n", n, at[3]);
+            continue;
+        }
         const std::vector<uint8_t> reference = Render(0, 1 - args.eye);
         plain = Render(0, args.eye);
         if (args.steady) {

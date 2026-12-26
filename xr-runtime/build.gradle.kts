@@ -26,8 +26,12 @@ abstract class LiteRtNoticeTask : DefaultTask() {
 
     @TaskAction
     fun extract() {
+        files.delete { delete(assets.dir("litert")) }  // read-only in the AAR: an earlier copy can't be replaced
         files.sync {
-            from(archives.zipTree(aar.singleFile)) { include("THIRD_PARTY_NOTICE.txt") }
+            from(archives.zipTree(aar.singleFile)) {
+                include("THIRD_PARTY_NOTICE.txt")
+                filePermissions { unix("rw-r--r--") }
+            }
             into(assets.dir("litert"))
         }
         check(assets.file("litert/THIRD_PARTY_NOTICE.txt").get().asFile.isFile) { "LiteRT's notice file is missing" }

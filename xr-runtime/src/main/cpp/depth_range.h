@@ -78,7 +78,7 @@ private:
         GLint a = -1, b = -1;  // uniforms uA, uB (vec4)
         GLint transform = -1;
     };
-    bool Build(Pass& pass, const char* name, const char* fragment, const char* defines);
+    bool Build(Pass& pass, const char* name, const char* fragment, const char* defines, const char* vertex);
     bool Allocate(int32_t height);
     void FreeTextures();
     GLuint Texture(GLenum format, int32_t w, int32_t h, int levels, bool linear);
