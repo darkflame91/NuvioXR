@@ -86,9 +86,10 @@ bool QuadLayers::SphereLayer(const QuadDesc& quad) {
     return false;
 }
 
-bool QuadLayers::CreateSwapchain(Layer& layer, int32_t width, int32_t height, int32_t border, int32_t rim, bool sphere) {
+bool QuadLayers::CreateSwapchain(Layer& layer, int32_t width, int32_t height, int32_t border, int32_t rim, bool sphere,
+                                 bool noMips) {
     DestroySwapchain(layer);
-    const int32_t mips = sphere ? 1 : LayerMipLevels(width, height, rim);
+    const int32_t mips = sphere || noMips ? 1 : LayerMipLevels(width, height, rim);
     XrSwapchainCreateInfo info{XR_TYPE_SWAPCHAIN_CREATE_INFO};
     info.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
     info.format = config_.format;
@@ -132,6 +133,7 @@ bool QuadLayers::CreateSwapchain(Layer& layer, int32_t width, int32_t height, in
     layer.border = border;
     layer.borderY = sphere ? 0 : border;
     layer.sphere = sphere;
+    layer.noMips = noMips;
     layer.hasImage = false;
     XR_LOGI("layer %d: swapchain %dx%d, %d mips, %u images, format 0x%llx, edge border %d px",
             layer.id, width, height, mips, count, static_cast<unsigned long long>(config_.format), border);
@@ -163,7 +165,7 @@ uint32_t QuadLayers::SettingsFlags(LayerFilter filter) const {
 
 XrResult QuadLayers::Copy(Layer& layer, const QuadDesc& quad, const ExternalTexture* texture,
                           const float srcRect[4], int32_t contentWidth, int32_t contentHeight, int32_t synthEye,
-                          const RangeWarp& warp) {
+                          const RangeWarp& warp, const PictureSharpen& sharpen) {
     uint32_t index = 0;
     XrSwapchainImageAcquireInfo acquireInfo{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
     XrResult r = xrAcquireSwapchainImage(layer.swapchain, &acquireInfo, &index);
@@ -199,7 +201,7 @@ XrResult QuadLayers::Copy(Layer& layer, const QuadDesc& quad, const ExternalText
     // The content fills the inner rectangle at integer texel offsets (1:1 with the source, no resampling shift).
     glViewport(layer.border, layer.borderY, layer.width - 2 * layer.border, layer.height - 2 * layer.borderY);
     if (!layer.sphere) {
-        copy_.DrawFullscreen(quad, texture, srcRect, synthEye, warp);
+        copy_.DrawFullscreen(quad, texture, srcRect, synthEye, warp, sharpen);
     } else if (texture != nullptr && texture->hasFrame) {  // P5.1; without a frame the surroundings stay black
         if (quad.vrKind >= static_cast<int32_t>(VrKind::kFisheye)) {
             copy_.DrawReprojected(quad, *texture, srcRect, contentWidth, contentHeight);
@@ -217,9 +219,15 @@ XrResult QuadLayers::Copy(Layer& layer, const QuadDesc& quad, const ExternalText
     if (quad.film && !layer.sphere && texture != nullptr && texture->hasFrame && &layer == &layers_[quad.id]) {  // P7.2
         glow_.OnFilmImage(image, layer.width, layer.height, layer.border, layer.mipLevels);
     }
-    if (layer.stats.copies == 0) {
+    const bool firstSharp = sharpen.amount > 0.0f && !sharpChecked_;  // PQ3: another program
+    if (layer.stats.copies == 0 || firstSharp) {
         const GLenum err = glGetError();
         if (err != GL_NO_ERROR) XR_LOGE("layer %d: GL error 0x%x after first copy/mipmap generation", layer.id, err);
+        if (firstSharp) {
+            XR_LOGI("layer %d: picture sharpness %.2f, neighbours %.4f x %.4f of the picture away", layer.id, sharpen.amount,
+                    sharpen.step[0], sharpen.step[1]);
+        }
+        sharpChecked_ = sharpChecked_ || firstSharp;
     }
     XrSwapchainImageReleaseInfo releaseInfo{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
     r = xrReleaseSwapchainImage(layer.swapchain, &releaseInfo);
@@ -330,6 +338,29 @@ RangeWarp QuadLayers::PrepareRange(const QuadDesc& quad, const ExternalTexture& 
     return {range_.shift(), across > 0.999f ? width : across > 0.5f ? std::round((width - 2.0f) / across) : 0.0f};
 }
 
+QuadLayers::Sharpness QuadLayers::SharpnessFor(const Layer& layer, const QuadDesc& quad, bool sphere, int32_t contentWidth,
+                                               int32_t contentHeight, const BorderedLayer& fit) const {
+    Sharpness out;
+    if (quad.sharpen < 0.0f || sphere || quad.textureAlpha || quad.content != QuadContent::kExternalTexture ||
+        contentWidth <= 0 || contentHeight <= 0) {
+        return out;
+    }
+    const float distance = Distance(eyePosition_, quad.pose.position);
+    const float across = TexelsPerDisplayPixel(contentWidth, quad.width, distance, pixelsPerTangent_);
+    const float down = TexelsPerDisplayPixel(contentHeight, quad.height, distance, pixelsPerTangent_);
+    // Before the first view (eyePosition_ unknown) and at a distance of 0 nothing is known: as before.
+    if (across <= 0.0f || down <= 0.0f) return out;
+    out.on = true;
+    out.texels = std::max(across * fit.inner.width / contentWidth, down * fit.inner.height / contentHeight);
+    out.noMips = !SharpLayerKeepsMips(out.texels, layer.swapchain == XR_NULL_HANDLE || !layer.noMips);
+    out.copy.amount = quad.sharpen;
+    out.copy.step[0] = SharpenStep(across) / contentWidth;
+    out.copy.step[1] = SharpenStep(down) / contentHeight;
+    out.copy.halfTexel[0] = 0.5f / contentWidth;
+    out.copy.halfTexel[1] = 0.5f / contentHeight;
+    return out;
+}
+
 QuadLayers::Prepared QuadLayers::PrepareLayer(Layer& layer, const QuadDesc& quad, const ExternalTexture* texture,
                                               const float srcRect[4], int32_t contentWidth, int32_t contentHeight,
                                               bool edgeAa, bool diagnostics, BorderedLayer& fit, XrResult& error,
@@ -352,17 +383,31 @@ QuadLayers::Prepared QuadLayers::PrepareLayer(Layer& layer, const QuadDesc& quad
         fit = FitBorderedLayer(contentWidth, contentHeight, aspect, limit.width, limit.height, border);
     }
     const LayerSize& size = fit.total;
+    // PQ3. A frame-sequential eye takes a change with its next picture: the texture holds only one eye's, so a paused film would
+    // become sharper in one eye, or show one eye's picture to both. (The theater asks a paused player for the picture again.)
+    Sharpness sharp = SharpnessFor(layer, quad, sphere, contentWidth, contentHeight, fit);
+    if (layerEye >= 0 && layer.hasImage && texture != nullptr) {
+        const int32_t tagged = quad.taggedEyeFor(layerEye);
+        const bool fresh = (texture->eye < 0 || texture->eye == tagged) && texture->eyeFrame[tagged] != layer.sourceFrame;
+        if (!fresh) {
+            sharp.noMips = layer.noMips;
+            sharp.copy.amount = layer.sharpAmount;
+            sharp.on = layer.sharpOn;
+        }
+    }
     const bool sizeChanged = size.width != layer.width || size.height != layer.height || fit.border != layer.border ||
-                             sphere != layer.sphere;
+                             sphere != layer.sphere || sharp.noMips != layer.noMips;
     if (sizeChanged) layer.failed = false;
     if (layer.failed) return Prepared::kFallback;
     if (layer.swapchain == XR_NULL_HANDLE || sizeChanged) {
-        if (!CreateSwapchain(layer, size.width, size.height, fit.border, shaped ? kSolidShapeRimPx : fit.border, sphere)) {
+        if (!CreateSwapchain(layer, size.width, size.height, fit.border, shaped ? kSolidShapeRimPx : fit.border, sphere,
+                             sharp.noMips)) {
             layer.failed = true;
             layer.width = size.width;
             layer.height = size.height;
             layer.border = fit.border;
             layer.sphere = sphere;
+            layer.noMips = sharp.noMips;
             XR_LOGW("layer %d: drawn into the projection layer instead", quad.id);
             return Prepared::kFallback;
         }
@@ -398,12 +443,17 @@ QuadLayers::Prepared QuadLayers::PrepareLayer(Layer& layer, const QuadDesc& quad
                          layer.synthShift != synthShift || layer.synthConvergence != synthConvergence ||
                          layer.sourceDepthGeneration != depthGeneration || layer.vrKind != quad.vrKind ||
                          layer.vrFisheyeFov != quad.vrFisheyeFov || !(layer.range == range) ||
+                         layer.sharpAmount != sharp.copy.amount ||
+                         // The same picture at another size or distance needs its neighbours elsewhere (not for each small move).
+                         (layerEye < 0 && sharp.copy.amount > 0.0f &&
+                          std::fabs(sharp.texels - layer.sharpTexels) > 0.2f * sharp.texels) ||
                          (quad.film && hasFrame && !sphere && &layer == &layers_[quad.id] && glow_.NeedsFilmImage());
     if (changed && mayCopy) {
         bool again = false;
         RangeWarp warp;
         if (hasFrame && !sphere) warp = PrepareRange(quad, *texture, eye, contentWidth, contentHeight, again);
-        XrResult r = Copy(layer, quad, texture, srcRect, contentWidth, contentHeight, synth ? synthEye : -1, warp);
+        XrResult r = Copy(layer, quad, texture, srcRect, contentWidth, contentHeight, synth ? synthEye : -1, warp,
+                          sharp.copy);
         if (XR_FAILED(r)) {
             error = r;
             return Prepared::kError;
@@ -426,6 +476,9 @@ QuadLayers::Prepared QuadLayers::PrepareLayer(Layer& layer, const QuadDesc& quad
         layer.vrKind = quad.vrKind;
         layer.vrFisheyeFov = quad.vrFisheyeFov;
         layer.range = again ? DepthRangeParams{} : range;
+        layer.sharpOn = sharp.on;
+        layer.sharpAmount = sharp.copy.amount;
+        layer.sharpTexels = sharp.texels;
     }
     return Prepared::kOk;
 }
@@ -582,6 +635,8 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
     settingsStructs_.assign(slots, XrCompositionLayerSettingsFB{XR_TYPE_COMPOSITION_LAYER_SETTINGS_FB});
     const bool edgeAa = edgeAa_.load();
     const float pixelsPerTangent = PixelsPerTangent(eyeWidthPx, eye.fov.angleLeft, eye.fov.angleRight);
+    pixelsPerTangent_ = pixelsPerTangent;  // PQ3
+    eyePosition_ = eye.pose.position;
     uint32_t submitted = 0;
     size_t slot = 0;
     bool film = false;  // P7.2

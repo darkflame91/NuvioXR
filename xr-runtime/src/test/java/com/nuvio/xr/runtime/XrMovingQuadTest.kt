@@ -19,6 +19,7 @@ class XrMovingQuadTest {
         assertEquals(13f, p[XrMovingQuad.ALPHA])
         assertEquals(2f, p[XrMovingQuad.SHAPE])
         assertEquals(0f, p[XrMovingQuad.ACTIVE])
-        assertEquals(XrMovingQuad.PRESSED + 1, p.size)
+        assertEquals(XrMovingQuad.PRESSED + 2, p.size)  // the last one is XrQuad.sharpen
+        assertEquals(-1f, p.last())
     }
 }

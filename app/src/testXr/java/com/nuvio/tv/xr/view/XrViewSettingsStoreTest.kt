@@ -4,6 +4,7 @@ import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.nuvio.tv.TestPreferencesStore
 import com.nuvio.tv.xr.theater.DepthStrength
+import com.nuvio.tv.xr.theater.PictureSharpness
 import com.nuvio.xr.runtime.depth.DepthRuntime
 import com.nuvio.xr.runtime.math.ScreenRigSettings
 import kotlin.test.assertEquals
@@ -55,6 +56,20 @@ class XrViewSettingsStoreTest {
         assertEquals(XrDepthModel.FP32, r.depth3dModel)
         assertEquals(DepthRuntime.CPU, r.depth3dRuntime)
         assertEquals(DepthStrength.MAX, r.depth3dStrength)
+    }
+
+    @Test
+    fun sharpnessRoundTripsAndIsClamped() {
+        val prefs = mutablePreferencesOf()
+        assertEquals(0, XrViewSettingsCodec.readDefaults(prefs).sharpness, "off unless chosen")
+        XrViewSettingsCodec.writeDefaults(prefs, XrViewSettings(sharpness = 3))
+        assertEquals(3, XrViewSettingsCodec.readDefaults(prefs).sharpness)
+        prefs[XrViewSettingsCodec.KEY_SHARPNESS] = 99
+        assertEquals(PictureSharpness.MAX, XrViewSettingsCodec.readDefaults(prefs).sharpness)
+        assertEquals(null, PictureSharpness.amount(0), "0 leaves the film as it was")
+        val amounts = (1..PictureSharpness.MAX).map { PictureSharpness.amount(it)!! }
+        assertEquals(amounts.distinct().sorted(), amounts)
+        assertTrue(amounts.first() > 0f, "without sharpening a step looks like 0 on the headset")
     }
 
     /** P3.6: the percentage of 2D to 3D that was stored before becomes a step of the new slider, once. */

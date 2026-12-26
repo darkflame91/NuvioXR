@@ -86,6 +86,9 @@ struct QuadDesc {
     float rangeNear = 0.0f;
     bool ranged() const { return rangeGain != 1.0f && rangeFar > 0.0f && !synth() && !vr() && stereo(); }
     bool flattened() const { return ranged() && rangeGain <= 0.0f; }
+    // PQ3 picture sharpness (D115, XrQuad.sharpen): < 0 = off (the film as before), 0 = only the better scaling down (no mip
+    // levels), more = the copy pass also gives back the contrast that scaling takes. Video on a flat or curved layer only.
+    float sharpen = -1.0f;
     // P5.1 VR video (D88, layer_math.h VrKind; 0 = a flat quad): each eye's picture surrounds the viewer. Layer path with
     // XR_KHR_composition_layer_equirect2: pose and size are ignored, the picture's centre is vrYaw (rad, + = left) from
     // straight ahead. Otherwise the quad is shown flat.
@@ -173,6 +176,15 @@ struct RangeWarp {
     float textureWidth = 0.0f;
 };
 
+// PQ3: one copy pass's sharpening. step: distance of the neighbours, halfTexel: half a source texel, both as shares of the
+// eye's picture (across, up). amount 0 = none.
+struct PictureSharpen {
+    float amount = 0.0f;
+    float limit = 1.0f;
+    float step[2] = {0.0f, 0.0f};
+    float halfTexel[2] = {0.0f, 0.0f};
+};
+
 class QuadRenderer {
 public:
     // Needs a current GLES3 context. linearOutput: true when the framebuffer is sRGB (shaders then output linear
@@ -200,7 +212,7 @@ public:
     // synthEye (P3.5): 0 / 1 = synthesise that eye's view from the texture's depth map (QuadDesc::synth), -1 = plain.
     // range (P3.6): shift 0 = plain.
     void DrawFullscreen(const QuadDesc& quad, const ExternalTexture* externalTexture, const float srcUvRect[4],
-                        int synthEye = -1, const RangeWarp& range = {});
+                        int synthEye = -1, const RangeWarp& range = {}, const PictureSharpen& sharpen = {});
     // P5.1 copy pass of a fisheye / cubemap / EAC picture (QuadDesc::vrKind >= kFisheye): fills the viewport with its
     // equirectangular redraw (projection_glsl.inc). eyeWidth x eyeHeight = source pixels of srcUvRect. The shaders are
     // built on first use. False if that failed (nothing is drawn).
@@ -236,9 +248,15 @@ private:
         GLint eyeO = -1;
         GLint eyeTexel = -1;
         GLint shape = -1;  // P2.12
+        GLint dither = -1;  // PQ2
+        GLint sharp = -1;   // PQ3
+        GLint sharpStep = -1;
+        GLint sharpEdge = -1;
     };
     // reproject: the P5.1 variant (NUVIO_REPROJECT).
-    bool Build(Program& p, const char* fragmentSource, bool reproject = false);
+    // sharpen: the PQ3 variant (NUVIO_SHARPEN).
+    bool Build(Program& p, const char* fragmentSource, bool reproject = false, bool sharpen = false);
+    const Program* Sharpened(bool yuv);  // PQ3, built on first use; null if that failed
     // Colour uniforms and the texture binding of an external program (shared by DrawWith and DrawReprojected).
     void SetExternalUniforms(const Program& p, const ExternalTexture& texture, bool texAlpha);
     bool InitReprojection();
@@ -247,7 +265,7 @@ private:
     // curveAngle: central angle (rad) of a curved quad drawn with the curve mesh, 0 = flat 4-vertex quad.
     void DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad, const ExternalTexture* externalTexture,
                   const float* srcUvRect, bool blendAllowed, float curveAngle = 0.0f, int synthEye = -1,
-                  const RangeWarp& range = {});
+                  const RangeWarp& range = {}, const PictureSharpen& sharpen = {});
 
     static constexpr int kCurveSegments = 64;
     bool linearOutput_ = true;
@@ -263,6 +281,10 @@ private:
     Program solid_;
     Program shape_;  // P2.12, copy pass: built by Init; projection path: on first use
     bool shapeTried_ = false;
+    Program sharp_;  // PQ3
+    Program sharpYuv_;
+    bool sharpTried_ = false;
+    bool sharpYuvTried_ = false;
     // P5.1, built on first use: reprojection variants of external_ / externalYuv_ and their vertex grid.
     static constexpr int kGridColumns = 128;
     static constexpr int kGridRows = 64;

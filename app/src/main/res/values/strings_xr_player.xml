@@ -15,6 +15,7 @@
     <string translatable="false" name="xr_view_height">Height</string>
     <string translatable="false" name="xr_view_subtitle_depth">Subtitle depth</string>
     <string translatable="false" name="xr_view_subtitle_depth_disc">Set by the disc</string>
+    <string translatable="false" name="xr_view_sharpness">Picture sharpness</string>
     <string translatable="false" name="xr_view_device_stats">Device stats</string>
     <string translatable="false" name="xr_view_projection">Projection</string>
     <string translatable="false" name="xr_view_lens_angle">Lens angle</string>

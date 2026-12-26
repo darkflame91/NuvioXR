@@ -36,6 +36,8 @@
 // one is copied through a sideways shift per point, measured from the two views of the same picture right before. The
 // reference is the left eye, or for frame-sequential stereo the eye that comes first (FlushEye): its small picture is taken
 // while the texture still holds it. At full flatness (QuadDesc::flattened()) both eyes get the reference's layer.
+// PQ3 picture sharpness (QuadDesc::sharpen, D115): the film's layer has no mip levels unless it is far away (SharpLayerKeepsMips)
+// and the copy pass may sharpen (QuadRenderer, PictureSharpen).
 // Render thread only, except Stats().
 #pragma once
 
@@ -181,17 +183,31 @@ private:
         uint64_t sourceDepthGeneration = 0;  // P3.5 ExternalTexture::depthGeneration of the released image
         DepthRangeParams range;              // P3.6 of the released image (default = plain copy)
         GLuint lastImage = 0;                // P3.6 GL texture of the released image
+        bool noMips = false;                 // PQ3: made without mip levels (never set for a sphere, which has none anyway)
+        bool sharpOn = false;                // PQ3 of the released image
+        float sharpAmount = 0.0f;
+        float sharpTexels = 0.0f;
         // Swapchain creation failed for this size: do not retry every frame (shown in the projection layer instead).
         bool failed = false;
         LayerStats stats;
     };
 
     // rim: texels at the edge that are transparent, for the number of mip levels (the border, or a shape's own rim).
-    bool CreateSwapchain(Layer& layer, int32_t width, int32_t height, int32_t border, int32_t rim, bool sphere);
+    bool CreateSwapchain(Layer& layer, int32_t width, int32_t height, int32_t border, int32_t rim, bool sphere,
+                         bool noMips);
     void DestroySwapchain(Layer& layer);
     XrResult Copy(Layer& layer, const QuadDesc& quad, const ExternalTexture* texture, const float srcRect[4],
                   int32_t contentWidth, int32_t contentHeight, int32_t synthEye = -1,
-                  const RangeWarp& warp = {});
+                  const RangeWarp& warp = {}, const PictureSharpen& sharpen = {});
+    // PQ3 picture sharpness (QuadDesc::sharpen): what the layer of one eye's contentWidth x contentHeight picture needs.
+    struct Sharpness {
+        bool on = false;
+        bool noMips = false;
+        float texels = 0.0f;  // of the layer per pixel of the headset's screen, the larger direction
+        PictureSharpen copy;
+    };
+    Sharpness SharpnessFor(const Layer& layer, const QuadDesc& quad, bool sphere, int32_t contentWidth, int32_t contentHeight,
+                           const BorderedLayer& fit) const;
     // P3.6: the eye of the layers (0 LEFT, 1 RIGHT) that stays as filmed.
     int32_t RangeReference(const QuadDesc& quad) const { return quad.frameSequential != 0 ? rangeReference_ : 0; }
     // P3.6: called right before the layer of `eye` is copied from `texture`: takes the small pictures, measures and makes the
@@ -267,6 +283,10 @@ private:
         DepthRangeParams logged;
         bool errorsChecked = false;
     } rangeState_;
+
+    XrVector3f eyePosition_{0.0f, 0.0f, 0.0f};  // PQ3: of the last Update
+    float pixelsPerTangent_ = 0.0f;
+    bool sharpChecked_ = false;
 
     GlowLayer glow_;  // P7.2
     bool glowSubmitted_ = false;

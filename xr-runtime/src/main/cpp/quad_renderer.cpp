@@ -158,13 +158,68 @@ void main() {
     "// NUVIO_PROJECTION\n" \
     "#endif\n"
 
+// PQ2 (D115): HDR is computed finer than the 8 bits it is stored in, so a little noise goes with it, another one for every picture
+// (uDither, 0..63); the steps of dark gradients dissolve. White noise of up to 1.5 codes, not the usual half: the compositor takes
+// the mean of several texels and rounds to 8 bits once more, which leaves nothing of finer noise. lin: linear light; the noise is
+// one of code values, so it is scaled by the slope of the sRGB curve. Black stays black. Plain SDR is only copied and gets none.
+#define NUVIO_DITHER \
+    "uniform highp float uDither;\n" \
+    "highp vec3 dither(highp vec3 lin) {\n" \
+    "    highp vec3 h = fract((gl_FragCoord.xyx + 17.13 * uDither) * 0.1031);\n" \
+    "    h += dot(h, h.yzx + 33.33);\n" \
+    "    highp vec3 noise = 3.0 * fract((h.xxy + h.yzz) * h.zyx) - 1.5;\n" \
+    "    highp vec3 slope = max(vec3(0.0774), 2.2749 * pow(lin, vec3(0.58333)));\n" \
+    "    return clamp(lin + step(vec3(1e-6), lin) * noise * slope / 255.0, 0.0, 1.0);\n" \
+    "}\n"
+
 #define NUVIO_EXTERNAL_COMMON \
     "in vec2 vUv;\nin vec2 vLocal;\n" \
     "uniform int uLinearOut;\n" \
     "uniform int uRaw;\n" \
     "uniform int uTexAlpha;\n" \
     "uniform vec4 uColor;\n" \
-    "out vec4 oColor;\n" NUVIO_TO_LINEAR NUVIO_SYNTH_UV
+    "out vec4 oColor;\n" NUVIO_TO_LINEAR NUVIO_SYNTH_UV NUVIO_SHARPEN_UNIFORMS NUVIO_DITHER
+
+// PQ3 "Picture sharpness" (D115), only in the programs of Sharpened(): the sample minus a part of its four neighbours, as far away
+// as a pixel of the headset's screen needs it (uSharpStep = vUv per step across and down), which gives back the contrast that
+// the compositor's scaling takes. uSharp = amount, limit: next to a hard edge the change ends at a share of the darkest of the five
+// samples (and of the room below white), so edges grow no halo. In light, roughly (code values squared, for PQ twice): the mean
+// brightness of fine detail stays as it is. uSharpEdge: the samples stay inside this eye's part of the film (min, max vUv).
+#define NUVIO_SHARPEN_UNIFORMS \
+    "#ifdef NUVIO_SHARPEN\n" \
+    "uniform highp vec4 uSharpStep;\n" \
+    "uniform highp vec4 uSharpEdge;\n" \
+    "uniform highp vec2 uSharp;\n" \
+    "#endif\n"
+
+#define NUVIO_SHARPEN_TAP(AT, SAMPLE, TO_RGB) \
+    "        uv = clamp(" AT ", uSharpEdge.xy, uSharpEdge.zw);\n" \
+    "        s = " SAMPLE ";\n" \
+    "        near = " TO_RGB ";\n" \
+    "        near *= near;\n" \
+    "        if (pq) near *= near;\n" \
+    "        around += near;\n" \
+    "        low = min(low, near);\n" \
+    "        high = max(high, near);\n"
+
+#define NUVIO_SHARPEN_STEP(SAMPLE, TO_RGB) \
+    "#ifdef NUVIO_SHARPEN\n" \
+    "    {\n" \
+    "        bool pq = uColorMode.x == 1;\n" \
+    "        highp vec2 mid = uv;\n" \
+    "        highp vec3 light = rgb * rgb;\n" \
+    "        if (pq) light *= light;\n" \
+    "        highp vec3 low = light, high = light, around = vec3(0.0), near;\n" \
+    NUVIO_SHARPEN_TAP("mid - uSharpStep.xy", SAMPLE, TO_RGB) \
+    NUVIO_SHARPEN_TAP("mid + uSharpStep.xy", SAMPLE, TO_RGB) \
+    NUVIO_SHARPEN_TAP("mid - uSharpStep.zw", SAMPLE, TO_RGB) \
+    NUVIO_SHARPEN_TAP("mid + uSharpStep.zw", SAMPLE, TO_RGB) \
+    "        highp vec3 more = uSharp.x * (2.0 * light - 0.5 * around);\n" \
+    "        highp vec3 most = uSharp.y * min(low, 1.0 - high) + 1e-7;\n" \
+    "        rgb = sqrt(max(light + more * most / (most + abs(more)), 0.0));\n" \
+    "        if (pq) rgb = sqrt(rgb);\n" \
+    "    }\n" \
+    "#endif\n"
 
 // uTexAlpha = 1 (P2.4 UI panels, QuadDesc::textureAlpha): the sample is premultiplied RGBA; it is unpremultiplied for
 // the colour handling and the output is premultiplied again (alpha = texture alpha x uColor.a).
@@ -188,9 +243,10 @@ void main() {
     "    highp float a = 1.0;\n" \
     "    if (uTexAlpha == 1) { a = " ALPHA "; s = a > 0.0 ? s / a : vec3(0.0); }\n" \
     "    highp vec3 rgb = " TO_RGB ";\n" \
+    NUVIO_SHARPEN_STEP(SAMPLE, TO_RGB) \
     "    vec3 c;\n" \
     "    if (uColorMode.x != 0 && uColorMode.y != 0) {\n" \
-    "        highp vec3 lin = hdrToSdr(rgb) * toLinear(uColor.rgb);\n" \
+    "        highp vec3 lin = dither(hdrToSdr(rgb) * toLinear(uColor.rgb));\n" \
     "        c = uLinearOut == 1 ? lin : linearToSrgb(lin);\n" \
     "    } else {\n" \
     "        c = rgb * uColor.rgb;\n" \
@@ -290,6 +346,7 @@ float CurveAngle(const QuadDesc& quad) {
 }
 constexpr const char* kVersion = "#version 300 es\n";
 constexpr const char* kReprojectDefine = "#define NUVIO_REPROJECT 1\n";
+constexpr const char* kSharpenDefine = "#define NUVIO_SHARPEN 1\n";
 // Replaces the marker line in the external fragment shaders of the reprojection variant (defines its synthUv).
 constexpr const char* kProjectionMarker = "// NUVIO_PROJECTION\n";
 constexpr const char* kProjectionGlsl =
@@ -324,7 +381,7 @@ std::vector<QuadDesc> Scene::Snapshot(bool includeHidden) const {
     return out;
 }
 
-bool QuadRenderer::Build(Program& p, const char* fragmentSource, bool reproject) {
+bool QuadRenderer::Build(Program& p, const char* fragmentSource, bool reproject, bool sharpen) {
     std::string fragment(fragmentSource);
     std::string vertex(multiview_ ? kVertexShaderMultiview : kVertexShader);
     if (reproject) {
@@ -335,6 +392,7 @@ bool QuadRenderer::Build(Program& p, const char* fragmentSource, bool reproject)
         if (marker == std::string::npos) return false;
         fragment.replace(marker, std::char_traits<char>::length(kProjectionMarker), kProjectionGlsl);
     }
+    if (sharpen) fragment.insert(std::char_traits<char>::length(kVersion), kSharpenDefine);
     if (highPrecision_) {
         const size_t at = fragment.find(kMediump);
         if (at != std::string::npos) fragment.replace(at, std::char_traits<char>::length(kMediump), kHighp);
@@ -387,6 +445,10 @@ bool QuadRenderer::Build(Program& p, const char* fragmentSource, bool reproject)
     p.eyeO = glGetUniformLocation(p.program, "uEyeO");
     p.eyeTexel = glGetUniformLocation(p.program, "uEyeTexel");
     p.shape = glGetUniformLocation(p.program, "uShape");
+    p.dither = glGetUniformLocation(p.program, "uDither");
+    p.sharp = glGetUniformLocation(p.program, "uSharp");
+    p.sharpStep = glGetUniformLocation(p.program, "uSharpStep");
+    p.sharpEdge = glGetUniformLocation(p.program, "uSharpEdge");
     if (p.depth >= 0) {
         // Samplers default to unit 0, where uTex (samplerExternalOES) lives: two sampler types on one unit make every
         // draw fail with GL_INVALID_OPERATION (nothing copied, a black theater). Pin uDepth to unit 1 for good.
@@ -453,7 +515,7 @@ bool QuadRenderer::Init(bool linearOutput, bool highPrecision, bool multiview, b
 }
 
 void QuadRenderer::Destroy() {
-    for (Program* p : {&checker_, &external_, &externalYuv_, &solid_, &shape_, &reproject_, &reprojectYuv_}) {
+    for (Program* p : {&checker_, &external_, &externalYuv_, &solid_, &shape_, &reproject_, &reprojectYuv_, &sharp_, &sharpYuv_}) {
         if (p->program != 0) {
             glDeleteProgram(p->program);
             Resources().glPrograms--;
@@ -490,6 +552,22 @@ void QuadRenderer::Destroy() {
     gridVao_ = gridVbo_ = gridIbo_ = 0;
     reprojectTried_ = false;
     shapeTried_ = false;
+    sharpTried_ = sharpYuvTried_ = false;
+}
+
+const QuadRenderer::Program* QuadRenderer::Sharpened(bool yuv) {
+    Program& p = yuv ? sharpYuv_ : sharp_;
+    bool& tried = yuv ? sharpYuvTried_ : sharpTried_;
+    if (!tried) {
+        tried = true;
+        if (Build(p, yuv ? kExternalYuvFragment : kExternalFragment, /*reproject=*/false, /*sharpen=*/true)) {
+            XR_LOGI("picture sharpness: shader ready (yuv %d)", yuv);
+        } else {
+            p = Program{};
+            XR_LOGE("picture sharpness: shader failed to build (yuv %d); the film is copied as it is", yuv);
+        }
+    }
+    return p.program != 0 ? &p : nullptr;
 }
 
 bool QuadRenderer::InitShape() {
@@ -613,7 +691,8 @@ void QuadRenderer::DrawMultiview(const Mat4 viewProjection[2], const QuadDesc& q
 }
 
 void QuadRenderer::DrawFullscreen(const QuadDesc& quad, const ExternalTexture* externalTexture,
-                                  const float srcUvRect[4], int synthEye, const RangeWarp& range) {
+                                  const float srcUvRect[4], int synthEye, const RangeWarp& range,
+                                  const PictureSharpen& sharpen) {
     // The unit quad spans [-0.5, 0.5]; scale by 2 to cover clip space [-1, 1] (uv (0, 0) = bottom-left = GL origin
     // of the swapchain image, which OpenXR shows at the bottom of the quad layer).
     Mat4 mvp = Mat4::Identity();
@@ -623,7 +702,7 @@ void QuadRenderer::DrawFullscreen(const QuadDesc& quad, const ExternalTexture* e
     // for the P2.0a border blend; translucent panels: straight alpha, flagged UNPREMULTIPLIED). The compositor blends.
     if (multiview_) return;  // copy passes use the per-eye (single view) programs
     DrawWith(mvp.m, 1, quad, externalTexture, srcUvRect != nullptr ? srcUvRect : kFullRect, false, 0.0f, synthEye,
-             range);
+             range, sharpen);
 }
 
 void QuadRenderer::DrawRaw(const ExternalTexture& externalTexture, bool yuvTarget) {
@@ -655,6 +734,7 @@ void QuadRenderer::DrawRaw(const ExternalTexture& externalTexture, bool yuvTarge
 void QuadRenderer::SetExternalUniforms(const Program& p, const ExternalTexture& texture, bool texAlpha) {
     const float* c = texture.color;
     if (p.raw >= 0) glUniform1i(p.raw, 0);
+    if (p.dither >= 0) glUniform1f(p.dither, static_cast<float>(texture.frameCounter % 64));
     if (p.texAlpha >= 0) glUniform1i(p.texAlpha, texAlpha ? 1 : 0);
     if (p.colorMode >= 0) {
         glUniform4i(p.colorMode, static_cast<GLint>(c[0]), static_cast<GLint>(c[1]), static_cast<GLint>(c[2]),
@@ -671,7 +751,7 @@ void QuadRenderer::SetExternalUniforms(const Program& p, const ExternalTexture& 
 
 void QuadRenderer::DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad,
                             const ExternalTexture* externalTexture, const float* srcUvRect, bool blendAllowed,
-                            float curveAngle, int synthEye, const RangeWarp& range) {
+                            float curveAngle, int synthEye, const RangeWarp& range, const PictureSharpen& sharpen) {
     const Program* p = &solid_;
     float color[4] = {quad.color[0], quad.color[1], quad.color[2], quad.color[3]};
     const float* texTransform = kIdentity;
@@ -686,6 +766,9 @@ void QuadRenderer::DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad
                 const bool yuv = externalTexture->color[kColorYuvIndex] > 0.5f &&
                                  externalTexture->color[kColorVideoIndex] > 0.5f && externalYuv_.program != 0;
                 p = yuv ? &externalYuv_ : &external_;
+                if (sharpen.amount > 0.0f && !quad.textureAlpha) {
+                    if (const Program* sharp = Sharpened(yuv)) p = sharp;
+                }
                 texTransform = externalTexture->transform;
             } else {
                 p = &solid_;  // no frame yet
@@ -698,8 +781,9 @@ void QuadRenderer::DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad
             break;
     }
     if (p->program == 0) return;
+    const bool external = p == &external_ || p == &externalYuv_ || p == &sharp_ || p == &sharpYuv_;
     // P2.4: a panel with texture alpha writes premultiplied colour (only while it has a frame; else the solid grey).
-    const bool texAlpha = quad.textureAlpha && (p == &external_ || p == &externalYuv_);
+    const bool texAlpha = quad.textureAlpha && external;
     const bool premultiplied = texAlpha || p == &shape_;
     const bool blend = blendAllowed && (premultiplied || color[3] < 1.0f);
     if (blend) {
@@ -722,11 +806,30 @@ void QuadRenderer::DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad
         glUniform4f(p->shape, static_cast<float>(quad.solidShape), quad.solidState[0], quad.solidState[1], 0.0f);
     }
     // P3.5: uniforms persist per program, so every external draw sets uSynth (off unless this is a synth eye copy).
-    const bool ranged = (p == &external_ || p == &externalYuv_) && range.shift != 0 && mvpCount == 1 && p->synth >= 0 &&
+    const bool ranged = external && range.shift != 0 && mvpCount == 1 && p->synth >= 0 &&
                         p->depth >= 0;  // P3.6
-    const bool synth = ranged || ((p == &external_ || p == &externalYuv_) && synthEye >= 0 && mvpCount == 1 && quad.synth() &&
+    const bool synth = ranged || (external && synthEye >= 0 && mvpCount == 1 && quad.synth() &&
                                   externalTexture->depthName != 0 && p->synth >= 0 && p->depth >= 0);
-    if (p == &external_ || p == &externalYuv_) {
+    if (external) {
+        if (p->sharp >= 0) {  // PQ3
+            const float* t = externalTexture->transform;
+            const float* r = srcUvRect;
+            const float du = sharpen.step[0] * r[2], dv = sharpen.step[1] * r[3];
+            glUniform2f(p->sharp, sharpen.amount, sharpen.limit);
+            glUniform4f(p->sharpStep, t[0] * du, t[1] * du, t[4] * dv, t[5] * dv);
+            // The middle of the first and of the last texel of this eye's part, in either direction of the transform.
+            float edge[4] = {1.0f, 1.0f, 0.0f, 0.0f};
+            for (int corner = 0; corner < 4; ++corner) {
+                const float u = r[0] + r[2] * ((corner & 1) != 0 ? 1.0f - sharpen.halfTexel[0] : sharpen.halfTexel[0]);
+                const float v = r[1] + r[3] * ((corner & 2) != 0 ? 1.0f - sharpen.halfTexel[1] : sharpen.halfTexel[1]);
+                const float x = t[0] * u + t[4] * v + t[12], y = t[1] * u + t[5] * v + t[13];
+                edge[0] = std::min(edge[0], x);
+                edge[1] = std::min(edge[1], y);
+                edge[2] = std::max(edge[2], x);
+                edge[3] = std::max(edge[3], y);
+            }
+            glUniform4fv(p->sharpEdge, 1, edge);
+        }
         if (synth) {
             const float s = synthEye == 0 ? -quad.synthShift : quad.synthShift;
             const float values[4] = {s, quad.synthConvergence, 1.0f, ranged ? 1.0f : 0.0f};
@@ -751,7 +854,7 @@ void QuadRenderer::DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     }
     glBindVertexArray(0);
-    if (p == &external_ || p == &externalYuv_) glBindTexture(GL_TEXTURE_EXTERNAL_OES, 0);
+    if (external) glBindTexture(GL_TEXTURE_EXTERNAL_OES, 0);
     if (synth) {
         glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D, 0);

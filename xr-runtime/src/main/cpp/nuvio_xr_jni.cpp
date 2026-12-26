@@ -517,6 +517,12 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetQuad(JNIEnv* 
             quad.rangeNear = d[2];
         }
     }
+    // PQ3: optional float 55 = picture sharpness of the film (XrQuad.sharpen), < 0 = off.
+    if (env->GetArrayLength(params) >= 56) {
+        float sharpen = -1.0f;
+        env->GetFloatArrayRegion(params, 55, 1, &sharpen);
+        if (sharpen >= 0.0f && sharpen <= 4.0f) quad.sharpen = sharpen;
+    }
     // P2.12: optional floats 52..54 = shape of a SOLID quad (XrQuad.solidShape), over something clickable, pressed.
     if (env->GetArrayLength(params) >= 55) {
         float s[3];

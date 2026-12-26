@@ -91,6 +91,11 @@ data class XrQuad(
     val depthRange: DepthRange? = null,
     /** P2.12: how a [Content.SOLID] quad is drawn; the shapes of the pointer only with a content size ([contentWidthPx]). */
     val solidShape: SolidShape = SolidShape.FLAT,
+    /**
+     * PQ3 (D115) picture sharpness of a film on a flat or curved screen; layer path only, never for panels. null = as before
+     * (mip levels). 0 = the compositor scales the picture down without mip levels, more = the copy pass also sharpens (1 = strong).
+     */
+    val sharpen: Float? = null,
 ) {
     /**
      * P7.2 (D99): soft light around the film, on its own compositor layer [gapM] behind it. [strength]: how bright the light is at
@@ -184,6 +189,8 @@ data class XrQuad(
                 ?.let { floatArrayOf(it.gain, it.farShare, it.nearLimit) } ?: floatArrayOf(1f, 0f, 0f)),
             // P2.12: floats 52..54 = shape of a solid quad, over something clickable, pressed ([XrMovingQuad]).
             solidShape.nativeValue.toFloat(), 0f, 0f,
+            // PQ3: float 55 = picture sharpness, -1 = off, QuadDesc::sharpen.
+            sharpen ?: -1f,
         )
     }
 }

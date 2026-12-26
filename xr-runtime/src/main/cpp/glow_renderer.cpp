@@ -16,8 +16,8 @@ void main() {
 }
 )";
 
-// Mean of one cell of the film. Its smallest level has about 160 x 90 texels, so 3 x 2 linear samples cover a cell; the
-// sRGB image is decoded by the sampler, so the mean is one of light.
+// Mean of one cell of the film. Its smallest level has about 160 x 90 texels, so 3 x 2 linear samples cover a cell; an image
+// without mip levels (PQ3) takes 12 x 6. The sRGB image is decoded by the sampler, so the mean is one of light.
 constexpr const char* kCaptureFragment = R"(#version 300 es
 precision highp float;
 uniform sampler2D uFilm;
@@ -29,13 +29,14 @@ void main() {
     vec2 grid = vec2(32.0, 36.0);  // kGlowGridW, kGlowGridH
     vec2 cell = floor(vUv * grid);
     vec3 sum = vec3(0.0);
-    for (int y = 0; y < 2; ++y) {
-        for (int x = 0; x < 3; ++x) {
-            vec2 at = (cell + (vec2(float(x), float(y)) + 0.5) / vec2(3.0, 2.0)) / grid;
+    ivec2 n = uLevel < 0.5 ? ivec2(12, 6) : ivec2(3, 2);
+    for (int y = 0; y < n.y; ++y) {
+        for (int x = 0; x < n.x; ++x) {
+            vec2 at = (cell + (vec2(float(x), float(y)) + 0.5) / vec2(n)) / grid;
             sum += textureLod(uFilm, uUv.xy + at * uUv.zw, uLevel).rgb;
         }
     }
-    oColor = vec4(sum / 6.0, 1.0);
+    oColor = vec4(sum / float(n.x * n.y), 1.0);
 }
 )";
 

@@ -271,4 +271,23 @@ inline float TexelsPerPixel(int32_t textureWidthPx, float footprintPx) {
     return footprintPx > 0.0f ? static_cast<float>(textureWidthPx) / footprintPx : 0.0f;
 }
 
+// PQ3 picture sharpness (D115); native only (no Kotlin twin), tried out with xr-scripts/sharppreview. The headset's screen has
+// more pixels per degree in its middle than the eye buffer: Quest 2 about 1146 per unit of tangent against 655. The layers are
+// sampled for the screen, so this is what counts for them.
+constexpr float kDisplayPerEyePixel = 1.75f;
+
+// Texels per pixel of the headset's screen, for texels that span sizeM metres at distanceM. 0 = unknown.
+inline float TexelsPerDisplayPixel(int32_t texels, float sizeM, float distanceM, float pixelsPerTangent) {
+    return TexelsPerPixel(texels, FootprintPx(sizeM, distanceM, pixelsPerTangent) * kDisplayPerEyePixel);
+}
+
+// Whether a sharpened film's layer keeps its mip levels. The compositor takes four samples per pixel (super-sampling), which
+// covers about three texels in each direction without gaps, and it takes the smaller pictures only from about two texels on: on
+// Quest 2 a 1080p film looks the same with and without them, a 4K one is a little sharper without. So they are not made then,
+// which saves their time. Farther or smaller pictures need them. has = what the layer has now.
+inline bool SharpLayerKeepsMips(float texelsPerPixel, bool has) { return texelsPerPixel > (has ? 3.1f : 3.4f); }
+
+// Distance in source texels between a texel and the neighbours that the sharpening compares it with.
+inline float SharpenStep(float sourceTexelsPerPixel) { return std::min(std::max(0.75f * sourceTexelsPerPixel, 1.0f), 4.0f); }
+
 }  // namespace nuvioxr

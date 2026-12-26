@@ -3,6 +3,7 @@ package com.nuvio.tv.xr.view
 import com.nuvio.tv.xr.detect.StereoLayoutMapping
 import com.nuvio.tv.xr.env.EnvironmentSpec
 import com.nuvio.tv.xr.theater.DepthStrength
+import com.nuvio.tv.xr.theater.PictureSharpness
 import com.nuvio.tv.xr.theater.TheaterGlow
 import com.nuvio.tv.xr.theater.XrGlowMode
 import com.nuvio.xr.runtime.XrQuad
@@ -122,6 +123,8 @@ data class XrViewSettings(
     val depth3dStrength: Int = 0,
     /** P3.6: the same for films with their own 3D; 0 = as filmed. */
     val filmDepthStrength: Int = 0,
+    /** PQ3 (D115): "Picture sharpness", 0 (as before) to 5 ([PictureSharpness]). */
+    val sharpness: Int = PictureSharpness.MIN,
     /** HF20: live device stats in the top-left corner of the screen. Default off. */
     val deviceStats: Boolean = false,
     /** P7.2: light behind the screen ([TheaterGlow]). Default off. */
@@ -135,6 +138,7 @@ data class XrViewSettings(
         return copy(screenWidthM = rig.widthM, distanceM = rig.distanceM, curvature = rig.curvature, tiltDeg = rig.tiltDeg,
             heightM = rig.heightM, subtitleDepthM = depth,
             depth3dStrength = DepthStrength.clamp(depth3dStrength), filmDepthStrength = DepthStrength.clamp(filmDepthStrength),
+            sharpness = PictureSharpness.clamp(sharpness),
             glowBrightnessPct = TheaterGlow.clampBrightness(glowBrightnessPct))
     }
 
@@ -202,6 +206,8 @@ data class XrEffectiveView(
     val filmDepthStrength: Int = 0,
     /** BL52 b. */
     val depth3dRuntime: DepthRuntime = DepthRuntime.CPU,
+    /** PQ3: the profile's picture sharpness; not for VR video. */
+    val sharpness: Int = PictureSharpness.MIN,
 ) {
     /** P7.8: a flat or curved screen with the film's own two views (not 2D to 3D, not VR video). */
     val real3d: Boolean get() = stereo.stereo && projection == null
@@ -252,7 +258,8 @@ object XrViewResolver {
         val subtitleDepthM = if (scene != null) d.subtitleDepthM * subtitleDepthScale(d, scene) else d.subtitleDepthM
         return XrEffectiveView(rig, stereo, source, subtitleDepthM, environment, d.depth3d && vr == null, d.depth3dModel,
             DepthStrength.gain(d.depth3dStrength), d.deviceStats, vr,
-            TheaterGlow.forFilm(d.glow, d.glowBrightnessPct, environment, vr != null), d.filmDepthStrength, d.depth3dRuntime)
+            TheaterGlow.forFilm(d.glow, d.glowBrightnessPct, environment, vr != null), d.filmDepthStrength, d.depth3dRuntime,
+            if (vr == null) d.sharpness else PictureSharpness.MIN)
     }
 
     /** P7.1: VR video replaces the surroundings; what this device or APK cannot show is black. */

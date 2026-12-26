@@ -304,6 +304,25 @@ class TheaterViewSettingsTest {
         c.close()
     }
 
+    /** PQ3: one value for all titles, at work on every flat screen; VR video is left alone. */
+    @Test
+    fun sharpnessIsForAllTitlesButNotForVrVideo() = runTest {
+        val repo = FakeRepo()
+        val c = controller(repo, mutableListOf())
+        c.start()
+        c.onTitle("t")
+        repeat(7) { XrViewMenuActions.stepSharpness(c, up = true) }
+        assertEquals(5, c.state.value.effective.sharpness)
+        XrViewMenuActions.runCommands(c, "sharpness=2,sharpness=-")
+        assertEquals(1, c.state.value.effective.sharpness)
+        c.setTitleProjection(XrProjectionMode.VR_180)
+        assertEquals(0, c.state.value.effective.sharpness)
+        assertEquals(1, c.state.value.defaults.sharpness)
+        advanceUntilIdle()
+        assertEquals(1, repo.stored.value.sharpness)
+        c.close()
+    }
+
     /** P3.6: two values, each for all titles; the menu's row changes the one for the 3D on the screen. */
     @Test
     fun depthStrengthOfTheFilmAndOf2dTo3dAreTwoValues() = runTest {

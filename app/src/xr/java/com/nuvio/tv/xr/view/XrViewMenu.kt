@@ -49,6 +49,7 @@ import com.nuvio.tv.ui.screens.player.PlayerOverlayScaffold
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.xr.player.XrHmdMenu
 import com.nuvio.tv.xr.env.EnvironmentProblem
+import com.nuvio.tv.xr.theater.PictureSharpness
 import com.nuvio.tv.xr.theater.TheaterGlow
 import com.nuvio.tv.xr.theater.XrGlowMode
 import com.nuvio.xr.runtime.depth.DepthGpu
@@ -169,6 +170,19 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                                 // Not the loss that the row going off causes itself.
                                 if (it.hasFocus || !settings.state.value.discSubtitleDepth) depthRowFocused = it.hasFocus
                             },
+                        )
+                    }
+                    if (flat) {  // PQ3 (D115); VR video is not scaled down
+                        StepRow(
+                            label = stringResource(R.string.xr_view_sharpness),
+                            value = if (defaults.sharpness == PictureSharpness.MIN) stringResource(R.string.subtitle_off)
+                            else defaults.sharpness.toString(),
+                            decIcon = Icons.Default.Remove,
+                            incIcon = Icons.Default.Add,
+                            canDec = defaults.sharpness > PictureSharpness.MIN,
+                            canInc = defaults.sharpness < PictureSharpness.MAX,
+                            onDec = { XrViewMenuActions.stepSharpness(settings, up = false) },
+                            onInc = { XrViewMenuActions.stepSharpness(settings, up = true) },
                         )
                     }
                     // HF20: under the screen rows because this column has room for one more row above the video.

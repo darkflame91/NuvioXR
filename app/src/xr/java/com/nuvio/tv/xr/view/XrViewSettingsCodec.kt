@@ -54,6 +54,7 @@ object XrViewSettingsCodec {
     /** P3.5c, percent; read once as [KEY_DEPTH3D_STRENGTH], then removed. */
     val KEY_DEPTH3D_STRENGTH_PCT = intPreferencesKey("view.depth3dStrengthPct")
     val KEY_FILM_DEPTH_STRENGTH = intPreferencesKey("view.filmDepthStrength")  // P3.6
+    val KEY_SHARPNESS = intPreferencesKey("view.sharpness")  // PQ3
     val KEY_DEVICE_STATS = booleanPreferencesKey("view.deviceStats")  // HF20
     val KEY_GLOW = stringPreferencesKey("view.glow")  // P7.2
     val KEY_GLOW_BRIGHTNESS = intPreferencesKey("view.glowBrightnessPct")
@@ -79,6 +80,7 @@ object XrViewSettingsCodec {
             depth3dStrength = prefs[KEY_DEPTH3D_STRENGTH]
                 ?: prefs[KEY_DEPTH3D_STRENGTH_PCT]?.let(DepthStrength::fromPercent) ?: d.depth3dStrength,
             filmDepthStrength = prefs[KEY_FILM_DEPTH_STRENGTH] ?: d.filmDepthStrength,
+            sharpness = prefs[KEY_SHARPNESS] ?: d.sharpness,
             deviceStats = prefs[KEY_DEVICE_STATS] ?: d.deviceStats,
             glow = XrGlowMode.parse(prefs[KEY_GLOW]) ?: d.glow,
             glowBrightnessPct = prefs[KEY_GLOW_BRIGHTNESS] ?: d.glowBrightnessPct,
@@ -104,6 +106,7 @@ object XrViewSettingsCodec {
         prefs[KEY_DEPTH3D_STRENGTH] = s.depth3dStrength
         prefs.remove(KEY_DEPTH3D_STRENGTH_PCT)
         prefs[KEY_FILM_DEPTH_STRENGTH] = s.filmDepthStrength
+        prefs[KEY_SHARPNESS] = s.sharpness
         prefs[KEY_DEVICE_STATS] = s.deviceStats
         prefs[KEY_GLOW] = s.glow.name
         prefs[KEY_GLOW_BRIGHTNESS] = s.glowBrightnessPct

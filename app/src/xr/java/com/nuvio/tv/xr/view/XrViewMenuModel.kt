@@ -450,6 +450,10 @@ object XrViewMenuActions {
         else if (view.depth3d) settings.updateDefaults { it.copy(depth3dStrength = level) }
     }
 
+    /** PQ3: the "Picture sharpness" row, for all titles. */
+    fun stepSharpness(settings: TheaterViewSettings, up: Boolean) =
+        settings.updateDefaults { it.copy(sharpness = it.sharpness + if (up) 1 else -1) }
+
     fun toggleSwap(settings: TheaterViewSettings) {
         val rows = XrViewMenuModel.titleRows(settings.state.value)
         settings.setTitleSwapEyes(!rows.swapEyes)
@@ -459,7 +463,7 @@ object XrViewMenuActions {
      * Debug hook (`--es view "<key>=<value>[,…]"`): `size|distance|curve|tilt|height|subdepth` = `+`, `-` or a number
      * (display units); `stereo` = `+`, `-`, `auto` or a layout name / token (`mono`, `hsbs`, `SBS_FULL`, …);
      * `swap` = `on`, `off`, `toggle`; `depth3d` = `on`, `off`, `toggle`; `depthmodel` = `edgepad`, `edgepad_int8`, `fp32`, `int8` (ZipDepth) or, as the menu row, `+`, `-`;
-     * `depthon` = `cpu`, `gpu` or, as the menu row, `+`, `-`; `depthstrength` = `+`, `-` or -10 … 10 (what is on the screen: the film's own 3D or 2D to 3D); `stats` = `on`, `off`, `toggle`; `glow` = `+`, `-`, `off`, `neutral` or `picture`; `glowbrightness` = `+`, `-` or a percent; `projection` = `+`, `-`, `auto`, `flat` or a projection (`180`, `360`, `fisheye200`, `eac`, `cubemap`, …); `environment` = `+`, `-` or a name (`black`, `passthrough`, `test_room`, …); `recenter`, `reset`, `default` (no value); `factory` (debug only: profile defaults
+     * `depthon` = `cpu`, `gpu` or, as the menu row, `+`, `-`; `depthstrength` = `+`, `-` or -10 … 10 (what is on the screen: the film's own 3D or 2D to 3D); `sharpness` = `+`, `-` or 0 … 5; `stats` = `on`, `off`, `toggle`; `glow` = `+`, `-`, `off`, `neutral` or `picture`; `glowbrightness` = `+`, `-` or a percent; `projection` = `+`, `-`, `auto`, `flat` or a projection (`180`, `360`, `fisheye200`, `eac`, `cubemap`, …); `environment` = `+`, `-` or a name (`black`, `passthrough`, `test_room`, …); `recenter`, `reset`, `default` (no value); `factory` (debug only: profile defaults
      * back to [XrViewSettings.DEFAULT]). Separate commands with `,` (the parser also accepts `;`, but `adb shell` splits on it, so use `,`). Returns one
      * result line per command.
      */
@@ -523,6 +527,17 @@ object XrViewMenuActions {
                 "+" -> stepDepthStrength(settings, up = true)
                 "-" -> stepDepthStrength(settings, up = false)
                 else -> setDepthStrength(settings, value.toIntOrNull() ?: return "$command: bad value")
+            }
+            "sharpness" -> {
+                when (value) {
+                    "+" -> stepSharpness(settings, up = true)
+                    "-" -> stepSharpness(settings, up = false)
+                    else -> {
+                        val level = value.toIntOrNull() ?: return "$command: bad value"
+                        settings.updateDefaults { it.copy(sharpness = level) }
+                    }
+                }
+                return "$command: ${settings.state.value.defaults.sharpness}"
             }
             "stats" -> {
                 when (value) {

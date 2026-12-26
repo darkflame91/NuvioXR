@@ -14,6 +14,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.SeekParameters
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.nuvio.tv.xr.XrAppLanguage
 import com.nuvio.tv.xr.env.EnvironmentCatalog
@@ -210,6 +212,29 @@ class XrTheater(
     private var loggedFilmShiftM = 0f
     /** P3.6: the depth strength of films with their own 3D ([DepthStrength]), and the range that came of it (for the log). */
     private var filmDepthStrength = 0
+    private var sharpness = PictureSharpness.MIN  // PQ3
+    /** PQ3: a paused film whose two eyes come one after the other; the video texture holds only one of them. */
+    private var pairAgainMs = 1L
+    private val showPairAgain = Runnable {
+        val player = shownPlayer()?.exoPlayer ?: return@Runnable
+        if (closed || player.playWhenReady) return@Runnable
+        // Not the very same position, the player would skip that seek; forth and back, so that many changes do not add up. Exact:
+        // the player may still be set to jump to the nearest sync picture.
+        pairAgainMs = -pairAgainMs
+        val before = player.seekParameters
+        // The player screen starts a film again when it is ready after a seek, unless its own pause button was used (a headset's
+        // media key pauses it another way). Its listener is the older one, so the film is paused again before it moves.
+        player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_BUFFERING) return
+                player.removeListener(this)
+                if (playbackState == Player.STATE_READY && player.playWhenReady) player.pause()
+            }
+        })
+        player.setSeekParameters(SeekParameters.EXACT)
+        player.seekTo((player.currentPosition + pairAgainMs).coerceAtLeast(0))
+        player.setSeekParameters(before)
+    }
     private var loggedDepthRange: DepthRange? = null
     /** P3.5: the texture that currently carries a depth map (null = none set). */
     private var depthTexture: XrExternalTexture? = null
@@ -346,7 +371,13 @@ class XrTheater(
         environment.setGlow(glow != null)
         val strengthChanged = view.filmDepthStrength != filmDepthStrength  // P3.6
         filmDepthStrength = view.filmDepthStrength
-        if ((depthChanged || projectionChanged || sceneChanged || glowChanged || strengthChanged) && !rigChanged) updateScreenQuad()
+        val sharpnessChanged = view.sharpness != sharpness  // PQ3
+        sharpness = view.sharpness
+        if ((depthChanged || projectionChanged || sceneChanged || glowChanged || strengthChanged || sharpnessChanged) && !rigChanged) updateScreenQuad()
+        if (sharpnessChanged && videoTexture?.stereoFrames == true) {
+            main.removeCallbacks(showPairAgain)
+            main.postDelayed(showPairAgain, PAIR_AGAIN_MS)  // once after several steps
+        }
         if (rigChanged) {
             updateScreenQuad()
             updatePanelLayer()
@@ -427,7 +458,7 @@ class XrTheater(
                 zOrder = if (window != null) TheaterQuad.FILM_WINDOW_Z else SCREEN_Z, visible = videoAspect > 0f,
                 contentWidthPx = videoWidthPx, contentHeightPx = videoHeightPx, stereo = stereo,
                 film = true, glow = glow.takeIf { window == null },  // P7.2; no room for it around the small window
-                eyeShiftM = filmShiftM, depthRange = depthRange, synthStereo = synth, vrProjection = projection, vrYawDeg = rig.settings.yawDeg,
+                eyeShiftM = filmShiftM, depthRange = depthRange, sharpen = PictureSharpness.amount(sharpness), synthStereo = synth, vrProjection = projection, vrYawDeg = rig.settings.yawDeg,
                 layerFilter = if (projection == null) XrQuad.LayerFilter.SUPER_SAMPLING else XrQuad.LayerFilter.NONE)
                 .onSurface(surface),
         )
@@ -669,6 +700,7 @@ class XrTheater(
         closed = true
         main.removeCallbacks(recheck)
         main.removeCallbacks(vrCheck)
+        main.removeCallbacks(showPairAgain)
         if (XrPlayerControlsLink.exitHandler === exit) XrPlayerControlsLink.exitHandler = null
         if (TheaterStereoOverride.listener === stereoListener) TheaterStereoOverride.listener = null
         XrHmdMenu.close(showControls = false)
@@ -700,6 +732,7 @@ class XrTheater(
 
     private companion object {
         const val COMPONENT = "theater"
+        const val PAIR_AGAIN_MS = 300L  // PQ3
         val SCREEN_QUAD = TheaterQuad.SCREEN.id
         val PANEL_QUAD = TheaterQuad.CONTROLS.id
         val SCREEN_Z = TheaterQuad.SCREEN.z
