@@ -90,4 +90,71 @@ class LatePairPolicyTest {
         val p = dropping()
         assertFalse(p.shows(500_000, false, -130_000, 310_000))
     }
+
+    private fun LatePairPolicy.ask(timeUs: Long, lead: Boolean, playing: Boolean, isLast: Boolean = false): Long {
+        onFrame(timeUs, lead, gapUs)
+        return releaseTime(playing, isLast)
+    }
+
+    private val usual = LatePairPolicy.USUAL_RULES
+    private val skip = LatePairPolicy.SKIP
+
+    @Test
+    fun aPauseBetweenTheEyesStillShowsTheSecondOne() {
+        val p = LatePairPolicy()
+        assertEquals(usual, p.ask(0, true, playing = true))
+        p.onReleased(0, 5_000_000)
+        assertEquals(usual, p.ask(eyeUs, false, playing = true), "playing: at its own time")
+        assertEquals(5_000_000 + eyeUs * 1000, p.ask(eyeUs, false, playing = false), "paused while it waited")
+        p.onReleased(eyeUs, 5_000_000 + eyeUs * 1000)
+        assertEquals(usual, p.ask(pictureUs, true, playing = false), "the next picture waits for the film")
+        assertEquals(usual, p.ask(pictureUs, true, playing = false))
+    }
+
+    @Test
+    fun aPausedSeekBetweenTheEyesShowsTheNextWholePicture() {
+        val p = LatePairPolicy()
+        p.ask(0, true, playing = false)  // before the seek position: decoded, never released
+        assertEquals(skip, p.ask(eyeUs, false, playing = false))
+        assertEquals(usual, p.ask(pictureUs, true, playing = false))
+        p.onReleased(pictureUs, 7)
+        assertEquals(7 + eyeUs * 1000, p.ask(pictureUs + eyeUs, false, playing = false))
+    }
+
+    @Test
+    fun seekingWithinThePictureOnScreenDoesNotCountItsOldFirstEye() {
+        val p = LatePairPolicy()
+        p.ask(0, true, playing = true)
+        p.onReleased(0, 1)
+        p.ask(eyeUs, false, playing = true)
+        p.onReleased(eyeUs, 2)
+        p.ask(pictureUs, true, playing = false)
+        p.ask(0, true, playing = false)  // decoded again, not released
+        assertEquals(skip, p.ask(eyeUs, false, playing = false))
+    }
+
+    @Test
+    fun aNewSurfaceStartsWithAFirstEye() {
+        val p = LatePairPolicy()
+        p.ask(0, true, playing = false)
+        p.onReleased(0, 1)
+        p.reset()
+        assertEquals(skip, p.ask(eyeUs, false, playing = false))
+        assertEquals(usual, p.ask(pictureUs, true, playing = false))
+    }
+
+    @Test
+    fun aStreamOfSecondEyesOnlyIsStillShownAndTheLastFrameToo() {
+        val p = LatePairPolicy()
+        for (i in 0 until LatePairPolicy.MAX_STRAYS) assertEquals(skip, p.ask(i * pictureUs + eyeUs, false, playing = true))
+        assertEquals(usual, p.ask(9 * pictureUs + eyeUs, false, playing = true))
+        assertEquals(usual, LatePairPolicy().ask(eyeUs, false, playing = false, isLast = true))
+    }
+
+    @Test
+    fun aDroppedPictureIsStillCountedByTheUsualRules() {
+        val p = dropping()
+        assertEquals(usual, p.ask(pictureUs + eyeUs, false, playing = true))
+        assertFalse(p.shows(pictureUs + eyeUs, false, -300_000, 310_000))
+    }
 }

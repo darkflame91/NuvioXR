@@ -23,11 +23,11 @@ app/src/main/java/com/nuvio/tv/ui/screens/detail/MetaDetailsScreen.kt	H21	4
 app/src/main/java/com/nuvio/tv/ui/screens/home/ClassicHomeContent.kt	H21	1
 app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeRows.kt	H21	2
 app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeRowsList.kt	H21	1
-app/src/main/java/com/nuvio/tv/ui/screens/player/HardwareVideoDecoderSelector.kt	-	5
+app/src/main/java/com/nuvio/tv/ui/screens/player/HardwareVideoDecoderSelector.kt	-	8
 app/src/main/java/com/nuvio/tv/ui/screens/player/HardwareVideoDecoderSelector.kt	H28	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/HardwareVideoDecoderSelector.kt	H29	2
 app/src/main/java/com/nuvio/tv/ui/screens/player/HardwareVideoDecoderSelector.kt	H33	1
-app/src/main/java/com/nuvio/tv/ui/screens/player/HardwareVideoDecoderSelector.kt	H43	2
+app/src/main/java/com/nuvio/tv/ui/screens/player/HardwareVideoDecoderSelector.kt	H43	4
 app/src/main/java/com/nuvio/tv/ui/screens/player/HardwareVideoDecoderSelector.kt	H44	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerMediaSourceFactory.kt	H36	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerMediaSourceFactory.kt	H37	1

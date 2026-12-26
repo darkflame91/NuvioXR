@@ -121,6 +121,20 @@ object XrMediaHooks {
 
         /** Whether to show it right now although it is late. */
         fun forces(earlyUs: Long, sinceLastUs: Long): Boolean?
+
+        /**
+         * Asked first: [USUAL_RULES], [SKIP] (never shown), or the release time (ns) with which it is shown now.
+         * [playing]: false while playback is paused or has not started, when upstream shows no second frame.
+         */
+        fun releaseTime(playing: Boolean, isLast: Boolean): Long = USUAL_RULES
+
+        /** A frame goes to the surface with [releaseTimeNs]. */
+        fun onReleased(presentationTimeUs: Long, releaseTimeNs: Long) {}
+
+        companion object {
+            const val USUAL_RULES = Long.MIN_VALUE
+            const val SKIP = Long.MIN_VALUE + 1
+        }
     }
 
     /** Set once by the xr flavor; null elsewhere. */

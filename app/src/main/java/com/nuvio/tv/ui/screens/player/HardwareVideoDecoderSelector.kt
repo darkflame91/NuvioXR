@@ -219,10 +219,38 @@ internal class HardwareFirstVideoRenderer(
             return true
         }
         com.nuvio.tv.xr.player.XrMediaHooks.lateFrames?.onOutputFrame(format, bufferPresentationTimeUs - outputStreamOffsetUs) // NuvioXR H43
+        if (codec != null && !isDecodeOnlyBuffer &&
+            xrReleased(codec, bufferIndex, bufferPresentationTimeUs - outputStreamOffsetUs, isLastBuffer, format)
+        ) {
+            return true
+        }
         return super.processOutputBuffer(
             positionUs, elapsedRealtimeUs, codec, buffer, bufferIndex, bufferFlags, sampleCount,
             bufferPresentationTimeUs, isDecodeOnlyBuffer, isLastBuffer, format,
         )
+    }
+
+    // NuvioXR H43: a pause between the eyes of a 3D picture still shows the second one; false (upstream's rules) elsewhere.
+    private var xrFrameListener: androidx.media3.exoplayer.video.VideoFrameMetadataListener? = null
+
+    private fun xrReleased(codec: MediaCodecAdapter, index: Int, timeUs: Long, isLast: Boolean, format: Format): Boolean {
+        val hook = com.nuvio.tv.xr.player.XrMediaHooks.lateFrames ?: return false
+        val releaseNs = hook.releaseTime(playing = state == STATE_STARTED, isLast = isLast)
+        if (releaseNs == com.nuvio.tv.xr.player.XrMediaHooks.LateFrames.USUAL_RULES) return false
+        if (releaseNs == com.nuvio.tv.xr.player.XrMediaHooks.LateFrames.SKIP) {
+            skipOutputBuffer(codec, index, timeUs)
+            return true
+        }
+        xrFrameListener?.onVideoFrameAboutToBeRendered(timeUs, releaseNs, format, codecOutputMediaFormat)
+        renderOutputBufferV21(codec, index, timeUs, releaseNs)
+        return true
+    }
+
+    override fun handleMessage(messageType: Int, message: Any?) {
+        if (messageType == androidx.media3.exoplayer.Renderer.MSG_SET_VIDEO_FRAME_METADATA_LISTENER) {
+            xrFrameListener = message as androidx.media3.exoplayer.video.VideoFrameMetadataListener?
+        }
+        super.handleMessage(messageType, message)
     }
 
     // NuvioXR H43: the xr build shows or drops both eyes of a late 3D picture together; upstream's rules elsewhere.
@@ -272,6 +300,7 @@ internal class HardwareFirstVideoRenderer(
 
     override fun renderOutputBufferV21(codec: MediaCodecAdapter, index: Int, presentationTimeUs: Long, releaseTimeNs: Long) {
         xrStage?.onRelease(presentationTimeUs + outputStreamOffsetUs, releaseTimeNs)
+        com.nuvio.tv.xr.player.XrMediaHooks.lateFrames?.onReleased(presentationTimeUs, releaseTimeNs) // NuvioXR H43
         super.renderOutputBufferV21(codec, index, presentationTimeUs, releaseTimeNs)
     }
 
