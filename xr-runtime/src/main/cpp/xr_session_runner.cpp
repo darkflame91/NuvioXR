@@ -626,7 +626,7 @@ bool XrSessionRunner::CreateSession() {
                                            reinterpret_cast<PFN_xrVoidFunction*>(&setPerfLevel_))) &&
         setPerfLevel_ != nullptr) {
         features |= 32768;
-        ApplyCpuPerfLevel();  // a new session starts at the default
+        perfLevelNew_ = true;  // a new session starts at the default; asked for once it has begun
     } else {
         setPerfLevel_ = nullptr;
     }
@@ -659,12 +659,27 @@ void XrSessionRunner::SetCpuPerfLevel(int32_t level) {
 void XrSessionRunner::ApplyCpuPerfLevel() {
     const int32_t level = cpuPerfLevel_.load();
     if (level < 0 || session_ == XR_NULL_HANDLE) return;
+    if (setPerfLevel_ != nullptr && !sessionRunning_) return;  // applied by HandleStateChange after xrBeginSession
     if (setPerfLevel_ == nullptr) {
         XR_LOGI("CPU performance level %d asked, but XR_EXT_performance_settings is unavailable", level);
         return;
     }
+    // The Quest runtime ignores a level equal to the last one this process asked for (and answers XR_SUCCESS), also when
+    // that was in an earlier session whose level ended with it. So a new session asks for another level first.
+    static std::atomic<int32_t> processLevel{-1};
+    if (perfLevelNew_ && processLevel == level) {
+        const XrPerfSettingsLevelEXT other = level == XR_PERF_SETTINGS_LEVEL_SUSTAINED_LOW_EXT
+                                                     ? XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT
+                                                     : XR_PERF_SETTINGS_LEVEL_SUSTAINED_LOW_EXT;
+        const XrResult first = setPerfLevel_(session_, XR_PERF_SETTINGS_DOMAIN_CPU_EXT, other);
+        XR_LOGI("new session, CPU level %d first: %s", other, ResultName(first));
+    }
     const XrResult r = setPerfLevel_(session_, XR_PERF_SETTINGS_DOMAIN_CPU_EXT,
                                      static_cast<XrPerfSettingsLevelEXT>(level));
+    if (XR_SUCCEEDED(r)) {
+        processLevel = level;
+        perfLevelNew_ = false;
+    }
     XR_LOGI("xrPerfSettingsSetPerformanceLevelEXT(CPU, %d): %s", level, ResultName(r));
 }
 
@@ -1227,6 +1242,7 @@ void XrSessionRunner::HandleStateChange(XrSessionState state) {
         }
         sessionRunning_ = true;
         XR_LOGI("session begun");
+        if (setPerfLevel_ != nullptr) ApplyCpuPerfLevel();  // also what was asked for while no session ran
         // An explicit refresh-rate request survives sleep/wake and recreation: re-apply it if the runtime reset it.
         if (desiredRefreshHz_ > 0.0f && requestRefreshRate_ != nullptr && getRefreshRate_ != nullptr) {
             float current = 0.0f;

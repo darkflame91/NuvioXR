@@ -342,6 +342,7 @@ private:
     bool hasPerfSettingsExt_ = false;
     PFN_xrPerfSettingsSetPerformanceLevelEXT setPerfLevel_ = nullptr;
     std::atomic<int32_t> cpuPerfLevel_{-1};  // -1 = never asked: the runtime's default stays
+    bool perfLevelNew_ = false;  // this session was not given a level yet (render thread)
     bool hasUserPresenceExt_ = false;
     bool userPresenceSupported_ = false;
     // P2.2 colour space.
