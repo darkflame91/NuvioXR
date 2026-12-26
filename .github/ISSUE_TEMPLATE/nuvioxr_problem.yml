@@ -1,0 +1,34 @@
+name: NuvioXR problem
+description: Something in the VR version doesn't work.
+title: "[XR] "
+labels: ["xr"]
+body:
+  - type: markdown
+    attributes:
+      value: For problems that also happen in the normal Nuvio TV app, please report them to Nuvio TV instead. Don't post links to streams, addon addresses or account details.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Settings > About, for example 1.2.0-xr-1.0
+    validations:
+      required: true
+  - type: input
+    id: headset
+    attributes:
+      label: Headset and system version
+      placeholder: Quest 2, v81
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+      description: Steps, so that we can see it too.
+    validations:
+      required: true
+  - type: textarea
+    id: video
+    attributes:
+      label: Kind of video, if it matters
+      description: Resolution, 3D format, HDR or Dolby Vision, file type. "Device stats" in the headset menu shows most of it.

@@ -4,6 +4,8 @@ NuvioXR is a modified version of NuvioTV (https://github.com/NuvioMedia/NuvioTV)
 
 This list covers what the VR version adds or relies on. NuvioTV's own credits are in the other sections of the Licenses & Attribution screen and in the notice files of the app.
 
+NuvioXR is an unofficial version, not made or supported by the Nuvio team. Its source code, releases and problem reports are at https://github.com/darkflame91/NuvioXR.
+
 NuvioXR is a non-commercial project: it is free of charge and is not made to earn money. The depth models below are included for that non-commercial use.
 
 ## Code from other projects
