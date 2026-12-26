@@ -148,3 +148,12 @@ if (!project.hasProperty("xrAllTests") && knownFailures.isFile()) {
         }
     }
 }
+
+// Upstream downloads the Audio Sync library again after every change of app/build.gradle.kts (also of the version number).
+// Not needed, and no network either, while the pinned file is there.
+tasks.matching { it.name == "downloadAudioSyncRuntime" }.configureEach { task ->
+    task.onlyIf("the pinned file is not there yet") {
+        def aar = task.outputs.files.singleFile
+        !aar.isFile() || java.security.MessageDigest.getInstance("SHA-256").digest(aar.bytes).encodeHex().toString() != task.inputs.properties["sha256"]
+    }
+}
