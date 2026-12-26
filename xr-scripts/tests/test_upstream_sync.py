@@ -300,6 +300,30 @@ class Repo(unittest.TestCase):
         self.assertIn("`app/Code.kt` (our hooks: H5; 1 upstream commits)", err)
         self.assertEqual((self.git("rev-parse", "HEAD"), self.git("status", "--porcelain")), (before, ""))
 
+    def test_conflict_without_a_file_is_one_too(self):
+        # One side splits a folder in two, the other adds a file to it.
+        self.git("switch", "-q", "upstream")
+        os.makedirs("d")
+        for n in range(4):
+            with open(f"d/{n}", "w") as f:
+                f.write(f"file {n}\n" * 20)
+        self.git("add", "-A")
+        self.git("commit", "-qm", "folder")
+        self.git("switch", "-qc", "ours2")
+        with open("d/new", "w") as f:
+            f.write("new\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "new file")
+        self.git("switch", "-q", "upstream")
+        for n in range(4):
+            os.makedirs("ab"[n % 2], exist_ok=True)
+            self.git("mv", f"d/{n}", f"{'ab'[n % 2]}/{n}")
+        self.git("commit", "-qm", "split")
+        self.git("switch", "-q", "ours2")
+        status, out, err = self.run_command("merge", "upstream")
+        self.assertEqual((status, out), (2, {"merged": "conflict"}))
+        self.assertIn("CONFLICT", err)
+
 
 class ForeignText(unittest.TestCase):
     def check(self, *cases):

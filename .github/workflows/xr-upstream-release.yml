@@ -31,9 +31,8 @@
 #   4. Secrets: XR_DEPLOY_KEY, XR_KEYSTORE_BASE64, XR_KEYSTORE_PASSWORD, XR_KEY_ALIAS, XR_KEY_PASSWORD, and
 #      XR_LOCAL_PROPERTIES_BASE64 (local.properties for a release build; signing entries in it are ignored; everything
 #      else in it ends up in the APK, so the build job may read it).
-#   5. Variables (optional): XR_CERT_SHA256 = our certificate's SHA-256 in lower-case hex, to stop a release signed with a
-#      wrong key; XR_TRACK = all (default) or stable (no upstream betas); XR_IGNORE_UPSTREAM = upstream tags the
-#      schedule leaves out, separated by spaces.
+#   5. Variables (optional): XR_TRACK = all (default) or stable (no upstream betas); XR_IGNORE_UPSTREAM = upstream tags
+#      the schedule leaves out, separated by spaces.
 #   6. The first release: Actions > XR release > Run workflow, xr_version 1.0, "draft" on. Test it, publish the draft.
 #      From then on everything goes by itself.
 name: XR release
@@ -125,6 +124,14 @@ jobs:
             if [[ "${reported}" != "0" ]]; then echo "skip=true" >> "${GITHUB_OUTPUT}"; fi
           fi
 
+      # Before hours of building, and not again every day. Only yes or no gets here, no secret.
+      - name: Check that the secrets are there
+        if: steps.find.outputs.skip != 'true'
+        env:
+          COMPLETE: ${{ secrets.XR_DEPLOY_KEY != '' && secrets.XR_KEYSTORE_BASE64 != '' && secrets.XR_KEYSTORE_PASSWORD != '' && secrets.XR_KEY_ALIAS != '' && secrets.XR_KEY_PASSWORD != '' && secrets.XR_LOCAL_PROPERTIES_BASE64 != '' }}
+        run: |
+          [[ "${COMPLETE}" == "true" ]] || { echo "::error::A secret is missing, see ONE-TIME SETUP in this workflow"; exit 1; }
+
       - name: Check our hooks
         if: steps.find.outputs.skip != 'true'
         run: python3 xr-scripts/upstream_sync.py hooks check
@@ -214,9 +221,9 @@ jobs:
         run: |
           read -ra gradle_args <<< "${GRADLE_ARGS}"
           ./gradlew "${gradle_args[@]}" :xr-runtime:testDebugUnitTest :xr-bitstream:test
-          # Gradle stops with an error for the known upstream failures too; the check below decides.
-          ./gradlew "${gradle_args[@]}" -PxrAllTests :app:testXrDebugUnitTest --continue || true
-          python3 xr-scripts/upstream_sync.py tests app/build/test-results/testXrDebugUnitTest --min 5000 \
+          # With -PxrAllTests failed tests don't stop Gradle, the check below decides; a crashed test process does.
+          ./gradlew "${gradle_args[@]}" -PxrAllTests :app:testXrDebugUnitTest
+          python3 xr-scripts/upstream_sync.py tests app/build/test-results/testXrDebugUnitTest --min 5400 \
             | tee -a "${GITHUB_STEP_SUMMARY}"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: failure()
@@ -312,7 +319,6 @@ jobs:
           KEY_ALIAS: ${{ secrets.XR_KEY_ALIAS }}
           STORE_PASSWORD: ${{ secrets.XR_KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.XR_KEY_PASSWORD }}
-          EXPECTED_CERT_SHA256: ${{ vars.XR_CERT_SHA256 }}
         run: xr-scripts/upstream_ci.sh sign apk/unsigned.apk "NuvioXR-${VERSION}-arm64-v8a.apk"
       - name: Write the notes and publish
         env:

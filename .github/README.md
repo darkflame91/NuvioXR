@@ -37,10 +37,15 @@ Versions look like `1.2.0-xr-1.0`: the Nuvio TV release it is built on, then our
 ```bash
 git clone https://github.com/darkflame91/NuvioXR.git
 cd NuvioXR
+cp local.example.properties local.properties
+keytool -genkeypair -keystore ../nuvioxr-debug.jks -storepass android -keypass android -alias android \
+  -dname "CN=Android Debug" -keyalg RSA -validity 10000
+export NUVIO_RELEASE_STORE_FILE="$PWD/../nuvioxr-debug.jks" NUVIO_RELEASE_KEY_ALIAS=android
+export NUVIO_RELEASE_STORE_PASSWORD=android NUVIO_RELEASE_KEY_PASSWORD=android
 ./gradlew :app:assembleXrDebug
 ```
 
-Copy `local.example.properties` to `local.properties` first; services without a key are left out.
+Services without a key in `local.properties` are left out. An app signed with your own key can't be updated with our releases.
 
 ## Thanks
 

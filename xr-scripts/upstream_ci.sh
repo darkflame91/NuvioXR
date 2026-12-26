@@ -64,8 +64,9 @@ case "${1:-}" in
       --key-pass env:KEY_PASSWORD --out "${out}" "${in}"
     certificate="$("${tools}/apksigner" verify --print-certs "${out}" | sed -n 's/^.*certificate SHA-256 digest: //p' | head -n 1)"
     echo "Signed with certificate SHA-256 ${certificate}"
-    if [[ -n "${EXPECTED_CERT_SHA256:-}" && "${certificate}" != "${EXPECTED_CERT_SHA256}" ]]; then
-      echo "Not the certificate in XR_CERT_SHA256: installed apps could not update to this APK" >&2
+    # The certificate of nuviotv.jks (public, it is in every APK).
+    if [[ "${certificate}" != "9207acfd4e158807e043f2811396f883353415a2ff6bb2ae5e79d3170c4e5c1e" ]]; then
+      echo "Not our certificate: installed apps could not update to this APK" >&2
       exit 1
     fi
     ;;

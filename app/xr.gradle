@@ -170,6 +170,9 @@ if (!project.hasProperty("xrAllTests") && knownFailures.isFile()) {
             excluded.each { filter.excludeTestsMatching(it) }
         }
     }
+} else {
+    // upstream_sync.py decides about failed tests; Gradle itself stops only when the test process dies.
+    tasks.withType(Test).configureEach { ignoreFailures = true }
 }
 
 // Upstream downloads the Audio Sync library again after every change of app/build.gradle.kts (also of the version number).

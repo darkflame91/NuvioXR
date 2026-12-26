@@ -168,12 +168,14 @@ def cmd_find(a):
 # --- merge ----------------------------------------------------------------------------------------------------------
 
 def merge_tree(ours, theirs):
-    r = subprocess.run(["git", "merge-tree", "--write-tree", "--name-only", "--no-messages", ours, theirs],
+    """The merged tree, None on a conflict; the files in conflict; git's messages. A conflict can name no file at all."""
+    r = subprocess.run(["git", "merge-tree", "--write-tree", "--name-only", "--messages", ours, theirs],
                        capture_output=True, text=True)
     if r.returncode not in (0, 1):
         sys.exit(f"git merge-tree failed: {r.stderr.strip()}")
-    tree, *files = [x for x in r.stdout.split("\n") if x]
-    return tree, files
+    names, _, messages = r.stdout.partition("\n\n")
+    tree, *files = [x for x in names.split("\n") if x]
+    return tree if r.returncode == 0 else None, files, messages
 
 
 def with_xr_version(tree, version):
@@ -192,10 +194,12 @@ def cmd_merge(a):
     head = git("rev-parse", a.ref + "^{commit}").strip()
     tree, parents, steps = git("rev-parse", head + "^{tree}").strip(), ["-p", head], []
     if not git_ok("merge-base", "--is-ancestor", a.upstream, head):
-        tree, conflicts = merge_tree(head, a.upstream)
-        if conflicts:
+        tree, conflicts, messages = merge_tree(head, a.upstream)
+        if tree is None:
             base = git("merge-base", head, a.upstream).strip()
             print("merged=conflict")
+            if not conflicts:
+                print(messages.strip(), file=sys.stderr)
             for path in conflicts:
                 ids = sorted(set(HOOK_ID.findall("\n".join(
                     line for line in show(head, path).split("\n") if MARKER.search(line)))), key=lambda h: (len(h), h))
