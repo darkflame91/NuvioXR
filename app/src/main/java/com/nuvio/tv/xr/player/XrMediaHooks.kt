@@ -1,5 +1,6 @@
 package com.nuvio.tv.xr.player
 
+import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
@@ -126,14 +127,21 @@ object XrMediaHooks {
         /** Whether to show it right now although it is late. */
         fun forces(earlyUs: Long, sinceLastUs: Long): Boolean?
 
-        /**
-         * Asked first: [USUAL_RULES], [SKIP] (never shown), or the release time (ns) with which it is shown now.
-         * [playing]: false while playback is paused or has not started, when upstream shows no second frame.
-         */
-        fun releaseTime(playing: Boolean, isLast: Boolean): Long = USUAL_RULES
+        /** Asked first: [USUAL_RULES], [SKIP] (never shown), or the release time (ns) with which it is shown now. */
+        fun releaseTime(frame: Frame): Long = USUAL_RULES
 
         /** A frame goes to the surface with [releaseTimeNs]. */
         fun onReleased(presentationTimeUs: Long, releaseTimeNs: Long) {}
+
+        /** A seek: frames not released yet are gone. */
+        fun onSeek() {}
+
+        /**
+         * [playing]: false while playback is paused or has not started, when upstream shows no second frame.
+         * [isLast]: the last frame of the stream. [decodeOnly]: before the position of a seek; upstream shows only the last one.
+         * [toLastUs]: from this frame to the last one of the stream; `C.TIME_UNSET` while the end was not read yet.
+         */
+        class Frame(val playing: Boolean, val isLast: Boolean = false, val decodeOnly: Boolean = false, val toLastUs: Long = C.TIME_UNSET)
 
         companion object {
             const val USUAL_RULES = Long.MIN_VALUE

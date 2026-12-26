@@ -22,6 +22,14 @@ import com.nuvio.xr.runtime.XrLog
  * - a second eye whose first eye was never released (a seek to between the two, or a new surface) is left out: the next
  *   picture is shown instead, with both eyes.
  *
+ * BL18, the same after a seek and at the end:
+ * - The first eye after a seek is shown before playback starts, its partner was often asked about only after that and then
+ *   waited for the sound to start (up to 0.26 s). It now follows at once too.
+ * - A seek between the eyes loses the second one: the screen is told to forget the first ([LatePairs.seekListener]).
+ * - A seek to the end lies behind the last picture. ExoPlayer shows only the very last frame then, a second eye. Now the
+ *   last picture's first eye is shown as well.
+ * - A last frame without its other eye is left out as long as the picture before it was shown with both.
+ *
  * Pure; playback thread only.
  */
 internal class LatePairPolicy {
@@ -32,6 +40,13 @@ internal class LatePairPolicy {
     private var isLead = false
     /** Release time of the first eye at [leadUs]; [NO_TIME] while it was not released. */
     private var leadReleaseNs = NO_TIME
+    /** Playback was running when the first eye at [leadUs] was judged last. */
+    private var leadPlaying = false
+    private var pairGapUs = 0L
+    /** The last picture given to the surface had both eyes. */
+    private var pairShown = false
+    /** The last frame given to the surface was a first eye. */
+    private var leadOpen = false
     private var strays = 0
     private var dropping = false
     private var checkedAtUs = NO_TIME
@@ -45,6 +60,7 @@ internal class LatePairPolicy {
     fun onFrame(timeUs: Long, isLead: Boolean, maxPairGapUs: Long) {
         if (timeUs == frameUs) return
         frameUs = timeUs
+        pairGapUs = maxPairGapUs
         this.isLead = isLead
         isPartner = !isLead && leadUs != NO_TIME && timeUs - leadUs in 1..maxPairGapUs
         if (isLead) {
@@ -56,8 +72,20 @@ internal class LatePairPolicy {
 
     /** A frame was given to the surface. */
     fun onReleased(timeUs: Long, releaseNs: Long) {
-        if (timeUs == leadUs) leadReleaseNs = releaseNs
+        if (timeUs == leadUs) {
+            leadReleaseNs = releaseNs
+            if (leadOpen) pairShown = false  // two first eyes in a row: the second view is missing
+            leadOpen = true
+        } else {
+            pairShown = isPartner && leadReleaseNs != NO_TIME
+            leadOpen = false
+        }
         strays = 0
+    }
+
+    /** The screen forgets a first eye whose partner is gone now, and keeps the picture before it. */
+    fun onSeek() {
+        leadOpen = false
     }
 
     /** The frames go to a new surface: nothing released before counts. */
@@ -67,15 +95,26 @@ internal class LatePairPolicy {
         leadReleaseNs = NO_TIME
         isPartner = false
         isLead = false
+        pairShown = false
+        leadOpen = false
         strays = 0
     }
 
-    /** For the frame of [onFrame]: [USUAL_RULES], [SKIP], or the time (ns) to release it with right now. */
-    fun releaseTime(playing: Boolean, isLast: Boolean): Long {
-        if (isLead) return USUAL_RULES
-        if (isPartner && leadReleaseNs != NO_TIME) return if (playing) USUAL_RULES else leadReleaseNs + (frameUs - leadUs) * 1000
+    /** For the frame of [onFrame]: [USUAL_RULES], [SKIP], or the time (ns) to release it with right now ([nowNs]). */
+    fun releaseTime(frame: XrMediaHooks.LateFrames.Frame, nowNs: Long): Long {
+        if (isLead) {
+            // Only the partner can follow within the gap, so it is the last frame.
+            val endsStream = frame.decodeOnly && frame.toLastUs in 1..pairGapUs
+            leadPlaying = frame.playing && !endsStream
+            return if (endsStream) nowNs else if (frame.isLast && pairShown) SKIP else USUAL_RULES
+        }
+        if (frame.decodeOnly && !frame.isLast) return USUAL_RULES
+        if (isPartner && leadReleaseNs != NO_TIME) {
+            return if (frame.playing && leadPlaying) USUAL_RULES else leadReleaseNs + (frameUs - leadUs) * 1000
+        }
+        if (frame.isLast) return if (pairShown) SKIP else USUAL_RULES
         // A first eye that was dropped as late takes its partner with it by the usual rules ([drops]), which count it.
-        if (isLast || isPartner && !leadShown || !isPartner && leadUs != NO_TIME || strays >= MAX_STRAYS) return USUAL_RULES
+        if (isPartner && !leadShown || !isPartner && leadUs != NO_TIME || strays >= MAX_STRAYS) return USUAL_RULES
         strays++
         return SKIP
     }
@@ -136,6 +175,14 @@ internal object LatePairs : XrMediaHooks.LateFrames {
 
     val droppedPairs: Long get() = policy.droppedPairs
 
+    /** Told about each seek on the playback thread, before frames of the new position; set by the theater. */
+    @Volatile var seekListener: (() -> Unit)? = null
+
+    override fun onSeek() {
+        policy.onSeek()
+        seekListener?.invoke()
+    }
+
     override fun onOutputFrame(format: Format, presentationTimeUs: Long) {
         val mv = MvStereoInfo.from(format)
         val wasOn = on
@@ -156,13 +203,18 @@ internal object LatePairs : XrMediaHooks.LateFrames {
 
     override fun forces(earlyUs: Long, sinceLastUs: Long): Boolean? = if (on) policy.forces(earlyUs, sinceLastUs) else null
 
-    override fun releaseTime(playing: Boolean, isLast: Boolean): Long {
+    override fun releaseTime(frame: XrMediaHooks.LateFrames.Frame): Long {
         if (!on) return LatePairPolicy.USUAL_RULES
-        val answer = policy.releaseTime(playing, isLast)
+        val now = System.nanoTime()
+        val answer = policy.releaseTime(frame, now)
         when (answer) {
             LatePairPolicy.USUAL_RULES -> {}
-            LatePairPolicy.SKIP -> XrLog.i("mvstereo", "second eye without its first one left out", "playing" to playing)
-            else -> XrLog.i("mvstereo", "paused between the eyes: second one shown", "afterMs" to (System.nanoTime() - answer) / 1_000_000)
+            LatePairPolicy.SKIP ->
+                if (frame.isLast) XrLog.i("mvstereo", "last frame without its other eye left out", "playing" to frame.playing)
+                else XrLog.i("mvstereo", "second eye without its first one left out", "playing" to frame.playing)
+            now -> XrLog.i("mvstereo", "seek to the end: first eye of the last picture shown", "toLastUs" to frame.toLastUs)
+            else -> XrLog.i("mvstereo", if (frame.playing) "first picture after a seek: second eye shown" else "paused between the eyes: second one shown",
+                "afterMs" to (now - answer) / 1_000_000, "last" to frame.isLast)
         }
         return answer
     }

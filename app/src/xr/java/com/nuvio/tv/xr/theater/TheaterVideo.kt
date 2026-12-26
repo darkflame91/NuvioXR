@@ -281,6 +281,7 @@ class TheaterVideo(
             tex.surfaceTexture.setDefaultBufferSize(GL_W, GL_H)  // HF10: only used by GL producers (DoviGlStage)
             if (!XrRuntime.keepQueuedFrames(tex.surface)) XrLog.w(COMPONENT, "handoff video: no dequeue timeout on the theater's queue")
             player.setVideoFrameMetadataListener(metadata)
+            com.nuvio.tv.xr.mvstereo.LatePairs.seekListener = tex.eyeTags::breakPair  // BL18
             player.addAnalyticsListener(analytics)
             // BL32: 3D layout, size, then surface. Otherwise the first display frame can get a 2D layer of the full 4K size
             // (135 MB) that is thrown away at once, and the decoder drops pictures while it is made.
@@ -331,6 +332,7 @@ class TheaterVideo(
     private fun unbindExo(restoreWindow: Boolean) {
         val player = exo ?: return
         exo = null
+        com.nuvio.tv.xr.mvstereo.LatePairs.seekListener = null
         subtitleOffsets = null
         meter?.close()
         meter = null

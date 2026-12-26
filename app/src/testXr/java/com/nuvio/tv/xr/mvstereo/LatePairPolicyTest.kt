@@ -1,5 +1,7 @@
 package com.nuvio.tv.xr.mvstereo
 
+import androidx.media3.common.C
+import com.nuvio.tv.xr.player.XrMediaHooks.LateFrames.Frame
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -91,9 +93,19 @@ class LatePairPolicyTest {
         assertFalse(p.shows(500_000, false, -130_000, 310_000))
     }
 
-    private fun LatePairPolicy.ask(timeUs: Long, lead: Boolean, playing: Boolean, isLast: Boolean = false): Long {
+    private fun LatePairPolicy.ask(
+        timeUs: Long, lead: Boolean, playing: Boolean, isLast: Boolean = false, decodeOnly: Boolean = false, toLastUs: Long = C.TIME_UNSET,
+    ): Long {
         onFrame(timeUs, lead, gapUs)
-        return releaseTime(playing, isLast)
+        return releaseTime(Frame(playing, isLast, decodeOnly, toLastUs), NOW)
+    }
+
+    /** Playback showed the picture at [timeUs] with both eyes. */
+    private fun LatePairPolicy.showsPicture(timeUs: Long) {
+        for ((t, lead) in listOf(timeUs to true, timeUs + eyeUs to false)) {
+            assertEquals(usual, ask(t, lead, playing = true))
+            onReleased(t, t * 1000)
+        }
     }
 
     private val usual = LatePairPolicy.USUAL_RULES
@@ -156,5 +168,98 @@ class LatePairPolicyTest {
         val p = dropping()
         assertEquals(usual, p.ask(pictureUs + eyeUs, false, playing = true))
         assertFalse(p.shows(pictureUs + eyeUs, false, -300_000, 310_000))
+    }
+
+    @Test
+    fun theFirstPictureAfterASeekDoesNotWaitForTheSoundBetweenItsEyes() {
+        val p = LatePairPolicy()
+        p.showsPicture(0)
+        val t = 100 * pictureUs
+        assertEquals(usual, p.ask(t - eyeUs, false, playing = false, decodeOnly = true), "before the seek position")
+        assertEquals(usual, p.ask(t, true, playing = false))
+        p.onReleased(t, 5_000_000)
+        assertEquals(5_000_000 + eyeUs * 1000, p.ask(t + eyeUs, false, playing = true), "playback started in between")
+        p.onReleased(t + eyeUs, 5_000_000 + eyeUs * 1000)
+        p.showsPicture(t + pictureUs)
+    }
+
+    @Test
+    fun aFirstEyeThatWaitedThroughAPauseIsFollowedAtTheUsualTime() {
+        val p = LatePairPolicy()
+        assertEquals(usual, p.ask(0, true, playing = false))
+        assertEquals(usual, p.ask(0, true, playing = true))
+        p.onReleased(0, 1)
+        assertEquals(usual, p.ask(eyeUs, false, playing = true))
+    }
+
+    @Test
+    fun aSeekToTheEndShowsTheLastPictureWithBothEyes() {
+        for (playing in listOf(true, false)) {
+            val p = LatePairPolicy()
+            p.showsPicture(0)
+            val t = 100 * pictureUs
+            assertEquals(usual, p.ask(t - pictureUs, true, playing, decodeOnly = true, toLastUs = pictureUs + eyeUs))
+            assertEquals(usual, p.ask(t - eyeUs, false, playing, decodeOnly = true, toLastUs = pictureUs))
+            assertEquals(NOW, p.ask(t, true, playing, decodeOnly = true, toLastUs = eyeUs))
+            p.onReleased(t, NOW)
+            assertEquals(NOW + eyeUs * 1000, p.ask(t + eyeUs, false, playing, isLast = true, decodeOnly = true, toLastUs = 0))
+        }
+    }
+
+    @Test
+    fun aSeekIntoTheLastPictureShowsBothEyesToo() {
+        val p = LatePairPolicy()
+        assertEquals(NOW, p.ask(0, true, playing = false, decodeOnly = true, toLastUs = eyeUs))
+        p.onReleased(0, NOW)
+        assertEquals(NOW + eyeUs * 1000, p.ask(eyeUs, false, playing = true, isLast = true, toLastUs = 0))
+    }
+
+    @Test
+    fun aLastEyeAloneLeavesThePictureBefore() {
+        // The first eye was decoded before the end of the stream was known.
+        val p = LatePairPolicy()
+        p.showsPicture(0)
+        assertEquals(usual, p.ask(pictureUs, true, playing = false, decodeOnly = true))
+        assertEquals(skip, p.ask(pictureUs + eyeUs, false, playing = false, isLast = true, decodeOnly = true, toLastUs = 0))
+        // An odd number of frames.
+        val q = LatePairPolicy()
+        q.showsPicture(0)
+        assertEquals(skip, q.ask(pictureUs, true, playing = true, isLast = true, toLastUs = 0))
+    }
+
+    @Test
+    fun aFilmWhoseSecondViewStoppedIsShownToItsLastFrame() {
+        val p = LatePairPolicy()
+        p.showsPicture(0)
+        for (i in 1L..3L) {
+            assertEquals(usual, p.ask(i * pictureUs, true, playing = true))
+            p.onReleased(i * pictureUs, i)
+        }
+        assertEquals(usual, p.ask(4 * pictureUs, true, playing = true, isLast = true, toLastUs = 0))
+        assertEquals(usual, p.ask(9 * pictureUs, true, playing = false, isLast = true, decodeOnly = true, toLastUs = 0), "seek to its end")
+    }
+
+    @Test
+    fun aSeekBetweenTheEyesKeepsThePictureBefore() {
+        val p = LatePairPolicy()
+        p.showsPicture(0)
+        p.ask(pictureUs, true, playing = true)
+        p.onReleased(pictureUs, 1)
+        p.onSeek()
+        // Then to an end without a first eye: the picture on screen still has both.
+        assertEquals(skip, p.ask(9 * pictureUs + eyeUs, false, playing = false, isLast = true, decodeOnly = true, toLastUs = 0))
+    }
+
+    @Test
+    fun theLastPictureInPlaybackKeepsItsTimes() {
+        val p = LatePairPolicy()
+        p.showsPicture(0)
+        assertEquals(usual, p.ask(pictureUs, true, playing = true, toLastUs = eyeUs))
+        p.onReleased(pictureUs, 1)
+        assertEquals(usual, p.ask(pictureUs + eyeUs, false, playing = true, isLast = true, toLastUs = 0))
+    }
+
+    private companion object {
+        const val NOW = 77_000_000_000L
     }
 }

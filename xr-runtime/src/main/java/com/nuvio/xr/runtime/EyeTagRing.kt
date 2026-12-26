@@ -32,6 +32,13 @@ class EyeTagRing(private val capacity: Int = DEFAULT_CAPACITY) {
         hasTags = true
     }
 
+    /** BL18: the player seeked, so the last frame's other eye does not come any more ([tagAfter] answers [BROKEN]). */
+    @Synchronized
+    fun breakPair() {
+        if (size == 0 || pairs[(next - 1 + capacity) % capacity] == BROKEN) return
+        put(Long.MIN_VALUE, LEFT, BROKEN)
+    }
+
     /** The eye of the buffer with [timestampNs] (newest match first), or [NONE] when it was not tagged. */
     @Synchronized
     fun eyeOf(timestampNs: Long): Int = indexOf(timestampNs).let { if (it >= 0) eyes[it] else NONE }
@@ -72,6 +79,8 @@ class EyeTagRing(private val capacity: Int = DEFAULT_CAPACITY) {
         const val LEFT = 0
         const val RIGHT = 1
         const val NO_PAIR = -1L
+        /** The [Tag.pair] of a seek's mark; no buffer has it. */
+        const val BROKEN = -2L
         const val DEFAULT_CAPACITY = 64
     }
 }

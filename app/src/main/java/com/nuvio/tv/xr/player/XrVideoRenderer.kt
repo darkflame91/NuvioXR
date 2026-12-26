@@ -2,6 +2,7 @@ package com.nuvio.tv.xr.player
 
 import android.media.MediaCrypto
 import android.view.Surface
+import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.decoder.DecoderInputBuffer
@@ -53,10 +54,13 @@ internal class XrVideoRenderer private constructor(
             return true
         }
         XrMediaHooks.lateFrames?.onOutputFrame(format, bufferPresentationTimeUs - outputStreamOffsetUs)
-        if (codec != null && !isDecodeOnlyBuffer &&
-            released(codec, bufferIndex, bufferPresentationTimeUs - outputStreamOffsetUs, isLastBuffer, format)
-        ) {
-            return true
+        if (codec != null) {
+            val lastUs = lastBufferInStreamPresentationTimeUs  // unset until the end of the stream was read
+            val frame = XrMediaHooks.LateFrames.Frame(
+                playing = state == STATE_STARTED, isLast = isLastBuffer, decodeOnly = isDecodeOnlyBuffer,
+                toLastUs = if (lastUs == C.TIME_UNSET) C.TIME_UNSET else lastUs - bufferPresentationTimeUs,
+            )
+            if (released(codec, bufferIndex, bufferPresentationTimeUs - outputStreamOffsetUs, frame, format)) return true
         }
         return super.processOutputBuffer(
             positionUs, elapsedRealtimeUs, codec, buffer, bufferIndex, bufferFlags, sampleCount,
@@ -64,10 +68,10 @@ internal class XrVideoRenderer private constructor(
         )
     }
 
-    /** A pause between the eyes of a 3D picture still shows the second one; false: upstream's rules. */
-    private fun released(codec: MediaCodecAdapter, index: Int, timeUs: Long, isLast: Boolean, format: Format): Boolean {
+    /** A pause, a seek or the end of the film never leaves one eye of a 3D picture alone; false: upstream's rules. */
+    private fun released(codec: MediaCodecAdapter, index: Int, timeUs: Long, frame: XrMediaHooks.LateFrames.Frame, format: Format): Boolean {
         val hook = XrMediaHooks.lateFrames ?: return false
-        val releaseNs = hook.releaseTime(playing = state == STATE_STARTED, isLast = isLast)
+        val releaseNs = hook.releaseTime(frame)
         if (releaseNs == XrMediaHooks.LateFrames.USUAL_RULES) return false
         if (releaseNs == XrMediaHooks.LateFrames.SKIP) {
             skipOutputBuffer(codec, index, timeUs)
@@ -76,6 +80,11 @@ internal class XrVideoRenderer private constructor(
         frameListener?.onVideoFrameAboutToBeRendered(timeUs, releaseNs, format, codecOutputMediaFormat)
         renderOutputBufferV21(codec, index, timeUs, releaseNs)
         return true
+    }
+
+    override fun onPositionReset(positionUs: Long, joining: Boolean) {
+        XrMediaHooks.lateFrames?.onSeek()
+        super.onPositionReset(positionUs, joining)
     }
 
     override fun handleMessage(messageType: Int, message: Any?) {

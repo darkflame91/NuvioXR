@@ -159,6 +159,85 @@ class EyePairingTest {
         }
     }
 
+    /** 50 pictures with both eyes, then the [next] frames, seen by steps of one display frame: what was shown, and after how long. */
+    private fun afterAPicture(next: List<Pair<Frame, Long>>, forNs: Long = 1_000_000_000L, seekNs: Long = Long.MAX_VALUE): List<Pair<Int, Long>> {
+        val s = Screen()
+        s.run(stream(100, 72.0), 72.0, 3_000_000_000L)
+        assertEquals(50, s.seq.pairs)
+        val pending = ArrayDeque(next)
+        val start = START + 5_000_000_000L
+        val out = mutableListOf<Pair<Int, Long>>()
+        var t = 0L
+        while (t < forNs) {
+            while (pending.isNotEmpty() && pending.first().second <= t) s.release(pending.removeFirst().first)
+            if (seekNs in t - 13_888_888L..t) s.ring.breakPair()
+            val before = s.shown.size
+            s.seq.step(start + t, 13_888_889L, start + t, left)
+            s.shown.drop(before).forEach { out += it.first to t }
+            t += 13_888_889L
+        }
+        return out
+    }
+
+    @Test
+    fun `after a seek the picture before stays until both eyes of the new one are there`() {
+        val base = START + 5_000_000_000L
+        fun lead(at: Long) = Frame(90_000_000_000L, base + at, 0, left) to at
+        fun partner(at: Long) = Frame(90_020_854_000L, base + 20_854_000L, 0, right) to at
+        // The partner 0.26 s late, as when it waited for the sound to start (BL18).
+        val late = afterAPicture(listOf(lead(0), partner(260_000_000L)))
+        assertEquals(listOf(left, right), late.map { it.first })
+        assertTrue(late.all { it.second in 260_000_000L..275_000_000L }, "$late")
+        // At once: no delay beyond its own time.
+        val soon = afterAPicture(listOf(lead(0), partner(10_000_000L)))
+        assertEquals(listOf(left, right), soon.map { it.first })
+        assertTrue(soon.all { it.second <= 28_000_000L }, "$soon")
+    }
+
+    @Test
+    fun `a seek between the eyes never shows the first one, also when the new position loads slowly`() {
+        val base = START + 5_000_000_000L
+        val old = Frame(50_000_000_000L, base + 40_000_000L, 0, left) to 0L
+        for (loadNs in listOf(150_000_000L, 300_000_000L, 2_000_000_000L)) {
+            val new = listOf(Frame(90_000_000_000L, base + loadNs, 0, left) to loadNs, Frame(90_020_854_000L, base + loadNs + 20_854_000L, 0, right) to loadNs + 10_000_000L)
+            val shown = afterAPicture(listOf(old) + new, 3_000_000_000L, seekNs = 20_000_000L)
+            assertEquals(listOf(left, right), shown.map { it.first }, "$loadNs")
+            assertTrue(shown.all { it.second - loadNs in 0..42_000_000L }, "$shown")
+        }
+    }
+
+    @Test
+    fun `a seek after both eyes were released still shows them`() {
+        val base = START + 5_000_000_000L
+        val shown = afterAPicture(listOf(Frame(50_000_000_000L, base + 40_000_000L, 0, left) to 0L, Frame(50_020_854_000L, base + 60_854_000L, 0, right) to 0L), seekNs = 14_000_000L)
+        assertEquals(listOf(left, right), shown.map { it.first })
+    }
+
+    @Test
+    fun `many seeks do not push the tags of waiting frames out, and untagged video gets none`() {
+        val ring = EyeTagRing(4)
+        ring.breakPair()
+        assertTrue(!ring.hasTags)
+        ring.put(1, left, 7)
+        repeat(10) { ring.breakPair() }
+        assertEquals(7L, ring.tagOf(1)?.pair)
+        assertEquals(EyeTagRing.BROKEN, ring.tagAfter(1)?.pair)
+        ring.put(2, left, 8)
+        assertEquals(null, ring.tagAfter(2))
+    }
+
+    @Test
+    fun `a second view that never comes holds the picture for half a second at most`() {
+        val base = START + 5_000_000_000L
+        for (eye in 0..1) {
+            val next = List(2) { i -> Frame(90_000_000_000L + i * 5_000_000_000L, base + i * 700_000_000L, 0, eye) to i * 700_000_000L }
+            val shown = afterAPicture(next, 1_000_000_000L)
+            assertEquals(listOf(EyeTagRing.NONE, EyeTagRing.NONE), shown.map { it.first })
+            assertTrue(shown[0].second in EyePairSequencer.PARTNER_NS..EyePairSequencer.PARTNER_NS + 14_000_000L)
+            assertTrue(shown[1].second - 700_000_000L <= EyePairSequencer.SOLO_NS + 28_000_000L, "2D by now: the short wait")
+        }
+    }
+
     @Test
     fun `a right base view leads its pairs`() {
         val s = Screen(lead = right)

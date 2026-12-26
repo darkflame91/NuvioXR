@@ -40,8 +40,10 @@ class EyePairTagger {
  *   whole number of display frames after the previous one, as long as that stays within -[EARLY]..[LATE] periods of its
  *   due time on average: release times that fall between two display frames then do not flip the cadence (2-4-2-4).
  * - A frame whose partner is missing (dropped by the player) is discarded: both eyes keep the previous picture.
+ *   So is a lead whose partner a seek took ([EyeTagRing.breakPair]), however long the new position takes to load.
  * - Never freezes: a frame that waited [SOLO_NS] with nothing after it (paused seek), or a stream that only delivers
  *   one eye, is shown to **both** eyes ([EyeTagRing.NONE]). If the partner comes later it completes that picture.
+ *   While a picture with both eyes is on screen that wait is [PARTNER_NS] (BL18): it stays rather than a flat one.
  *
  * Pure (JVM-tested); render thread only, the counters may be read anywhere.
  */
@@ -69,6 +71,8 @@ class EyePairSequencer(private val port: Port) {
     private var lastDisplayNs = NO_TIME
     private var lastShownNs = NO_TIME
     private var soloPair = EyeTagRing.NO_PAIR
+    /** The picture on screen has both eyes. */
+    private var stereoShown = false
     private var stepAvgNs = 0.0
     private var offAvg = 0.0
     private var evenForNs = NO_TIME
@@ -115,6 +119,7 @@ class EyePairSequencer(private val port: Port) {
             }
             if (h.eye == EyeTagRing.NONE) return showAlone(h, nowNs, count = false)  // untagged: plain 2D frame
             val aged = nowNs - h.sinceNs >= SOLO_NS
+            val alone = nowNs - h.sinceNs >= if (stereoShown) PARTNER_NS else SOLO_NS
             if (h.eye != leadEye) {
                 if (h.pair != EyeTagRing.NO_PAIR && h.pair == soloPair) {  // its lead is on both eyes: complete it
                     port.show(h.timestampNs, h.eye, h.pair, h.sinceNs)
@@ -122,17 +127,22 @@ class EyePairSequencer(private val port: Port) {
                     soloPair = EyeTagRing.NO_PAIR
                     lastShownNs = nowNs
                     pairs++
+                    stereoShown = true
                     completedOnly = true
                     return true
                 }
-                if (aged || port.queued() > 0 && starved(nowNs)) return showAlone(h, nowNs)
+                if (alone || port.queued() > 0 && starved(nowNs)) return showAlone(h, nowNs)
                 if (port.queued() <= 0) return false
                 orphans++
                 held = null
                 continue
             }
-            if (port.queued() <= 0) return if (aged) showAlone(h, nowNs) else false
             val next = port.tagAfter(h.timestampNs)
+            if (next?.pair == EyeTagRing.BROKEN) {  // a seek took its partner: the picture before it stays
+                held = null
+                continue
+            }
+            if (port.queued() <= 0) return if (alone) showAlone(h, nowNs) else false
             if (next != null && (next.eye == h.eye || next.pair != h.pair)) {  // its partner was dropped
                 if (starved(nowNs)) return showAlone(h, nowNs)
                 orphans++
@@ -159,7 +169,9 @@ class EyePairSequencer(private val port: Port) {
             if (tag != null && tag.eye != h.eye && tag.pair == h.pair) {
                 port.show(ts, tag.eye, tag.pair, nowNs)
                 pairs++
+                stereoShown = true
             } else {  // the queue lost the partner although it was released
+                stereoShown = false
                 orphans++
                 held = Held(ts, tag?.eye ?: EyeTagRing.NONE, tag?.pair ?: EyeTagRing.NO_PAIR, nowNs)
                 port.hide()
@@ -173,12 +185,14 @@ class EyePairSequencer(private val port: Port) {
         held = null
         lastLeadNs = NO_TIME
         soloPair = EyeTagRing.NO_PAIR
+        stereoShown = false
     }
 
     private fun showAlone(h: Held, nowNs: Long, count: Boolean = true): Boolean {
         port.show(h.timestampNs, EyeTagRing.NONE, h.pair, h.sinceNs)
         held = null
         soloPair = h.pair
+        stereoShown = false
         lastShownNs = nowNs
         lastLeadNs = NO_TIME
         if (count) solos++
@@ -221,6 +235,8 @@ class EyePairSequencer(private val port: Port) {
     companion object {
         /** A frame whose other eye does not come is shown to both eyes after this long. */
         const val SOLO_NS = 100_000_000L
+        /** The same while the picture on screen has both eyes. */
+        const val PARTNER_NS = 500_000_000L
         /** Unpaired frames are discarded only while a picture was shown within this time. */
         const val STARVED_NS = 250_000_000L
         /** Queued buffers beyond this are skipped, a pair at a time. */
