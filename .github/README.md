@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="nuvioxr-icon.svg" width="120" alt="">
+
 # NuvioXR
 
 **Nuvio TV for VR headsets: your films on a huge screen, in 2D and real 3D.**
