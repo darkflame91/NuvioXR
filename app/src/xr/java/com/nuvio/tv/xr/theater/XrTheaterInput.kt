@@ -23,6 +23,12 @@ import com.nuvio.xr.runtime.math.Pose
 import com.nuvio.xr.runtime.math.Vec3
 import com.nuvio.xr.runtime.panel.XrPanel
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
 
 /**
  * P2.5b controller input of the theater (ARCHITECTURE-input.md §5.9.1, D66): owns the session's single
@@ -43,6 +49,8 @@ class XrTheaterInput(
     private val session: XrImmersiveSession,
     /** Main thread: B/Y or system BACK accepted. */
     private val onBack: () -> Unit,
+    /** The app theme's accent colour (ARGB, [theaterAccent]): the cursor's colour while pressed. */
+    private val accent: Flow<Int> = emptyFlow(),
 ) {
     /** What the render thread needs about the panel (immutable snapshot). */
     class Target(
@@ -65,6 +73,10 @@ class XrTheaterInput(
 
     /** P2.12: how far each eye's picture of the film is moved inwards (D107), for the cursor's depth. */
     @Volatile var filmShiftM = 0f
+
+    /** Written on the main thread, read per frame; null until the theme is read. */
+    @Volatile private var accentArgb: Int? = null
+    private var accentJob: Job? = null
 
     /** P6.6, main thread: the theater is being left ([endInput]); a second BACK must not reach the 2D player. */
     private var ending = false
@@ -100,6 +112,7 @@ class XrTheaterInput(
 
     fun start() {
         session.frameListener = listener
+        accentJob = CoroutineScope(Dispatchers.Main.immediate).launch { accent.collect { accentArgb = it } }
     }
 
     /** Main thread. The current panel target, or null (input off; anything held is canceled). */
@@ -156,6 +169,7 @@ class XrTheaterInput(
         if (closed) return
         synchronized(quadLock) { closed = true }
         cancel("close")
+        accentJob?.cancel()
         target = null
         if (session.frameListener === listener) session.frameListener = null
         synchronized(quadLock) {
@@ -230,6 +244,7 @@ class XrTheaterInput(
         val cursor = out.cursor
         look.updateBeam(nowNs, laser?.origin, laser?.end, laser?.dim == true, head?.position)
         val controls = t?.scene?.panelSubmitted == true
+        accentArgb?.let(look::setPressedColor)
         look.updateCursor(cursor?.pose, cursor?.pressed == true, controls && XrPanelHover.clickable, controls, filmShiftM,
             t?.right, head, controllers.eyeDistanceM)
         synchronized(quadLock) {
@@ -294,6 +309,6 @@ class XrTheaterInput(
         const val BEAM_W_PX = 16
         const val BEAM_H_PX = 64
         const val CURSOR_PX = 48
-        val POINTER_COLOR = XrQuad.Rgba(0.96f, 0.97f, 1f)
+        val POINTER_COLOR = XrQuad.Rgba(PointerLook.RED, PointerLook.GREEN, PointerLook.BLUE)
     }
 }

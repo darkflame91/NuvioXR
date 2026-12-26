@@ -106,7 +106,7 @@ class XrTheater(
     /** P2.5b: the last phase allows input (FOCUSED, or not reported yet; frames also carry `focused`). */
     private var phaseFocused = true
     private var panelLayerVisible = false
-    private val input = XrTheaterInput(session, onBack = { onBack() })
+    private val input = XrTheaterInput(session, onBack = { onBack() }, accent = theaterAccent(activity))
 
     /** HF15: subtitles follow the player whose video is on the screen. */
     private fun shownPlayer() = video.sessionViewModel ?: XrPlayerControlsLink.current?.viewModel

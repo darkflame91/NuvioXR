@@ -228,7 +228,7 @@ void main() {
 )";
 
 // P2.12 the pointer (SolidShape): light with a soft dark surround, so it shows on bright and on dark pictures. Premultiplied.
-// uShape = (kind, over something clickable, pressed, unused).
+// uShape = (kind, over something clickable, pressed, unused). uColor comes tinted while pressed (PointerLook).
 constexpr const char* kShapeFragment = "#version 300 es\n"
                                        "precision mediump float;\n"
                                        "in vec2 vUv;\nin vec2 vLocal;\n"
@@ -256,7 +256,8 @@ void main() {
         light = max(1.0 - smoothstep(disc - 0.035, disc + 0.035, r),
                     strength * (1.0 - smoothstep(width - 0.035, width + 0.035, off)));
         shade = max(1.0 - smoothstep(disc, disc + 0.2, r), strength * (1.0 - smoothstep(0.0, width + 0.17, off))) * 0.7;
-        rgb = mix(rgb, vec3(1.0, 0.78, 0.5), uShape.z);
+        // Pressed: a thin dark line round the ring, so that a white accent shows on a bright picture.
+        shade = max(shade, 0.9 * uShape.z * (1.0 - smoothstep(0.02, 0.07, abs(r - 0.54))));
     }
     vec3 c = uLinearOut == 1 ? toLinear(rgb) : rgb;
     oColor = vec4(c * light, light + shade * (1.0 - light)) * uColor.a;

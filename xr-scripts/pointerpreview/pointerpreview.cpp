@@ -28,6 +28,7 @@ Options:
   --aim 0.2,0.3          the point aimed at, metres from the middle of the screen
   --hand 0.2,-0.36,-0.3  the hand
   --active 0..1  --pressed 0..1  --alpha 0..1  --miss (points at nothing: the short beam only)
+  --accent e50914        the app theme's accent colour (sRGB hex): the cursor's colour while pressed
 Prints the covered pixels of both layers for one eye.)";
 
 struct V { float x, y, z; };
@@ -43,6 +44,7 @@ struct Args {
     bool old = false, miss = false;
     float focal = 1146, pitch = 13.6f, screen = 7, aimX = 0.2f, aimY = 0.3f, active = 0, pressed = 0, alpha = 1;
     V hand{0.2f, -0.36f, -0.3f};
+    int accent = -1;  // RRGGBB; -1: the pointer's own colour
 } args;
 
 bool InitGl() {
@@ -221,6 +223,7 @@ int main(int argc, char** argv) {
         else if (a == "--active") args.active = atof(v);
         else if (a == "--pressed") args.pressed = atof(v);
         else if (a == "--alpha") args.alpha = atof(v);
+        else if (a == "--accent") args.accent = static_cast<int>(strtol(v, nullptr, 16));
         else return puts(kHelp), 1;
     }
     std::vector<uint8_t> px(size_t(args.W) * args.H * 4), flipped(px.size());
@@ -275,6 +278,26 @@ int main(int argc, char** argv) {
         beamPx = Compose(LayerPicture(copy, beam, 0, kSolidShapeRimPx), corners);
         if (!args.miss) {
             memcpy(cursor.color, color, sizeof(color));
+            if (args.accent >= 0) {
+                // Kotlin PointerLook.setPressedColor, written again.
+                float c[3];
+                for (int i = 0; i < 3; ++i) {
+                    const float s = ((args.accent >> (16 - 8 * i)) & 0xFF) / 255.0f;
+                    c[i] = s <= 0.04045f ? s / 12.92f : std::pow((s + 0.055f) / 1.055f, 2.4f);
+                }
+                float luminance = 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2];
+                if (luminance > 0 && luminance < 0.18f) {
+                    const float gain = std::min(0.18f / luminance, 1 / std::max({c[0], c[1], c[2]}));
+                    for (float& x : c) x *= gain;
+                    luminance *= gain;
+                }
+                const float share = std::max(0.0f, (0.18f - luminance) / (1 - luminance));
+                for (int i = 0; i < 3; ++i) {
+                    const float lifted = c[i] + (1 - c[i]) * share;
+                    const float s = lifted <= 0.0031308f ? lifted * 12.92f : 1.055f * std::pow(lifted, 1 / 2.4f) - 0.055f;
+                    cursor.color[i] = color[i] + (s - color[i]) * args.pressed;
+                }
+            }
             cursor.solidShape = static_cast<int32_t>(SolidShape::kCursor);
             cursor.solidState[0] = args.active;
             cursor.solidState[1] = args.pressed;

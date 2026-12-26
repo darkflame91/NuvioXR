@@ -93,6 +93,46 @@ class PointerLookTest {
         assertTrue(looks.size in 6..24, "${looks.size} pictures for two changes")
     }
 
+    private fun color() = listOf(look.cursor.red, look.cursor.green, look.cursor.blue)
+    private val white = listOf(PointerLook.RED, PointerLook.GREEN, PointerLook.BLUE)
+
+    private fun pressedColor(argb: Int): List<Float> {
+        look.setPressedColor(argb)
+        repeat { frame(pressed = true) }
+        return color()
+    }
+
+    private fun luminance(rgb: List<Float>): Double {
+        val linear = rgb.map { if (it <= 0.04045f) it / 12.92 else Math.pow((it + 0.055) / 1.055, 2.4) }
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+    }
+
+    private fun assertColor(argb: Int, actual: List<Float>) =
+        listOf(16, 8, 0).forEachIndexed { i, shift -> assertEquals((argb shr shift and 0xFF) / 255f, actual[i], 1e-3f) }
+
+    @Test
+    fun `the cursor takes the accent colour while pressed only`() {
+        val accent = 0xFF1E88E5.toInt()
+        look.setPressedColor(accent)
+        repeat { frame() }
+        assertEquals(white, color())
+        assertColor(accent, pressedColor(accent))
+        assertEquals(white, listOf(look.beam.red, look.beam.green, look.beam.blue))
+        repeat { frame() }
+        assertEquals(white, color())
+    }
+
+    @Test
+    fun `a new accent applies at once, white stays white, black is lightened`() {
+        assertColor(0xFFE53935.toInt(), pressedColor(0xFFE53935.toInt()))
+        assertColor(0xFFFFFFFF.toInt(), pressedColor(0xFFFFFFFF.toInt()))
+        for (dark in listOf(0xFF000000, 0xFF101040, 0xFF400000)) {
+            assertEquals(PointerLook.MIN_PRESSED_LUMINANCE.toDouble(), luminance(pressedColor(dark.toInt())), 2e-3)
+        }
+        val navy = pressedColor(0xFF101040.toInt())
+        assertTrue(navy[2] > navy[0] && navy[2] > navy[1], "the hue stays: $navy")
+    }
+
     @Test
     fun `over the film the cursor stands where both eyes see the moved pictures`() {
         val shift = 0.042f

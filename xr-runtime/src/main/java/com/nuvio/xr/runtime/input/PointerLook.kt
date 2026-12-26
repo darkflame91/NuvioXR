@@ -5,6 +5,7 @@ import com.nuvio.xr.runtime.math.Vec3
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -12,7 +13,7 @@ import kotlin.math.sqrt
  * P2.12: how the pointer looks (ARCHITECTURE-input.md §5.9.3). What it hits and which hand holds it is decided elsewhere.
  * - [beam]: starts [BEAM_START_M] off the hand and fades out on the way, long before the target, so no line crosses the film.
  * - [cursor]: a dot with a ring, always [CURSOR_DEG] wide for the viewer, lying on what it points at. The ring opens over
- *   something clickable and closes while pressed.
+ *   something clickable and closes while pressed, and turns to the app's accent colour ([setPressedColor]).
  * - Both fade in and out where they were last, and every other change is eased. The eased values go in [STEPS] steps: the
  *   renderer draws a picture again only when one of them changes, and nothing at rest.
  *
@@ -35,6 +36,13 @@ class PointerLook {
         /** 0..1 */
         var pressed = 0f
             internal set
+        /** sRGB: what the layer is drawn in. */
+        var red = RED
+            internal set
+        var green = GREEN
+            internal set
+        var blue = BLUE
+            internal set
         val visible: Boolean get() = alpha > 0f
     }
 
@@ -51,6 +59,42 @@ class PointerLook {
     private var pressed = 0f
     private var shiftM = 0f
     private var lastClickableNs = Long.MIN_VALUE
+    private var accent = 0
+    private var accentSet = false
+    private var accentRed = RED
+    private var accentGreen = GREEN
+    private var accentBlue = BLUE
+
+    /**
+     * The cursor's colour while pressed, ARGB (alpha ignored); until the first call it stays white. A dark colour is
+     * lightened to [MIN_PRESSED_LUMINANCE], so it shows against its own dark surround and on a dark picture.
+     */
+    fun setPressedColor(argb: Int) {
+        if (accentSet && argb == accent) return
+        accentSet = true
+        accent = argb
+        var r = linear((argb shr 16 and 0xFF) / 255f)
+        var g = linear((argb shr 8 and 0xFF) / 255f)
+        var b = linear((argb and 0xFF) / 255f)
+        var luminance = 0.2126f * r + 0.7152f * g + 0.0722f * b
+        if (luminance < MIN_PRESSED_LUMINANCE) {
+            // In linear light: brighter in its own hue as far as that goes, then towards white up to exactly the floor.
+            if (luminance > 0f) {
+                val gain = min(MIN_PRESSED_LUMINANCE / luminance, 1f / maxOf(r, g, b))
+                r *= gain
+                g *= gain
+                b *= gain
+                luminance *= gain
+            }
+            val share = (MIN_PRESSED_LUMINANCE - luminance) / (1f - luminance)
+            r += (1f - r) * share
+            g += (1f - g) * share
+            b += (1f - b) * share
+        }
+        accentRed = encoded(r)
+        accentGreen = encoded(g)
+        accentBlue = encoded(b)
+    }
 
     /** Beam from the hand at [origin] to [end], or no beam (null). [dim]: it points at nothing. Call before [updateCursor]. */
     fun updateBeam(timeNs: Long, origin: Vec3?, end: Vec3?, dim: Boolean, head: Vec3?) {
@@ -136,6 +180,9 @@ class PointerLook {
         cursor.alpha = if (cursor.width > 0f) stepped(cursorShown) else 0f
         cursor.active = stepped(active)
         cursor.pressed = stepped(pressed)
+        cursor.red = RED + (accentRed - RED) * cursor.pressed
+        cursor.green = GREEN + (accentGreen - GREEN) * cursor.pressed
+        cursor.blue = BLUE + (accentBlue - BLUE) * cursor.pressed
     }
 
     /**
@@ -163,6 +210,12 @@ class PointerLook {
 
     companion object {
         const val STEPS = 16
+        /** The pointer's own colour (sRGB). */
+        const val RED = 0.96f
+        const val GREEN = 0.97f
+        const val BLUE = 1f
+        /** Relative luminance (linear) the pressed colour has at least. */
+        const val MIN_PRESSED_LUMINANCE = 0.18f
         const val BEAM_START_M = 0.03f
         /** The beam ends at this share of the way to the target, and at [BEAM_MAX_M] at the latest. */
         const val BEAM_SHARE = 0.7f
@@ -184,6 +237,10 @@ class PointerLook {
 
         private fun towards(value: Float, target: Float, by: Float): Float =
             if (value < target) min(value + by, target) else (value - by).coerceAtLeast(target)
+
+        private fun linear(c: Float): Float = if (c <= 0.04045f) c / 12.92f else ((c + 0.055f) / 1.055f).pow(2.4f)
+
+        private fun encoded(c: Float): Float = if (c <= 0.0031308f) c * 12.92f else 1.055f * c.pow(1f / 2.4f) - 0.055f
 
         /** Eased and rounded to [STEPS] steps; 0 and 1 exactly at the ends. */
         internal fun stepped(value: Float): Float {
