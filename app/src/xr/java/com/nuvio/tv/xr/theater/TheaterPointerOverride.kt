@@ -17,7 +17,8 @@ import kotlin.math.sin
  * xrDebug `XrHandoffDebugReceiver` sets it (`--es laser on|away|off`); nothing in release builds does.
  */
 internal object TheaterPointerOverride {
-    enum class Mode { ON_SCREEN, AWAY }
+    /** HAND (OH3): as ON_SCREEN, but a bare hand, whose trigger is its pinch. */
+    enum class Mode { ON_SCREEN, AWAY, HAND }
 
     @Volatile var mode: Mode? = null
 
@@ -47,12 +48,12 @@ internal object TheaterPointerOverride {
         val m = mode ?: return frame
         val origin = frame.head?.transformPoint(HAND) ?: HAND
         val point = surface?.let { pointOn(it, aimU, aimV) } ?: target
-        val aim = if (m == Mode.ON_SCREEN && point != null) point - origin else Vec3(0f, 1f, 0f)
+        val aim = if (m != Mode.AWAY && point != null) point - origin else Vec3(0f, 1f, 0f)
         val p = press?.takeIf { System.nanoTime() < it.second }?.first
         return frame.copy(right = HandInput(active = true, poseValid = true, aim = Pose(origin, facing(aim)),
             trigger = if (p == Press.TRIGGER) 1f else 0f, primary = p == Press.A, secondary = p == Press.B,
             stickX = if (p == Press.LEFT) -1f else if (p == Press.RIGHT) 1f else 0f,
-            stickY = if (p == Press.DOWN) -1f else if (p == Press.UP) 1f else 0f))
+            stickY = if (p == Press.DOWN) -1f else if (p == Press.UP) 1f else 0f, byHand = m == Mode.HAND))
     }
 
     /** The point ([u], [v]) of [s] in space (curved: an arc around the pose's Y axis). */

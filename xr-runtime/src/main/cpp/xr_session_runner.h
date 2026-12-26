@@ -103,6 +103,12 @@ public:
     virtual void OnRefreshRateRequested(float /*hz*/, XrResult /*result*/) {}
     virtual void OnRefreshRateChanged(float /*fromHz*/, float /*toHz*/) {}
     virtual void OnPassthroughChanged(bool /*requested*/, bool /*enabled*/, XrResult /*result*/) {}
+    // OH4: which of the offered OpenXR or GL extensions the session may know about (a debug test hides some).
+    virtual std::vector<std::string> OnExtensions(const std::vector<std::string>& offered) { return offered; }
+    // OH3: the bindings to suggest, see ControllerInput::Init. Asked once per instance.
+    virtual std::vector<std::string> OnInteractionProfiles(const std::vector<std::string>& /*enabled*/, bool /*api11*/) {
+        return {};
+    }
     virtual void OnInteractionProfileChanged(const std::string& /*left*/, const std::string& /*right*/) {}
     // P2.1: XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING (recenter etc.). changeTime: when it takes effect.
     virtual void OnReferenceSpaceChange(XrReferenceSpaceType /*type*/, XrTime /*changeTime*/, bool /*poseValid*/) {}
@@ -322,6 +328,7 @@ private:
     QuadRenderer quadsMv_;  // P2.1: GL_OVR_multiview2 variant of quads_
     std::map<int32_t, ExternalTexture> textures_;  // render thread only
     ControllerInput input_;
+    std::vector<std::string> inputSuggestions_;  // OH3
     Passthrough passthrough_;
     bool passthroughDesired_ = false;  // render thread; re-applied after a session recreation / reinit
     XrEnvironment environment_;  // P7.1

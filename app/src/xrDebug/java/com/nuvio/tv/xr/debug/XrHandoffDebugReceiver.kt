@@ -18,6 +18,7 @@ import com.nuvio.tv.xr.theater.TheaterPointerOverride
 import com.nuvio.tv.xr.theater.TheaterStereoOverride
 import com.nuvio.tv.xr.view.TheaterViewSettings
 import com.nuvio.tv.xr.view.XrViewMenuActions
+import com.nuvio.xr.runtime.XrMissing
 import com.nuvio.xr.runtime.depth.DepthRuntimeCheck
 import com.nuvio.xr.runtime.depth.DepthTuning
 import com.nuvio.xr.runtime.math.StereoLayout
@@ -52,10 +53,13 @@ import com.nuvio.xr.runtime.math.StereoPacking
  * `--es cpuLevel sustained_low|sustained_high|boost|off|auto` = the CPU level asked for while 2D to 3D runs
  * ([DepthPerfOverride]; `off` = never raise it, `auto` = normal). Set it before switching 2D to 3D on for `off`.
  *
+ * `--es missing "cylinder,passthrough,…"|none` (OH4) = the next theater believes this headset lacks these functions; names
+ * in [XrMissing]. Send it before entering the theater; it lasts until the app's process ends.
+ *
  * `--es mem dump` = the graphics buffers this process holds, by size ([XrMemoryDump], BL33).
  *
- * HF16 (test like the user, who holds a controller): `--es laser on|away|off` = a synthetic right controller pointing at
- * the screen / past it / none ([TheaterPointerOverride]). Every unattended theater run that judges the picture should
+ * HF16 (test like the user, who holds a controller): `--es laser on|away|hand|off` = a synthetic right controller pointing at
+ * the screen / past it / a bare hand pointing at the screen (OH3) / none ([TheaterPointerOverride]). Every unattended theater run that judges the picture should
  * also run with `on`. P2.11: `--es aim <u>,<v>` = where on the panel it points (0..1 from the top left); `--es press
  * trigger|a|b|left|right|up|down` = a short press, through the theater's own input path. P5.2: `--es headYaw <deg>` = the
  * theater takes the head as turned by that much (+ = left, 0 = real) when it places the VR panel. `--es state …`, `--es nextUrl …`:
@@ -111,9 +115,15 @@ class XrHandoffDebugReceiver : BroadcastReceiver() {
             TheaterPointerOverride.mode = when (value.trim().lowercase()) {
                 "on" -> TheaterPointerOverride.Mode.ON_SCREEN
                 "away" -> TheaterPointerOverride.Mode.AWAY
+                "hand" -> TheaterPointerOverride.Mode.HAND
                 else -> null
             }
             Log.i("NuvioXR", "handoff debug laser=${TheaterPointerOverride.mode}")
+        }
+        intent.getStringExtra("missing")?.let { value ->  // OH4
+            val names = XrMissing.parse(value)
+            if (names != null) XrMissing.current = names
+            Log.i("NuvioXR", "[missing] debug '$value' ${if (names == null) "not understood, still" else "from the next theater on:"} ${XrMissing.current}")
         }
         if (intent.getStringExtra("mem") != null) XrMemoryDump.log()
         intent.getStringExtra("state")?.let(XrPlayerStateDebug::set)  // P2.11

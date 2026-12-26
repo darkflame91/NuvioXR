@@ -37,6 +37,10 @@
         android:name="android.software.xr.api.openxr"
         android:required="false"
         android:version="0x00010000" />
+    <!-- Android XR (OH3): plays with bare hands too, so controllers are optional. -->
+    <uses-feature
+        android:name="android.hardware.xr.input.controller"
+        android:required="false" />
 
     <!-- ===== TV-only removals (P1.1a). Code stays in the APK but is inert: every caller is gated by
          the leanback check (F1-F3) or BuildConfig.FEATURE_EXTERNAL_PLAYBACK_KEEP_ALIVE_ENABLED=false (F12, app/xr.gradle). -->

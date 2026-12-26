@@ -11,6 +11,8 @@ data class XrHandButtons(
     val stickY: Float = 0f,
     /** This hand's ray is on the controls panel (`PanelHitMapper.Target.Inside`). */
     val rayOnPanel: Boolean = false,
+    /** False: the controller is gone (OH3), which is not a release. */
+    val active: Boolean = true,
 ) {
     companion object {
         val NONE = XrHandButtons()
@@ -35,7 +37,8 @@ data class XrKeyOut(
  * - B / Y are not here: [XrFaceButtons] (P6.6).
  * - Stick: a held D-pad key per hand from [XrStickRepeater] (fed every frame, full scale 1): DOWN repeat 0 when a
  *   direction engages, DOWN repeat n at each repeat, UP on release or direction change.
- * [cancelAll] ends every held key with FLAG_CANCELED (session unfocused, theater left); a button still held then
+ * [cancelAll] ends every held key with FLAG_CANCELED (session unfocused, theater left), a controller that is gone
+ * ([XrHandButtons.active]) its own; a button still held then
  * does not press again until released. Pure (JVM-tested); one instance per theater, render thread.
  */
 class XrImmersiveButtons(
@@ -72,20 +75,26 @@ class XrImmersiveButtons(
 
     fun cancelAll(timeMs: Long): List<XrKeyOut> {
         val out = ArrayList<XrKeyOut>(2)
-        for (s in listOf(left, right)) {
-            if (s.centerDownAt != NONE) out += up(KeyEvent.KEYCODE_DPAD_CENTER, s.centerDownAt, timeMs, canceled = true)
-            if (s.dpadKey != 0) out += up(s.dpadKey, s.dpadDownAt, timeMs, canceled = true)
-            s.centerDownAt = NONE
-            s.centerLongSent = false
-            s.dpadKey = 0
-            s.dpadDownAt = NONE
-            s.primaryToPointer = false
-            s.repeater.reset()
-        }
+        for (s in listOf(left, right)) cancelHand(s, timeMs, out)
         return out
     }
 
+    private fun cancelHand(s: HandState, timeMs: Long, out: MutableList<XrKeyOut>) {
+        if (s.centerDownAt != NONE) out += up(KeyEvent.KEYCODE_DPAD_CENTER, s.centerDownAt, timeMs, canceled = true)
+        if (s.dpadKey != 0) out += up(s.dpadKey, s.dpadDownAt, timeMs, canceled = true)
+        s.centerDownAt = NONE
+        s.centerLongSent = false
+        s.dpadKey = 0
+        s.dpadDownAt = NONE
+        s.primaryToPointer = false
+        s.repeater.reset()
+    }
+
     private fun updateHand(s: HandState, b: XrHandButtons, timeMs: Long, out: MutableList<XrKeyOut>) {
+        if (!b.active) {
+            cancelHand(s, timeMs, out)
+            return
+        }
         // A / X
         if (b.primary && !s.primaryDown) {
             s.primaryDown = true

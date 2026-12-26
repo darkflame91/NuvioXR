@@ -8,6 +8,7 @@ package com.nuvio.tv.xr.dovi
 import android.opengl.GLES11Ext
 import android.opengl.GLES30
 import com.nuvio.xr.bitstream.dovi.DoviRpu
+import com.nuvio.xr.runtime.XrMissing
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.pow
@@ -33,7 +34,7 @@ class DoviShader {
     /** Throws with the reason when the GPU cannot do it. */
     fun init() {
         val extensions = GLES30.glGetString(GLES30.GL_EXTENSIONS).orEmpty()
-        check(extensions.contains("GL_EXT_YUV_target")) { "no GL_EXT_YUV_target" }
+        check(extensions.contains("GL_EXT_YUV_target") && "yuvtarget" !in XrMissing.current) { "no GL_EXT_YUV_target" }
         bake = link(BAKE)
         apply = link(APPLY)
         val names = IntArray(1)

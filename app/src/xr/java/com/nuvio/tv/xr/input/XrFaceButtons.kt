@@ -6,7 +6,8 @@ import com.nuvio.xr.runtime.input.ControllerFrame
 /**
  * P6.6: the A/B/X/Y presses of both controllers in the theater, per hand, from the OpenXR actions. B or Y released = BACK
  * ([Output.backs]), whatever the other controller does (asleep, missing, on the table), wherever the ray points and
- * whether or not there is a controls panel; only losing focus ends a press without BACK. [Output.pressed] is for the log.
+ * whether or not there is a controls panel; only losing focus or that
+ * controller itself (OH3: off, or put down for bare hands) ends a press without BACK. [Output.pressed] is for the log.
  * A button already held when the theater (or its focus) starts counts only after it was released. Pure (JVM-tested),
  * render thread.
  */
@@ -38,6 +39,10 @@ class XrFaceButtons {
         for (i in BUTTONS.indices) {
             val button = BUTTONS[i]
             val input = if (button.hand == Hand.LEFT) frame.left else frame.right
+            if (!input.active) {
+                states[i] = State.UP  // a sleeping controller wakes with the press, which counts
+                continue
+            }
             val held = if (button.isBack) input.secondary else input.primary
             when {
                 held && states[i] == State.UP -> {

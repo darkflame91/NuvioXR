@@ -10,6 +10,7 @@ import com.nuvio.xr.runtime.color.YuvConversionCheck
 import com.nuvio.xr.runtime.diag.FrameSampleData
 import com.nuvio.xr.runtime.diag.FrameStatsAggregator
 import com.nuvio.xr.runtime.input.ControllerFrame
+import com.nuvio.xr.runtime.input.InteractionProfiles
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -717,6 +718,19 @@ class XrImmersiveSession(private val listener: Listener) {
         XrLog.i(COMPONENT, "scene", "name" to name, "status" to s, "gpuMB" to gpuBytes / 1_048_576)
         post { listener.onSceneChanged(name, s, gpuBytes) }
     }
+
+    /** Before the instance is created (and for GL extensions, one by one): what of [offered] the session may use (OH4). */
+    @Suppress("unused")
+    private fun onNativeExtensions(offered: Array<String>): Array<String> {
+        val left = XrMissing.offered(offered.asList())
+        if (left.size < offered.size) XrLog.w(COMPONENT, "[missing] hidden for a test", "extensions" to offered.asList() - left.toSet())
+        return left.toTypedArray()
+    }
+
+    /** OH3: the bindings to suggest ([InteractionProfiles.suggestions]). */
+    @Suppress("unused")
+    private fun onNativeInteractionProfiles(enabled: Array<String>, api11: Boolean): Array<String> =
+        InteractionProfiles.suggestions(enabled.asList(), api11).toTypedArray()
 
     @Suppress("unused")
     private fun onNativeInteractionProfileChanged(left: String, right: String) {

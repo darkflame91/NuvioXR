@@ -13,7 +13,7 @@ class XrFaceButtonsTest {
     private val asleep = HandInput.NONE
 
     private fun hand(primary: Boolean = false, secondary: Boolean = false, tracked: Boolean = true) =
-        HandInput(active = tracked, poseValid = tracked, aim = Pose.IDENTITY, trigger = 0f, primary = primary, secondary = secondary)
+        HandInput(active = true, poseValid = tracked, aim = Pose.IDENTITY, trigger = 0f, primary = primary, secondary = secondary)
 
     private fun XrFaceButtons.step(left: HandInput = asleep, right: HandInput = asleep, focused: Boolean = true) =
         update(ControllerFrame(left, right), focused)
@@ -71,6 +71,15 @@ class XrFaceButtonsTest {
     fun `a button held when the theater opens is ignored until released`() {
         val b = XrFaceButtons()
         assertEquals(Output.NONE, b.step(right = hand(secondary = true)))
+        assertEquals(Output.NONE, b.step(right = hand()))
+    }
+
+    @Test
+    fun `a controller put down with B held is no BACK`() {
+        val b = XrFaceButtons()
+        b.step(right = hand())
+        b.step(right = hand(secondary = true))
+        assertEquals(Output.NONE, b.step())
         assertEquals(Output.NONE, b.step(right = hand()))
     }
 }

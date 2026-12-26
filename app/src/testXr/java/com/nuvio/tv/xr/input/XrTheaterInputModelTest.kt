@@ -195,4 +195,62 @@ class XrTheaterInputModelTest {
         m.step(frame(right = hand(aim = away)), true, scene, 0)
         assertTrue(!m.step(frame(right = hand(aim = away, trigger = 1f)), true, scene, 11 * ms).offPanelTap)
     }
+
+    /** OH3: a hand leaves the cameras' sight, or a controller is put down, in the middle of a press. */
+    @Test
+    fun `a hand that is gone cancels its press, and holds nothing on its return`() {
+        val m = XrTheaterInputModel(pressSlopPx = 30f)
+        m.step(frame(right = hand()), true, scene, 0)
+        assertEquals(listOf(Action.DOWN), m.step(frame(right = hand(trigger = 1f)), true, scene, 11 * ms).actions())
+        val gone = m.step(frame(), true, scene, 22 * ms)
+        assertEquals(listOf(Action.CANCEL), gone.actions(), "no click")
+        assertNull(gone.laser)
+        assertNull(gone.cursor)
+        assertEquals(emptyList(), m.step(frame(), true, scene, 33 * ms).actions())
+        // Back within a moment, the fingers still together: the same press, which is over.
+        assertTrue(Action.DOWN !in m.step(frame(right = hand(trigger = 1f)), true, scene, 44 * ms).actions())
+        assertTrue(Action.DOWN !in m.step(frame(right = hand(trigger = 1f)), true, scene, 55 * ms).actions())
+        m.step(frame(right = hand()), true, scene, 66 * ms)
+        assertEquals(listOf(Action.DOWN), m.step(frame(right = hand(trigger = 1f)), true, scene, 77 * ms).actions())
+    }
+
+    @Test
+    fun `the other hand takes over half a second after the first is gone`() {
+        val m = XrTheaterInputModel(pressSlopPx = 30f)
+        m.step(frame(right = hand()), true, scene, 0)
+        m.step(frame(right = hand(trigger = 1f)), true, scene, 11 * ms)
+        m.step(frame(left = hand()), true, scene, 22 * ms)
+        val taken = m.step(frame(left = hand()), true, scene, 600 * ms)
+        assertEquals(Hand.LEFT, taken.hand)
+        assertNotNull(taken.laser)
+        assertEquals(listOf(Action.DOWN), m.step(frame(left = hand(trigger = 1f)), true, scene, 620 * ms).actions())
+    }
+
+    @Test
+    fun `VR video, a pinch interrupted off the panel is one tap, not two`() {
+        val m = XrTheaterInputModel(pressSlopPx = 30f)
+        val vr = scene.copy(offPanelTaps = true)
+        m.step(frame(right = hand(aim = away)), true, vr, 0)
+        assertTrue(m.step(frame(right = hand(aim = away, trigger = 1f)), true, vr, 11 * ms).offPanelTap)
+        m.step(frame(), true, vr, 22 * ms)
+        assertTrue(!m.step(frame(right = hand(aim = away, trigger = 1f)), true, vr, 33 * ms).offPanelTap)
+    }
+
+    @Test
+    fun `a controller that is gone cancels its OK and stick keys`() {
+        val m = XrTheaterInputModel(pressSlopPx = 30f)
+        m.step(frame(right = hand(aim = away)), true, scene, 0)
+        assertEquals(KeyEvent.ACTION_DOWN, m.step(frame(right = hand(aim = away, primary = true)), true, scene, 11 * ms).keys.single().action)
+        val up = m.step(frame(), true, scene, 22 * ms).keys.single()
+        assertEquals(KeyEvent.ACTION_UP to KeyEvent.FLAG_CANCELED, up.action to up.flags)
+        assertEquals(emptyList(), m.step(frame(right = hand(aim = away, primary = true)), true, scene, 33 * ms).keys, "still the old press")
+    }
+
+    @Test
+    fun `the press that wakes a sleeping controller counts`() {
+        val m = XrTheaterInputModel(pressSlopPx = 30f)
+        m.step(frame(right = hand()), true, scene, 0)
+        m.step(frame(), true, scene, 11 * ms)
+        assertEquals(listOf(Action.DOWN), m.step(frame(right = hand(trigger = 1f)), true, scene, 22 * ms).actions())
+    }
 }

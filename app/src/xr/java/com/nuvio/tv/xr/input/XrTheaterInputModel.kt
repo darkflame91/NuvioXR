@@ -19,6 +19,8 @@ import com.nuvio.xr.runtime.math.Vec3
  * (gesture and hand times in ns, buttons in ms).
  * - Both hands' rays are hit-tested against the panel ([Scene.surface]) so A/X knows whether its hand points at it.
  * - A hand switch cancels the gesture in the same frame (the switching press only activates the hand).
+ * - OH3: a hand that is gone ([HandInput.active] false: out of the cameras' sight, controller off, or the frame in which
+ *   its device changes) ends what it held without a click; what it still holds on its return presses only after a release.
  * - Not focused or no [Scene] (panel missing or its composition disposed): everything still held is canceled once
  *   ([cancel]: `XrImmersiveButtons.cancelAll` and `RayPointerGesture.cancel` together, so the gesture never sees a
  *   release and clicks), then nothing until both are back.
@@ -87,8 +89,8 @@ class XrTheaterInputModel(
 
         val leftTriggerStarts = triggerStarts(frame.left.trigger, leftTriggerHeld)
         val rightTriggerStarts = triggerStarts(frame.right.trigger, rightTriggerHeld)
-        leftTriggerHeld = triggerHeld(frame.left.trigger, leftTriggerHeld)
-        rightTriggerHeld = triggerHeld(frame.right.trigger, rightTriggerHeld)
+        if (frame.left.active) leftTriggerHeld = triggerHeld(frame.left.trigger, leftTriggerHeld)
+        if (frame.right.active) rightTriggerHeld = triggerHeld(frame.right.trigger, rightTriggerHeld)
 
         val previous = activeHand.current
         val hand = activeHand.update(
@@ -114,7 +116,11 @@ class XrTheaterInputModel(
         // The press that switches hands only does that, as on the panel.
         val offPanelTap = scene.offPanelTaps && hand != null && hand == previous && triggerStarts &&
             !gesture.pressed && target !is Target.Inside
-        events += gesture.update(target, input?.trigger ?: 0f, buttons.pointerButton(hand), timeNs)
+        val gone = input?.active == false
+        if (gone && gesture.pressed) events += gesture.cancel(timeNs)
+        val held = if (hand == Hand.LEFT) leftTriggerHeld else rightTriggerHeld
+        val trigger = if (gone) (if (held) 1f else 0f) else input?.trigger ?: 0f
+        events += gesture.update(target, trigger, buttons.pointerButton(hand), timeNs)
 
         val handHit = if (hand == Hand.LEFT) leftHit else rightHit
         return Output(keys, events, hand, laser(input, handHit, target, scene), cursor(handHit, target, scene, input),
@@ -150,6 +156,7 @@ class XrTheaterInputModel(
         stickX = input.stickX,
         stickY = input.stickY,
         rayOnPanel = target is Target.Inside && !scene.primaryIsOk,
+        active = input.active,
     )
 
     private fun laser(input: HandInput?, hit: QuadHit?, target: Target, scene: Scene): Laser? {

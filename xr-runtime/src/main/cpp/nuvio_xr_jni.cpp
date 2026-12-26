@@ -7,6 +7,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include "resource_counters.h"
 #include "xr_capabilities.h"
@@ -42,6 +43,33 @@ jobject ApplicationContext(JNIEnv* env, jobject context) {
     return gAppContext;
 }
 
+jobjectArray ToJava(JNIEnv* env, const std::vector<std::string>& texts) {
+    jclass stringClass = env->FindClass("java/lang/String");
+    jobjectArray array = env->NewObjectArray(static_cast<jsize>(texts.size()), stringClass, nullptr);
+    env->DeleteLocalRef(stringClass);
+    for (size_t i = 0; array != nullptr && i < texts.size(); ++i) {
+        jstring s = env->NewStringUTF(texts[i].c_str());
+        env->SetObjectArrayElement(array, static_cast<jsize>(i), s);
+        env->DeleteLocalRef(s);
+    }
+    return array;
+}
+
+std::vector<std::string> FromJava(JNIEnv* env, jobjectArray array) {
+    std::vector<std::string> texts;
+    const jsize count = array != nullptr ? env->GetArrayLength(array) : 0;
+    for (jsize i = 0; i < count; ++i) {
+        auto s = static_cast<jstring>(env->GetObjectArrayElement(array, i));
+        const char* chars = env->GetStringUTFChars(s, nullptr);
+        if (chars != nullptr) {
+            texts.emplace_back(chars);
+            env->ReleaseStringUTFChars(s, chars);
+        }
+        env->DeleteLocalRef(s);
+    }
+    return texts;
+}
+
 // Forwards runner callbacks to XrImmersiveSession.onNative*. onNativeStateChanged (returns the lifecycle actions) and
 // onNativeSessionEnded are required; the others are optional (a missing one is skipped).
 class JniCallbacks : public nuvioxr::SessionCallbacks {
@@ -71,6 +99,11 @@ public:
         onProfiles_ = env->GetMethodID(cls, "onNativeInteractionProfileChanged",
                                        "(Ljava/lang/String;Ljava/lang/String;)V");
         if (ClearPending(env, "onNativeInteractionProfileChanged")) onProfiles_ = nullptr;
+        onExtensions_ = env->GetMethodID(cls, "onNativeExtensions", "([Ljava/lang/String;)[Ljava/lang/String;");  // OH4
+        if (ClearPending(env, "onNativeExtensions")) onExtensions_ = nullptr;
+        onBindings_ = env->GetMethodID(cls, "onNativeInteractionProfiles",  // OH3
+                                       "([Ljava/lang/String;Z)[Ljava/lang/String;");
+        if (ClearPending(env, "onNativeInteractionProfiles")) onBindings_ = nullptr;
         // P2.1 callbacks.
         onSpaceChange_ = env->GetMethodID(cls, "onNativeReferenceSpaceChange", "(IJZ)V");
         if (ClearPending(env, "onNativeReferenceSpaceChange")) onSpaceChange_ = nullptr;
@@ -122,7 +155,7 @@ public:
     }
 
     // Input layout per hand (kHandFloats): active, poseValid, px, py, pz, qx, qy, qz, qw, trigger, primary (A/X),
-    // secondary (B/Y), stickX, stickY; then the head (kHeadFloats): valid, px, py, pz, qx, qy, qz, qw,
+    // secondary (B/Y), stickX, stickY, byHand; then the head (kHeadFloats): valid, px, py, pz, qx, qy, qz, qw,
     // distance between the eyes.
     // Mirrored by com.nuvio.xr.runtime.input.ControllerFrame.
     void OnFrame(const nuvioxr::FrameInfo& frame) override {
@@ -146,6 +179,7 @@ public:
             v[11] = h.secondary ? 1.0f : 0.0f;
             v[12] = h.stickX;
             v[13] = h.stickY;
+            v[14] = h.byHand ? 1.0f : 0.0f;
         }
         float* head = values + kHandFloats * nuvioxr::ControllerInput::kHands;
         head[0] = frame.headValid ? 1.0f : 0.0f;
@@ -199,6 +233,31 @@ public:
         env->CallVoidMethod(target_, onPassthrough_, static_cast<jboolean>(requested), static_cast<jboolean>(enabled),
                             static_cast<jint>(result));
         ClearException(env);
+    }
+
+    std::vector<std::string> OnExtensions(const std::vector<std::string>& offered) override {
+        JNIEnv* env = Env();
+        if (env == nullptr || onExtensions_ == nullptr) return offered;
+        jobjectArray in = ToJava(env, offered);
+        auto out = static_cast<jobjectArray>(env->CallObjectMethod(target_, onExtensions_, in));
+        const bool failed = ClearException(env);
+        std::vector<std::string> known = failed ? offered : FromJava(env, out);
+        env->DeleteLocalRef(in);
+        if (!failed) env->DeleteLocalRef(out);
+        return known;
+    }
+
+    std::vector<std::string> OnInteractionProfiles(const std::vector<std::string>& enabled, bool api11) override {
+        JNIEnv* env = Env();
+        if (env == nullptr || onBindings_ == nullptr) return {};
+        jobjectArray in = ToJava(env, enabled);
+        auto out = static_cast<jobjectArray>(
+                env->CallObjectMethod(target_, onBindings_, in, static_cast<jboolean>(api11)));
+        const bool failed = ClearException(env);
+        std::vector<std::string> suggestions = failed ? std::vector<std::string>() : FromJava(env, out);
+        env->DeleteLocalRef(in);
+        if (!failed) env->DeleteLocalRef(out);
+        return suggestions;
     }
 
     void OnReferenceSpaceChange(XrReferenceSpaceType type, XrTime changeTime, bool poseValid) override {
@@ -278,7 +337,7 @@ private:
         return true;
     }
 
-    static constexpr int kHandFloats = 14;
+    static constexpr int kHandFloats = 15;
     static constexpr int kHeadFloats = 9;
     static constexpr int kInputFloats = kHandFloats * nuvioxr::ControllerInput::kHands + kHeadFloats;
 
@@ -293,6 +352,8 @@ private:
     jmethodID onRateChanged_ = nullptr;
     jmethodID onPassthrough_ = nullptr;
     jmethodID onProfiles_ = nullptr;
+    jmethodID onExtensions_ = nullptr;  // OH4
+    jmethodID onBindings_ = nullptr;    // OH3
     jmethodID onSpaceChange_ = nullptr;
     jmethodID onPresence_ = nullptr;
     jmethodID onRecreated_ = nullptr;

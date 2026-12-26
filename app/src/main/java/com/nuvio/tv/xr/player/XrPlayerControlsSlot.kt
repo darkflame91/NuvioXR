@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.OpenInFull
@@ -135,14 +136,21 @@ object XrPlayerControlsSlot {
 
     /** Same look as upstream's private `ControlButton` (transparent, white circle when focused). */
     @Composable
-    private fun SlotButton(icon: ImageVector, contentDescription: String, onClick: () -> Unit, onFocused: () -> Unit) {
+    private fun SlotButton(
+        icon: ImageVector,
+        contentDescription: String,
+        onClick: () -> Unit,
+        onFocused: () -> Unit,
+        modifier: Modifier = Modifier,
+        containerColor: Color = Color.Transparent,
+    ) {
         IconButton(
             onClick = onClick,
-            modifier = Modifier
+            modifier = modifier
                 .size(NuvioTheme.spacing.xxxl)
                 .onFocusChanged { if (it.isFocused) onFocused() },
             colors = IconButtonDefaults.colors(
-                containerColor = Color.Transparent,
+                containerColor = containerColor,
                 focusedContainerColor = Color.White,
                 contentColor = Color.White,
                 focusedContentColor = Color.Black,
@@ -161,6 +169,13 @@ object XrPlayerControlsSlot {
     class VrBar(val onHitTop: (Float) -> Unit, val onShown: () -> Unit)
 
     const val NO_HIT = 2f
+
+    /**
+     * OH3: the menu, whatever covers the player, and the next-episode card (which starts the next episode by itself). The
+     * controls need none: a pinch beside them hides them, and they have buttons for the window and the exit.
+     */
+    internal fun backButtonShows(menuOpen: Boolean, modal: Boolean, card: Boolean, controlsShown: Boolean): Boolean =
+        menuOpen || modal || card && !controlsShown
 
     /** [skipTop]: the upper edge of the skip button, [NO_HIT] while it does not show. */
     internal fun vrHitTop(controlsShown: Boolean, wholePanel: Boolean, barTop: Float, skipTop: Float = NO_HIT): Float =
@@ -190,6 +205,8 @@ object XrPlayerControlsSlot {
      * [XrHmdMenu.isOpen] the controls are hidden and the menu shows (it fades itself in and out).
      *
      * D103: [onOkSkips] reports whether the skip button ([XrSkipPrompt]) shows without the controls, so that OK means skip.
+     *
+     * OH3: with [onBack] (a bare hand points, which has no BACK button) whatever only BACK closes gets a button for it.
      */
     @Composable
     fun PanelContent(
@@ -198,6 +215,7 @@ object XrPlayerControlsSlot {
         onFilmPlace: (XrPlayerPrompts.FilmPlace) -> Unit = {},
         vrBar: VrBar? = null,
         onOkSkips: (Boolean) -> Unit = {},
+        onBack: (() -> Unit)? = null,
     ) {
         val reportOkSkips by rememberUpdatedState(onOkSkips)
         val reportVisible by rememberUpdatedState(onVisibleChanged)
@@ -215,8 +233,8 @@ object XrPlayerControlsSlot {
         val recommendation by source.viewModel.postPlayRecommendationUiState.collectAsState()
         val menuOpen = menu != null && XrHmdMenu.isOpen
         val controlsShown = XrPlayerControlsLink.controlsVisible(uiState, recommendation) && !menuOpen
-        val overlayShown = !menuOpen && (XrPlayerControlsLink.overlayVisible(uiState, recommendation) ||
-            XrPlayerPrompts.cardMode(uiState, recommendation) != null || XrPlayerPrompts.buffering(uiState))
+        val card = XrPlayerPrompts.cardMode(uiState, recommendation) != null
+        val overlayShown = !menuOpen && (XrPlayerControlsLink.overlayVisible(uiState, recommendation) || card || XrPlayerPrompts.buffering(uiState))
         val modal = XrPlayerControlsLink.overlayVisible(uiState, recommendation)
         val (skipShown, skipCountdown) = XrSkipPrompt.track(source.viewModel, uiState, covered = menuOpen || modal)
         val okSkips = XrSkipPrompt.ownsKeys(uiState, skipShown)
@@ -228,8 +246,7 @@ object XrPlayerControlsSlot {
         LaunchedEffect(filmPlace) { reportFilmPlace(filmPlace) }
         LaunchedEffect(visible) { reportVisible(visible) }
         var barTop by remember { mutableFloatStateOf(0.6f) }
-        val hitTop = vrHitTop(controlsShown, menuOpen || modal ||
-            XrPlayerPrompts.cardMode(uiState, recommendation) != null, barTop, if (skipShown) skipTop else NO_HIT)
+        val hitTop = vrHitTop(controlsShown, menuOpen || modal || card, barTop, if (skipShown) skipTop else NO_HIT)
         LaunchedEffect(vrBar, hitTop) { vrBar?.onHitTop?.invoke(hitTop) }
         LaunchedEffect(vrBar, controlsShown) { if (controlsShown) vrBar?.onShown?.invoke() }
         // HF11: the subtitle button always shows on the panel (hook H31); with nothing to list, opening the menu asks
@@ -282,6 +299,19 @@ object XrPlayerControlsSlot {
                         XrPlayerPrompts.Content(source.viewModel, uiState, recommendation)
                     }
                     menu?.invoke()
+                    if (onBack != null && backButtonShows(menuOpen, modal, card, controlsShown)) {
+                        // The top middle: menus hang at the left and right edges, the device stats and the film window in the corners.
+                        Box(Modifier.fillMaxSize().padding(top = 12.dp)) {
+                            SlotButton(
+                                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.cd_back),
+                                onClick = onBack,
+                                onFocused = {},
+                                modifier = Modifier.align(Alignment.TopCenter),
+                                containerColor = Color.Black.copy(alpha = 0.7f),
+                            )
+                        }
+                    }
                 }
             }
         }

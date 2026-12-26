@@ -1,7 +1,7 @@
 #include "xr_input.h"
 
 #include <cstring>
-#include <vector>
+#include <utility>
 
 #include "resource_counters.h"
 
@@ -31,9 +31,9 @@ bool Suggest(XrInstance instance, const char* profile, const std::vector<XrActio
 
 }  // namespace
 
-bool ControllerInput::Init(XrInstance instance, XrSession session) {
+bool ControllerInput::Init(XrInstance instance, XrSession session, const std::vector<std::string>& suggestions) {
     DestroySessionObjects();
-    if (actionSet_ == XR_NULL_HANDLE && !CreateActions(instance)) return false;
+    if (actionSet_ == XR_NULL_HANDLE && !CreateActions(instance, suggestions)) return false;
     XrResult r;
     XrSessionActionSetsAttachInfo attach{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
     attach.countActionSets = 1;
@@ -55,11 +55,11 @@ bool ControllerInput::Init(XrInstance instance, XrSession session) {
             Resources().xrSpaces++;
         }
     }
-    XR_LOGI("controller input ready (aim pose, trigger, A/B/X/Y, thumbstick; touch/simple bindings)");
+    XR_LOGI("controller input ready");
     return true;
 }
 
-bool ControllerInput::CreateActions(XrInstance instance) {
+bool ControllerInput::CreateActions(XrInstance instance, const std::vector<std::string>& suggestions) {
     XrActionSetCreateInfo setInfo{XR_TYPE_ACTION_SET_CREATE_INFO};
     strncpy(setInfo.actionSetName, "nuvioxr_pointer", XR_MAX_ACTION_SET_NAME_SIZE - 1);
     strncpy(setInfo.localizedActionSetName, "NuvioXR pointer", XR_MAX_LOCALIZED_ACTION_SET_NAME_SIZE - 1);
@@ -102,27 +102,28 @@ bool ControllerInput::CreateActions(XrInstance instance) {
         return false;
     }
 
-    // Oculus Touch (Quest 2/3/Pro controllers; other Touch variants are remapped by the runtime). The buttons and the
-    // thumbstick are bound here only: every path in one profile's list must exist in that profile, or the whole
-    // suggestion is rejected (XR_ERROR_PATH_UNSUPPORTED), so the simple controller keeps aim + select.
-    bool any = Suggest(instance, "/interaction_profiles/oculus/touch_controller",
-                       {{aimAction_, ToPath(instance, "/user/hand/left/input/aim/pose")},
-                        {aimAction_, ToPath(instance, "/user/hand/right/input/aim/pose")},
-                        {triggerAction_, ToPath(instance, "/user/hand/left/input/trigger/value")},
-                        {triggerAction_, ToPath(instance, "/user/hand/right/input/trigger/value")},
-                        {primaryAction_, ToPath(instance, "/user/hand/left/input/x/click")},
-                        {primaryAction_, ToPath(instance, "/user/hand/right/input/a/click")},
-                        {secondaryAction_, ToPath(instance, "/user/hand/left/input/y/click")},
-                        {secondaryAction_, ToPath(instance, "/user/hand/right/input/b/click")},
-                        {stickAction_, ToPath(instance, "/user/hand/left/input/thumbstick")},
-                        {stickAction_, ToPath(instance, "/user/hand/right/input/thumbstick")}});
-    // Generic fallback (and what many runtimes map hands/other controllers to). Boolean select -> float 0/1.
-    any |= Suggest(instance, "/interaction_profiles/khr/simple_controller",
-                   {{aimAction_, ToPath(instance, "/user/hand/left/input/aim/pose")},
-                    {aimAction_, ToPath(instance, "/user/hand/right/input/aim/pose")},
-                    {triggerAction_, ToPath(instance, "/user/hand/left/input/select/click")},
-                    {triggerAction_, ToPath(instance, "/user/hand/right/input/select/click")}});
-    if (!any) {
+    const std::pair<const char*, XrAction> actions[] = {{"aim", aimAction_},
+                                                        {"trigger", triggerAction_},
+                                                        {"primary", primaryAction_},
+                                                        {"secondary", secondaryAction_},
+                                                        {"thumbstick", stickAction_}};
+    handProfile_ = ToPath(instance, "/interaction_profiles/ext/hand_interaction_ext");
+    std::string accepted;
+    for (size_t i = 0; i < suggestions.size();) {
+        const std::string& profile = suggestions[i++];
+        std::vector<XrActionSuggestedBinding> bindings;
+        for (; i < suggestions.size() && suggestions[i][0] != '/'; ++i) {
+            const size_t space = suggestions[i].find(' ');
+            for (const auto& [name, action] : actions) {
+                if (suggestions[i].compare(0, space, name) == 0) {
+                    bindings.push_back({action, ToPath(instance, suggestions[i].c_str() + space + 1)});
+                }
+            }
+        }
+        if (Suggest(instance, profile.c_str(), bindings)) accepted += " " + profile;
+    }
+    XR_LOGI("input bindings accepted:%s", accepted.empty() ? " none" : accepted.c_str());
+    if (accepted.empty()) {
         Destroy();
         return false;
     }
@@ -139,6 +140,13 @@ void ControllerInput::Sync(XrSession session, XrSpace baseSpace, XrTime displayT
     XrResult r = xrSyncActions(session, &syncInfo);
     if (XR_FAILED(r)) return;  // e.g. XR_SESSION_NOT_FOCUSED (a success code, but nothing to read)
     for (int hand = 0; hand < kHands; ++hand) {
+        XrInteractionProfileState profile{XR_TYPE_INTERACTION_PROFILE_STATE};
+        if (XR_SUCCEEDED(xrGetCurrentInteractionProfile(session, handPaths_[hand], &profile)) &&
+            profile.interactionProfile != profiles_[hand]) {
+            profiles_[hand] = profile.interactionProfile;
+            continue;
+        }
+        out[hand].byHand = handProfile_ != XR_NULL_PATH && profiles_[hand] == handProfile_;
         XrActionStateGetInfo getInfo{XR_TYPE_ACTION_STATE_GET_INFO};
         getInfo.action = triggerAction_;
         getInfo.subactionPath = handPaths_[hand];
@@ -197,6 +205,7 @@ void ControllerInput::DestroySessionObjects() {
         }
         space = XR_NULL_HANDLE;
     }
+    for (auto& profile : profiles_) profile = XR_NULL_PATH;
     attached_ = false;
 }
 

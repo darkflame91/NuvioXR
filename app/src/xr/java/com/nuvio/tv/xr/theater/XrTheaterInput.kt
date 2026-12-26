@@ -16,6 +16,7 @@ import com.nuvio.xr.runtime.XrImmersiveSession
 import com.nuvio.xr.runtime.XrLog
 import com.nuvio.xr.runtime.XrMovingQuad
 import com.nuvio.xr.runtime.XrQuad
+import com.nuvio.xr.runtime.input.ActiveHand.Hand
 import com.nuvio.xr.runtime.input.ControllerFrame
 import com.nuvio.xr.runtime.input.PanelPointer
 import com.nuvio.xr.runtime.input.PointerLook
@@ -51,6 +52,8 @@ class XrTheaterInput(
     private val onBack: () -> Unit,
     /** The app theme's accent colour (ARGB, [theaterAccent]): the cursor's colour while pressed. */
     private val accent: Flow<Int> = emptyFlow(),
+    /** OH3, main thread: a bare hand points now (it has no BACK button), or a controller again. */
+    private val onByHand: (Boolean) -> Unit = {},
 ) {
     /** What the render thread needs about the panel (immutable snapshot). */
     class Target(
@@ -96,6 +99,7 @@ class XrTheaterInput(
     private val beamQuad = XrMovingQuad(session, pointerQuad(TheaterQuad.LASER, XrQuad.SolidShape.BEAM, BEAM_W_PX, BEAM_H_PX))
     private val cursorQuad = XrMovingQuad(session, pointerQuad(TheaterQuad.CURSOR, XrQuad.SolidShape.CURSOR, CURSOR_PX, CURSOR_PX))
     private var lastHand: Any? = null
+    private var byHand = false
     private val faceButtons = XrFaceButtons()
 
     // --- main thread ---
@@ -209,6 +213,17 @@ class XrTheaterInput(
         if (out.hand != lastHand) {
             lastHand = out.hand
             XrLog.i(COMPONENT, "pointer hand", "hand" to out.hand)
+        }
+        val pointing = when (out.hand) {
+            Hand.LEFT -> controllers.left
+            Hand.RIGHT -> controllers.right
+            null -> null
+        }
+        // Not while it is out of sight, or the button for BACK would blink.
+        if (pointing?.active == true && pointing.byHand != byHand) {
+            byHand = pointing.byHand
+            XrLog.i(COMPONENT, "pointer device", "bareHand" to byHand)
+            main.post { if (!closed) onByHand(pointing.byHand) }
         }
         showPointer(out, t, controllers, nowNs)
         if (out.offPanelTap) main.post { if (!closed && currentEpoch == epoch.get()) XrPlayerControlsLink.onTapOffPanel() }

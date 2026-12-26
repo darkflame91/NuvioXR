@@ -62,6 +62,11 @@ bool HasGlExtension(const char* name) {
     return false;
 }
 
+// OH4: `offered` without what a debug test hides.
+std::vector<std::string> Known(SessionCallbacks* callbacks, const std::vector<std::string>& offered) {
+    return callbacks != nullptr ? callbacks->OnExtensions(offered) : offered;
+}
+
 int64_t NowNs() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
             .count();
@@ -198,7 +203,7 @@ void XrSessionRunner::ThreadMain() {
     if (ok) {
         // Multiview (GL_OVR_multiview2) for the projection layer's eye buffers: needs the GL extension, the entry
         // point and the multiview shader variants; otherwise one swapchain per eye.
-        if (HasGlExtension("GL_OVR_multiview2")) {
+        if (HasGlExtension("GL_OVR_multiview2") && !Known(callbacks_, {"GL_OVR_multiview2"}).empty()) {
             framebufferTextureMultiview_ = reinterpret_cast<PFNGLFRAMEBUFFERTEXTUREMULTIVIEWOVRPROC>(
                     eglGetProcAddress("glFramebufferTextureMultiviewOVR"));
         }
@@ -230,7 +235,8 @@ void XrSessionRunner::ThreadMain() {
         layerConfig.layerSettingsExt = hasLayerSettingsExt_;
         layerConfig.cylinderExt = hasCylinderExt_;
         layerConfig.equirectExt = hasEquirectExt_;
-        layerConfig.yuvTarget = HasGlExtension("GL_EXT_YUV_target");
+        layerConfig.yuvTarget =
+                HasGlExtension("GL_EXT_YUV_target") && !Known(callbacks_, {"GL_EXT_YUV_target"}).empty();
         if (layers_.Init(layerConfig)) {
             features_ |= 32;
             if (layers_.yuvTargetReady()) features_ |= 2048;
@@ -339,6 +345,16 @@ bool XrSessionRunner::CreateInstance() {
     XR_CHECK(xrEnumerateInstanceExtensionProperties(nullptr, 0, &extensionCount, nullptr));
     std::vector<XrExtensionProperties> extensions(extensionCount, {XR_TYPE_EXTENSION_PROPERTIES});
     XR_CHECK(xrEnumerateInstanceExtensionProperties(nullptr, extensionCount, &extensionCount, extensions.data()));
+    {
+        std::vector<std::string> names;
+        for (const auto& ext : extensions) names.emplace_back(ext.extensionName);
+        names = Known(callbacks_, names);
+        extensions.erase(std::remove_if(extensions.begin(), extensions.end(),
+                                        [&names](const XrExtensionProperties& ext) {
+                                            return std::find(names.begin(), names.end(), ext.extensionName) == names.end();
+                                        }),
+                         extensions.end());
+    }
     bool hasGles = false;
     bool hasAndroidCreate = false;
     for (const auto& ext : extensions) {
@@ -393,6 +409,11 @@ bool XrSessionRunner::CreateInstance() {
     if (hasColorSpaceExt_) enabledExtensions.push_back(XR_FB_COLOR_SPACE_EXTENSION_NAME);
     if (hasPerfMetricsExt_) enabledExtensions.push_back(XR_META_PERFORMANCE_METRICS_EXTENSION_NAME);
     if (hasPerfSettingsExt_) enabledExtensions.push_back(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
+    // OH3: hands and Pico controllers.
+    for (const char* name : {XR_EXT_HAND_INTERACTION_EXTENSION_NAME, XR_BD_CONTROLLER_INTERACTION_EXTENSION_NAME,
+                             XR_BD_ULTRA_CONTROLLER_INTERACTION_EXTENSION_NAME}) {
+        if (HasExtension(extensions, name)) enabledExtensions.push_back(name);
+    }
     if (hasCylinderExt_) {
         enabledExtensions.push_back(XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME);
         features_ |= 8192;
@@ -465,6 +486,10 @@ bool XrSessionRunner::CreateInstance() {
             XR_VERSION_MAJOR(props.runtimeVersion), XR_VERSION_MINOR(props.runtimeVersion),
             XR_VERSION_PATCH(props.runtimeVersion), XR_VERSION_MAJOR(createInfo.applicationInfo.apiVersion),
             XR_VERSION_MINOR(createInfo.applicationInfo.apiVersion));
+    if (callbacks_ != nullptr) {
+        inputSuggestions_ = callbacks_->OnInteractionProfiles({enabledExtensions.begin(), enabledExtensions.end()},
+                                                              createInfo.applicationInfo.apiVersion >= XR_API_VERSION_1_1);
+    }
     return true;
 }
 
@@ -598,7 +623,7 @@ bool XrSessionRunner::CreateSession() {
     } else {
         convertTimeToTimespec_ = nullptr;
     }
-    if (input_.Init(instance_, session_)) features |= 8;
+    if (input_.Init(instance_, session_, inputSuggestions_)) features |= 8;
     if (hasFoveationExt_ && foveation_.Load(instance_)) features |= 128;
     // Frame pacing: tell the runtime which thread renders (it schedules / boosts it accordingly on Quest).
     if (hasThreadSettingsExt_ &&
