@@ -86,6 +86,10 @@ internal class LatePairPolicy {
     /** The screen forgets a first eye whose partner is gone now, and keeps the picture before it. */
     fun onSeek() {
         leadOpen = false
+        isPartner = false
+        frameUs = NO_TIME
+        leadUs = NO_TIME
+        leadReleaseNs = NO_TIME
     }
 
     /** The frames go to a new surface: nothing released before counts. */

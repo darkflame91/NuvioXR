@@ -149,6 +149,13 @@ object XrMediaHooks {
         }
     }
 
+    /**
+     * Whether the frame at [timeUs] is the last one of its stream. Media3's [flag] says "at or after the known end" and keeps
+     * the end of the clip before ([lastUs]) until the new clip's end was read, so in the second clip of a disc title it is
+     * set for every frame.
+     */
+    fun isLastFrame(flag: Boolean, lastUs: Long, timeUs: Long): Boolean = flag && lastUs == timeUs
+
     /** Set once by the xr flavor; null elsewhere. */
     @Volatile
     @JvmStatic

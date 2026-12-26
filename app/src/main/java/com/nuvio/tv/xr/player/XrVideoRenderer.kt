@@ -36,6 +36,9 @@ internal class XrVideoRenderer private constructor(
     /** Kept for [released], which renders without upstream's own path. */
     private var frameListener: VideoFrameMetadataListener? = null
 
+    /** The frame in question is the last one ([XrMediaHooks.isLastFrame]); upstream's own flag goes on to upstream's code. */
+    private var isLastFrame = false
+
     override fun processOutputBuffer(
         positionUs: Long,
         elapsedRealtimeUs: Long,
@@ -49,15 +52,16 @@ internal class XrVideoRenderer private constructor(
         isLastBuffer: Boolean,
         format: Format,
     ): Boolean {
-        if (codec != null && !isLastBuffer && XrMediaHooks.skipsOutputFrame(format, bufferPresentationTimeUs)) {
+        val lastUs = lastBufferInStreamPresentationTimeUs
+        isLastFrame = XrMediaHooks.isLastFrame(isLastBuffer, lastUs, bufferPresentationTimeUs)
+        if (codec != null && !isLastFrame && XrMediaHooks.skipsOutputFrame(format, bufferPresentationTimeUs)) {
             skipOutputBuffer(codec, bufferIndex, bufferPresentationTimeUs)
             return true
         }
         XrMediaHooks.lateFrames?.onOutputFrame(format, bufferPresentationTimeUs - outputStreamOffsetUs)
         if (codec != null) {
-            val lastUs = lastBufferInStreamPresentationTimeUs  // unset until the end of the stream was read
             val frame = XrMediaHooks.LateFrames.Frame(
-                playing = state == STATE_STARTED, isLast = isLastBuffer, decodeOnly = isDecodeOnlyBuffer,
+                playing = state == STATE_STARTED, isLast = isLastFrame, decodeOnly = isDecodeOnlyBuffer,
                 toLastUs = if (lastUs == C.TIME_UNSET) C.TIME_UNSET else lastUs - bufferPresentationTimeUs,
             )
             if (released(codec, bufferIndex, bufferPresentationTimeUs - outputStreamOffsetUs, frame, format)) return true
@@ -95,7 +99,7 @@ internal class XrVideoRenderer private constructor(
     }
 
     override fun shouldDropOutputBuffer(earlyUs: Long, elapsedRealtimeUs: Long, isLastBuffer: Boolean): Boolean =
-        XrMediaHooks.lateFrames?.drops(earlyUs, elapsedRealtimeUs, isLastBuffer)
+        XrMediaHooks.lateFrames?.drops(earlyUs, elapsedRealtimeUs, isLastFrame)
             ?: super.shouldDropOutputBuffer(earlyUs, elapsedRealtimeUs, isLastBuffer)
 
     override fun shouldForceRenderOutputBuffer(earlyUs: Long, elapsedSinceLastRenderUs: Long): Boolean =

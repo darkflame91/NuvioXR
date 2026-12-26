@@ -1,6 +1,7 @@
 package com.nuvio.tv.xr.mvstereo
 
 import androidx.media3.common.C
+import com.nuvio.tv.xr.player.XrMediaHooks
 import com.nuvio.tv.xr.player.XrMediaHooks.LateFrames.Frame
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -248,6 +249,29 @@ class LatePairPolicyTest {
         p.onSeek()
         // Then to an end without a first eye: the picture on screen still has both.
         assertEquals(skip, p.ask(9 * pictureUs + eyeUs, false, playing = false, isLast = true, decodeOnly = true, toLastUs = 0))
+    }
+
+    @Test
+    fun theSecondClipOfATitlePlaysAsTheFirst() {
+        val p = LatePairPolicy()
+        val endOfFirstClipUs = eyeUs
+        p.showsPicture(0)
+        for (i in 1L..5L) for (eye in 0L..1L) {
+            val t = i * pictureUs + eye * eyeUs
+            val last = XrMediaHooks.isLastFrame(flag = true, lastUs = endOfFirstClipUs, timeUs = t)
+            assertEquals(usual, p.ask(t, eye == 0L, playing = true, isLast = last, toLastUs = endOfFirstClipUs - t), "picture $i, eye $eye")
+            p.onReleased(t, i)
+        }
+        assertTrue(XrMediaHooks.isLastFrame(flag = true, lastUs = 9 * eyeUs, timeUs = 9 * eyeUs))
+    }
+
+    @Test
+    fun aSeekForgetsTheFirstEyeBeforeIt() {
+        val p = LatePairPolicy()
+        p.ask(0, true, playing = true)
+        p.onReleased(0, 1)
+        p.onSeek()
+        assertEquals(skip, p.ask(eyeUs, false, playing = false), "its second eye alone is left out")
     }
 
     @Test
