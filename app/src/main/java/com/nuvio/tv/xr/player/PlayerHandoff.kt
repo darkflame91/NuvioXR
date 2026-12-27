@@ -561,10 +561,12 @@ class PlayerHandoff(
             XrPlayerPrompts.leavesPlayer(s, r)
 
         /**
-         * The film is paused, so it has to stay paused when its picture moves to another surface. Before the first frame upstream
-         * holds `playWhenReady` back itself; that is no pause.
+         * Whether to mark the film as paused by its viewer, so that it stays paused when its picture moves to another surface:
+         * it is paused and not yet [alreadyMarked]. Upstream holds `playWhenReady` back itself before the first frame, and
+         * while [startHeld] (a resume by percent only, which waits for the stream's duration); those are no pause.
          */
-        fun staysPaused(firstFrameShown: Boolean, playWhenReady: Boolean): Boolean = firstFrameShown && !playWhenReady
+        fun marksPaused(alreadyMarked: Boolean, firstFrameShown: Boolean, playWhenReady: Boolean, startHeld: Boolean): Boolean =
+            !alreadyMarked && firstFrameShown && !playWhenReady && !startHeld
 
         /** [needsWindow] must hold this long: the end of a stream sets `playbackEnded` just before what follows it. */
         const val NEEDS_WINDOW_SETTLE_MS = 300L

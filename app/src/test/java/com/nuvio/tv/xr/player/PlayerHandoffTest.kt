@@ -809,8 +809,12 @@ class PlayerHandoffTest {
      */
     @Test
     fun `a paused film stays paused when its picture moves, a playing or loading one is left alone`() {
-        assertTrue(PlayerHandoff.staysPaused(firstFrameShown = true, playWhenReady = false))
-        assertFalse(PlayerHandoff.staysPaused(firstFrameShown = true, playWhenReady = true))
-        assertFalse(PlayerHandoff.staysPaused(firstFrameShown = false, playWhenReady = false), "upstream starts it at its first frame")
+        fun marks(marked: Boolean = false, shown: Boolean = true, playing: Boolean = false, held: Boolean = false) =
+            PlayerHandoff.marksPaused(marked, shown, playing, held)
+        assertTrue(marks())
+        assertFalse(marks(marked = true), "its own pause button has marked it")
+        assertFalse(marks(playing = true))
+        assertFalse(marks(shown = false), "upstream starts it at its first frame")
+        assertFalse(marks(held = true), "upstream starts it once the resume position is known")
     }
 }

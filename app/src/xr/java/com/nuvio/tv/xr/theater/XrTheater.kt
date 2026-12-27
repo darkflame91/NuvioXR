@@ -443,16 +443,16 @@ class XrTheater(
                     rightToLeft = activity.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL)
             }
         val surface = if (window != null) rig.surface(window, ScreenRig.CONTROLS_RAISE_M) else rig.surface(rect)
-        // P7.8: a deep 3D film comes nearer on a wide screen; not in the small window of the recommendation page.
+        // P7.8: a deep 3D film comes nearer on a wide screen. P3.6 (D123): with more depth its frame comes nearer too, and
+        // with it all that lies over the film.
         val filmWidthM = rect.width * rig.settings.widthM
-        val screenShiftM = FilmPosition.eyeShiftM(stereo.stereo && projection == null && !filmInWindow, filmWidthM)
-        val depthRange = if (stereo.stereo && projection == null) {  // P3.6
-            DepthStrength.forFilm(filmDepthStrength, surface.width, rig.settings.distanceM, screenShiftM, filmInWindow)
-        } else null
-        // P3.6 (D123): with more depth the film's frame comes nearer too, and with it all that lies over the film.
-        val frameShiftM = depthRange?.frameShiftM(surface.width) ?: 0f
-        val filmShiftM = screenShiftM + frameShiftM
-        stats.setShift(frameShiftM)
+        val shifts = DepthStrength.overlayShifts(stereo.stereo && projection == null, filmInWindow, filmDepthStrength,
+            filmWidthM, surface.width, rig.settings.distanceM)
+        val depthRange = shifts.range
+        val frameShiftM = shifts.panelM
+        val filmShiftM = shifts.filmM
+        stats.setShift(shifts.statsM)
+        video.setNoticeShift(shifts.noticeM)
         input.panelShiftM = frameShiftM
         if (frameShiftM != panelShiftM) {
             panelShiftM = frameShiftM

@@ -68,4 +68,33 @@ class DepthStrengthTest {
         assertTrue(DepthStrength.subtitleShiftM(own, byDisc = false, range(10), width) > own)
         assertEquals(0f, DepthStrength.subtitleShiftM(0f, byDisc = false, assertNotNull(range(10)), width), 1e-6f)
     }
+
+    @Test
+    fun `what lies over the film moves with it`() {
+        fun shifts(level: Int, real3d: Boolean = true, inWindow: Boolean = false, widthM: Float = width) =
+            DepthStrength.overlayShifts(real3d, inWindow, level, widthM, widthM, distance)
+        fun assertNone(s: OverlayShifts, what: String) =
+            assertEquals(listOf(0f, 0f, 0f, 0f), listOf(s.filmM, s.panelM, s.statsM, s.noticeM), what)
+
+        assertNone(shifts(10, real3d = false), "2D or VR film")
+        assertNone(shifts(0, widthM = 3.98f), "as filmed on the own screen")
+        assertNone(shifts(10, inWindow = true), "the small window")
+        assertNone(shifts(-5, inWindow = true), "the small window, flatter")
+
+        val wide = 10f  // wide enough for D107's own shift
+        val screen = FilmPosition.eyeShiftM(true, wide)
+        assertTrue(screen > 0f)
+        val asFilmed = shifts(0, widthM = wide)
+        assertEquals(listOf(screen, 0f, 0f, screen), listOf(asFilmed.filmM, asFilmed.panelM, asFilmed.statsM, asFilmed.noticeM))
+
+        val deeper = shifts(10, widthM = wide)
+        val frame = assertNotNull(deeper.range).frameShiftM(wide)
+        assertTrue(frame > 0f)
+        assertEquals(listOf(screen + frame, frame, frame, screen + frame),
+            listOf(deeper.filmM, deeper.panelM, deeper.statsM, deeper.noticeM))
+
+        val flatter = shifts(-5, widthM = wide)
+        assertNotNull(flatter.range)
+        assertEquals(listOf(screen, 0f, 0f, screen), listOf(flatter.filmM, flatter.panelM, flatter.statsM, flatter.noticeM))
+    }
 }

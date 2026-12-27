@@ -36,6 +36,21 @@ object DepthStrength {
         else DepthRange.forFilm(gain(level), widthM, distanceM, SubtitleDepth.EYE_DISTANCE_M, filmShiftM)
 
     /**
+     * How far the film and what lies over it move towards the nose. [real3d]: the film has its own two views and is on the
+     * flat or curved screen. [filmWidthM] is the film on the screen, [surfaceWidthM] where it shows now (the small window of
+     * the recommendation page, [inWindow], or the same).
+     */
+    fun overlayShifts(
+        real3d: Boolean, inWindow: Boolean, level: Int, filmWidthM: Float, surfaceWidthM: Float, distanceM: Float,
+    ): OverlayShifts {
+        val screenM = FilmPosition.eyeShiftM(real3d && !inWindow, filmWidthM)  // D107
+        val range = if (real3d) forFilm(level, surfaceWidthM, distanceM, screenM, inWindow) else null
+        val frameM = range?.frameShiftM(surfaceWidthM) ?: 0f
+        val filmM = screenM + frameM
+        return OverlayShifts(range, filmM = filmM, panelM = frameM, statsM = frameM, noticeM = filmM)
+    }
+
+    /**
      * The subtitles' shift ([SubtitleDepth]) in front of the frame of a film shown with [range]. [byDisc]: the disc places them among the film's
      * objects, so they move with those. The user's own depth is kept in a flatter film and grows in a deeper one, so that
      * enlarged objects do not come in front of the text.
@@ -45,3 +60,9 @@ object DepthStrength {
         return if (byDisc) scaled else max(shiftM, scaled)
     }
 }
+
+/**
+ * [DepthStrength.overlayShifts], each as `XrQuad.eyeShiftM`. [filmM]: the film, with its subtitles and the pointer on it.
+ * [panelM], [statsM]: the frame's own move at more depth (D123). [noticeM]: a notice lies over the film itself.
+ */
+data class OverlayShifts(val range: DepthRange?, val filmM: Float, val panelM: Float, val statsM: Float, val noticeM: Float)

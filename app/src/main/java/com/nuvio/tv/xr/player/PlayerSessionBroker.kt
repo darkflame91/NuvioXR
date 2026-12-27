@@ -99,6 +99,8 @@ object PlayerSessionBroker {
         if (!XrFeaturePolicy.isXr) return false
         appContext = context.applicationContext
         window = context.findActivity()?.let { WeakReference(it) }
+        // A start that fails or is cancelled never moves the video, but the window's surface may still be made anew.
+        (machine.player as? PlayerViewModel)?.let(::keepPaused)
         val effects = machine.requestImmersive()
         if (effects.isEmpty()) Log.i(TAG, "handoff: VR request ignored in ${machine.state} (handoff active or already queued)")
         if (effects.any { it is PlayerHandoff.Effect.Arm && it.timer == PlayerHandoff.Timer.QUEUED }) {
@@ -148,7 +150,9 @@ object PlayerSessionBroker {
     fun keepPaused(viewModel: PlayerViewModel) {
         val player = viewModel.exoPlayer ?: return
         val controller = viewModel.controller
-        if (controller.userPausedManually || !PlayerHandoff.staysPaused(controller.hasRenderedFirstFrame, player.playWhenReady)) return
+        val marks = PlayerHandoff.marksPaused(controller.userPausedManually, controller.hasRenderedFirstFrame,
+            player.playWhenReady, startHeld = controller.heldPercentResumeFrameRelease != null)
+        if (!marks) return
         controller.userPausedManually = true
         Log.i(TAG, "handoff: paused without the pause button; stays paused")
     }

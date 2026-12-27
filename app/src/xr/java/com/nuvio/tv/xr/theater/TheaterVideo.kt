@@ -406,6 +406,9 @@ class TheaterVideo(
     /** Where the notices go. */
     fun setRig(rig: com.nuvio.xr.runtime.math.ScreenRig) = notice.setRig(rig)
 
+    /** [TheaterNotice.setShift]. */
+    fun setNoticeShift(eyeShiftM: Float) = notice.setShift(eyeShiftM)
+
     /** P5.2: [TheaterNotice.vrRig]. */
     fun setVrNoticeRig(rig: () -> com.nuvio.xr.runtime.math.ScreenRig?) { notice.vrRig = rig }
 

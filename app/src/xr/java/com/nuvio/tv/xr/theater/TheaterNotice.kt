@@ -34,11 +34,19 @@ internal class TheaterNotice(private val context: Context, private val session: 
     /** P5.2: in front of VR video a notice shows where the viewer looks when it appears; null = [setRig]'s place. */
     var vrRig: () -> ScreenRig? = { null }
     private var ownRig: ScreenRig? = null
+    private var shiftM = 0f
     private var request = 0
     private val hide = Runnable { clear() }
 
     fun setRig(rig: ScreenRig) {
         this.rig = rig
+        push()
+    }
+
+    /** P3.6 (D123), D107: the notice lies over the film, so it comes as near as the film ([XrQuad.eyeShiftM]). */
+    fun setShift(eyeShiftM: Float) {
+        if (shiftM == eyeShiftM) return
+        shiftM = eyeShiftM
         push()
     }
 
@@ -92,7 +100,8 @@ internal class TheaterNotice(private val context: Context, private val session: 
         session.setQuad(
             XrQuad(TheaterQuad.NOTICE.id, Pose.IDENTITY, 1f, 1f, XrQuad.Content.EXTERNAL_TEXTURE, tex.id,
                 zOrder = TheaterQuad.NOTICE.z, contentWidthPx = WIDTH, contentHeightPx = HEIGHT,
-                layerFilter = XrQuad.LayerFilter.NONE, textureAlpha = true)
+                layerFilter = XrQuad.LayerFilter.NONE, textureAlpha = true,
+                eyeShiftM = if (ownRig == null) shiftM else 0f)  // not the film's place in front of VR video
                 .onSurface(r.surface(UvRect(left, top, left + SHARE, top + height), RAISE_M)),
         )
     }
