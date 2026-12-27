@@ -679,13 +679,18 @@ private:
         }
         return lo;
     }
+    // A point of the shore, moved by offset metres at right angles to it (positive: on to the land).
     static V3 ShorePoint(float angle, float offset) {
         const float s = ShoreRadius(angle);
-        return LakePoint(std::cos(angle) * (kLakeA * s + offset), std::sin(angle) * (kLakeB * s + offset));
+        const V3 p = LakePoint(std::cos(angle) * kLakeA * s, std::sin(angle) * kLakeB * s);
+        constexpr float e = 0.05f;
+        const V3 n = Normal({LakeDistance(p.x + e, p.z) - LakeDistance(p.x - e, p.z), 0,
+                             LakeDistance(p.x, p.z + e) - LakeDistance(p.x, p.z - e)});
+        return p + n * offset;
     }
     void ShoreDetails() {
         Begin();
-        constexpr int kSteps = 300;
+        constexpr int kSteps = 270;
         uint32_t a0 = 0, b0 = 0;
         for (int i = 0; i <= kSteps; ++i) {
             const float angle = 2 * kPi * static_cast<float>(i) / kSteps;
@@ -1063,7 +1068,7 @@ private:
     }
     void Hills() {
         Begin();
-        constexpr int kSteps = 240;
+        constexpr int kSteps = 192;
         for (int ridge = 0; ridge < 2; ++ridge) {
             const float r = ridge == 0 ? kHillRadius : kHillRadius + 6.0f;
             uint32_t a0 = 0, b0 = 0, c0 = 0;
@@ -1089,17 +1094,26 @@ private:
     }
 
     // --- lake, sky ---
+    // Seen at this flat angle the raised shore line appears up to this far out on the water, and it is what reads as the
+    // shore: the moon's path must end there.
+    static constexpr float kPathInset = 0.35f;
     void Lake() {
-        constexpr int kSteps = 160;
+        constexpr uint32_t kSteps = 160;
         std::vector<float>& v = m_.lakeVertices;
+        std::vector<uint32_t>& out = m_.lakeIndices;
+        // The centre, a ring just inside the shore line, and one 25 cm past the shore, so that no gap opens under the bank.
         v = {kLakeX, kWaterY, kLakeZ};
-        for (int i = 0; i <= kSteps; ++i) {
-            const V3 p = ShorePoint(2 * kPi * static_cast<float>(i) / kSteps, 0.25f);
-            v.insert(v.end(), {p.x, kWaterY, p.z});
-            if (i > 0) {
-                const uint32_t k = static_cast<uint32_t>(i);
-                m_.lakeIndices.insert(m_.lakeIndices.end(), {0u, k + 1, k});
+        for (float offset : {-kPathInset, 0.25f}) {
+            for (uint32_t i = 0; i <= kSteps; ++i) {
+                const V3 p = ShorePoint(2 * kPi * static_cast<float>(i) / kSteps, offset);
+                v.insert(v.end(), {p.x, kWaterY, p.z});
             }
+        }
+        for (uint32_t k = 1; k <= kSteps; ++k) out.insert(out.end(), {0u, k + 1, k});
+        m_.lakeWaterIndices = static_cast<uint32_t>(out.size());
+        for (uint32_t k = 1; k <= kSteps; ++k) {
+            const uint32_t far = k + kSteps + 1;
+            out.insert(out.end(), {k, k + 1, far + 1, k, far + 1, far});
         }
     }
     void AddSprite(V3 p, float size, SpriteKind kind, uint8_t id, Rgb color, float brightness, float phase) {
@@ -1191,7 +1205,8 @@ private:
         }
         // Thin flat clouds, azimuth and elevation of the middle, length and height in degrees.
         struct Streak { float az, el, length, height, light; };
-        const std::array<Streak, 11> streaks = {{{58, 21.5f, 30, 1.5f, 1.0f}, {70, 24.5f, 17, 1.0f, 0.7f}, {33, 27.5f, 20, 1.0f, 0.6f},
+        const std::array<Streak, 11> streaks = {{{kMoonAzimuth + 11, 21.5f, 30, 1.5f, 1.0f}, {kMoonAzimuth + 23, 24.5f, 17, 1.0f, 0.7f},
+                                                 {kMoonAzimuth - 14, 27.5f, 20, 1.0f, 0.6f},
                                                  {104, 19, 34, 2.0f, 0.55f}, {122, 24, 20, 1.2f, 0.4f}, {-52, 22.5f, 28, 1.5f, 0.4f},
                                                  {-66, 26.5f, 16, 0.9f, 0.3f}, {-108, 20, 32, 1.8f, 0.4f}, {165, 21, 36, 1.9f, 0.4f},
                                                  {178, 26, 20, 1.0f, 0.3f}, {-150, 24, 18, 1.1f, 0.3f}}};

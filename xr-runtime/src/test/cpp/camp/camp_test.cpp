@@ -206,6 +206,64 @@ void Geometry() {
     Check(fire > 65 && fire < 80, "the campfire is outside the view", fire);
 }
 
+// The moon's path is drawn only on the lake's inner triangles (lake.frag, uPath): from wherever the head may be, their
+// edge must not show beyond the shore line's outer edge (0.10 m out, up to 35 mm above the water).
+void MoonPath() {
+    const Model m = BuildModel();
+    Check(m.lakeWaterIndices > 0 && m.lakeWaterIndices < m.lakeIndices.size(), "the lake's two parts");
+    double farthest = -1e9;
+    for (uint32_t i = 0; i < m.lakeWaterIndices; ++i) {
+        const size_t v = m.lakeIndices[i] * size_t{3};
+        const float x = m.lakeVertices[v], z = m.lakeVertices[v + 2];
+        if (std::fabs(std::atan2(x, -z) / kDeg - kMoonAzimuth) > 8.0f) continue;
+        Check(LakeDistance(x, z) < 0, "the moon's path reaches land", LakeDistance(x, z));
+        for (float ex : {-0.33f, 0.0f, 0.33f}) {
+            for (float ey : {-0.3f, 0.0f, 0.3f}) {
+                for (float ez : {-0.3f, 0.0f, 0.3f}) {
+                    const float t = (ey - (kWaterY + 0.035f)) / (ey - kWaterY);  // where the sight line is at the line's height
+                    farthest = std::max(farthest, static_cast<double>(LakeDistance(ex + (x - ex) * t, ez + (z - ez) * t)));
+                }
+            }
+        }
+    }
+    std::printf("moon's path edge as seen, metres past the shore: %.2f\n", farthest);
+    Check(farthest < 0.10, "the moon's path shows beyond the shore line", farthest);
+    // The path itself (its widest dashes, lake.frag) lies on the inner triangles' outline for every head position.
+    const uint32_t ring = m.lakeWaterIndices / 3;
+    auto onWater = [&](float x, float z) {
+        bool in = false;
+        for (uint32_t i = 1, j = ring; i <= ring; j = i++) {
+            const float xi = m.lakeVertices[i * 3], zi = m.lakeVertices[i * 3 + 2];
+            const float xj = m.lakeVertices[j * 3], zj = m.lakeVertices[j * 3 + 2];
+            if ((zi > z) != (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) in = !in;
+        }
+        return in;
+    };
+    double worst = 1.0;
+    for (float ex : {-0.33f, -0.03f, 0.03f, 0.33f}) {
+        for (float ey : {-0.3f, 0.0f, 0.3f}) {
+            for (float ez : {-0.3f, 0.0f, 0.3f}) {
+                int wet = 0, all = 0;
+                for (float slope = 0.055f; slope < kMoonPathEnd - 0.004f; slope += 0.004f) {
+                    const float mirror = std::tan(kMoonElevation * kDeg), along = (slope - mirror) / mirror;
+                    const float reach = 0.046f * std::exp(-along * along * 2.2f) + 0.007f;
+                    for (float k = -1.6f; k <= 1.61f; k += 0.2f) {
+                        const float a = kMoonAzimuth * kDeg + k * reach, d = (ey - kWaterY) / slope;
+                        ++all;
+                        if (onWater(ex + std::sin(a) * d, ez - std::cos(a) * d)) ++wet;
+                    }
+                }
+                worst = std::min(worst, static_cast<double>(wet) / all);
+            }
+        }
+    }
+    std::printf("moon's path on water, worst head position: %.1f %%\n", worst * 100);
+    Check(worst > 0.95, "the moon's path is not on the water", worst);
+    // Clear of the screen's frame, also with the head 30 cm to the side.
+    const float frame = std::atan2(kPoleEdgeX + 0.3f, -kScreenZ - 0.3f) / kDeg;
+    Check(kMoonAzimuth - kMoonRadiusDeg > frame + 5.0f, "the moon is too near the screen", frame);
+}
+
 // Every foot of the screen stands on the meadow with a wide strip of it before the water, from wherever the head may be.
 void Shore() {
     double nearest = 1e9, strip = 1e9;
@@ -254,6 +312,7 @@ int main() {
     Same();
     Geometry();
     Shore();
+    MoonPath();
     std::printf(failures == 0 ? "camp: all checks passed\n" : "camp: %d checks FAILED\n", failures);
     return failures == 0 ? 0 : 1;
 }

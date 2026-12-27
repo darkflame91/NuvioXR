@@ -236,23 +236,45 @@ class XrViewMenuModelTest {
     }
 
     @Test
-    fun theEnvironmentRowStepsThroughWhatIsOffered() {
-        val offered = EnvironmentCatalog.offered { true } - XrEnvironmentMode.TEST_ROOM
-        fun at(mode: XrEnvironmentMode) = surrounded(mode).copy(environments = offered)
-        // Along the whole row in both directions: passthrough (a bright room) is never between two others (review L2).
-        val up = generateSequence(offered.first()) { m -> XrViewMenuModel.nextEnvironment(at(m), up = true).takeIf { it != m } }.toList()
-        assertEquals(offered, up)
-        assertEquals(XrEnvironmentMode.PASSTHROUGH, up.last())
-        val down = generateSequence(offered.last()) { m -> XrViewMenuModel.nextEnvironment(at(m), up = false).takeIf { it != m } }.toList()
-        assertEquals(offered.reversed(), down)
-        assertEquals(XrViewMenuModel.EnvironmentRow(XrEnvironmentMode.PASSTHROUGH, null, canDec = true, canInc = false),
-            XrViewMenuModel.environmentRow(at(XrEnvironmentMode.PASSTHROUGH)))
-        assertEquals(XrViewMenuModel.EnvironmentRow(XrEnvironmentMode.BLACK, null, canDec = false, canInc = true),
-            XrViewMenuModel.environmentRow(at(XrEnvironmentMode.BLACK)))
+    fun theEnvironmentRowGoesRoundWhatIsOffered() {
+        val offered = EnvironmentCatalog.offered { true }  // a debug build: with the test room
+        val menu = offered - XrEnvironmentMode.TEST_ROOM
+        fun at(mode: XrEnvironmentMode, list: List<XrEnvironmentMode> = offered) = surrounded(mode).copy(environments = list)
+        fun round(up: Boolean) = generateSequence(XrEnvironmentMode.BLACK) { XrViewMenuModel.nextEnvironment(at(it), up) }
+            .take(menu.size + 1).toList()
+        assertEquals(menu + XrEnvironmentMode.BLACK, round(up = true))
+        assertEquals(listOf(XrEnvironmentMode.BLACK) + menu.reversed(), round(up = false))
+        // Both ends, by name: on from passthrough is black, back from black is passthrough.
+        assertEquals(XrEnvironmentMode.BLACK, XrViewMenuModel.nextEnvironment(at(XrEnvironmentMode.PASSTHROUGH), up = true))
+        assertEquals(XrEnvironmentMode.PASSTHROUGH, XrViewMenuModel.nextEnvironment(at(XrEnvironmentMode.BLACK), up = false))
+        for (mode in menu) {
+            assertEquals(XrViewMenuModel.EnvironmentRow(mode, null, canDec = true, canInc = true), XrViewMenuModel.environmentRow(at(mode)))
+        }
+    }
+
+    @Test
+    fun theEnvironmentRowSkipsWhatItDoesNotOffer() {
+        fun at(mode: XrEnvironmentMode, list: List<XrEnvironmentMode>) = surrounded(mode).copy(environments = list)
+        // A scene whose files are missing.
+        val campOnly = EnvironmentCatalog.offered { it == "camp" }
+        assertEquals(XrEnvironmentMode.CAMP, XrViewMenuModel.nextEnvironment(at(XrEnvironmentMode.BLACK, campOnly), up = true))
+        assertEquals(XrEnvironmentMode.CAMP, XrViewMenuModel.nextEnvironment(at(XrEnvironmentMode.PASSTHROUGH, campOnly), up = false))
+        // The test room, chosen by the debug command: shown as chosen, the next step goes to a normal one.
+        val all = EnvironmentCatalog.offered { true }
+        val test = at(XrEnvironmentMode.TEST_ROOM, all)
+        assertEquals(XrEnvironmentMode.TEST_ROOM, XrViewMenuModel.environmentRow(test).chosen)
+        assertEquals(XrEnvironmentMode.PASSTHROUGH, XrViewMenuModel.nextEnvironment(test, up = true))
+        assertEquals(XrEnvironmentMode.CAMP, XrViewMenuModel.nextEnvironment(test, up = false))
         // Stored by a build that had the scene: shown and stepped as black.
-        val gone = surrounded(XrEnvironmentMode.TEST_ROOM).copy(environments = offered)
+        val gone = at(XrEnvironmentMode.TEST_ROOM, all - XrEnvironmentMode.TEST_ROOM)
         assertEquals(XrEnvironmentMode.BLACK, XrViewMenuModel.environmentRow(gone).chosen)
-        assertEquals(offered[1], XrViewMenuModel.nextEnvironment(gone, up = true))
+        assertEquals(all[1], XrViewMenuModel.nextEnvironment(gone, up = true))
+        // Only one to be had: nothing happens.
+        val one = at(XrEnvironmentMode.BLACK, listOf(XrEnvironmentMode.BLACK))
+        assertEquals(XrViewMenuModel.EnvironmentRow(XrEnvironmentMode.BLACK, null, canDec = false, canInc = false),
+            XrViewMenuModel.environmentRow(one))
+        assertEquals(XrEnvironmentMode.BLACK, XrViewMenuModel.nextEnvironment(one, up = true))
+        assertEquals(XrEnvironmentMode.BLACK, XrViewMenuModel.nextEnvironment(one, up = false))
     }
 
     @Test

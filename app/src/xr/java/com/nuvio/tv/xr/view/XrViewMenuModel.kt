@@ -297,16 +297,21 @@ object XrViewMenuModel {
             state.effective.projection != null -> EnvironmentProblem.VR_VIDEO
             else -> state.failedEnvironments[chosen]
         }
-        val flat = state.effective.projection == null
-        return EnvironmentRow(chosen, problem, canDec = flat && chosen != state.environments.firstOrNull(),
-            canInc = flat && chosen != state.environments.lastOrNull())
+        // The row goes round, so both arrows work whenever there is another one to go to.
+        val canStep = state.effective.projection == null && state.environments.any { it != chosen && it.inMenu }
+        return EnvironmentRow(chosen, problem, canDec = canStep, canInc = canStep)
     }
 
+    /** The test room is for the debug command only; a stored one is left by the next step and not come back to. */
+    private val XrEnvironmentMode.inMenu get() = this != XrEnvironmentMode.TEST_ROOM
+
+    /** The next one in the menu's order, from the last on to the first and back; what this APK lacks is not in the list. */
     fun nextEnvironment(state: TheaterViewSettings.State, up: Boolean): XrEnvironmentMode {
         val offered = state.environments
-        if (offered.isEmpty()) return XrEnvironmentMode.BLACK
-        val i = offered.indexOf(environmentRow(state).chosen).coerceAtLeast(0)
-        return offered[(i + if (up) 1 else -1).coerceIn(offered.indices)]
+        val from = offered.indexOf(environmentRow(state).chosen).coerceAtLeast(0)
+        val step = if (up) 1 else -1
+        return (1..offered.size).map { offered[(from + it * step).mod(offered.size)] }.firstOrNull { it.inMenu }
+            ?: XrEnvironmentMode.BLACK
     }
 
     /**

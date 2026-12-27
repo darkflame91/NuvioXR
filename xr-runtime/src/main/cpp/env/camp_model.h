@@ -52,6 +52,8 @@ struct Model {
     Chunk cloth;                     // the projection cloth, drawn with its own uniforms
     std::vector<float> lakeVertices; // x, y, z
     std::vector<uint32_t> lakeIndices;
+    // The first this many are the water inside the shore line as seen from the seat, where the moon's path may show; the rest lie under the bank.
+    uint32_t lakeWaterIndices = 0;
     std::vector<Sprite> sprites;
     std::vector<uint32_t> spriteIndices;
     std::vector<FlameVertex> flames;

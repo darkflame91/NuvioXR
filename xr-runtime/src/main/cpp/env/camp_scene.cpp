@@ -45,7 +45,8 @@ public:
         if (cancelled) return false;
         chunks_ = model.chunks;
         cloth_ = model.cloth;
-        lakeCount_ = static_cast<GLsizei>(model.lakeIndices.size());
+        lakeCount_ = static_cast<uint32_t>(model.lakeIndices.size());
+        lakeWaterCount_ = model.lakeWaterIndices;
         spriteCount_ = static_cast<GLsizei>(model.spriteIndices.size());
         flameCount_ = static_cast<GLsizei>(model.flameIndices.size());
         Fill(kSolid, model.vertices, model.indices);
@@ -173,7 +174,12 @@ public:
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, horizon_);
         glUniform1i(uLake_.horizon, 0);
-        DrawMesh(kLake, lakeCount_);
+        glBindVertexArray(arrays_[kLake]);
+        glUniform1f(uLake_.path, 1.0f);
+        glUniform2f(uLake_.pathEnd, kMoonPathFadeStart, kMoonPathEnd);
+        DrawRange(0, lakeWaterCount_);
+        glUniform1f(uLake_.path, 0.0f);  // under the bank: no moon on what looks like ground
+        DrawRange(lakeWaterCount_, lakeCount_ - lakeWaterCount_);
         glBindTexture(GL_TEXTURE_2D, 0);
 
         UseEnvProgram(sky_, views);
@@ -263,7 +269,7 @@ private:
                    at(solid_, "uScreenRect"), at(solid_, "uScreenZ"), at(solid_, "uScreenLight"), at(solid_, "uClothBleed")};
         uSky_ = {at(sky_, "uExposure"), at(sky_, "uMoonDir"), at(sky_, "uMoonRight"), at(sky_, "uMoonUp")};
         uLake_ = {at(lake_, "uExposure"), at(lake_, "uMoonDir"), at(lake_, "uDrift"), at(lake_, "uHorizon"), at(lake_, "uRipple"),
-                  at(lake_, "uMoonAngles")};
+                  at(lake_, "uMoonAngles"), at(lake_, "uPath"), at(lake_, "uPathEnd")};
         uSprite_ = {at(sprite_, "uTime"), at(sprite_, "uExposure"), at(sprite_, "uFire"), at(sprite_, "uTwinkle"), at(sprite_, "uFirefly")};
         uFlame_ = {at(flame_, "uTime"), at(flame_, "uFire")};
         // The crescent's axes, turned so that the lit side points down to the right, where the sun went.
@@ -314,7 +320,7 @@ private:
     EnvProgram solid_, sky_, lake_, sprite_, flame_;
     struct { GLint exposure, ember, wind, firePos, fireLight, screenRect, screenZ, screenLight, clothBleed; } uSolid_{};
     struct { GLint exposure, moonDir, moonRight, moonUp; } uSky_{};
-    struct { GLint exposure, moonDir, drift, horizon, ripple, moonAngles; } uLake_{};
+    struct { GLint exposure, moonDir, drift, horizon, ripple, moonAngles, path, pathEnd; } uLake_{};
     struct { GLint time, exposure, fire, twinkle, firefly; } uSprite_{};
     struct { GLint time, fire; } uFlame_{};
     float moonDir_[3] = {}, moonRight_[3] = {}, moonUp_[3] = {};
@@ -323,7 +329,8 @@ private:
     GLuint horizon_ = 0;
     std::vector<Chunk> chunks_;
     Chunk cloth_;
-    GLsizei lakeCount_ = 0, spriteCount_ = 0, flameCount_ = 0;
+    uint32_t lakeCount_ = 0, lakeWaterCount_ = 0;
+    GLsizei spriteCount_ = 0, flameCount_ = 0;
     size_t bytes_ = 0;
     uint32_t triangles_ = 0;
 };

@@ -28,14 +28,20 @@ constexpr float kWaterY = -2.5f;
 constexpr float kFireX = -2.87f;
 constexpr float kFireZ = -0.88f;
 
-constexpr float kMoonAzimuth = 47.0f;
+// The bay of the lake (below) lies under the moon: move both together, camp_test MoonPath.
+constexpr float kMoonAzimuth = 42.0f;
 constexpr float kMoonElevation = 16.0f;
 constexpr float kMoonRadiusDeg = 1.9f;
 
-// Lake: an ellipse with a wavering edge. Its long axis runs from beside the viewer away to the front right, past the
-// moon. No water left of 42 degrees, so that all feet and ropes of the screen stand before the meadow (camp_test).
+// Lake: a long ellipse from beside the viewer away to the front right, and a narrower bay on its left side that reaches
+// under the moon. Both have a wavering edge. All feet and ropes of the screen stand on the meadow before it (camp_test).
 constexpr float kLakeX = 35.7f, kLakeZ = -10.0f, kLakeA = 40.0f, kLakeB = 18.0f;
 constexpr float kLakeAxisX = 0.6427876f, kLakeAxisZ = -0.7660444f;  // unit vector of the long axis: azimuth 40
+constexpr float kBayX = 31.1f, kBayZ = -30.6f, kBayA = 23.1f, kBayB = 6.6f;
+constexpr float kBayAxisX = 0.7205511f, kBayAxisZ = -0.6934025f;    // azimuth 46.1
+constexpr float kBayBlend = 4.0f;                                   // metres over which the two shores round into one
+// The moon's path on the water ends between these tangents below the horizon (lake.frag), before the near shore.
+constexpr float kMoonPathFadeStart = 0.090f, kMoonPathEnd = 0.104f;
 
 inline float Clamp01(float v) { return std::min(1.0f, std::max(0.0f, v)); }
 inline float Mix(float a, float b, float t) { return a + (b - a) * t; }
@@ -44,14 +50,21 @@ inline float Smooth(float a, float b, float v) {
     return t * t * (3.0f - 2.0f * t);
 }
 
-// Approximate distance to the lake's edge in metres: negative on the water.
-inline float LakeDistance(float x, float z) {
-    const float dx = x - kLakeX, dz = z - kLakeZ;
-    const float a = (dx * kLakeAxisX + dz * kLakeAxisZ) / kLakeA, b = (dz * kLakeAxisX - dx * kLakeAxisZ) / kLakeB;
+inline float EllipseDistance(float x, float z, float cx, float cz, float ax, float az, float longR, float shortR) {
+    const float dx = x - cx, dz = z - cz;
+    const float a = (dx * ax + dz * az) / longR, b = (dz * ax - dx * az) / shortR;
     const float angle = std::atan2(b, a);
     const float edge = 1.0f + 0.022f * std::sin(5.0f * angle + 0.6f) + 0.014f * std::sin(11.0f * angle + 2.0f) +
                        0.006f * std::sin(23.0f * angle);
-    return (std::sqrt(a * a + b * b) - edge) * 0.5f * (kLakeA + kLakeB);
+    return (std::sqrt(a * a + b * b) - edge) * 0.5f * (longR + shortR);
+}
+
+// Approximate distance to the lake's edge in metres: negative on the water.
+inline float LakeDistance(float x, float z) {
+    const float lake = EllipseDistance(x, z, kLakeX, kLakeZ, kLakeAxisX, kLakeAxisZ, kLakeA, kLakeB);
+    const float bay = EllipseDistance(x, z, kBayX, kBayZ, kBayAxisX, kBayAxisZ, kBayA, kBayB);
+    const float h = std::max(kBayBlend - std::fabs(lake - bay), 0.0f) / kBayBlend;
+    return std::min(lake, bay) - h * h;
 }
 
 inline float GroundY(float x, float z) {

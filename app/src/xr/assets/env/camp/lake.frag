@@ -7,6 +7,8 @@ uniform highp float uDrift;          // very slow
 uniform highp sampler2D uHorizon;    // x: wood, y: hills; tangent of the mirrored height per azimuth
 uniform highp vec4 uRipple[3];       // x, z, age, strength
 uniform highp vec2 uMoonAngles;      // azimuth (radians), tangent of the elevation
+uniform float uPath;                 // 1 inside the shore line, 0 under the bank: the moon's path stops at the shore
+uniform highp vec2 uPathEnd;         // the path fades out between these two slopes, before the near shore
 out vec4 fragColor;
 
 void main() {
@@ -53,7 +55,7 @@ void main() {
     highp float thick = 1.6 + 2.2 * r3;
     highp float shape = max(1.0 - a1 * a1 - inRow * inRow * thick, 0.8 - a2 * a2 - inRow * inRow * thick * 1.6);
     highp float edge = clamp(fwidth(shape), 0.02, 0.6);
-    highp float dash = smoothstep(0.0, edge * 1.5, shape) * smoothstep(0.05, 0.10, slope) * step(0.16 * abs(along) * 2.0, r2);
+    highp float dash = smoothstep(0.0, edge * 1.5, shape) * smoothstep(0.05, 0.10, slope) * step(0.16 * abs(along) * 2.0, r2) * uPath * (1.0 - smoothstep(uPathEnd.x, uPathEnd.y, slope));
     c += vec3(0.31, 0.30, 0.24) * dash * (0.25 + 0.75 * exp(-along * along * 1.6)) * (1.0 - 0.2 * wood);
     c += vec3(0.060, 0.105, 0.120) * ring;
 

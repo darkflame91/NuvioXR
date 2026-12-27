@@ -87,9 +87,9 @@ enum class XrEnvironmentMode(val allowsGlow: Boolean = false) {
     GRAND_THEATER,
     HOME_THEATER(allowsGlow = true),
     CAMP,
-    /** Debug builds only (its files are in src/xrDebug): plain boxes to test everything around the scenes. */
+    /** Debug builds only (its files are in src/xrDebug), and only by the debug command, never a menu step: plain boxes to test everything around the scenes. */
     TEST_ROOM(allowsGlow = true),
-    /** Last, and the menu stops at both ends: no way from one dark place to another leads through a bright room. */
+    /** Last in the menu's order, which goes round: one step on from here is black again. */
     PASSTHROUGH(allowsGlow = true);
 
     companion object {
