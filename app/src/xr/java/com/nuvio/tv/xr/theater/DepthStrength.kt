@@ -6,8 +6,9 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * P3.6 (D108): the menu's "3D depth strength", -10 to +10. It scales how far things seem to be from the screen plane and
- * moves nothing that lies on it: -10 = flat, 0 = as filmed (2D to 3D: the comfortable depth), +10 = twice as deep.
+ * P3.6 (D108, D123): the menu's "3D depth strength", -10 to +10: -10 = flat, 0 = as filmed (2D to 3D: the comfortable
+ * depth). Films with their own 3D: below 0 everything moves towards the screen plane; above 0 infinity stays and the rest
+ * comes nearer, up to twice the way between the layers for the eyes ([DepthRange]). 2D to 3D: 0 to 2 times the depth.
  * Pure; JVM-tested.
  */
 object DepthStrength {
@@ -27,13 +28,15 @@ object DepthStrength {
 
     /**
      * For a film with its own two views, [widthM] wide on a screen [distanceM] away and moved nearer by [filmShiftM]
-     * ([FilmPosition]). Null = as filmed.
+     * ([FilmPosition]). [inWindow]: the small window of the recommendation page; there a film never comes out of its page.
+     * Null = as filmed.
      */
-    fun forFilm(level: Int, widthM: Float, distanceM: Float, filmShiftM: Float): DepthRange? =
-        DepthRange.forFilm(gain(level), widthM, distanceM, SubtitleDepth.EYE_DISTANCE_M, filmShiftM)
+    fun forFilm(level: Int, widthM: Float, distanceM: Float, filmShiftM: Float, inWindow: Boolean = false): DepthRange? =
+        if (inWindow && level > 0) null
+        else DepthRange.forFilm(gain(level), widthM, distanceM, SubtitleDepth.EYE_DISTANCE_M, filmShiftM)
 
     /**
-     * The subtitles' shift ([SubtitleDepth]) in a film shown with [range]. [byDisc]: the disc places them among the film's
+     * The subtitles' shift ([SubtitleDepth]) in front of the frame of a film shown with [range]. [byDisc]: the disc places them among the film's
      * objects, so they move with those. The user's own depth is kept in a flatter film and grows in a deeper one, so that
      * enlarged objects do not come in front of the text.
      */

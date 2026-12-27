@@ -1,4 +1,5 @@
-// P3.6 (D108) "3D depth strength": stretches or flattens the depth of a film with its own two views around the screen plane.
+// P3.6 (D108, D123) "3D depth strength": flattens the depth of a film with its own two views, or spreads its layers. Above 1 the
+// film's layers also come nearer as a whole (Kotlin DepthRange.frameShiftM); that is in their poses, not here.
 //
 // One eye's picture stays exactly as it is (the reference). The other one is warped sideways so that every point gets the
 // parallax of com.nuvio.xr.runtime.math.DepthRange.map. For that the parallax of the CURRENT picture pair is measured on the
@@ -25,9 +26,9 @@ namespace nuvioxr {
 
 // QuadDesc::range* / Kotlin DepthRange.
 struct DepthRangeParams {
-    float gain = 1.0f;       // 0 flat .. 1 as filmed .. 2
+    float gain = 1.0f;       // 0 flat .. 1 as filmed .. 2 (infinity stays, the rest twice as far from it)
     float farShare = 0.0f;   // parallax of infinity, share of the width
-    float nearLimit = 0.0f;  // nearest point, share of the way from the screen to the viewer
+    float nearLimit = 0.0f;  // share of the way from the frame to the viewer where the gain above 1 has faded to half
     bool operator==(const DepthRangeParams& o) const {
         return gain == o.gain && farShare == o.farShare && nearLimit == o.nearLimit;
     }

@@ -250,6 +250,8 @@ class XrTheater(
         player.setSeekParameters(before)
     }
     private var loggedDepthRange: DepthRange? = null
+    /** P3.6 (D123): how far each eye's picture of the controls panel moves inwards, with the frame of a deeper film. */
+    private var panelShiftM = 0f
     /** P3.5: the texture that currently carries a depth map (null = none set). */
     private var depthTexture: XrExternalTexture? = null
     /** P3.5b: depth worker for [depthTexture] (null while off); the stats overlay reads it from its own thread. */
@@ -434,9 +436,28 @@ class XrTheater(
         updateDepthMap(if (TheaterDepth3d.synthFor(depth3d, stereo, rig.settings) != null) videoTexture else null)
         depthSynth = synth
         updateDepthPerf()
+        // P2.11: on the recommendation page the film plays in upstream's small window, above the page (VR video stays put).
+        val window = panelLayout?.takeIf { filmInWindow && projection == null }
+            ?.let {
+                TheaterFilmWindow.rect(it.widthDp, it.heightDp, aspect,
+                    rightToLeft = activity.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL)
+            }
+        val surface = if (window != null) rig.surface(window, ScreenRig.CONTROLS_RAISE_M) else rig.surface(rect)
         // P7.8: a deep 3D film comes nearer on a wide screen; not in the small window of the recommendation page.
         val filmWidthM = rect.width * rig.settings.widthM
-        val filmShiftM = FilmPosition.eyeShiftM(stereo.stereo && projection == null && !filmInWindow, filmWidthM)
+        val screenShiftM = FilmPosition.eyeShiftM(stereo.stereo && projection == null && !filmInWindow, filmWidthM)
+        val depthRange = if (stereo.stereo && projection == null) {  // P3.6
+            DepthStrength.forFilm(filmDepthStrength, surface.width, rig.settings.distanceM, screenShiftM, filmInWindow)
+        } else null
+        // P3.6 (D123): with more depth the film's frame comes nearer too, and with it all that lies over the film.
+        val frameShiftM = depthRange?.frameShiftM(surface.width) ?: 0f
+        val filmShiftM = screenShiftM + frameShiftM
+        stats.setShift(frameShiftM)
+        input.panelShiftM = frameShiftM
+        if (frameShiftM != panelShiftM) {
+            panelShiftM = frameShiftM
+            updatePanelLayer()
+        }
         if (filmShiftM != loggedFilmShiftM) {
             loggedFilmShiftM = filmShiftM
             XrLog.i(COMPONENT, "film position", "widthM" to filmWidthM, "eyeShiftMm" to filmShiftM * 1_000f)
@@ -451,21 +472,12 @@ class XrTheater(
                 StereoPacking.MONO, rig.settings.aspect, SUBTITLE_VR_W, SUBTITLE_VR_H)
         }
         if (projection != null && videoAspect > 0f) video.noticeVeryLargeVr(videoWidthPx, videoHeightPx)  // BL54
-        // P2.11: on the recommendation page the film plays in upstream's small window, above the page (VR video stays put).
-        val window = panelLayout?.takeIf { filmInWindow && projection == null }
-            ?.let {
-                TheaterFilmWindow.rect(it.widthDp, it.heightDp, aspect,
-                    rightToLeft = activity.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL)
-            }
-        val surface = if (window != null) rig.surface(window, ScreenRig.CONTROLS_RAISE_M) else rig.surface(rect)
-        val depthRange = if (stereo.stereo && projection == null) {  // P3.6
-            DepthStrength.forFilm(filmDepthStrength, surface.width, rig.settings.distanceM, filmShiftM)
-        } else null
         subtitles.setDepthRange(depthRange)
         if (depthRange != loggedDepthRange) {
             loggedDepthRange = depthRange
             XrLog.i(COMPONENT, "depth strength", "level" to filmDepthStrength, "gain" to (depthRange?.gain ?: 1f),
-                "farShare" to depthRange?.farShare, "nearLimit" to depthRange?.nearLimit)
+                "farShare" to depthRange?.farShare, "nearLimit" to depthRange?.nearLimit,
+                "frameShiftMm" to frameShiftM * 1_000f)
         }
         environment.setFilm(rig.settings.yawDeg, rect.takeIf { videoAspect > 0f }, covers = window == null)  // P7.1
         session.setQuad(
@@ -732,6 +744,7 @@ class XrTheater(
         session.setQuad(
             XrQuad(PANEL_QUAD, Pose.IDENTITY, 1f, 1f, XrQuad.Content.EXTERNAL_TEXTURE, tex.id, zOrder = PANEL_Z,
                 visible = visible, contentWidthPx = layout.widthPx, contentHeightPx = layout.heightPx,
+                eyeShiftM = panelShiftM,  // P3.6
                 layerFilter = XrQuad.LayerFilter.SUPER_SAMPLING, textureAlpha = true).onSurface(panelSurface),
         )
         redraw.nextChangeAtMs(now)?.let { main.postAtTime(recheck, it) }

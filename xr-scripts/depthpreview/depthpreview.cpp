@@ -48,18 +48,25 @@ struct Args {
 
 // Kotlin DepthRange.forFilm and map, written again from the definition: distances, not shares.
 DepthRangeParams ParamsFor(int level) {
-    const float turn = 0.0349f * args.distance / 0.063f;
-    return {1.0f + level / 10.0f, 0.063f / args.screen, std::min(2.0f / 3.0f, turn / (1.0f + turn))};
+    const float turn = 0.0349f * args.distance / 0.063f, part = std::clamp(0.01745f * args.distance / 0.063f, 0.25f, 1.0f);
+    return {1.0f + level / 10.0f * (level > 0 ? part : 1.0f), 0.063f / args.screen, std::min(2.0f / 3.0f, turn / (1.0f + turn))};
 }
+// Within the picture. Above 1 the frame itself comes nearer as well: FrameShift(), in the poses of the headset's layers.
+float FrameShift(const DepthRangeParams& p) { return p.gain > 1 ? (p.gain - 1) * 0.063f / args.screen : 0; }
 float Wanted(float share, const DepthRangeParams& p) {
     const float e = 0.063f, d = args.distance, x = share * args.screen;  // metres on the screen
-    if (x >= e) return p.gain > 1 ? share : share * 2 * p.gain / (1 + p.gain);
-    float z = d * x / (e - x);  // metres behind the screen
-    if (p.gain < 1 && z > d) return share * 2 * p.gain / (1 + p.gain);
-    float want = z * p.gain;
-    const float soft = -0.75f * p.nearLimit * d, limit = -p.nearLimit * d;
-    if (p.gain > 1 && want < soft) want = std::min(z, soft + (limit - soft) * (1 - std::exp(-(want - soft) / (limit - soft))));
-    return e * want / (d + want) / args.screen;
+    if (p.gain > 1) {
+        if (x >= e) return share + FrameShift(p);  // seen as before
+        const float away = d * e / (e - x), seen = away / p.gain;  // metres from the viewer: all nearer by the same factor
+        const float same = (e - e * d / seen) / args.screen + FrameShift(p);
+        if (x >= 0) return same;
+        const float limit = p.nearLimit / (1 - p.nearLimit) * e / args.screen;  // half of the gain is left here
+        return share + (same - share) / (1 + share * share / (limit * limit));
+    }
+    if (x >= e) return share * 2 * p.gain / (1 + p.gain);
+    const float z = d * x / (e - x);  // metres behind the screen
+    if (z > d) return share * 2 * p.gain / (1 + p.gain);
+    return e * z * p.gain / (d + z * p.gain) / args.screen;
 }
 
 bool InitGl() {
@@ -401,6 +408,22 @@ int main(int argc, char** argv) {
             printf("%d level %+d gain %.2f error %.3f / %.3f off %.1f %% matched %.2f sharp %.3f seen %.3f\n", n, args.levels[i],
                    one.want > 0 ? one.got / one.want : 0, Percentile(one.errors, .5f), Percentile(one.errors, .9f), Off(one.errors),
                    one.known / one.before, one.sharp, one.seen);
+            // Near, middle and far as the eyes see them, the frame's own shift included, in cm on the screen; and metres away.
+            std::vector<float> asFilmed, shown;
+            for (size_t k = 0; k < a.size(); ++k) {
+                if (std::isnan(a[k]) || std::isnan(b[k])) continue;
+                asFilmed.push_back(a[k] / mw * args.screen * 100);
+                shown.push_back((b[k] / mw - FrameShift(p)) * args.screen * 100);
+            }
+            printf("%d level %+d depth", n, args.levels[i]);
+            for (auto* v : {&asFilmed, &shown}) {
+                float at[3];
+                int q = 0;
+                for (float f : {.05f, .5f, .95f}) at[q++] = Percentile(*v, f);
+                printf(" %s near %.2f middle %.2f far %.2f spread %.2f cm (%.2f / %.2f m away)", v == &asFilmed ? "filmed" : "| shown", at[0], at[1],
+                       at[2], at[2] - at[0], args.distance * 6.3f / (6.3f - at[0]), args.distance * 6.3f / (6.3f - std::min(at[1], 6.2f)));
+            }
+            printf("\n");
             Sum& s = sums[i];
             s.got += one.got, s.want += one.want, s.sharp += one.sharp, s.seen += one.seen, s.known += one.known, s.before += one.before, s.n++;
             for (size_t k = 0; k < one.errors.size(); k += 5) s.errors.push_back(one.errors[k]);

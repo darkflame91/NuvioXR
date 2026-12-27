@@ -24,6 +24,8 @@ class DepthStrengthTest {
         assertNull(range(0))
         assertEquals(0f, range(-10)!!.gain)
         assertEquals(DepthRange.MAX_GAIN, range(10)!!.gain)
+        assertNull(DepthStrength.forFilm(10, 1.5f, distance, 0f, inWindow = true), "the small window: never out of its page")
+        assertEquals(0f, DepthStrength.forFilm(-10, 1.5f, distance, 0f, inWindow = true)!!.gain)
         assertEquals(listOf("-10", "0", "+3"), listOf(-10, 0, 3).map(DepthStrength::format))
     }
 
@@ -31,10 +33,32 @@ class DepthStrengthTest {
     fun `text of a disc keeps its place among the film's objects`() {
         val oneMetre = SubtitleDepth.shiftForDepth(1f, distance)
         assertEquals(1f, inFront(oneMetre), 0.01f)
-        for ((level, metres) in mapOf(-10 to 0f, -5 to 0.5f, 5 to 1.5f, 10 to 2f)) {
+        for ((level, metres) in mapOf(-10 to 0f, -5 to 0.5f)) {
             assertEquals(metres, inFront(DepthStrength.subtitleShiftM(oneMetre, byDisc = true, range(level), width)), 0.02f, "$level")
         }
+        // Deeper: as the film's object that had the same place, the frame's own move on top for both.
+        for (level in listOf(1, 5, 10)) {
+            val r = range(level)!!
+            val object_ = r.map(-2 * oneMetre / width) * width
+            assertEquals(object_, -2 * DepthStrength.subtitleShiftM(oneMetre, byDisc = true, r, width), 1e-6f, "$level")
+        }
         assertEquals(oneMetre, DepthStrength.subtitleShiftM(oneMetre, byDisc = true, null, width))
+    }
+
+    @Test
+    fun `in every scene more depth keeps the eyes within comfort`() {
+        for (mode in com.nuvio.tv.xr.view.XrEnvironmentMode.entries) for (aspect in listOf(16f / 9, 2.39f)) {
+            val spec = com.nuvio.tv.xr.env.EnvironmentSpec.of(mode) ?: continue
+            val rig = spec.rig(0f)
+            val w = spec.filmRect(aspect).width * rig.widthM
+            val screen = FilmPosition.eyeShiftM(true, w)
+            val r = assertNotNull(DepthStrength.forFilm(10, w, rig.distanceM, screen))
+            val shift = screen + r.frameShiftM(w)
+            assertTrue(Math.toDegrees(2.0 * shift / rig.distanceM) <= 1.01, "$mode $aspect")
+            assertTrue(r.gain > 1.6f, "$mode $aspect: ${r.gain}")
+            // xr_environment.cpp kMaskInset: the film still covers the part of the scene that is not drawn.
+            assertTrue(shift / w < 0.025f, "$mode $aspect")
+        }
     }
 
     @Test

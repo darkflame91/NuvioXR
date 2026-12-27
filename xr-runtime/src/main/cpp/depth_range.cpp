@@ -292,14 +292,13 @@ out vec4 o;
 float rangeMap(float parallax) {  // TWIN: DepthRange.map (Kotlin)
     float g = uA.x;
     float u = parallax / uA.y;
-    if (u >= 0.0) {
-        if (g < 1.0) return uA.y * (u <= 0.5 ? g * u / (1.0 - (1.0 - g) * u) : u * 2.0 * g / (1.0 + g));
-        return uA.y * (u >= 1.0 ? u : g * u / (1.0 + (g - 1.0) * u));
+    if (g > 1.0) {
+        if (u >= 0.0) return uA.y * (u >= 1.0 ? u + (g - 1.0) : g * u);
+        float n = u * (1.0 - uA.z) / uA.z;
+        return uA.y * u * (1.0 + (g - 1.0) / (1.0 + n * n));
     }
-    float near = -u / (1.0 - u);
-    float t = g * near;
-    float soft = 0.75 * uA.z;
-    if (g > 1.0 && t > soft) t = max(near, soft + (uA.z - soft) * (1.0 - exp(-(t - soft) / (uA.z - soft))));
+    if (u >= 0.0) return uA.y * (u <= 0.5 ? g * u / (1.0 - (1.0 - g) * u) : u * 2.0 * g / (1.0 + g));
+    float t = g * -u / (1.0 - u);
     return -uA.y * t / (1.0 - t);
 }
 void main() {
@@ -347,13 +346,13 @@ void main() {
 // kMap's rangeMap. TWIN: DepthRange.map (Kotlin).
 float RangeMap(float parallax, const DepthRangeParams& p) {
     const float g = p.gain, u = parallax / p.farShare;
-    if (u >= 0.0f) {
-        if (g < 1.0f) return p.farShare * (u <= 0.5f ? g * u / (1.0f - (1.0f - g) * u) : u * 2.0f * g / (1.0f + g));
-        return p.farShare * (u >= 1.0f ? u : g * u / (1.0f + (g - 1.0f) * u));
+    if (g > 1.0f) {
+        if (u >= 0.0f) return p.farShare * (u >= 1.0f ? u + (g - 1.0f) : g * u);
+        const float n = u * (1.0f - p.nearLimit) / p.nearLimit;
+        return p.farShare * u * (1.0f + (g - 1.0f) / (1.0f + n * n));
     }
-    const float near = -u / (1.0f - u), soft = 0.75f * p.nearLimit, room = p.nearLimit - soft;
-    float t = g * near;
-    if (g > 1.0f && t > soft) t = std::max(near, soft + room * (1.0f - std::exp(-(t - soft) / room)));
+    if (u >= 0.0f) return p.farShare * (u <= 0.5f ? g * u / (1.0f - (1.0f - g) * u) : u * 2.0f * g / (1.0f + g));
+    const float t = g * -u / (1.0f - u);
     return -p.farShare * t / (1.0f - t);
 }
 

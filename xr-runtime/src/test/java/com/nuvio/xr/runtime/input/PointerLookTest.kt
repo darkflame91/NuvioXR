@@ -23,14 +23,23 @@ class PointerLookTest {
     private fun frame(
         cursor: Pose? = hit, dim: Boolean = false, beam: Boolean = true, pressed: Boolean = false, clickable: Boolean = false,
         controls: Boolean = false, shift: Float = 0f, eyes: Float = 0.064f, head: Pose = this.head, end: Vec3 = hit.position,
+        panelShift: Float = 0f,
     ) {
         timeNs += 13_888_889
         look.updateBeam(timeNs, if (beam) hand else null, if (beam) end else null, dim, head.position)
-        look.updateCursor(cursor, pressed, clickable, controls, shift, right, head, eyes)
+        look.updateCursor(cursor, pressed, clickable, controls, shift, right, head, eyes, panelShift)
     }
 
     private fun repeat(times: Int = 40, block: () -> Unit) = repeat(times) { _ -> block() }
     private fun cursorAt() = Vec3(look.cursor.pose[0], look.cursor.pose[1], look.cursor.pose[2])
+
+    @Test
+    fun `over the controls the cursor stands where a nearer panel is seen`() {
+        repeat { frame(clickable = true, controls = true, shift = 0.03f, panelShift = 0.02f) }
+        assertEquals(5f * 0.064f / (0.064f + 0.04f), -cursorAt().z, 0.05f)
+        repeat { frame(clickable = true, controls = true, shift = 0.03f) }
+        assertEquals(5f, -cursorAt().z, 0.01f)
+    }
 
     @Test
     fun `beam starts off the hand and ends long before a far target`() {

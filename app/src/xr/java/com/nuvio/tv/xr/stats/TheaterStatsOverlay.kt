@@ -50,6 +50,7 @@ internal class TheaterStatsOverlay(
     private var run: Run? = null
     private var rig: ScreenRig? = null
     private var active = false
+    private var shiftM = 0f  // P3.6
     private var covered = false
     private var closed = false
 
@@ -67,6 +68,13 @@ internal class TheaterStatsOverlay(
 
     fun setRig(rig: ScreenRig) {
         this.rig = rig
+        run?.pushLayer()
+    }
+
+    /** P3.6 (D123): the box comes nearer with the frame of a deeper 3D film ([XrQuad.eyeShiftM]). */
+    fun setShift(eyeShiftM: Float) {
+        if (shiftM == eyeShiftM) return
+        shiftM = eyeShiftM
         run?.pushLayer()
     }
 
@@ -235,7 +243,7 @@ internal class TheaterStatsOverlay(
             if (stopped || !drawn) return
             session.setQuad(
                 XrQuad(QUAD.id, Pose.IDENTITY, 1f, 1f, XrQuad.Content.EXTERNAL_TEXTURE, tex.id, zOrder = QUAD.z, visible = !covered,
-                    contentWidthPx = StatsPainter.WIDTH, contentHeightPx = StatsPainter.HEIGHT,
+                    contentWidthPx = StatsPainter.WIDTH, contentHeightPx = StatsPainter.HEIGHT, eyeShiftM = shiftM,
                     layerFilter = XrQuad.LayerFilter.NONE, textureAlpha = true)  // super sampling costs GPU every frame
                     .onSurface(r.surface(StatsPlacement.rect(r.settings.aspect), RAISE_M)),
             )

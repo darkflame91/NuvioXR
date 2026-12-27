@@ -131,7 +131,7 @@ class PointerLook {
      * Cursor at [pose] on the panel, or no cursor (null). [clickable]: something under it takes a click. [controlsShown]: the
      * panel is visible. [filmShiftM]: how far each eye's picture of the film is moved inwards ([com.nuvio.xr.runtime.XrQuad.eyeShiftM],
      * D107) along [right], the screen's right side: over the film the cursor then stands where the film is seen, nearer
-     * than the panel, and over the controls on the panel. [eyeDistanceM]: 0 = unknown.
+     * than the panel, and over the controls on the panel, itself moved by [panelShiftM] (D123). [eyeDistanceM]: 0 = unknown.
      */
     fun updateCursor(
         pose: Pose?,
@@ -142,11 +142,12 @@ class PointerLook {
         right: Vec3?,
         head: Pose?,
         eyeDistanceM: Float,
+        panelShiftM: Float = 0f,
     ) {
         val dt = step
         if (clickable) lastClickableNs = lastNs
         val onControls = controlsShown && lastClickableNs != Long.MIN_VALUE && lastNs - lastClickableNs < CONTROLS_HOLD_NS
-        val wantedShift = if (onControls || right == null) 0f else filmShiftM
+        val wantedShift = if (right == null) 0f else if (onControls) panelShiftM else filmShiftM
         val wantedActive = if (clickable && pose != null) 1f else 0f
         val wantedPressed = if (isPressed && pose != null) 1f else 0f
         if (cursorShown == 0f) {

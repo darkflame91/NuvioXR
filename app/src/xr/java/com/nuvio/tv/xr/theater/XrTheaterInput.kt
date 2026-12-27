@@ -76,6 +76,8 @@ class XrTheaterInput(
 
     /** P2.12: how far each eye's picture of the film is moved inwards (D107), for the cursor's depth. */
     @Volatile var filmShiftM = 0f
+    /** P3.6 (D123): the same for the controls panel. */
+    @Volatile var panelShiftM = 0f
 
     /** Written on the main thread, read per frame; null until the theme is read. */
     @Volatile private var accentArgb: Int? = null
@@ -259,7 +261,7 @@ class XrTheaterInput(
         val controls = t?.scene?.panelSubmitted == true
         accentArgb?.let(look::setPressedColor)
         look.updateCursor(cursor?.pose, cursor?.pressed == true, controls && XrPanelHover.clickable, controls, filmShiftM,
-            t?.right, head, controllers.eyeDistanceM)
+            t?.right, head, controllers.eyeDistanceM, panelShiftM)
         synchronized(quadLock) {
             if (closed) return
             beamQuad.show(look.beam)
