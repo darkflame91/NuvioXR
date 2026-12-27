@@ -81,7 +81,7 @@ Film in the pictures: "Big Buck Bunny", (c) Blender Foundation, [peach.blender.o
 **Controls**
 
 - Point with either controller and pull the trigger, or point with your hand and pinch.
-- In the theater the thumbstick moves through the buttons. B or Y goes back.
+- In the theater the thumbstick moves through the buttons. B or Y closes what is open, then leaves the film.
 - Every menu in the theater has a Close button. A click beside the menu closes it too.
 
 Nearly everything else, from addons to your library, works as in Nuvio TV. You bring your own sources; the app contains none.
