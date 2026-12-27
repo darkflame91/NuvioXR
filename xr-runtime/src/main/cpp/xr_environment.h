@@ -104,6 +104,7 @@ private:
     PFNGLFRAMEBUFFERTEXTUREMULTIVIEWOVRPROC multiview_ = nullptr;
     PFNGLFRAMEBUFFERTEXTUREMULTISAMPLEMULTIVIEWOVRPROC multisampleMultiview_ = nullptr;
     Quality quality_;
+    bool qualitySet_ = false;  // by hand (debug) or LoadGuard: then the scene's own foveation level does not count
 
     std::string wanted_;   // requested scene
     std::string failed_;   // last scene that failed: not tried again until another request

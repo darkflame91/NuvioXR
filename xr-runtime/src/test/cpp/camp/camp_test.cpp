@@ -38,7 +38,9 @@ Night Run(float paused, double hours, uint64_t seed) {
     const long steps = static_cast<long>(hours * 3600.0 / kDt);
     for (long i = 1; i <= steps; ++i) {
         const double t = static_cast<double>(i) * kDt;
+        const int flies = director.counts().fireflies;
         director.Step(t, kDt, paused);
+        Check(director.counts().fireflies - flies <= 1, "at most one firefly is set up per frame", t);
         const CampState& s = director.state();
         const auto& c = director.counts();
         const int now[4] = {c.twinkles, c.ripples, c.gusts, c.fireflyGroups};
@@ -111,6 +113,23 @@ void Events() {
     Check(play.maxRipple <= rates.ripple.playing.strength + 1e-4, "ripple while playing", play.maxRipple);
     Check(play.maxGust <= rates.gust.playing.strength + 1e-4, "gust while playing", play.maxGust);
     Check(play.maxStep < 0.06f && pause.maxStep < 0.06f, "nothing jumps from one frame to the next", std::max(play.maxStep, pause.maxStep));
+}
+
+// A group of which no firefly finds a place does not count; it is tried again soon and the first one stays promised.
+void NoPlace() {
+    for (uint64_t seed = 1; seed <= 10; ++seed) {
+        CampDirector director(seed);
+        director.rates().groupLifeMinS = director.rates().groupLifeMaxS = NAN;  // no path can fit
+        double t = 0;
+        for (int i = 0; i < static_cast<int>(60 / kDt); ++i) director.Step(t += kDt, kDt, 0);
+        const auto& c = director.counts();
+        Check(c.fireflies == 0 && c.fireflyGroups == 0 && c.besideGroups == 0, "an empty group counts", c.fireflyGroups);
+        Check(c.fireflySearches > 10 && c.fireflySearches <= 61, "tried again after about a second", c.fireflySearches);
+        director.rates().groupLifeMinS = CampRates().groupLifeMinS;
+        director.rates().groupLifeMaxS = CampRates().groupLifeMaxS;
+        for (int i = 0; i < static_cast<int>(3 / kDt) && c.fireflyGroups == 0; ++i) director.Step(t += kDt, kDt, 0);
+        Check(c.fireflyGroups == 1 && c.besideGroups == 1, "the early first group is lost", static_cast<double>(seed));
+    }
 }
 
 void Fire() {
@@ -230,6 +249,7 @@ void Shore() {
 
 int main() {
     Events();
+    NoPlace();
     Fire();
     Same();
     Geometry();

@@ -161,8 +161,8 @@ class MvStereoHooksInstaller : ContentProvider() {
         XrMediaHooks.outputFrameFilter = MvStereoWindowFilter::skips
         XrMediaHooks.lateFrames = LatePairs  // HF17
         XrMediaHooks.videoStageFactory = { com.nuvio.tv.xr.dovi.DoviVideoStage() }  // HF10
-        // P5.4, off until it was heard on the headset; this line turns it on:
-        // XrMediaHooks.audioSinkFactory = context?.let(com.nuvio.tv.xr.audio.SpatialAudioSink::factory)
+        // P5.4: not set here, so releases have no sound fields. The debug build sets XrMediaHooks.audioSinkFactory in
+        // XrDebugHooksInstaller, behind its "spatial sound" switch.
         return true
     }
 

@@ -69,11 +69,13 @@ public:
     void Step(double timeS, float dtS, float paused);
     const CampState& state() const { return state_; }
 
-    // Preview and tests: start one event of each kind now.
+    // Preview and tests: start one event of each kind now. Fireflies appear over the next steps.
     void ForceEvents(float paused);
+    // Tests only: change the rates on the way.
+    CampRates& rates() { return rates_; }
 
     // Counters for tests.
-    struct Counts { int twinkles = 0, ripples = 0, gusts = 0, fireflyGroups = 0, fireflies = 0, besideGroups = 0, frontTwinkles = 0; };
+    struct Counts { int twinkles = 0, ripples = 0, gusts = 0, fireflyGroups = 0, fireflies = 0, besideGroups = 0, frontTwinkles = 0, fireflySearches = 0; };
     const Counts& counts() const { return counts_; }
 
 private:
@@ -87,12 +89,20 @@ private:
         float period = 4, offset = 0;                      // of its blinking, seconds
     };
     struct TwinkleRun { float t = 0, duration = 0, strength = 0; };
+    // A group on its way: one firefly is set up per step.
+    struct Group {
+        int count = 0, next = 0, slots[kFireflies] = {};
+        float spot[3] = {}, spread = 0, life = 0, strength = 0, paused = 0;
+        bool beside = false, placed = false;
+    };
 
     bool Tick(Clock& clock, const EventRates& rates, float dt, float paused);
     void StartTwinkle(float paused);
     void StartRipple(float paused);
     void StartGust(float paused);
     void StartFireflies(float paused);
+    void SetUpFirefly();
+    void RetryFireflies(float paused);
     bool FireflySpot(bool beside, float out[3]);
     static void FireflyPosition(const FireflyPath& path, float t, float out[3]);
 
@@ -104,6 +114,7 @@ private:
     FireflyPath paths_[kFireflies];
     TwinkleRun runs_[kTwinkles];
     float rippleStrength_[kRipples] = {0, 0, 0};
+    Group group_;
     bool firstGroup_ = true;
     float gustT_ = 0, gustDuration_ = 0, gustStrength_ = 0;
 };

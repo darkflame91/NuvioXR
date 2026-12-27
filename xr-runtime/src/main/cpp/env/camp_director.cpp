@@ -12,6 +12,7 @@ namespace camp {
 
 namespace {
 constexpr float kRippleLifeS = 9.0f;
+constexpr float kFireflyRetryS = 1.0f;  // a group that found no place is tried again after this
 
 float Strength(const EventRates& r, float paused) { return Mix(r.playing.strength, r.paused.strength, paused); }
 
@@ -121,7 +122,8 @@ void CampDirector::Step(double timeS, float dtS, float paused) {
         fly.glow = whole ? path.strength * Smooth(0.0f, 0.8f, in) * (1.0f - Smooth(0.8f, 2.4f, in)) : 0.0f;
     }
 
-    // New ones.
+    // New ones. A waiting group goes on first, so that the step of its search sets up no firefly.
+    if (group_.next < group_.count) SetUpFirefly();
     if (Tick(twinkleClock_, rates_.twinkle, dt, paused)) StartTwinkle(paused);
     if (Tick(rippleClock_, rates_.ripple, dt, paused)) StartRipple(paused);
     if (Tick(gustClock_, rates_.gust, dt, paused)) StartGust(paused);
@@ -228,56 +230,79 @@ bool CampDirector::FireflySpot(bool beside, float out[3]) {
 }
 
 void CampDirector::StartFireflies(float paused) {
-    int slots[kFireflies], open = 0;
+    if (group_.next < group_.count) return;
+    Group group;
+    int open = 0;
     for (int i = 0; i < kFireflies; ++i) {
-        if (paths_[i].duration <= 0.0f) slots[open++] = i;
+        if (paths_[i].duration <= 0.0f) group.slots[open++] = i;
     }
     if (open < 2) return;
     const float least = Mix(static_cast<float>(rates_.groupMinPlaying), static_cast<float>(rates_.groupMinPaused), paused);
     const float most = Mix(static_cast<float>(rates_.groupMaxPlaying), static_cast<float>(rates_.groupMaxPaused), paused);
-    const int count = std::min(open, static_cast<int>(random_.Range(least, most + 0.999f)));
-    const bool beside = firstGroup_ || random_.Unit() < Mix(rates_.besidePlaying, rates_.besidePaused, paused);
-    float spot[3];
+    group.count = std::min(open, static_cast<int>(random_.Range(least, most + 0.999f)));
+    group.beside = firstGroup_ || random_.Unit() < Mix(rates_.besidePlaying, rates_.besidePaused, paused);
+    ++counts_.fireflySearches;
     bool found = false;
-    for (int attempt = 0; attempt < 24 && !found; ++attempt) found = FireflySpot(beside, spot);
-    if (!found) return;
-    const float away = std::hypot(spot[0], spot[2]);
-    const float spread = Mix(0.7f, 1.8f, Smooth(5.0f, 25.0f, away));
-    const float life = random_.Range(rates_.groupLifeMinS, rates_.groupLifeMaxS);
-    for (int k = 0; k < count; ++k) {
-        FireflyPath path;
-        path.duration = life * random_.Range(0.75f, 1.0f);
-        path.t = -random_.Range(0.0f, 3.0f);  // one after the other
-        path.strength = Strength(rates_.firefly, paused) * random_.Range(0.7f, 1.0f);
-        path.period = random_.Range(3.4f, 5.2f);
-        path.offset = path.period * random_.Unit();
-        path.phase = random_.Range(0.0f, 2.0f * kPi);
-        bool fits = false;
-        for (int attempt = 0; attempt < 12 && !fits; ++attempt) {
-            const float heading = random_.Range(0.0f, 2.0f * kPi), speed = random_.Range(0.03f, 0.14f);
-            path.x = spot[0] + random_.Range(-spread, spread);
-            path.y = spot[1] + random_.Range(-0.45f, 0.45f);
-            path.z = spot[2] + random_.Range(-spread, spread);
-            path.vx = std::cos(heading) * speed;
-            path.vz = std::sin(heading) * speed;
-            path.wobble = random_.Range(0.05f, 0.22f);
-            // Stays over the grass or the water, and beside the screen all the way.
-            fits = true;
-            for (int i = 0; i <= 40 && fits; ++i) {
-                float p[3];
-                FireflyPosition(path, path.duration * static_cast<float>(i) / 40.0f, p);
-                fits = p[1] > std::max(GroundY(p[0], p[2]), kWaterY) + 0.2f &&
-                       BesideScreen(p[0], p[2], 0.05f);
-            }
-        }
-        if (!fits) continue;
-        paths_[slots[k]] = path;
-        state_.fireflies[slots[k]] = {path.x, path.y, path.z, 0.0f};
-        ++counts_.fireflies;
+    for (int attempt = 0; attempt < 24 && !found; ++attempt) found = FireflySpot(group.beside, group.spot);
+    if (!found || group.count <= 0) {
+        RetryFireflies(paused);
+        return;
     }
-    firstGroup_ = false;
-    ++counts_.fireflyGroups;
-    if (beside) ++counts_.besideGroups;
+    const float away = std::hypot(group.spot[0], group.spot[2]);
+    group.spread = Mix(0.7f, 1.8f, Smooth(5.0f, 25.0f, away));
+    group.life = random_.Range(rates_.groupLifeMinS, rates_.groupLifeMaxS);
+    group.strength = Strength(rates_.firefly, paused);
+    group.paused = paused;
+    group_ = group;
+}
+
+void CampDirector::SetUpFirefly() {
+    const float* spot = group_.spot;
+    const float spread = group_.spread;
+    FireflyPath path;
+    path.duration = group_.life * random_.Range(0.75f, 1.0f);
+    path.t = -random_.Range(0.0f, 3.0f);  // one after the other
+    path.strength = group_.strength * random_.Range(0.7f, 1.0f);
+    path.period = random_.Range(3.4f, 5.2f);
+    path.offset = path.period * random_.Unit();
+    path.phase = random_.Range(0.0f, 2.0f * kPi);
+    bool fits = false;
+    for (int attempt = 0; attempt < 12 && !fits; ++attempt) {
+        const float heading = random_.Range(0.0f, 2.0f * kPi), speed = random_.Range(0.03f, 0.14f);
+        path.x = spot[0] + random_.Range(-spread, spread);
+        path.y = spot[1] + random_.Range(-0.45f, 0.45f);
+        path.z = spot[2] + random_.Range(-spread, spread);
+        path.vx = std::cos(heading) * speed;
+        path.vz = std::sin(heading) * speed;
+        path.wobble = random_.Range(0.05f, 0.22f);
+        // Stays over the grass or the water, and beside the screen all the way.
+        fits = true;
+        for (int i = 0; i <= 40 && fits; ++i) {
+            float p[3];
+            FireflyPosition(path, path.duration * static_cast<float>(i) / 40.0f, p);
+            fits = p[1] > std::max(GroundY(p[0], p[2]), kWaterY) + 0.2f && BesideScreen(p[0], p[2], 0.05f);
+        }
+    }
+    const int slot = group_.slots[group_.next++];
+    if (fits) {
+        paths_[slot] = path;
+        state_.fireflies[slot] = {path.x, path.y, path.z, 0.0f};
+        ++counts_.fireflies;
+        if (!group_.placed) {  // the group counts with its first firefly
+            group_.placed = true;
+            firstGroup_ = false;
+            ++counts_.fireflyGroups;
+            if (group_.beside) ++counts_.besideGroups;
+        }
+    }
+    if (group_.next >= group_.count && !group_.placed) RetryFireflies(group_.paused);
+}
+
+// No firefly found a place: the firefly clock runs out again soon, instead of after a whole gap.
+void CampDirector::RetryFireflies(float paused) {
+    const float minGap = std::exp(Mix(std::log(rates_.firefly.playing.minGap), std::log(rates_.firefly.paused.minGap), paused));
+    fireflyClock_.rest = kFireflyRetryS / minGap;
+    fireflyClock_.random = 0.0f;
 }
 
 }  // namespace camp

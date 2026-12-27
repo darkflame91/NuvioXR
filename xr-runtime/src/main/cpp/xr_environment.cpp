@@ -118,6 +118,7 @@ void XrEnvironment::SetScene(const std::string& name) {
 
 void XrEnvironment::SetQuality(const Quality& quality) {
     quality_ = quality;
+    qualitySet_ = true;
     DestroySwapchain();
 }
 
@@ -264,9 +265,9 @@ XrResult XrEnvironment::CreateSwapchain() {
     info.arraySize = 2;
     info.mipCount = 1;
     XrSwapchainCreateInfoFoveationFB foveationInfo{XR_TYPE_SWAPCHAIN_CREATE_INFO_FOVEATION_FB};
-    // P7.5 (D122): a scene may ask for its own level, as long as nobody changed the default.
+    // P7.5 (D122): a scene may ask for its own level; a quality set by hand or by LoadGuard goes first.
     const int wanted = scene_ != nullptr ? scene_->Foveation() : 0;
-    const int foveation = wanted > 0 && quality_.foveation == Quality().foveation ? wanted : quality_.foveation;
+    const int foveation = wanted > 0 && !qualitySet_ ? wanted : quality_.foveation;
     const bool foveate = foveation_ != nullptr && foveation_->available() && foveation > 0;
     if (foveate) info.next = &foveationInfo;
     XrResult r = xrCreateSwapchain(session_, &info, &swapchain_);
@@ -532,6 +533,8 @@ void XrEnvironment::Destroy() {
         FinishJob();  // joins
     }
     FreeScene();
+    quality_ = Quality();
+    qualitySet_ = false;
 }
 
 }  // namespace nuvioxr
