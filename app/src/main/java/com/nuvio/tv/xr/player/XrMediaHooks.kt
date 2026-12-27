@@ -101,7 +101,7 @@ object XrMediaHooks {
     /**
      * P5.4 (hook H79): the xr flavor's sound field renderer. Asked for every new player, with the sink's builder (which has
      * upstream's [AudioProcessor]s already): null leaves it alone; else it has set up the builder, and the returned function
-     * wraps the built sink. Set only by the debug build's test switch: sound fields are off in releases (D105).
+     * wraps the built sink. Set at process start by the xr flavor, for every xr build (D105).
      */
     @Volatile
     var audioSinkFactory: ((DefaultAudioSink.Builder, Array<AudioProcessor>) -> ((AudioSink) -> AudioSink)?)? = null

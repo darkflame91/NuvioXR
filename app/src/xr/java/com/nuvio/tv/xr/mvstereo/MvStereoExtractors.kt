@@ -18,6 +18,7 @@ import androidx.media3.extractor.TrackOutput
 import androidx.media3.extractor.mp4.Mp4Extractor
 import androidx.media3.extractor.text.SubtitleParser
 import com.nuvio.tv.ui.screens.player.RewrappableExtractor
+import com.nuvio.tv.xr.audio.SpatialAudioSink
 import com.nuvio.tv.xr.player.XrMediaHooks
 
 /**
@@ -161,8 +162,7 @@ class MvStereoHooksInstaller : ContentProvider() {
         XrMediaHooks.outputFrameFilter = MvStereoWindowFilter::skips
         XrMediaHooks.lateFrames = LatePairs  // HF17
         XrMediaHooks.videoStageFactory = { com.nuvio.tv.xr.dovi.DoviVideoStage() }  // HF10
-        // P5.4: not set here, so releases have no sound fields. The debug build sets XrMediaHooks.audioSinkFactory in
-        // XrDebugHooksInstaller, behind its "spatial sound" switch.
+        context?.applicationContext?.let { XrMediaHooks.audioSinkFactory = SpatialAudioSink.factory(it) }  // P5.4, D105
         return true
     }
 
