@@ -58,6 +58,13 @@ object XrFeaturePolicy {
     val allowAmbient: Boolean = !isXr
 
     /**
+     * Hooks H73, H74 (`PlayerScreen.kt`), H76, H77: the player's ">" button and, behind it, zoom / stretch, switching between
+     * ExoPlayer and mpv, and the external player. Without them everything else of that row always shows, and a stored
+     * zoom counts as fit, because nothing could change it any more (P6.8c, D120).
+     */
+    val showPlayerTvButtons: Boolean = !isXr
+
+    /**
      * Hook H11 (`PlayerSettingsDataStore.playerSettings`): read-time clamp applied to every
      * [PlayerSettings] the app reads. Stored preferences are untouched.
      */

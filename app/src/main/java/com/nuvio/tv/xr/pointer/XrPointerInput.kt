@@ -19,6 +19,8 @@ import android.view.ViewTreeObserver
 import android.view.Window
 import android.view.inspector.WindowInspector
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutInfo
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
@@ -29,6 +31,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.window.DialogWindowProvider
 import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.xr.XrFeaturePolicy
+import com.nuvio.tv.xr.player.XrPlayerControlsLink
 
 /** Semantics a component sets to tell the tap layer it handles pointer input itself. */
 object XrPointerSemantics {
@@ -37,6 +40,12 @@ object XrPointerSemantics {
      * turned into a semantics click; the tap layer still moves focus there. Set by the seek bar (H6).
      */
     val PointerPassthrough = SemanticsPropertyKey<Boolean>("NuvioXrPointerPassthrough")
+
+    /** P6.8c: a dialog drawn over the player: the menu a click may be beside of is its content only. */
+    val Modal = SemanticsPropertyKey<Boolean>("NuvioXrModal")
+
+    /** P6.8c: our button that closes a menu: not a part of the menu, so a near miss closes it too. */
+    val LeavesMenu = SemanticsPropertyKey<Boolean>("NuvioXrLeavesMenu")
 }
 
 /**
@@ -418,11 +427,64 @@ private class XrTapLayer(
                 deliver(up)
             }
             XrPointerHitTest.TapTarget.None -> {
-                if (isActivityWindow) XrPlayerPointerBridge.onBackgroundTap()
+                // P6.8c: beside an open menu a click is BACK (bare hands have no other way out); on an empty spot of the
+                // menu it stays what it was.
+                val menu = isActivityWindow && XrPlayerControlsLink.menuClosesOutside()
+                if (menu && !onMenu(x, y)) {
+                    releaseHeldDown()
+                    onUserInteraction?.invoke()
+                    Log.i(XrPointerInput.TAG, "[pointer] tap beside the menu closes it")
+                    XrPlayerControlsLink.closeTop()
+                    return true
+                }
+                if (isActivityWindow && !menu) XrPlayerPointerBridge.onBackgroundTap()
                 deliverHeldDown(deliver)
                 deliver(up)
             }
         }
+    }
+
+    /** P6.8c: whether ([x], [y]), where nothing is clickable, still belongs to the open menu ([XrMenuArea]). */
+    private fun onMenu(x: Float, y: Float): Boolean {
+        val width = decorView.width.toFloat()
+        val height = decorView.height.toFloat()
+        val parts = ArrayList<XrBounds>()
+        val roots = ArrayList<ViewRootForTest>()
+        collectComposeRoots(decorView, roots)
+        for (root in roots) {
+            val tree = try {
+                root.semanticsOwner.unmergedRootSemanticsNode
+            } catch (t: Throwable) {
+                Log.w(XrPointerInput.TAG, "[pointer] semantics unavailable: ${failure(t)}")
+                continue
+            }
+            val scope = topModal(tree) ?: tree
+            val seen = HashSet<LayoutInfo>()
+            fun collect(node: SemanticsNode) {
+                val c = node.config
+                if (c.getOrNull(XrPointerSemantics.LeavesMenu) == true) return
+                if (CONTENT.any { it in c }) {
+                    parts += node.boundsInWindow.toXrBounds()
+                    var parent = node.layoutInfo.parentInfo
+                    while (parent != null && parent !== scope.layoutInfo && seen.add(parent)) {
+                        if (parent.coordinates.isAttached) {
+                            parent.coordinates.boundsInWindow().toXrBounds()
+                                .takeIf { XrMenuArea.isSidePanel(it, width, height) }?.let { parts += it }
+                        }
+                        parent = parent.parentInfo
+                    }
+                }
+                node.children.forEach(::collect)
+            }
+            collect(scope)
+        }
+        if (XrPlayerControlsLink.stylePanelOpen()) parts += XrMenuArea.stylePanel(width, density)
+        return XrMenuArea.inside(parts, x, y, width, height, XrMenuArea.MARGIN_DP * density)
+    }
+
+    private fun topModal(node: SemanticsNode): SemanticsNode? {
+        for (child in node.children.asReversed()) topModal(child)?.let { return it }
+        return node.takeIf { it.config.getOrNull(XrPointerSemantics.Modal) == true }
     }
 
     private fun onLongPressTimeout() {
@@ -797,5 +859,12 @@ private class XrTapLayer(
 
     private companion object {
         const val NO_HELD_SELECT = Long.MIN_VALUE
+
+        /** P6.8c: what a menu shows: texts, pictures with a name, buttons, sliders and lists. */
+        val CONTENT = listOf(
+            SemanticsProperties.Text, SemanticsProperties.EditableText, SemanticsProperties.ContentDescription,
+            SemanticsActions.OnClick, SemanticsActions.OnLongClick, SemanticsProperties.ProgressBarRangeInfo,
+            SemanticsProperties.VerticalScrollAxisRange, SemanticsProperties.HorizontalScrollAxisRange,
+        )
     }
 }

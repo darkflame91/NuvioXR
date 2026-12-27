@@ -52,8 +52,6 @@ class XrTheaterInput(
     private val onBack: () -> Unit,
     /** The app theme's accent colour (ARGB, [theaterAccent]): the cursor's colour while pressed. */
     private val accent: Flow<Int> = emptyFlow(),
-    /** OH3, main thread: a bare hand points now (it has no BACK button), or a controller again. */
-    private val onByHand: (Boolean) -> Unit = {},
 ) {
     /** What the render thread needs about the panel (immutable snapshot). */
     class Target(
@@ -61,6 +59,8 @@ class XrTheaterInput(
         val scene: XrTheaterInputModel.Scene,
         /** Viewer to panel, for the press slop; a new value ends what is held. */
         val distanceM: Float = scene.surface.pose.position.length(),
+        /** P5.2, VR video: a press beside the panel shows or hides the controls; else it only closes a menu (P6.8c). */
+        val offPanelToggles: Boolean = false,
     ) {
         /** The screen's right side. */
         val right: Vec3 = scene.surface.pose.transformDirection(Vec3(1f, 0f, 0f))
@@ -219,14 +219,12 @@ class XrTheaterInput(
             Hand.RIGHT -> controllers.right
             null -> null
         }
-        // Not while it is out of sight, or the button for BACK would blink.
         if (pointing?.active == true && pointing.byHand != byHand) {
             byHand = pointing.byHand
             XrLog.i(COMPONENT, "pointer device", "bareHand" to byHand)
-            main.post { if (!closed) onByHand(pointing.byHand) }
         }
         showPointer(out, t, controllers, nowNs)
-        if (out.offPanelTap) main.post { if (!closed && currentEpoch == epoch.get()) XrPlayerControlsLink.onTapOffPanel() }
+        if (out.offPanelTap) main.post { if (!closed && currentEpoch == epoch.get()) XrPlayerControlsLink.onTapOffPanel(t?.offPanelToggles == true) }
         if (out.keys.isEmpty() && out.events.isEmpty()) return
         val keys = out.keys
         val events = out.events

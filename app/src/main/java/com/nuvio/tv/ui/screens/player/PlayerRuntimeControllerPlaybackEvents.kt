@@ -2105,6 +2105,7 @@ fun PlayerRuntimeController.onEvent(
                     showControls = true
                 )
             }
+            if (!com.nuvio.tv.xr.XrFeaturePolicy.showPlayerTvButtons) onEvent(PlayerEvent.OnDismissMoreDialog) // NuvioXR H77
         }
         PlayerEvent.OnDismissMoreDialog -> {
             _uiState.update { it.copy(showMoreDialog = false) }

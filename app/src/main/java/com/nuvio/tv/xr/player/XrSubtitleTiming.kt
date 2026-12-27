@@ -159,20 +159,23 @@ internal object XrSubtitleTiming {
     @Composable
     private fun LineSync(viewModel: PlayerViewModel, s: PlayerUiState) {
         val timeline by viewModel.playbackTimeline.collectAsState()
-        SubtitleTimingDialog(
-            // Upstream's own backing is nearly clear and counts on the 2D player's scrim.
-            modifier = Modifier.clip(RoundedCornerShape(NuvioTheme.spacing.xl)).background(Color.Black.copy(alpha = 0.8f)),
-            currentPositionMs = timeline.currentPosition,
-            subtitleDelayMs = s.subtitleDelayMs,
-            selectedAddonSubtitle = s.selectedAddonSubtitle,
-            cues = s.subtitleAutoSyncCues,
-            capturedVideoMs = s.subtitleAutoSyncCapturedVideoMs,
-            statusMessage = s.subtitleAutoSyncStatus,
-            errorMessage = s.subtitleAutoSyncError,
-            isLoadingCues = s.subtitleAutoSyncLoading,
-            onCaptureNow = { viewModel.onEvent(PlayerEvent.OnCaptureSubtitleAutoSyncTime) },
-            onCueSelected = { viewModel.onEvent(PlayerEvent.OnApplySubtitleAutoSyncCue(it.startTimeMs)) },
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            XrMenuExit.LeaveButton({ viewModel.onEvent(PlayerEvent.OnDismissSubtitleTimingDialog) })  // P6.8c
+            SubtitleTimingDialog(
+                // Upstream's own backing is nearly clear and counts on the 2D player's scrim.
+                modifier = Modifier.clip(RoundedCornerShape(NuvioTheme.spacing.xl)).background(Color.Black.copy(alpha = 0.8f)),
+                currentPositionMs = timeline.currentPosition,
+                subtitleDelayMs = s.subtitleDelayMs,
+                selectedAddonSubtitle = s.selectedAddonSubtitle,
+                cues = s.subtitleAutoSyncCues,
+                capturedVideoMs = s.subtitleAutoSyncCapturedVideoMs,
+                statusMessage = s.subtitleAutoSyncStatus,
+                errorMessage = s.subtitleAutoSyncError,
+                isLoadingCues = s.subtitleAutoSyncLoading,
+                onCaptureNow = { viewModel.onEvent(PlayerEvent.OnCaptureSubtitleAutoSyncTime) },
+                onCueSelected = { viewModel.onEvent(PlayerEvent.OnApplySubtitleAutoSyncCue(it.startTimeMs)) },
+            )
+        }
     }
 }
 

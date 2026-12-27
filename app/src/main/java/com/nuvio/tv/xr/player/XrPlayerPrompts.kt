@@ -1,6 +1,8 @@
 package com.nuvio.tv.xr.player
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -113,23 +115,32 @@ object XrPlayerPrompts {
         var cardFocused by remember { mutableStateOf(false) }
         XrSkipPrompt.LetGoEffect(s.showControls) { cardFocused }
         Box(Modifier.fillMaxSize()) {
-            PostPlayOverlay(
-                mode = card,
-                controlsVisible = s.showControls,
-                blurUnwatchedEpisodes = s.blurUnwatchedEpisodes,
-                nextEpisodeFocusRequester = cardFocus,
-                // DOWN finds the seek bar by itself: it lies across the panel's width under the card. Upstream's requester for it
-                // is attached in the 2D window too, so it must not be aimed at from here.
-                progressBarFocusRequester = null,
-                leftFocusRequester = if (XrSkipPrompt.shown) XrSkipPrompt.focusRequester else null,
-                onPlayNext = { viewModel.onEvent(PlayerEvent.OnPlayNextEpisode) },
-                onContinueStillWatching = { viewModel.onEvent(PlayerEvent.OnStillWatchingContinue) },
-                onDismissStillWatching = { viewModel.onEvent(PlayerEvent.OnDismissStillWatchingPrompt) },
+            Column(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .onFocusChanged { cardFocused = it.hasFocus }
                     .padding(end = 26.dp, bottom = if (s.showControls) 122.dp else 30.dp),
-            )
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                // P6.8c: the card starts the next episode by itself; a bare hand has no BACK to stop that.
+                if (card is PostPlayMode.AutoPlay) {
+                    XrPanelTextScale { XrMenuExit.LeaveButton({ viewModel.onEvent(PlayerEvent.OnDismissNextEpisodeCard) }) }
+                }
+                PostPlayOverlay(
+                    mode = card,
+                    controlsVisible = s.showControls,
+                    blurUnwatchedEpisodes = s.blurUnwatchedEpisodes,
+                    nextEpisodeFocusRequester = cardFocus,
+                    // DOWN finds the seek bar by itself: it lies across the panel's width under the card. Upstream's requester for it
+                    // is attached in the 2D window too, so it must not be aimed at from here.
+                    progressBarFocusRequester = null,
+                    leftFocusRequester = if (XrSkipPrompt.shown) XrSkipPrompt.focusRequester else null,
+                    onPlayNext = { viewModel.onEvent(PlayerEvent.OnPlayNextEpisode) },
+                    onContinueStillWatching = { viewModel.onEvent(PlayerEvent.OnStillWatchingContinue) },
+                    onDismissStillWatching = { viewModel.onEvent(PlayerEvent.OnDismissStillWatchingPrompt) },
+                    modifier = Modifier.onFocusChanged { cardFocused = it.hasFocus },
+                )
+            }
             endPromptEpisode(s)?.let { next ->
                 NextEpisodeEndPromptOverlay(
                     nextEpisode = next,

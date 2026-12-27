@@ -3157,6 +3157,7 @@ private fun PlayerControlsOverlay(
 
             // Control buttons row — always LTR regardless of locale
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            com.nuvio.tv.xr.player.XrControlBar.Fit { // NuvioXR H75
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -3280,6 +3281,7 @@ private fun PlayerControlsOverlay(
                         )
                     }
 
+                    @Suppress("NAME_SHADOWING") val uiState = com.nuvio.tv.xr.player.XrControlBar.expanded(uiState) // NuvioXR H73
                     val moreDialogRtl = isRtlLayout()
                     AnimatedVisibility(
                         visible = uiState.showMoreDialog,
@@ -3306,6 +3308,7 @@ private fun PlayerControlsOverlay(
                                 onDownKey = onHideControls,
                                 onFocused = onResetHideTimer
                             )
+                            if (com.nuvio.tv.xr.XrFeaturePolicy.showPlayerTvButtons) { // NuvioXR H74
                             ControlButton(
                                 icon = Icons.Default.AspectRatio,
                                 iconPainter = customAspectPainter,
@@ -3335,6 +3338,7 @@ private fun PlayerControlsOverlay(
                                     onFocused = onResetHideTimer
                                 )
                             }
+                            } // NuvioXR H74
                             ControlButton(
                                 icon = Icons.Default.Info,
                                 contentDescription = stringResource(R.string.cd_stream_info),
@@ -3361,6 +3365,7 @@ private fun PlayerControlsOverlay(
                         }
                     }
 
+                    if (com.nuvio.tv.xr.XrFeaturePolicy.showPlayerTvButtons) { // NuvioXR H73
                     ControlButton(
                         icon = if (uiState.showMoreDialog) {
                             Icons.AutoMirrored.Filled.KeyboardArrowLeft
@@ -3373,12 +3378,15 @@ private fun PlayerControlsOverlay(
                         onDownKey = onHideControls,
                         onFocused = onResetHideTimer
                     )
-                    com.nuvio.tv.xr.player.XrPlayerControlsSlot.ExtraButtons(onFocused = onResetHideTimer) // NuvioXR H7
+                    } // NuvioXR H73
                 }
 
+                com.nuvio.tv.xr.player.XrControlBar.End(onFocused = onResetHideTimer) { // NuvioXR H7
                 // Right side - Time display only
                 PlayerControlsTimeTextHost(viewModel = viewModel)
+                } // NuvioXR H7
             }
+            } // NuvioXR H75
             }
         }
     }

@@ -49,6 +49,7 @@ class DeviceLocalPlayerPreferences @Inject constructor(
     private val releaseDecoderOnBackgroundKey = booleanPreferencesKey("release_decoder_on_background")
 
     val aspectMode: Flow<AspectMode> = store.data.map { prefs ->
+        if (!com.nuvio.tv.xr.XrFeaturePolicy.showPlayerTvButtons) return@map AspectMode.ORIGINAL // NuvioXR H76
         prefs[aspectModeKey]?.let {
             runCatching { AspectMode.valueOf(it) }.getOrDefault(AspectMode.ORIGINAL)
         } ?: AspectMode.ORIGINAL

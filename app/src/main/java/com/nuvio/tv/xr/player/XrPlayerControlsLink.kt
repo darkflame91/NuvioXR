@@ -321,11 +321,38 @@ object XrPlayerControlsLink {
         controlsVisible(s, r) || overlayVisible(s, r) ||
             (keyCode == KeyEvent.KEYCODE_DPAD_CENTER && (XrPlayerPrompts.cardTakesSelect(s, r) || XrSkipPrompt.ownsKeys(s, skipShown)))
 
+    /** P6.8c: a click beside what is open closes it ([XrMenuExit.closesOutside]); 2D window and theater, main thread. */
+    fun menuClosesOutside(): Boolean {
+        val vm = current?.viewModel
+        if (vm == null) return XrHmdMenu.isOpen || panelDialogs.isNotEmpty()
+        return XrMenuExit.closesOutside(vm.uiState.value, vm.postPlayRecommendationUiState.value, XrHmdMenu.isOpen,
+            panelDialogs.isNotEmpty())
+    }
+
+    /** P6.8c: upstream's style panel shows, on top of nothing else: its empty parts are the menu too. */
+    fun stylePanelOpen(): Boolean =
+        !XrHmdMenu.isOpen && panelDialogs.isEmpty() && current?.viewModel?.uiState?.value?.showSubtitleStylePanel == true
+
+    /** P6.8c: one press of BACK where [menuClosesOutside] (there it never leaves the player). Main thread. */
+    fun closeTop() {
+        if (!XrHmdMenu.close()) onBack()
+    }
+
+    /** P6.8c: a dialog is open inside the panel ([XrPlayerControlsSlot.DialogOrPanel]). */
+    internal val panelDialogOpen: Boolean get() = panelDialogs.isNotEmpty()
+
     /**
-     * P5.2, VR video: the trigger was pressed beside the bar (or while nothing shows). As a tap on the bare 2D player: shows
-     * or hides the controls; menus, prompts and pages are left alone. Main thread.
+     * The trigger was pressed beside the panel (P5.2, VR video: beside the bar, or while nothing shows). It closes an open
+     * menu (P6.8c). With [toggleControls] (VR video) it is otherwise a tap on the bare 2D player: shows or hides the
+     * controls; prompts and pages are left alone. Main thread.
      */
-    fun onTapOffPanel() {
+    fun onTapOffPanel(toggleControls: Boolean = true) {
+        if (menuClosesOutside()) {
+            Log.i(TAG, "press beside the panel closes the menu")
+            closeTop()
+            return
+        }
+        if (!toggleControls) return
         val vm = current?.viewModel ?: return
         if (XrHmdMenu.isOpen || overlayVisible(vm.uiState.value, vm.postPlayRecommendationUiState.value)) return
         com.nuvio.tv.xr.pointer.XrPlayerPointerBridge.onBackgroundTap()

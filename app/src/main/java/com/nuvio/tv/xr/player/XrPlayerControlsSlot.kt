@@ -16,10 +16,6 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CloseFullscreen
-import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -47,6 +43,7 @@ import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -58,6 +55,7 @@ import com.nuvio.tv.ui.screens.player.PlayerUiState
 import com.nuvio.tv.ui.screens.player.fetchAddonSubtitles
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.xr.XrFeaturePolicy
+import com.nuvio.tv.xr.pointer.XrPointerSemantics
 
 /**
  * XR additions to the player controls (task P2.4, hook H7) and the content of the immersive controls panel.
@@ -70,8 +68,8 @@ object XrPlayerControlsSlot {
     private const val FADE_MS = 200  // upstream PLAYER_CONTROLS_FADE_DURATION_MS
 
     /**
-     * Hook H7 (one line in `PlayerControlsOverlay`, the last child of the left button row). Emits nothing outside xr.
-     * In xr: the VR/window toggle (R12) and, on the panel only, the HMD button (R8) and the exit button (P2.12).
+     * Hook H7, the right end of the button row ([XrControlBar.End]). Emits nothing outside xr. In xr: the VR/window toggle
+     * (R12) in the corner and, on the panel only, before it the HMD button (R8) and the exit button (P2.12).
      * - Toggle, 2D window: opens the immersive theater ([XrPlayerControlsLink.requestImmersive]; the handoff is P2.6).
      * - Toggle, panel: back to the window ([XrPlayerControlsLink.requestWindow]).
      * - HMD button: opens / closes the view-settings menu ([XrHmdMenu], P3.3b), which the theater passes to
@@ -92,22 +90,22 @@ object XrPlayerControlsSlot {
                 onFocused = onFocused,
             )
         }
+        if (inPanel) {
+            SlotButton(
+                icon = XrIcons.Exit,
+                contentDescription = stringResource(R.string.still_watching_exit),  // upstream's "Exit"
+                onClick = { XrPlayerControlsLink.exitPlayer() },
+                onFocused = onFocused,
+            )
+        }
         SlotButton(
-            icon = if (inPanel) Icons.Default.CloseFullscreen else Icons.Default.OpenInFull,
+            icon = if (inPanel) XrIcons.Window else XrIcons.Theater,
             contentDescription = stringResource(if (inPanel) R.string.xr_cd_back_to_window else R.string.xr_cd_watch_in_vr),
             onClick = {
                 if (inPanel) XrPlayerControlsLink.requestWindow() else XrPlayerControlsLink.requestImmersive(context)
             },
             onFocused = onFocused,
         )
-        if (inPanel) {
-            SlotButton(
-                icon = Icons.Default.Close,
-                contentDescription = stringResource(R.string.still_watching_exit),  // upstream's "Exit"
-                onClick = { XrPlayerControlsLink.exitPlayer() },
-                onFocused = onFocused,
-            )
-        }
     }
 
     /**
@@ -141,16 +139,14 @@ object XrPlayerControlsSlot {
         contentDescription: String,
         onClick: () -> Unit,
         onFocused: () -> Unit,
-        modifier: Modifier = Modifier,
-        containerColor: Color = Color.Transparent,
     ) {
         IconButton(
             onClick = onClick,
-            modifier = modifier
+            modifier = Modifier
                 .size(NuvioTheme.spacing.xxxl)
                 .onFocusChanged { if (it.isFocused) onFocused() },
             colors = IconButtonDefaults.colors(
-                containerColor = containerColor,
+                containerColor = Color.Transparent,
                 focusedContainerColor = Color.White,
                 contentColor = Color.White,
                 focusedContentColor = Color.Black,
@@ -169,13 +165,6 @@ object XrPlayerControlsSlot {
     class VrBar(val onHitTop: (Float) -> Unit, val onShown: () -> Unit)
 
     const val NO_HIT = 2f
-
-    /**
-     * OH3: the menu, whatever covers the player, and the next-episode card (which starts the next episode by itself). The
-     * controls need none: a pinch beside them hides them, and they have buttons for the window and the exit.
-     */
-    internal fun backButtonShows(menuOpen: Boolean, modal: Boolean, card: Boolean, controlsShown: Boolean): Boolean =
-        menuOpen || modal || card && !controlsShown
 
     /** [skipTop]: the upper edge of the skip button, [NO_HIT] while it does not show. */
     internal fun vrHitTop(controlsShown: Boolean, wholePanel: Boolean, barTop: Float, skipTop: Float = NO_HIT): Float =
@@ -206,7 +195,8 @@ object XrPlayerControlsSlot {
      *
      * D103: [onOkSkips] reports whether the skip button ([XrSkipPrompt]) shows without the controls, so that OK means skip.
      *
-     * OH3: with [onBack] (a bare hand points, which has no BACK button) whatever only BACK closes gets a button for it.
+     * P6.8c (OH3): [onBack] is the theater's BACK, for the button on whatever has none of its own ([XrMenuExit.button]): a
+     * bare hand has no BACK button.
      */
     @Composable
     fun PanelContent(
@@ -215,7 +205,7 @@ object XrPlayerControlsSlot {
         onFilmPlace: (XrPlayerPrompts.FilmPlace) -> Unit = {},
         vrBar: VrBar? = null,
         onOkSkips: (Boolean) -> Unit = {},
-        onBack: (() -> Unit)? = null,
+        onBack: () -> Unit = {},
     ) {
         val reportOkSkips by rememberUpdatedState(onOkSkips)
         val reportVisible by rememberUpdatedState(onVisibleChanged)
@@ -299,17 +289,12 @@ object XrPlayerControlsSlot {
                         XrPlayerPrompts.Content(source.viewModel, uiState, recommendation)
                     }
                     menu?.invoke()
-                    if (onBack != null && backButtonShows(menuOpen, modal, card, controlsShown)) {
-                        // The top middle: menus hang at the left and right edges, the device stats and the film window in the corners.
-                        Box(Modifier.fillMaxSize().padding(top = 12.dp)) {
-                            SlotButton(
-                                icon = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.cd_back),
-                                onClick = onBack,
-                                onFocused = {},
-                                modifier = Modifier.align(Alignment.TopCenter),
-                                containerColor = Color.Black.copy(alpha = 0.7f),
-                            )
+                    val leave = XrMenuExit.button(uiState, recommendation, menuOpen, XrPlayerControlsLink.panelDialogOpen)
+                    if (leave != XrMenuExit.Button.NONE) {
+                        // The top middle: these menus hang at the left edge, the device stats and the film window in the corners.
+                        val top = if (leave == XrMenuExit.Button.CLOSE_UNDER_STYLE_PANEL) XrMenuExit.UNDER_STYLE_PANEL_DP else XrMenuExit.TOP_DP
+                        Box(Modifier.fillMaxSize().padding(top = top.dp), contentAlignment = Alignment.TopCenter) {
+                            XrPanelTextScale { XrMenuExit.LeaveButton(onBack, back = leave == XrMenuExit.Button.BACK) }
                         }
                     }
                 }
@@ -343,10 +328,15 @@ object XrPlayerControlsSlot {
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.6f))
+                // P6.8c: also stops clicks from reaching what is behind the dialog.
+                .semantics { this[XrPointerSemantics.Modal] = true }
                 .focusProperties { onExit = { cancelFocusChange() } }
                 .focusGroup(),
             contentAlignment = Alignment.Center,
-        ) { content() }
+        ) {
+            content()
+            Box(Modifier.align(Alignment.TopEnd).padding(24.dp)) { XrPanelTextScale { XrMenuExit.LeaveButton({ latest() }) } }
+        }
     }
 
     /** P2.11: the [XrPlayerControlsLink.overlays] name of upstream's player window on the recommendation page, and where

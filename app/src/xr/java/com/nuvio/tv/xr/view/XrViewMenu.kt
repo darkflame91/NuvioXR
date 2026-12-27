@@ -48,6 +48,7 @@ import com.nuvio.tv.R
 import com.nuvio.tv.ui.screens.player.PlayerOverlayScaffold
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.xr.player.XrHmdMenu
+import com.nuvio.tv.xr.player.XrMenuExit
 import com.nuvio.tv.xr.env.EnvironmentProblem
 import com.nuvio.tv.xr.theater.PictureSharpness
 import com.nuvio.tv.xr.theater.TheaterGlow
@@ -118,12 +119,18 @@ fun XrViewMenu(settings: TheaterViewSettings) {
             modifier = Modifier.align(Alignment.BottomStart).onFocusChanged { menuFocused = it.hasFocus },
             verticalArrangement = Arrangement.Bottom,
         ) {
-            Text(
-                text = stringResource(R.string.xr_view_menu_title),
-                style = MaterialTheme.typography.headlineMedium,
-                color = Color.White,
-                modifier = Modifier.padding(bottom = NuvioTheme.spacing.sm),
-            )
+            Row(  // P6.8c: the button for hands without BACK
+                modifier = Modifier.padding(bottom = NuvioTheme.spacing.xs),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.xr_view_menu_title),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = Color.White,
+                )
+                XrMenuExit.LeaveButton({ XrHmdMenu.close() })
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(36.dp), verticalAlignment = Alignment.Top) {
                 Column(modifier = Modifier.width(410.dp)) {
                     SectionHeader(stringResource(R.string.xr_view_section_screen))

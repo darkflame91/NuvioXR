@@ -114,9 +114,7 @@ class XrTheater(
     /** P2.5b: the last phase allows input (FOCUSED, or not reported yet; frames also carry `focused`). */
     private var phaseFocused = true
     private var panelLayerVisible = false
-    private val input = XrTheaterInput(session, onBack = { onBack() }, accent = theaterAccent(activity), onByHand = { byHand = it })
-    /** OH3: a bare hand points: the panel shows a button for BACK. */
-    private var byHand by mutableStateOf(false)
+    private val input = XrTheaterInput(session, onBack = { onBack() }, accent = theaterAccent(activity))
 
     /** HF15: subtitles follow the player whose video is on the screen. */
     private fun shownPlayer() = video.sessionViewModel ?: XrPlayerControlsLink.current?.viewModel
@@ -659,10 +657,10 @@ class XrTheater(
         val surface = hitSurface()
         input.setScene(if (vrPanel) {
             XrTheaterInput.Target(p, XrTheaterInputModel.Scene(surface, layout.widthPx, layout.heightPx, panelLayerVisible,
-                hitTop = vrHitTop, offPanelTaps = true, primaryIsOk = okSkips), VrPanelPlace.DISTANCE_M)
+                hitTop = vrHitTop, offPanelTaps = true, primaryIsOk = okSkips), VrPanelPlace.DISTANCE_M, offPanelToggles = true)
         } else {
             XrTheaterInput.Target(p, XrTheaterInputModel.Scene(surface, layout.widthPx, layout.heightPx, panelLayerVisible,
-                primaryIsOk = okSkips))
+                offPanelTaps = true, primaryIsOk = okSkips))  // P6.8c: a press beside the screen closes a menu
         })
     }
 
@@ -703,7 +701,7 @@ class XrTheater(
                             okSkips = it
                             updateInputTarget()
                         },
-                        onBack = if (byHand) ::onBack else null,
+                        onBack = ::onBack,
                     )
                 }
             }

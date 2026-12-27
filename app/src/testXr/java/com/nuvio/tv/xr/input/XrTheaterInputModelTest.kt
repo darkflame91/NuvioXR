@@ -189,8 +189,20 @@ class XrTheaterInputModelTest {
         assertEquals(listOf(Action.UP), m.step(frame(right = hand(aim = low(5f))), true, bar, 33 * ms).actions())
     }
 
+    /** P6.8c: such a press closes an open menu, so one that began on the menu must never count. */
     @Test
-    fun `without VR video a press beside the panel is nothing`() {
+    fun `a slider dragged off the panel is no press beside it`() {
+        val m = XrTheaterInputModel(pressSlopPx = 5f)
+        val flat = scene.copy(offPanelTaps = true)
+        m.step(frame(right = hand()), true, flat, 0)
+        assertTrue(!m.step(frame(right = hand(trigger = 1f)), true, flat, 11 * ms).offPanelTap)
+        for (i in 2..60) assertTrue(!m.step(frame(right = hand(aim = away, trigger = 1f)), true, flat, i * 11 * ms).offPanelTap, "$i")
+        assertTrue(!m.step(frame(right = hand(aim = away)), true, flat, 61 * 11 * ms).offPanelTap, "let go")
+        assertTrue(m.step(frame(right = hand(aim = away, trigger = 1f)), true, flat, 62 * 11 * ms).offPanelTap, "a new press")
+    }
+
+    @Test
+    fun `without offPanelTaps a press beside the panel is nothing`() {
         val m = XrTheaterInputModel(pressSlopPx = 30f)
         m.step(frame(right = hand(aim = away)), true, scene, 0)
         assertTrue(!m.step(frame(right = hand(aim = away, trigger = 1f)), true, scene, 11 * ms).offPanelTap)
