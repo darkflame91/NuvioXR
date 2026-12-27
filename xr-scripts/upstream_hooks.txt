@@ -39,6 +39,8 @@ app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerDiscTitl
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerInitialization.kt	H28	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerInitialization.kt	H35	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerInitialization.kt	H79	2
+app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerInitialization.kt	H82	1
+app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerInitialization.kt	H83	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerPlaybackEvents.kt	H77	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H20	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H22	1
@@ -56,6 +58,8 @@ app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H74	2
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H75	2
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H7b	2
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H80	1
+app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H81	1
+app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H84	1
 app/src/main/java/com/nuvio/tv/ui/screens/settings/AboutScreen.kt	H21	1
 app/src/main/java/com/nuvio/tv/ui/screens/settings/AboutScreen.kt	H78	1
 app/src/main/java/com/nuvio/tv/ui/screens/settings/LicensesAttributionsScreen.kt	H66	1
