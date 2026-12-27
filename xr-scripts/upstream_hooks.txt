@@ -64,6 +64,7 @@ app/src/main/java/com/nuvio/tv/ui/screens/settings/AboutScreen.kt	H21	1
 app/src/main/java/com/nuvio/tv/ui/screens/settings/AboutScreen.kt	H78	1
 app/src/main/java/com/nuvio/tv/ui/screens/settings/LicensesAttributionsScreen.kt	H66	1
 app/src/main/java/com/nuvio/tv/ui/screens/settings/NetworkSettingsScreen.kt	H17	1
+app/src/main/java/com/nuvio/tv/ui/screens/settings/NetworkSettingsScreen.kt	H85	1
 app/src/main/java/com/nuvio/tv/ui/screens/settings/PlaybackAudioSettings.kt	H12	2
 app/src/main/java/com/nuvio/tv/ui/screens/settings/PlaybackPlayerSettings.kt	H14	1
 app/src/main/java/com/nuvio/tv/ui/screens/settings/PlaybackPlayerSettings.kt	H19	1
