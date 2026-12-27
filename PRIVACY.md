@@ -10,11 +10,13 @@ The page "Support Nuvio" belongs to the Nuvio team. If you are signed in when yo
 
 ## Services the app uses
 
-NuvioXR talks to the services you set up, such as add-ons, debrid services, media servers and trackers. It also gets titles, artwork, ratings, trailers and skip times from public services, and asks GitHub for new versions. Each of them sees your internet address and what it was asked for, and has its own privacy policy.
+NuvioXR talks to the services you set up, such as add-ons, debrid services and media servers. As in Nuvio TV, two standard add-ons, for titles and for subtitles, are set up from the start; you can remove them. The app also gets titles, artwork, ratings, trailers and skip times from public services, profile pictures from the Nuvio team's servers, and asks GitHub for new versions. Each of them sees your internet address and what it was asked for, and many also see that the request comes from NuvioXR. Each has its own privacy policy.
+
+The speed test in the settings contacts fast.com and Cloudflare. The speech model for subtitle sync is downloaded from GitHub or Hugging Face when it is needed.
 
 If you turn on torrents, other people sharing the same torrent can see your internet address. If you search by voice, the speech recognition of your headset gets the recording.
 
-If you connect Trakt or another tracker, the app reads and updates your history, progress and lists there. You can sign out in the settings or remove the app on the tracker's website. NuvioXR is not endorsed or certified by any of these services.
+Trakt and other trackers can't be connected in this version yet. Once they can and you connect one, the app reads and updates your history, progress and lists there. You can then sign out in the settings or remove the app on the tracker's website. NuvioXR is not endorsed or certified by any of these services.
 
 ## In the headset
 
@@ -22,7 +24,7 @@ Video, sound and the depth for "2D to 3D" are processed on the headset. Movement
 
 ## Problem reports
 
-The app sends no reports by itself. If you open an issue on GitHub, everything you add to it is public: remove stream addresses, keys and personal details from logs first.
+The app sends no reports by itself. The setting "Sentry crash reports" comes from Nuvio TV and has no effect in NuvioXR. If you open an issue on GitHub, everything you add to it is public: remove stream addresses, keys and personal details from logs first.
 
 ## Questions
 
