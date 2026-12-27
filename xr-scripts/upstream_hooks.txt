@@ -12,6 +12,7 @@ app/src/main/java/com/nuvio/tv/core/di/NetworkModule.kt	H24	1
 app/src/main/java/com/nuvio/tv/core/di/NetworkModule.kt	H70	1
 app/src/main/java/com/nuvio/tv/core/player/DolbyVisionExtractorsFactory.kt	H30	3
 app/src/main/java/com/nuvio/tv/data/local/AmbientModeDataStore.kt	H15	1
+app/src/main/java/com/nuvio/tv/data/local/DeviceLocalPlayerPreferences.kt	H76	1
 app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt	H11	1
 app/src/main/java/com/nuvio/tv/data/local/ProfileDataStoreFactory.kt	H23	1
 app/src/main/java/com/nuvio/tv/ui/components/CatalogRowSection.kt	H21	1
@@ -37,6 +38,8 @@ app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerChapters
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerDiscTitles.kt	H60	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerInitialization.kt	H28	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerInitialization.kt	H35	1
+app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerInitialization.kt	H79	2
+app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerPlaybackEvents.kt	H77	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H20	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H22	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H27	18
@@ -47,9 +50,13 @@ app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H41	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H48	2
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H6	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H68	1
-app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H7	1
+app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H7	2
+app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H73	3
+app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H74	2
+app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H75	2
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H7b	2
 app/src/main/java/com/nuvio/tv/ui/screens/settings/AboutScreen.kt	H21	1
+app/src/main/java/com/nuvio/tv/ui/screens/settings/AboutScreen.kt	H78	1
 app/src/main/java/com/nuvio/tv/ui/screens/settings/LicensesAttributionsScreen.kt	H66	1
 app/src/main/java/com/nuvio/tv/ui/screens/settings/NetworkSettingsScreen.kt	H17	1
 app/src/main/java/com/nuvio/tv/ui/screens/settings/PlaybackAudioSettings.kt	H12	2
