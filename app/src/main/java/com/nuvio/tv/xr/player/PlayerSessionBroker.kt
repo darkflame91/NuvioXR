@@ -11,6 +11,7 @@ import android.os.Looper
 import android.util.Log
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import com.nuvio.tv.MainActivity
 import com.nuvio.tv.core.player.PlayerSessionTracker
 import com.nuvio.tv.ui.screens.player.PlayerViewModel
@@ -54,6 +55,7 @@ object PlayerSessionBroker {
     private val timers = HashMap<PlayerHandoff.Timer, Runnable>()
     private var appContext: Context? = null
     private var monitor: Job? = null
+    private var returnWatch: Job? = null
 
     /** The activity whose window showed the player when the handoff started (HF14). */
     private var window: WeakReference<Activity>? = null
@@ -258,22 +260,51 @@ object PlayerSessionBroker {
         val host = (machine.sessionPlayer as? PlayerViewModel)?.controller?.exoPlayerView?.context?.findActivity()
             ?: window?.get()
         if (host != null && !host.isFinishing && !host.isDestroyed) {
-            val shown = runCatching {
-                if (host.isTaskRoot) {
-                    context.startActivity(Intent(context, host.javaClass)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
-                } else {
-                    val tasks = context.getSystemService(ActivityManager::class.java).appTasks
-                    @Suppress("DEPRECATION")
-                    tasks.first { it.taskInfo.id == host.taskId }.moveToFront()
-                }
-            }.onFailure { Log.w(TAG, "handoff: cannot bring ${host.javaClass.simpleName} back", it) }.isSuccess
-            Log.i(TAG, "handoff: window ${host.javaClass.simpleName} root=${host.isTaskRoot} shown=$shown")
-            if (shown) return
+            if (bringToFront(context, host)) {
+                watchReturn(context, host)
+                return
+            }
         }
         runCatching {
             context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }.onFailure { Log.w(TAG, "handoff: cannot bring the window back", it) }
+    }
+
+    private fun bringToFront(context: Context, host: Activity): Boolean {
+        val shown = runCatching {
+            if (host.isTaskRoot) {
+                context.startActivity(Intent(context, host.javaClass)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            } else {
+                val tasks = context.getSystemService(ActivityManager::class.java).appTasks
+                @Suppress("DEPRECATION")
+                tasks.first { it.taskInfo.id == host.taskId }.moveToFront()
+            }
+        }.onFailure { Log.w(TAG, "handoff: cannot bring ${host.javaClass.simpleName} back", it) }.isSuccess
+        Log.i(TAG, "handoff: window ${host.javaClass.simpleName} root=${host.isTaskRoot} shown=$shown")
+        return shown
+    }
+
+    /** Shows the window again if the headset's shell keeps it hidden ([XrWindowReturn]); a new handoff ends the watch. */
+    private fun watchReturn(context: Context, host: Activity) {
+        returnWatch?.cancel()
+        val lifecycle = (host as? LifecycleOwner)?.lifecycle ?: return
+        returnWatch = scope.launch {
+            val watch = XrWindowReturn()
+            while (true) {
+                delay(XrWindowReturn.CHECK_MS)
+                val inVr = machine.state == PlayerHandoff.State.ENTERING || machine.state == PlayerHandoff.State.IMMERSIVE
+                if (inVr || host.isFinishing || host.isDestroyed) return@launch
+                when (watch.onCheck(lifecycle.currentState == Lifecycle.State.RESUMED)) {
+                    XrWindowReturn.Step.WAIT -> Unit
+                    XrWindowReturn.Step.DONE -> return@launch
+                    XrWindowReturn.Step.SHOW_AGAIN -> {
+                        Log.w(TAG, "handoff: the window is still hidden (${lifecycle.currentState}); showing it again")
+                        bringToFront(context, host)
+                    }
+                }
+            }
+        }
     }
 
     private fun Context.findActivity(): Activity? {
