@@ -227,6 +227,11 @@ private class XrPointerWindowCallback(
         )
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        if (hasFocus) backAfterExit?.onFocus(SystemClock.uptimeMillis())
+        delegate.onWindowFocusChanged(hasFocus)
+    }
+
     // Java default methods of Window.Callback: forward them explicitly.
     override fun onProvideKeyboardShortcuts(
         data: MutableList<KeyboardShortcutGroup>?,

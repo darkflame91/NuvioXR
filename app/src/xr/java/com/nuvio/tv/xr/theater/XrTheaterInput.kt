@@ -281,6 +281,7 @@ class XrTheaterInput(
         val p = target?.panel ?: return
         for (k in keys) deliverKey(p, k)
         for (e in events) {
+            if (e.action == PanelPointer.Action.DOWN || e.action == PanelPointer.Action.UP) XrPlayerControlsLink.onViewerAct()
             when (e.action) {
                 PanelPointer.Action.DOWN -> { touchOpen = true; hoverOpen = false }
                 PanelPointer.Action.UP, PanelPointer.Action.CANCEL -> touchOpen = false
@@ -296,6 +297,7 @@ class XrTheaterInput(
 
     private fun deliverKey(p: XrPanel, k: XrKeyOut) {
         val down = k.action == KeyEvent.ACTION_DOWN
+        XrPlayerControlsLink.onViewerAct()
         if (down && k.repeatCount == 0 && !XrPlayerControlsLink.panelTakesKey(k.keyCode)) {
             // Nothing takes keys on the panel while the controls are hidden: the first key shows them.
             swallowedKeys += k.keyCode

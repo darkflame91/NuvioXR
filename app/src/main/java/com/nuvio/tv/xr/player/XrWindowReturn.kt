@@ -16,11 +16,12 @@ internal class XrWindowReturn {
     private var steady = 0
     private var shownAgain = 0
 
-    fun onCheck(resumed: Boolean): Step {
+    /** [visible]: started or resumed. Behind a system menu or dialog the window is only started: that is the viewer's doing. */
+    fun onCheck(visible: Boolean): Step {
         checks++
-        steady = if (resumed) steady + 1 else 0
+        steady = if (visible) steady + 1 else 0
         if (steady >= STEADY_CHECKS) return Step.DONE
-        if (resumed || checks < SHOW_AGAIN_AFTER * (shownAgain + 1)) return Step.WAIT
+        if (visible || checks < SHOW_AGAIN_AFTER * (shownAgain + 1)) return Step.WAIT
         if (shownAgain == MAX_SHOW_AGAIN) return Step.DONE
         shownAgain++
         return Step.SHOW_AGAIN

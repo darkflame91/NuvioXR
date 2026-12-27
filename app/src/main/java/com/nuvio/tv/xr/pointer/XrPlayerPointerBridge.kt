@@ -24,6 +24,8 @@ object XrPlayerPointerBridge {
         fun onPointerActivity()
         fun onBackgroundTap()
         fun onFocusedSelect()
+        fun onKeyActivity()
+        fun onHiddenByBack()
     }
 
     private const val QUIET_AFTER_HIDE_MS = 1_000L
@@ -42,6 +44,16 @@ object XrPlayerPointerBridge {
     /** P1.4c: a tap/long press became a select of the focused control: keep the controls up, never toggle them. */
     internal fun onFocusedSelect() {
         handler?.onFocusedSelect()
+    }
+
+    /** Theater: a key shows the controls, also within the quiet time. */
+    internal fun onKeyActivity() {
+        handler?.onKeyActivity()
+    }
+
+    /** P2.14, theater: BACK hides the controls: as after a tap, a moving pointer does not bring them straight back. */
+    internal fun onHiddenByBack() {
+        handler?.onHiddenByBack()
     }
 
     internal fun register(h: Handler) {
@@ -82,6 +94,15 @@ object XrPlayerPointerBridge {
                     // Hiding by tap: ignore hover jitter for a moment so the controls don't pop straight back.
                     if (s.showControls) quietUntil = SystemClock.uptimeMillis() + QUIET_AFTER_HIDE_MS
                     viewModel.onEvent(PlayerEvent.OnToggleControls)
+                }
+
+                override fun onKeyActivity() {
+                    quietUntil = 0L
+                    onPointerActivity()
+                }
+
+                override fun onHiddenByBack() {
+                    quietUntil = SystemClock.uptimeMillis() + QUIET_AFTER_HIDE_MS
                 }
 
                 override fun onFocusedSelect() {

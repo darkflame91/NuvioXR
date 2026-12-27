@@ -201,6 +201,16 @@ class XrStartModeTest {
     }
 
     @Test
+    fun `where the system cannot report memory kills, signal 9 with the app in front counts`() {
+        val signaled = ApplicationExitInfo.REASON_SIGNALED
+        val front = RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+        assertTrue(XrTheaterCrash.isFailure(signaled, front, status = 9, memoryKillsReported = false))
+        assertFalse(XrTheaterCrash.isFailure(signaled, front, status = 9, memoryKillsReported = true))
+        assertFalse(XrTheaterCrash.isFailure(signaled, front, status = 15, memoryKillsReported = false))
+        assertFalse(XrTheaterCrash.isFailure(signaled, RunningAppProcessInfo.IMPORTANCE_CACHED, status = 9, memoryKillsReported = false))
+    }
+
+    @Test
     fun `a crash holds for every film of the process until the viewer chooses the theater`() {
         var reads = 0
         val verdict = XrTheaterCrash.Verdict()

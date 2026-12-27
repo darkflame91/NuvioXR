@@ -651,6 +651,7 @@ class XrTheater(
      */
     private fun onBack() {
         if (closed) return
+        XrPlayerControlsLink.onViewerAct()
         if (XrHmdMenu.close()) return  // P3.3b: the menu first (D67 chain)
         if (!XrPlayerControlsLink.onBack()) {
             XrLog.i(COMPONENT, "back without a player: leaving the theater")

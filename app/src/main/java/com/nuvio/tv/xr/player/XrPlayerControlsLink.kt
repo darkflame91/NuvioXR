@@ -1,6 +1,7 @@
 package com.nuvio.tv.xr.player
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import androidx.compose.runtime.Composable
@@ -20,6 +21,7 @@ import com.nuvio.tv.ui.screens.player.PlayerUiState
 import com.nuvio.tv.ui.screens.player.PostPlayMode
 import com.nuvio.tv.ui.screens.player.PostPlayRecommendationUiState
 import com.nuvio.tv.ui.screens.player.PlayerViewModel
+import com.nuvio.tv.ui.screens.player.cancelStreamFallback
 import com.nuvio.tv.xr.XrFeaturePolicy
 
 /**
@@ -215,6 +217,8 @@ object XrPlayerControlsLink {
     internal enum class BackStep {
         /** Closes the newest dialog inside the panel. */
         DIALOG,
+        /** What it was meant for went away by itself just before ([XrBackTarget]): this one does nothing. */
+        JUST_GONE,
         /** Upstream has left the player already: this press must not act on the 2D screens behind it. */
         LEFT,
         DISMISS_SKIP,
@@ -235,7 +239,11 @@ object XrPlayerControlsLink {
      */
     internal fun backStep(
         s: PlayerUiState, r: PostPlayRecommendationUiState, skipShown: Boolean = false, dialogOpen: Boolean = false,
-        left: Boolean = false,
+        left: Boolean = false, justGone: Boolean = false,
+    ): BackStep = nextStep(s, r, skipShown, dialogOpen, left).let { if (it == BackStep.LEAVE && justGone) BackStep.JUST_GONE else it }
+
+    private fun nextStep(
+        s: PlayerUiState, r: PostPlayRecommendationUiState, skipShown: Boolean, dialogOpen: Boolean, left: Boolean,
     ): BackStep = when {
         left -> BackStep.LEFT
         dialogOpen -> BackStep.DIALOG
@@ -254,6 +262,15 @@ object XrPlayerControlsLink {
         else -> BackStep.UPSTREAM
     }
 
+    private val backTarget = XrBackTarget()
+
+    /** The panel: whether BACK would close something now; null when the panel goes. Main thread. */
+    internal fun onBackTarget(open: Boolean?) =
+        if (open == null) backTarget.reset() else backTarget.onChange(open, SystemClock.uptimeMillis())
+
+    /** The viewer pressed a button, a key or the trigger in the theater. Main thread. */
+    fun onViewerAct() = backTarget.onAct(SystemClock.uptimeMillis())
+
     /**
      * Theater BACK (B/Y), one [backStep]. Returns false when no player is composed (nothing to go back in; the caller closes
      * the theater instead, [leaveWithoutChoice]). Main thread.
@@ -270,9 +287,15 @@ object XrPlayerControlsLink {
             return true
         }
         val s = vm.uiState.value
-        val step = backStep(s, vm.postPlayRecommendationUiState.value, XrSkipPrompt.shown, panelDialogs.isNotEmpty(), hasLeft(vm))
+        val r = vm.postPlayRecommendationUiState.value
+        val step = backStep(s, r, XrSkipPrompt.shown, panelDialogs.isNotEmpty(), hasLeft(vm),
+            justGone = backTarget.justGone(SystemClock.uptimeMillis()))
         Log.i(TAG, "back: $step")
+        backTarget.spend()
+        val hides = step == BackStep.JUST_GONE || step == BackStep.HIDE_CONTROLS || step == BackStep.UPSTREAM && controlsVisible(s, r)
+        if (hides) com.nuvio.tv.xr.pointer.XrPlayerPointerBridge.onHiddenByBack()
         when (step) {
+            BackStep.JUST_GONE -> Unit
             BackStep.DIALOG -> panelDialogs.lastOrNull()?.invoke()
             BackStep.LEFT, BackStep.LEAVE -> exitPlayer()
             BackStep.DISMISS_SKIP -> vm.onEvent(PlayerEvent.OnDismissSkipIntro)
@@ -318,8 +341,21 @@ object XrPlayerControlsLink {
             ExitRoute.BY_ITSELF -> PlayerSessionBroker::onPlayerNeedsWindow
             null -> null
         }
+        if (vm != null && route != ExitRoute.NONE) stopSourceSearch(vm)
         // No composed player to leave: as the toggle, so that the button always closes the theater.
         if (run == null) leaveWithoutChoice() else run()
+    }
+
+    /**
+     * Upstream's `stopAndRelease` leaves these running until the ViewModel is cleared, which waits for the window: the next
+     * source would start, with sound, after the film was left on its loading page.
+     */
+    private fun stopSourceSearch(vm: PlayerViewModel) {
+        val c = vm.controller
+        c.sourceStartupTimeoutJob?.cancel()
+        c.sourceFallbackJob?.cancel()
+        c.cancelStreamFallback()
+        c.torrentStreamJob?.cancel()
     }
 
     /** Which of upstream's ways out [exitPlayer] takes. */
@@ -395,6 +431,7 @@ object XrPlayerControlsLink {
      * controls; prompts and pages are left alone. Main thread.
      */
     fun onTapOffPanel(toggleControls: Boolean = true) {
+        onViewerAct()
         if (menuClosesOutside()) {
             Log.i(TAG, "press beside the panel closes the menu")
             closeTop()
@@ -409,7 +446,7 @@ object XrPlayerControlsLink {
     /** Theater keys: show the controls (or restart their hide timer) as pointer activity does (P1.3 bridge). */
     fun showControls() {
         XrSkipPrompt.onControlsByKey()
-        com.nuvio.tv.xr.pointer.XrPlayerPointerBridge.onPointerActivity()
+        com.nuvio.tv.xr.pointer.XrPlayerPointerBridge.onKeyActivity()
     }
 
     /**

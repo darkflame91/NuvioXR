@@ -231,6 +231,10 @@ object XrPlayerControlsSlot {
         LaunchedEffect(okSkips) { reportOkSkips(okSkips) }
         val playerMenu = !menuOpen && XrMenuExit.menuOpen(uiState, XrPlayerControlsLink.panelDialogOpen)
         LaunchedEffect(playerMenu) { reportPlayerMenu(playerMenu) }
+        val backCloses = menuOpen || XrPlayerControlsLink.backStep(uiState, recommendation, skipShown,
+            XrPlayerControlsLink.panelDialogOpen) != XrPlayerControlsLink.BackStep.LEAVE
+        LaunchedEffect(source.viewModel, backCloses) { XrPlayerControlsLink.onBackTarget(backCloses) }
+        DisposableEffect(source.viewModel) { onDispose { XrPlayerControlsLink.onBackTarget(null) } }
         var skipTop by remember { mutableFloatStateOf(0.6f) }
         val visible = controlsShown || menuOpen || overlayShown || skipShown
         val filmPlace = XrPlayerPrompts.filmPlace(recommendation)

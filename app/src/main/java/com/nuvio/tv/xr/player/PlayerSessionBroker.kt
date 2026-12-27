@@ -8,6 +8,7 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.snapshotFlow
@@ -308,8 +309,10 @@ object PlayerSessionBroker {
             while (true) {
                 delay(XrWindowReturn.CHECK_MS)
                 val inVr = machine.state == PlayerHandoff.State.ENTERING || machine.state == PlayerHandoff.State.IMMERSIVE
-                if (inVr || host.isFinishing || host.isDestroyed) return@launch
-                when (watch.onCheck(lifecycle.currentState == Lifecycle.State.RESUMED)) {
+                // Headset taken off: nobody waits for the window, and it is hidden for that reason.
+                val asleep = context.getSystemService(PowerManager::class.java)?.isInteractive == false
+                if (inVr || asleep || host.isFinishing || host.isDestroyed) return@launch
+                when (watch.onCheck(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))) {
                     XrWindowReturn.Step.WAIT -> Unit
                     XrWindowReturn.Step.DONE -> return@launch
                     XrWindowReturn.Step.SHOW_AGAIN -> {

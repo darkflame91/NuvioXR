@@ -40,7 +40,7 @@ internal object XrTheaterCrash {
                 Log.i("NuvioXR", "start mode: the app ended in the theater, reason=${last.reason} status=${last.status} " +
                     "importance=${last.importance}")
             }
-            inTheater && isFailure(last.reason, last.importance)
+            inTheater && isFailure(last.reason, last.importance, last.status, ActivityManager.isLowMemoryKillReportSupported())
         }.getOrDefault(false)
     }
 
@@ -60,14 +60,19 @@ internal object XrTheaterCrash {
     /**
      * Not the ends a person or the system asked for: stopping, updating or uninstalling the app, switching the headset off.
      * The theater stays alive while the headset is off or at home, where the system ends idle apps for memory, resource use or
-     * not answering: those three count only if the app was in front ([importance], `ApplicationExitInfo.getImportance`).
+     * not answering: those three count only if the app was in front ([importance], `ApplicationExitInfo.getImportance`). Where the
+     * system can't tell a kill for memory ([memoryKillsReported]), it comes as signal 9 ([status]).
      */
-    internal fun isFailure(reason: Int, importance: Int): Boolean = when (reason) {
+    internal fun isFailure(reason: Int, importance: Int, status: Int = 0, memoryKillsReported: Boolean = true): Boolean = when (reason) {
         ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE,
         ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> true
         ApplicationExitInfo.REASON_ANR, ApplicationExitInfo.REASON_LOW_MEMORY,
         ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE ->
             importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
+        ApplicationExitInfo.REASON_SIGNALED -> !memoryKillsReported && status == SIGKILL &&
+            importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
         else -> false
     }
+
+    private const val SIGKILL = 9
 }

@@ -157,11 +157,14 @@ class XrPlayerControlsLinkTest {
         val down = KeyEvent.ACTION_DOWN
         val up = KeyEvent.ACTION_UP
         assertFalse(guard.drops(KeyEvent.KEYCODE_DPAD_CENTER, down, 0, 0))
+        leftAt = 0
         assertTrue(guard.drops(back, down, 0, 0), "the theater still closes")
         closing = false
         assertTrue(guard.drops(back, down, 1, 0), "still the same press")
         assertTrue(guard.drops(back, up, 0, 0))
+        leftAt = null
         assertFalse(guard.drops(back, down, 0, 0), "no film was left")
+        leftAt = 0
         closing = true
         assertFalse(guard.drops(back, up, 0, 0), "began before")
         closing = false
@@ -171,6 +174,56 @@ class XrPlayerControlsLinkTest {
         assertTrue(guard.drops(back, up, 0, 10_400))
         assertFalse(guard.drops(back, down, 0, 10_000 + XrBackAfterExit.DOUBLE_PRESS_MS))
         assertFalse(guard.drops(back, up, 0, 10_000 + XrBackAfterExit.DOUBLE_PRESS_MS))
+        // A theater that never comes to its end does not take BACK away for long.
+        closing = true
+        assertTrue(guard.drops(back, down, 0, 10_000 + XrBackAfterExit.CLOSING_MS - 1))
+        assertFalse(guard.drops(back, down, 0, 10_000 + XrBackAfterExit.CLOSING_MS))
+    }
+
+    @Test
+    fun `P2_14 presses while the shell hides the window do not act on the screen that then appears`() {
+        val guard = XrBackAfterExit({ false }, { 10_000 })
+        val back = KeyEvent.KEYCODE_BACK
+        val down = KeyEvent.ACTION_DOWN
+        guard.onFocus(13_000)
+        assertTrue(guard.drops(back, down, 0, 12_900), "kept by the system for the window")
+        assertTrue(guard.drops(back, down, 0, 13_100), "just appeared")
+        assertFalse(guard.drops(back, down, 0, 13_300))
+        guard.onFocus(40_000)
+        assertFalse(guard.drops(back, down, 0, 40_010), "long after the film")
+    }
+
+    @Test
+    fun `P2_14 back just after the controls went by themselves stays in the film, once`() {
+        val target = XrBackTarget()
+        target.onChange(open = true, nowMs = 1_000)
+        assertFalse(target.justGone(1_000))
+        target.onChange(open = false, nowMs = 5_000)
+        assertTrue(target.justGone(5_400))
+        assertFalse(target.justGone(5_000 + XrBackTarget.JUST_GONE_MS))
+        assertEquals(BackStep.JUST_GONE, XrPlayerControlsLink.backStep(hidden, none, justGone = true))
+        assertEquals(BackStep.UPSTREAM, XrPlayerControlsLink.backStep(visible, none, justGone = true), "still there")
+        assertEquals(BackStep.LEFT, XrPlayerControlsLink.backStep(hidden, none, left = true, justGone = true))
+        target.spend()
+        assertFalse(target.justGone(5_100), "the next one leaves")
+    }
+
+    @Test
+    fun `P2_14 what the viewer closed does not hold the next back`() {
+        val target = XrBackTarget()
+        target.onChange(open = true, nowMs = 1_000)
+        target.onAct(5_000)  // BACK, a click or a key
+        target.onChange(open = false, nowMs = 5_050)
+        assertFalse(target.justGone(5_100))
+        // Gone again by itself, long after the last press.
+        target.onChange(open = true, nowMs = 6_000)
+        target.onChange(open = false, nowMs = 9_000)
+        assertTrue(target.justGone(9_100))
+        target.onChange(open = true, nowMs = 9_200)
+        assertFalse(target.justGone(9_250), "something is open again")
+        target.reset()
+        target.onChange(open = false, nowMs = 9_300)
+        assertFalse(target.justGone(9_300), "another panel")
     }
 
     @Test
