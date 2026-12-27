@@ -24,7 +24,7 @@ Video, sound and the depth for "2D to 3D" are processed on the headset. Movement
 
 ## Problem reports
 
-The app sends no reports by itself. The setting "Sentry crash reports" comes from Nuvio TV and has no effect in NuvioXR. If you open an issue on GitHub, everything you add to it is public: remove stream addresses, keys and personal details from logs first.
+The app sends no reports by itself. Nuvio TV's crash report service (Sentry) is not set up in NuvioXR. If you open an issue on GitHub, everything you add to it is public: remove stream addresses, keys and personal details from logs first.
 
 ## Questions
 

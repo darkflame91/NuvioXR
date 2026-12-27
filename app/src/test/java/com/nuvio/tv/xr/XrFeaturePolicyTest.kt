@@ -103,6 +103,7 @@ class XrFeaturePolicyTest {
         assertEquals(xr, XrFeaturePolicy.hideTvVideoSection)
         assertEquals(xr, XrFeaturePolicy.hideAutoEngine)
         assertEquals(xr, XrFeaturePolicy.hideAppIconPicker)
+        assertEquals(xr, XrFeaturePolicy.hideSentryReports)
         assertEquals(!xr, XrFeaturePolicy.allowAmbient)
         val settings = allTvOptionsOn
         assertEquals(XrFeaturePolicy.adjust(settings, xr), XrFeaturePolicy.adjustPlayerSettings(settings))

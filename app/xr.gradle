@@ -82,6 +82,34 @@ if (xrLocalTests.isDirectory()) android.sourceSets.getByName("test${xrFlavor.cap
     if (testFull != null && testXr != null) testXr.extendsFrom(testFull)
 }
 
+// MPEG-H (user, 2026-12-28): upstream's prebuilt decoder stays out of every xr build, classes and libmpeghJNI.so alike. It
+// is part of one files(...) entry of `implementation` in app/build.gradle.kts, and a file cannot be excluded per flavor: the
+// entry is taken apart and the decoder goes back to the other flavors only. ExoPlayer's DefaultRenderersFactory looks
+// the renderer up by name and skips a missing class, so an MPEG-H track is just unsupported.
+def leftOutDecoder = "lib-decoder-mpegh-release.aar"
+def implementationDependencies = configurations.getByName("implementation").dependencies
+def decoderEntry = implementationDependencies.find {
+    it instanceof FileCollectionDependency && it.files.files.any { file -> file.name == leftOutDecoder }
+}
+if (decoderEntry == null) {
+    throw new GradleException("NuvioXR: $leftOutDecoder is no longer a file of `implementation`. Upstream changed " +
+            "app/build.gradle.kts; keep the MPEG-H decoder out of xr in app/xr.gradle.")
+}
+def entryFiles = decoderEntry.files.files
+implementationDependencies.remove(decoderEntry)
+dependencies.add("implementation", files(entryFiles.findAll { it.name != leftOutDecoder }))
+def tvOnlyDecoder = files(entryFiles.findAll { it.name == leftOutDecoder })
+// Given to fullDebugImplementation, playstoreReleaseImplementation and so on: xr inherits fullImplementation (below), not
+// these. (Making the classpaths extend another configuration does not work: AGP replaces what they extend.)
+def tvFlavors = android.productFlavors.names.findAll { it != xrFlavor }
+configurations.configureEach { configuration ->
+    def name = configuration.name
+    if (tvFlavors.any { name.startsWith(it) && name.endsWith("Implementation") && name != "${it}Implementation" }) {
+        // project.: a bare `files` or `dependencies` here would be the configuration's own, and resolve it.
+        project.dependencies.add(name, tvOnlyDecoder)
+    }
+}
+
 // The OpenXR runtime module (and with it the Khronos loader, libopenxr_loader.so) only ships in xr builds.
 dependencies {
     xrImplementation project(":xr-runtime")

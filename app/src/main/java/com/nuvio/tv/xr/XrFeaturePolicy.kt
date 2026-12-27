@@ -58,6 +58,12 @@ object XrFeaturePolicy {
     val allowAmbient: Boolean = !isXr
 
     /**
+     * Hook H85 (`NetworkSettingsScreen.kt`, diagnostics group): hide the "Sentry crash reports" row; xr builds have no
+     * Sentry address, so it switches nothing.
+     */
+    val hideSentryReports: Boolean = isXr
+
+    /**
      * Hooks H73, H74 (`PlayerScreen.kt`), H76, H77: the player's ">" button and, behind it, zoom / stretch, switching between
      * ExoPlayer and mpv, and the external player. Without them everything else of that row always shows, and a stored
      * zoom counts as fit, because nothing could change it any more (P6.8c, D120).

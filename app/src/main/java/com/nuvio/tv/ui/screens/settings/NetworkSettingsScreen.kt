@@ -563,6 +563,7 @@ fun AdvancedSettingsContent(
                 modifier = Modifier.fillMaxWidth(),
                 title = stringResource(R.string.advanced_section_diagnostics)
             ) {
+                if (!com.nuvio.tv.xr.XrFeaturePolicy.hideSentryReports) // NuvioXR H85
                 SettingsToggleRow(
                     title = stringResource(R.string.advanced_sentry_reports),
                     subtitle = stringResource(R.string.advanced_sentry_reports_subtitle),
