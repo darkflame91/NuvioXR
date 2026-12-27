@@ -8,13 +8,14 @@ import android.util.Log
 
 /**
  * P2.13: whether the app's last process died in the theater. Films open there by themselves, so a theater that takes the app down
- * would do it again at every start; the first film after that opens in the window. Needs Android 11 (every headset has it).
+ * would do it again at every start; after such an end films open in the window,
+ * for as long as this process lives or until the viewer chooses the theater ([XrStartMode.remember]). Needs Android 11 (every headset has it).
  *
  * The system keeps a few bytes given by the app ([mark]) with the reason of the process's end, so nothing is written to disk.
  */
 internal object XrTheaterCrash {
     private val IN_THEATER = byteArrayOf(1)
-    private var taken = false
+    private val verdict = Verdict()
 
     fun mark(context: Context, inTheater: Boolean) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
@@ -23,25 +24,50 @@ internal object XrTheaterCrash {
         }
     }
 
-    /** True at most once per process, for the first film. */
-    @Synchronized
-    fun takeLast(context: Context): Boolean {
-        if (taken || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
-        taken = true
+    /** The same answer for every film of this process, false once [dismiss] has run. */
+    fun crashedLast(context: Context): Boolean = verdict.get { readLast(context) }
+
+    /** The viewer chose the theater themselves. */
+    fun dismiss() = verdict.dismiss()
+
+    private fun readLast(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
         return runCatching {
             val last = context.getSystemService(ActivityManager::class.java)
                 .getHistoricalProcessExitReasons(null, 0, 5).firstOrNull { it.processName == context.packageName } ?: return false
             val inTheater = last.processStateSummary?.contentEquals(IN_THEATER) == true
-            if (inTheater) Log.i("NuvioXR", "start mode: the app ended in the theater, reason=${last.reason} status=${last.status}")
-            inTheater && isFailure(last.reason)
+            if (inTheater) {
+                Log.i("NuvioXR", "start mode: the app ended in the theater, reason=${last.reason} status=${last.status} " +
+                    "importance=${last.importance}")
+            }
+            inTheater && isFailure(last.reason, last.importance)
         }.getOrDefault(false)
     }
 
-    /** Not the ends a person or the system asked for: stopping, updating or uninstalling the app, switching the headset off. */
-    internal fun isFailure(reason: Int): Boolean = when (reason) {
-        ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE, ApplicationExitInfo.REASON_ANR,
-        ApplicationExitInfo.REASON_INITIALIZATION_FAILURE, ApplicationExitInfo.REASON_LOW_MEMORY,
-        ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> true
+    /** Reads once and keeps the answer, until [dismiss]. */
+    internal class Verdict {
+        private var answer: Boolean? = null
+
+        @Synchronized
+        fun get(read: () -> Boolean): Boolean = answer ?: read().also { answer = it }
+
+        @Synchronized
+        fun dismiss() {
+            answer = false
+        }
+    }
+
+    /**
+     * Not the ends a person or the system asked for: stopping, updating or uninstalling the app, switching the headset off.
+     * The theater stays alive while the headset is off or at home, where the system ends idle apps for memory, resource use or
+     * not answering: those three count only if the app was in front ([importance], `ApplicationExitInfo.getImportance`).
+     */
+    internal fun isFailure(reason: Int, importance: Int): Boolean = when (reason) {
+        ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE,
+        ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> true
+        ApplicationExitInfo.REASON_ANR, ApplicationExitInfo.REASON_LOW_MEMORY,
+        ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE ->
+            importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
         else -> false
     }
 }

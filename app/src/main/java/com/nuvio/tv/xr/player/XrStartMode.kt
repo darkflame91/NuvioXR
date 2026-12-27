@@ -34,7 +34,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * - Hook H81 ([begin]) asks for the theater when the player's screen opens, before the film's start. The start then runs as
  *   usual, up to where the player is built: there it waits for the theater (H82, [PlayerSessionBroker.awaitTheater]).
  * - Asked once per player screen, so a theater that fails or is left stays gone for that film. After a crash in the theater
- *   the next film opens in the window once ([XrTheaterCrash]).
+ *   films open in the window until the app's process ends or the viewer chooses the theater ([XrTheaterCrash]).
  *
  * Main thread, except the store.
  */
@@ -67,7 +67,7 @@ object XrStartMode {
         this.explicit = null
         if (PlayerSessionBroker.state == PlayerHandoff.State.ENTERING || PlayerSessionBroker.state == PlayerHandoff.State.IMMERSIVE) return
         val app = context.applicationContext
-        val (chosen, crashed) = withContext(Dispatchers.IO) { read(app) to XrTheaterCrash.takeLast(app) }
+        val (chosen, crashed) = withContext(Dispatchers.IO) { read(app) to XrTheaterCrash.crashedLast(app) }
         val mode = decide(explicit, chosen, crashed)
         Log.i(TAG, "start mode: $mode (explicit=$explicit chosen=$chosen crashedInTheater=$crashed)")
         if (mode == Mode.WINDOW) return
@@ -87,7 +87,9 @@ object XrStartMode {
     fun isOpening(viewModel: PlayerViewModel): Boolean =
         opening?.get() === viewModel && !viewModel.controller.hasRenderedFirstFrame
 
+    /** The viewer's own choice; choosing the theater also ends the window rule after a crash there. */
     internal fun remember(context: Context, mode: Mode) {
+        if (mode == Mode.THEATER) XrTheaterCrash.dismiss()
         val app = context.applicationContext
         scope.launch {
             try {

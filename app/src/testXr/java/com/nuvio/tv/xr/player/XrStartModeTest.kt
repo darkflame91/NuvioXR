@@ -1,5 +1,6 @@
 package com.nuvio.tv.xr.player
 
+import android.app.ActivityManager.RunningAppProcessInfo
 import android.app.ApplicationExitInfo
 import androidx.lifecycle.Lifecycle.Event
 import com.nuvio.tv.TestPreferencesStore
@@ -176,9 +177,38 @@ class XrStartModeTest {
 
     @Test
     fun `only failures of the app count as a crash`() {
-        assertTrue(XrTheaterCrash.isFailure(ApplicationExitInfo.REASON_CRASH_NATIVE))
-        assertTrue(XrTheaterCrash.isFailure(ApplicationExitInfo.REASON_LOW_MEMORY))
-        assertFalse(XrTheaterCrash.isFailure(ApplicationExitInfo.REASON_USER_REQUESTED))
-        assertFalse(XrTheaterCrash.isFailure(ApplicationExitInfo.REASON_EXIT_SELF))
+        val front = RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+        val cached = RunningAppProcessInfo.IMPORTANCE_CACHED
+        for (importance in listOf(front, cached)) {
+            for (reason in listOf(ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE,
+                ApplicationExitInfo.REASON_INITIALIZATION_FAILURE)) {
+                assertTrue(XrTheaterCrash.isFailure(reason, importance), "reason $reason, importance $importance")
+            }
+            assertFalse(XrTheaterCrash.isFailure(ApplicationExitInfo.REASON_USER_REQUESTED, importance))
+            assertFalse(XrTheaterCrash.isFailure(ApplicationExitInfo.REASON_EXIT_SELF, importance))
+        }
+    }
+
+    @Test
+    fun `memory, resource use and no answer count only with the app in front`() {
+        for (reason in listOf(ApplicationExitInfo.REASON_LOW_MEMORY, ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE,
+            ApplicationExitInfo.REASON_ANR)) {
+            assertTrue(XrTheaterCrash.isFailure(reason, RunningAppProcessInfo.IMPORTANCE_FOREGROUND), "reason $reason")
+            assertTrue(XrTheaterCrash.isFailure(reason, RunningAppProcessInfo.IMPORTANCE_VISIBLE), "reason $reason")
+            assertFalse(XrTheaterCrash.isFailure(reason, RunningAppProcessInfo.IMPORTANCE_SERVICE), "reason $reason")
+            assertFalse(XrTheaterCrash.isFailure(reason, RunningAppProcessInfo.IMPORTANCE_CACHED), "reason $reason")
+        }
+    }
+
+    @Test
+    fun `a crash holds for every film of the process until the viewer chooses the theater`() {
+        var reads = 0
+        val verdict = XrTheaterCrash.Verdict()
+        val read = { reads++; true }
+        assertTrue(verdict.get(read))
+        assertTrue(verdict.get(read), "the second film")
+        verdict.dismiss()
+        assertFalse(verdict.get(read))
+        assertEquals(1, reads)
     }
 }
