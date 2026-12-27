@@ -1,10 +1,20 @@
 package com.nuvio.tv.xr.player
 
+import android.content.Context
+import com.nuvio.tv.data.local.DeviceLocalPlayerPreferences
+import com.nuvio.tv.ui.screens.player.AspectMode
 import com.nuvio.tv.xr.XrFeaturePolicy
+import com.nuvio.tv.xr.player.XrControlBar.RightButton
+import io.mockk.every
+import io.mockk.mockk
 import java.io.File
+import java.nio.file.Files
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /** P6.8c (D120): the player's button row in xr. */
 class XrControlBarTest {
@@ -26,6 +36,46 @@ class XrControlBarTest {
                 "player_disc_titles", "cd_episodes", "party_title", "cd_playback_speed", "cd_stream_info", "ReportControlButton"),
             names,
         )
+    }
+
+    @Test
+    fun `the right end, the switch always in the corner`() {
+        assertEquals(listOf(RightButton.VIEW_SETTINGS, RightButton.EXIT, RightButton.SWITCH), XrControlBar.rightEnd(inPanel = true))
+        assertEquals(listOf(RightButton.SWITCH), XrControlBar.rightEnd(inPanel = false))
+    }
+
+    /** H77: the player cannot be built here, so only that the hook stands at the end of upstream's branch. */
+    @Test
+    fun `opening the more row closes it at once`() {
+        val branch = File("src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerPlaybackEvents.kt").readText()
+            .substringAfter("PlayerEvent.OnShowMoreDialog -> {").substringBefore("PlayerEvent.OnDismissMoreDialog -> {")
+        assertTrue(branch.substringAfterLast("showMoreDialog = true").contains(
+            "if (!com.nuvio.tv.xr.XrFeaturePolicy.showPlayerTvButtons) onEvent(PlayerEvent.OnDismissMoreDialog) // NuvioXR H77"))
+    }
+
+    /** H76: a zoom set before the button went must not stay for good. */
+    @Test
+    fun `a stored zoom counts as fit`() = runTest {
+        val dir = Files.createTempDirectory("xr_aspect_mode").toFile()
+        try {
+            val context = mockk<Context>(relaxed = true) {
+                every { applicationContext } returns this
+                every { filesDir } returns dir
+            }
+            val preferences = DeviceLocalPlayerPreferences(context)
+            preferences.setAspectMode(AspectMode.entries.first { it != AspectMode.ORIGINAL })
+            assertEquals(AspectMode.ORIGINAL, preferences.aspectMode.first())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `the width goes in steps, so the running time does not change the size of a scaled row`() {
+        assertEquals(1808, XrControlBar.stepUp(1801, 16))
+        assertEquals(1808, XrControlBar.stepUp(1808, 16))
+        assertEquals(1824, XrControlBar.stepUp(1809, 16))
+        assertEquals(5, XrControlBar.stepUp(5, 0))
     }
 
     @Test

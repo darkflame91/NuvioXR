@@ -1,6 +1,9 @@
 package com.nuvio.tv.xr.player
 
+import android.view.KeyEvent
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -8,9 +11,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -20,6 +29,7 @@ import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.nuvio.tv.R
+import com.nuvio.tv.ui.screens.player.PlayerEvent
 import com.nuvio.tv.ui.screens.player.PlayerUiState
 import com.nuvio.tv.ui.screens.player.PostPlayMode
 import com.nuvio.tv.ui.screens.player.PostPlayRecommendationUiState
@@ -37,13 +47,45 @@ object XrMenuExit {
      */
     fun closesOutside(s: PlayerUiState, r: PostPlayRecommendationUiState, viewMenuOpen: Boolean, dialogOpen: Boolean): Boolean {
         if (viewMenuOpen || dialogOpen) return true
-        if (s.error != null || r.isVisible || r.isLoadingRecommendation || s.showPauseOverlay ||
+        if (s.error != null || r.isVisible || s.showPauseOverlay ||
             XrPlayerPrompts.loading(s, r) || XrPlayerPrompts.endPromptEpisode(s) != null
         ) return false
         // Without a stream, BACK in the sources panel leaves the player.
         if (s.showSourcesPanel && s.currentStreamUrl.isNullOrBlank()) return false
         return s.showAudioOverlay || s.showSubtitleOverlay || s.showStreamInfoOverlay || s.showSubtitleDelayOverlay ||
             s.showSubtitleTimingDialog || XrPlayerPrompts.sidePanelOpen(s)
+    }
+
+    /**
+     * What closes the open menu, in the order of upstream's `handleBackPress`; null: no menu, or BACK there leaves the player.
+     * For BACK while the recommendation is fetched near the end of the film: upstream's then leaves the player before it
+     * looks at menus ([XrPlayerControlsLink.onBack]). Check at every upstream merge.
+     */
+    internal fun dismissEvent(s: PlayerUiState): PlayerEvent? = when {
+        s.error != null -> null
+        s.subtitleSyncPanel != null && s.showSubtitleOverlay -> PlayerEvent.OnDismissSubtitleSyncPanel
+        s.showAudioOverlay || s.showSubtitleOverlay -> PlayerEvent.OnDismissTransientOverlay
+        s.showStreamInfoOverlay -> PlayerEvent.OnDismissStreamInfo
+        s.showPauseOverlay -> PlayerEvent.OnDismissPauseOverlay
+        s.showSubtitleTimingDialog -> PlayerEvent.OnDismissSubtitleTimingDialog
+        s.showSubtitleDelayOverlay -> PlayerEvent.OnHideSubtitleDelayOverlay
+        s.showSubtitleStylePanel -> PlayerEvent.OnDismissSubtitleStylePanel
+        s.showPartyPanel -> PlayerEvent.OnDismissPartyPanel
+        s.showSourcesPanel -> if (s.currentStreamUrl.isNullOrBlank()) null else PlayerEvent.OnDismissSourcesPanel
+        s.showChaptersPanel -> PlayerEvent.OnDismissChaptersPanel
+        s.showEpisodesPanel ->
+            if (s.showEpisodeStreams) PlayerEvent.OnBackFromEpisodeStreams else PlayerEvent.OnDismissEpisodesPanel
+        else -> null
+    }
+
+    /**
+     * The key that goes to the added button when nothing else lies that way: it stands above upstream's menus (under the style
+     * panel), where the focus does not find it by itself from a page that holds the focus as a whole (stream info, pause).
+     */
+    internal fun keyTowards(button: Button): Int? = when (button) {
+        Button.NONE -> null
+        Button.CLOSE_UNDER_STYLE_PANEL -> KeyEvent.KEYCODE_DPAD_DOWN
+        Button.CLOSE, Button.BACK -> KeyEvent.KEYCODE_DPAD_UP
     }
 
     enum class Button { NONE, CLOSE, CLOSE_UNDER_STYLE_PANEL, BACK }
@@ -68,6 +110,35 @@ object XrMenuExit {
     /** Lower edge of upstream's style panel (`SubtitleStyleSidePanel`) and a gap. */
     internal const val UNDER_STYLE_PANEL_DP = com.nuvio.tv.xr.pointer.XrMenuArea.STYLE_PANEL_HEIGHT_DP + 12
     internal const val TOP_DP = 12
+
+    /**
+     * The theater's panel: [content] with [button] over it, at the top middle (upstream's menus hang at the left edge, the
+     * device stats and the film window in the corners). D-pad and stick reach it from anywhere: [keyTowards].
+     */
+    @Composable
+    fun WithButton(button: Button, onBack: () -> Unit, content: @Composable () -> Unit) {
+        val focus = remember { FocusRequester() }
+        val focusManager = LocalFocusManager.current
+        val towards = keyTowards(button)
+        Box(
+            // As the panel's root did: everything fills it.
+            propagateMinConstraints = true,
+            modifier = Modifier.fillMaxSize().onKeyEvent { event ->
+                val key = event.nativeKeyEvent
+                if (towards == null || key.action != KeyEvent.ACTION_DOWN || key.keyCode != towards) return@onKeyEvent false
+                val direction = if (towards == KeyEvent.KEYCODE_DPAD_UP) FocusDirection.Up else FocusDirection.Down
+                focusManager.moveFocus(direction) || runCatching { focus.requestFocus() }.getOrDefault(false)
+            },
+        ) {
+            content()
+            if (button != Button.NONE) {
+                val top = if (button == Button.CLOSE_UNDER_STYLE_PANEL) UNDER_STYLE_PANEL_DP else TOP_DP
+                Box(Modifier.fillMaxSize().padding(top = top.dp), contentAlignment = Alignment.TopCenter) {
+                    XrPanelTextScale { LeaveButton(onBack, Modifier.focusRequester(focus), back = button == Button.BACK) }
+                }
+            }
+        }
+    }
 
     /** "Close" (or "Back" on a page): same look over any picture. A near miss counts as a click beside the menu. */
     @Composable

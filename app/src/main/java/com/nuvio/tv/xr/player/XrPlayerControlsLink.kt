@@ -246,6 +246,19 @@ object XrPlayerControlsLink {
                 refuseEndPrompt(vm, end)
                 return true
             }
+            // P6.8c: while the recommendation is fetched, upstream's back leaves the player before it looks at what is open.
+            if (r.isLoadingRecommendation && !r.isVisible) {
+                val dismiss = XrMenuExit.dismissEvent(s)
+                if (dismiss != null) {
+                    vm.onEvent(dismiss)
+                    vm.scheduleHideControls()
+                    return true
+                }
+                if (controlsVisible(s, r)) {
+                    vm.hideControls()
+                    return true
+                }
+            }
         }
         handler()
         return true
@@ -298,10 +311,12 @@ object XrPlayerControlsLink {
 
     /**
      * True when upstream's `handleBackPress` would reach its final `exitPlayer()`: no error, post-play, overlay,
-     * panel, dialog or controls to close first (state-backed branches only; check at every upstream merge).
+     * panel, dialog or controls to close first (state-backed branches only; check at every upstream merge). The loading
+     * page covers the controls, so there `showControls` is nothing to close (P6.8c: Back took two presses).
      */
     fun backLeavesPlayer(s: PlayerUiState, r: PostPlayRecommendationUiState = PostPlayRecommendationUiState()): Boolean =
-        !r.isVisible && s.error == null && !s.playbackEnded && s.postPlayMode == null && !s.showControls &&
+        !r.isVisible && s.error == null && !s.playbackEnded && s.postPlayMode == null &&
+            (!s.showControls || XrPlayerPrompts.loading(s, r)) &&
             !s.showAudioOverlay && !s.showSubtitleOverlay && !s.showStreamInfoOverlay && !s.showPauseOverlay &&
             !s.showMoreDialog && !s.showSubtitleTimingDialog && !s.showSubtitleDelayOverlay &&
             !s.showSubtitleStylePanel && !s.showPartyPanel && !s.showSourcesPanel && !s.showChaptersPanel &&

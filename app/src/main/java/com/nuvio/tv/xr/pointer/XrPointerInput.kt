@@ -449,6 +449,8 @@ private class XrTapLayer(
         val width = decorView.width.toFloat()
         val height = decorView.height.toFloat()
         val parts = ArrayList<XrBounds>()
+        // In front of VR video the content has its own density; texts of ours may be larger still, so the smallest counts.
+        var contentDensity = Float.MAX_VALUE
         val roots = ArrayList<ViewRootForTest>()
         collectComposeRoots(decorView, roots)
         for (root in roots) {
@@ -465,6 +467,7 @@ private class XrTapLayer(
                 if (c.getOrNull(XrPointerSemantics.LeavesMenu) == true) return
                 if (CONTENT.any { it in c }) {
                     parts += node.boundsInWindow.toXrBounds()
+                    contentDensity = minOf(contentDensity, node.layoutInfo.density.density)
                     var parent = node.layoutInfo.parentInfo
                     while (parent != null && parent !== scope.layoutInfo && seen.add(parent)) {
                         if (parent.coordinates.isAttached) {
@@ -478,8 +481,9 @@ private class XrTapLayer(
             }
             collect(scope)
         }
-        if (XrPlayerControlsLink.stylePanelOpen()) parts += XrMenuArea.stylePanel(width, density)
-        return XrMenuArea.inside(parts, x, y, width, height, XrMenuArea.MARGIN_DP * density)
+        val dp = if (parts.isEmpty()) density else contentDensity
+        if (XrPlayerControlsLink.stylePanelOpen()) parts += XrMenuArea.stylePanel(width, dp)
+        return XrMenuArea.inside(parts, x, y, width, height, XrMenuArea.MARGIN_DP * dp)
     }
 
     private fun topModal(node: SemanticsNode): SemanticsNode? {

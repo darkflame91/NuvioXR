@@ -55,6 +55,7 @@ import com.nuvio.tv.ui.screens.player.PlayerUiState
 import com.nuvio.tv.ui.screens.player.fetchAddonSubtitles
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.xr.XrFeaturePolicy
+import com.nuvio.tv.xr.player.XrControlBar.RightButton
 import com.nuvio.tv.xr.pointer.XrPointerSemantics
 
 /**
@@ -82,30 +83,30 @@ object XrPlayerControlsSlot {
         if (!XrFeaturePolicy.isXr) return
         val inPanel = LocalInXrPanel.current
         val context = LocalContext.current
-        if (inPanel) {
-            SlotButton(
-                icon = Icons.Default.ViewInAr,
-                contentDescription = stringResource(R.string.xr_cd_hmd_menu),
-                onClick = { XrHmdMenu.toggle() },
-                onFocused = onFocused,
-            )
+        XrControlBar.rightEnd(inPanel).forEach { button ->
+            when (button) {
+                RightButton.VIEW_SETTINGS -> SlotButton(
+                    icon = Icons.Default.ViewInAr,
+                    contentDescription = stringResource(R.string.xr_cd_hmd_menu),
+                    onClick = { XrHmdMenu.toggle() },
+                    onFocused = onFocused,
+                )
+                RightButton.EXIT -> SlotButton(
+                    icon = XrIcons.Exit,
+                    contentDescription = stringResource(R.string.still_watching_exit),  // upstream's "Exit"
+                    onClick = { XrPlayerControlsLink.exitPlayer() },
+                    onFocused = onFocused,
+                )
+                RightButton.SWITCH -> SlotButton(
+                    icon = if (inPanel) XrIcons.Window else XrIcons.Theater,
+                    contentDescription = stringResource(if (inPanel) R.string.xr_cd_back_to_window else R.string.xr_cd_watch_in_vr),
+                    onClick = {
+                        if (inPanel) XrPlayerControlsLink.requestWindow() else XrPlayerControlsLink.requestImmersive(context)
+                    },
+                    onFocused = onFocused,
+                )
+            }
         }
-        if (inPanel) {
-            SlotButton(
-                icon = XrIcons.Exit,
-                contentDescription = stringResource(R.string.still_watching_exit),  // upstream's "Exit"
-                onClick = { XrPlayerControlsLink.exitPlayer() },
-                onFocused = onFocused,
-            )
-        }
-        SlotButton(
-            icon = if (inPanel) XrIcons.Window else XrIcons.Theater,
-            contentDescription = stringResource(if (inPanel) R.string.xr_cd_back_to_window else R.string.xr_cd_watch_in_vr),
-            onClick = {
-                if (inPanel) XrPlayerControlsLink.requestWindow() else XrPlayerControlsLink.requestImmersive(context)
-            },
-            onFocused = onFocused,
-        )
     }
 
     /**
@@ -248,54 +249,50 @@ object XrPlayerControlsSlot {
         CompositionLocalProvider(source.locals ?: own) {
             CompositionLocalProvider(own) {
                 CompositionLocalProvider(LocalInXrPanel provides true) {
-                    // BL40 (R7b, D90): menus, pages and prompts over VR video get a dark backing over the panel's own area. Not the
-                    // subtitle delay: it has its own, and the subtitles must stay in view.
-                    AnimatedVisibility(
-                        visible = vrBar != null && (menuOpen || modal && !XrSubtitleTiming.stripOpen(uiState)),
-                        enter = fadeIn(animationSpec = tween(FADE_MS)),
-                        exit = fadeOut(animationSpec = tween(FADE_MS)),
+                    XrMenuExit.WithButton(
+                        XrMenuExit.button(uiState, recommendation, menuOpen, XrPlayerControlsLink.panelDialogOpen), onBack,
                     ) {
-                        Box(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)).background(VR_BACKING))
-                    }
-                    AnimatedVisibility(
-                        visible = controlsShown,
-                        enter = fadeIn(animationSpec = tween(FADE_MS)),
-                        exit = fadeOut(animationSpec = tween(FADE_MS)),
-                    ) {
-                        Box(modifier = if (vrBar != null) Modifier.vrBar { barTop = it } else Modifier.fillMaxSize()) { controls() }
-                    }
-                    XrSkipPrompt.Button(source.viewModel, uiState, skipShown, skipCountdown) { skipTop = it }
-                    // HF4, P2.11 (hook H27): menus, side panels, loading, error, recommendation page; each fades on its
-                    // own `visible`. The names sort them bottom to top.
-                    if (!menuOpen) {
-                        XrPlayerControlsLink.overlays.entries.sortedBy { it.key }.forEach { (name, overlay) ->
-                            key(name) {
-                                Box(modifier = Modifier.fillMaxSize()) {
-                                    if (name == FILM_WINDOW_KEY) {
-                                        // Upstream's small player window at the top right of the recommendation page.
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .padding(end = FILM_WINDOW_PAD_DP.dp, top = FILM_WINDOW_PAD_DP.dp)
-                                                .fillMaxWidth(FILM_WINDOW_SHARE)
-                                                .aspectRatio(16f / 9f),
-                                        ) { overlay() }
-                                    } else {
-                                        overlay()
+                        // BL40 (R7b, D90): menus, pages and prompts over VR video get a dark backing over the panel's own area. Not the
+                        // subtitle delay: it has its own, and the subtitles must stay in view.
+                        AnimatedVisibility(
+                            visible = vrBar != null && (menuOpen || modal && !XrSubtitleTiming.stripOpen(uiState)),
+                            enter = fadeIn(animationSpec = tween(FADE_MS)),
+                            exit = fadeOut(animationSpec = tween(FADE_MS)),
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)).background(VR_BACKING))
+                        }
+                        AnimatedVisibility(
+                            visible = controlsShown,
+                            enter = fadeIn(animationSpec = tween(FADE_MS)),
+                            exit = fadeOut(animationSpec = tween(FADE_MS)),
+                        ) {
+                            Box(modifier = if (vrBar != null) Modifier.vrBar { barTop = it } else Modifier.fillMaxSize()) { controls() }
+                        }
+                        XrSkipPrompt.Button(source.viewModel, uiState, skipShown, skipCountdown) { skipTop = it }
+                        // HF4, P2.11 (hook H27): menus, side panels, loading, error, recommendation page; each fades on its
+                        // own `visible`. The names sort them bottom to top.
+                        if (!menuOpen) {
+                            XrPlayerControlsLink.overlays.entries.sortedBy { it.key }.forEach { (name, overlay) ->
+                                key(name) {
+                                    Box(modifier = Modifier.fillMaxSize()) {
+                                        if (name == FILM_WINDOW_KEY) {
+                                            // Upstream's small player window at the top right of the recommendation page.
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(end = FILM_WINDOW_PAD_DP.dp, top = FILM_WINDOW_PAD_DP.dp)
+                                                    .fillMaxWidth(FILM_WINDOW_SHARE)
+                                                    .aspectRatio(16f / 9f),
+                                            ) { overlay() }
+                                        } else {
+                                            overlay()
+                                        }
                                     }
                                 }
                             }
+                            XrPlayerPrompts.Content(source.viewModel, uiState, recommendation)
                         }
-                        XrPlayerPrompts.Content(source.viewModel, uiState, recommendation)
-                    }
-                    menu?.invoke()
-                    val leave = XrMenuExit.button(uiState, recommendation, menuOpen, XrPlayerControlsLink.panelDialogOpen)
-                    if (leave != XrMenuExit.Button.NONE) {
-                        // The top middle: these menus hang at the left edge, the device stats and the film window in the corners.
-                        val top = if (leave == XrMenuExit.Button.CLOSE_UNDER_STYLE_PANEL) XrMenuExit.UNDER_STYLE_PANEL_DP else XrMenuExit.TOP_DP
-                        Box(Modifier.fillMaxSize().padding(top = top.dp), contentAlignment = Alignment.TopCenter) {
-                            XrPanelTextScale { XrMenuExit.LeaveButton(onBack, back = leave == XrMenuExit.Button.BACK) }
-                        }
+                        menu?.invoke()
                     }
                 }
             }

@@ -24,6 +24,8 @@ import com.nuvio.xr.runtime.math.Vec3
  * - Not focused or no [Scene] (panel missing or its composition disposed): everything still held is canceled once
  *   ([cancel]: `XrImmersiveButtons.cancelAll` and `RayPointerGesture.cancel` together, so the gesture never sees a
  *   release and clicks), then nothing until both are back.
+ * - P6.8c: a press beside the panel ([Output.offPanelTap]) closes menus, so it must be meant: clearly beside what can be
+ *   pointed at ([besidePanel]), and not the end of a pull that began on it (the pinch dips the ray).
  * - [Output.laser] / [Output.cursor]: what the renderer shows for the active hand (null = hidden).
  */
 class XrTheaterInputModel(
@@ -70,6 +72,10 @@ class XrTheaterInputModel(
     private var leftTriggerHeld = false
     private var rightTriggerHeld = false
 
+    /** When a pull of the trigger that goes on now last had its ray on the panel. */
+    private var leftPullOnPanelNs = NEVER
+    private var rightPullOnPanelNs = NEVER
+
     /** The pointer hand of the last frame (null before any hand was tracked). */
     val hand: Hand? get() = activeHand.current
 
@@ -91,6 +97,9 @@ class XrTheaterInputModel(
         val rightTriggerStarts = triggerStarts(frame.right.trigger, rightTriggerHeld)
         if (frame.left.active) leftTriggerHeld = triggerHeld(frame.left.trigger, leftTriggerHeld)
         if (frame.right.active) rightTriggerHeld = triggerHeld(frame.right.trigger, rightTriggerHeld)
+
+        leftPullOnPanelNs = pullOnPanel(frame.left.trigger, leftTarget, leftPullOnPanelNs, timeNs)
+        rightPullOnPanelNs = pullOnPanel(frame.right.trigger, rightTarget, rightPullOnPanelNs, timeNs)
 
         val previous = activeHand.current
         val hand = activeHand.update(
@@ -115,7 +124,8 @@ class XrTheaterInputModel(
         val triggerStarts = if (hand == Hand.LEFT) leftTriggerStarts else rightTriggerStarts
         // The press that switches hands only does that, as on the panel.
         val offPanelTap = scene.offPanelTaps && hand != null && hand == previous && triggerStarts &&
-            !gesture.pressed && target !is Target.Inside
+            !gesture.pressed && besidePanel(if (hand == Hand.LEFT) leftHit else rightHit, scene) &&
+            !pullBeganOnPanel(if (hand == Hand.LEFT) leftPullOnPanelNs else rightPullOnPanelNs, timeNs)
         val gone = input?.active == false
         if (gone && gesture.pressed) events += gesture.cancel(timeNs)
         val held = if (hand == Hand.LEFT) leftTriggerHeld else rightTriggerHeld
@@ -151,6 +161,20 @@ class XrTheaterInputModel(
         return Target.Outside(target.x, target.y, scene.hitTop - hit.v)
     }
 
+    /** Off the part of the panel that can be pointed at by more than [BESIDE_MARGIN] of its size, or no hit at all. */
+    private fun besidePanel(hit: QuadHit?, scene: Scene): Boolean {
+        if (hit == null || !hit.u.isFinite() || !hit.v.isFinite()) return true
+        return maxOf(-hit.u, hit.u - 1f, maxOf(scene.hitTop - hit.v, hit.v - 1f)) > BESIDE_MARGIN
+    }
+
+    private fun pullOnPanel(trigger: Float, target: Target, last: Long, timeNs: Long): Long = when {
+        trigger < PULL_STARTS -> NEVER
+        target is Target.Inside -> timeNs
+        else -> last
+    }
+
+    private fun pullBeganOnPanel(onPanelNs: Long, timeNs: Long) = onPanelNs != NEVER && timeNs - onPanelNs <= PULL_MAX_NS
+
     private fun buttonsOf(input: HandInput, target: Target, scene: Scene) = XrHandButtons(
         primary = input.primary,
         stickX = input.stickX,
@@ -185,6 +209,11 @@ class XrTheaterInputModel(
         /** RayPointerGesture's press / release thresholds (for the hand switch and the cursor colour). */
         private const val PRESS = 0.6f
         private const val RELEASE = 0.35f
+        /** As [RayPointerGesture] latches its DOWN point: the pull starts here, and one that takes longer is aiming. */
+        private const val PULL_STARTS = 0.15f
+        private const val PULL_MAX_NS = 150 * NS_PER_MS
+        private const val NEVER = Long.MIN_VALUE
+        const val BESIDE_MARGIN = 0.045f
         const val STUB_M = 0.3f
         const val CURSOR_OFFSET_M = 0.004f
     }

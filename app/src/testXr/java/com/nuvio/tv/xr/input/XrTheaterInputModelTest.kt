@@ -10,6 +10,7 @@ import com.nuvio.xr.runtime.math.Quat
 import com.nuvio.xr.runtime.math.RigSurface
 import com.nuvio.xr.runtime.math.Vec3
 import kotlin.math.PI
+import kotlin.math.atan
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -199,6 +200,43 @@ class XrTheaterInputModelTest {
         for (i in 2..60) assertTrue(!m.step(frame(right = hand(aim = away, trigger = 1f)), true, flat, i * 11 * ms).offPanelTap, "$i")
         assertTrue(!m.step(frame(right = hand(aim = away)), true, flat, 61 * 11 * ms).offPanelTap, "let go")
         assertTrue(m.step(frame(right = hand(aim = away, trigger = 1f)), true, flat, 62 * 11 * ms).offPanelTap, "a new press")
+    }
+
+    /** Aims at [u], [v] of the panel (2 m x 1.125 m, 2 m away). */
+    private fun at(u: Float, v: Float): Pose {
+        val yaw = Quat.fromAxisAngle(Vec3(0f, 1f, 0f), -atan((u - 0.5f) * 2f / 2f))
+        return Pose(Vec3(0f, (0.5f - v) * 1.125f, 0f), yaw)
+    }
+
+    @Test
+    fun `P6_8c a press just off the edge closes nothing, one clearly beside it does`() {
+        val flat = scene.copy(offPanelTaps = true)
+        fun press(scene: XrTheaterInputModel.Scene, aim: Pose): Boolean {
+            val m = XrTheaterInputModel(pressSlopPx = 30f)
+            m.step(frame(right = hand(aim = aim)), true, scene, 0)
+            return m.step(frame(right = hand(aim = aim, trigger = 1f)), true, scene, 11 * ms).offPanelTap
+        }
+        for ((u, v) in listOf(0.98f to 0.5f, 1.03f to 0.5f, -0.03f to 0.5f, 0.8f to 1.03f, 0.8f to -0.03f)) {
+            assertTrue(!press(flat, at(u, v)), "$u, $v")
+        }
+        for ((u, v) in listOf(1.06f to 0.5f, -0.06f to 0.5f, 0.8f to 1.06f, 0.8f to -0.06f)) assertTrue(press(flat, at(u, v)), "$u, $v")
+        // VR video: beside the bar; with nothing to point at, the panel's own edge is nowhere.
+        assertTrue(!press(flat.copy(hitTop = 0.6f), at(0.5f, 0.57f)))
+        assertTrue(press(flat.copy(hitTop = 0.6f), at(1.02f, 0.3f)))
+        assertTrue(press(flat.copy(hitTop = 2f), at(1.02f, 0.5f)))
+    }
+
+    @Test
+    fun `P6_8c a pinch that began on the panel and dips off it closes nothing`() {
+        val flat = scene.copy(offPanelTaps = true)
+        fun pull(slowMs: Long): Boolean {
+            val m = XrTheaterInputModel(pressSlopPx = 30f)
+            m.step(frame(right = hand(aim = at(0.9f, 0.95f))), true, flat, 0)
+            m.step(frame(right = hand(aim = at(0.9f, 0.97f), trigger = 0.3f)), true, flat, 11 * ms)
+            return m.step(frame(right = hand(aim = at(0.9f, 1.1f), trigger = 1f)), true, flat, (11 + slowMs) * ms).offPanelTap
+        }
+        assertTrue(!pull(40))
+        assertTrue(pull(400), "a finger resting on the trigger while aiming beside the panel")
     }
 
     @Test

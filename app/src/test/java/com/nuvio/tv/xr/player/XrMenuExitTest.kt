@@ -2,6 +2,7 @@ package com.nuvio.tv.xr.player
 
 import com.nuvio.tv.data.local.StreamAutoPlayMode
 import com.nuvio.tv.ui.screens.player.NextEpisodeInfo
+import com.nuvio.tv.ui.screens.player.PlayerEvent
 import com.nuvio.tv.ui.screens.player.PlayerUiState
 import com.nuvio.tv.ui.screens.player.PostPlayMode
 import com.nuvio.tv.ui.screens.player.PostPlayRecommendationUiState
@@ -9,6 +10,7 @@ import com.nuvio.tv.xr.player.XrMenuExit.Button
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** P6.8c: how a hand without a BACK button leaves what the player can open. */
@@ -59,9 +61,41 @@ class XrMenuExitTest {
         assertFalse(closes(playing.copy(showPauseOverlay = true)), "upstream closes it on any click")
         assertFalse(closes(playing.copy(postPlayMode = PostPlayMode.StillWatching(next, countdownSec = 9))))
         assertFalse(closes(asking))
-        for (r in listOf(none.copy(isVisible = true), none.copy(isLoadingRecommendation = true))) {
-            assertFalse(closes(menus.getValue("audio"), r))
+        assertFalse(closes(menus.getValue("audio"), none.copy(isVisible = true)))
+    }
+
+    /** Near the end of the film: upstream's back would leave the player there, so the menu's own event is sent. */
+    @Test
+    fun `while the recommendation is fetched a menu still closes, by its own event`() {
+        val fetching = none.copy(isLoadingRecommendation = true)
+        val events = mapOf(
+            "audio" to PlayerEvent.OnDismissTransientOverlay, "subtitles" to PlayerEvent.OnDismissTransientOverlay,
+            "info" to PlayerEvent.OnDismissStreamInfo, "style" to PlayerEvent.OnDismissSubtitleStylePanel,
+            "delay" to PlayerEvent.OnHideSubtitleDelayOverlay, "line sync" to PlayerEvent.OnDismissSubtitleTimingDialog,
+            "sources" to PlayerEvent.OnDismissSourcesPanel, "episodes" to PlayerEvent.OnDismissEpisodesPanel,
+            "an episode's sources" to PlayerEvent.OnBackFromEpisodeStreams, "chapters" to PlayerEvent.OnDismissChaptersPanel,
+            "party" to PlayerEvent.OnDismissPartyPanel,
+        )
+        assertEquals(menus.keys, events.keys)
+        for ((name, s) in menus) {
+            assertTrue(closes(s, fetching), name)
+            assertEquals(button(s), button(s, fetching), name)
+            assertEquals(events[name], XrMenuExit.dismissEvent(s), name)
         }
+        assertEquals(PlayerEvent.OnDismissPauseOverlay, XrMenuExit.dismissEvent(playing.copy(showPauseOverlay = true)))
+        assertFalse(closes(playing, fetching))
+        assertNull(XrMenuExit.dismissEvent(playing))
+        assertNull(XrMenuExit.dismissEvent(playing.copy(showSourcesPanel = true, currentStreamUrl = null)), "leaves the player")
+        assertNull(XrMenuExit.dismissEvent(menus.getValue("audio").copy(error = "x")))
+    }
+
+    @Test
+    fun `the loading page takes one Back, also with the controls behind it`() {
+        for (controls in listOf(true, false)) {
+            assertTrue(XrPlayerControlsLink.backLeavesPlayer(playing.copy(showLoadingOverlay = true, showControls = controls)))
+        }
+        assertFalse(XrPlayerControlsLink.backLeavesPlayer(playing), "hides the controls first")
+        assertFalse(XrPlayerControlsLink.backLeavesPlayer(playing.copy(showLoadingOverlay = true, showSourcesPanel = true)))
     }
 
     private val asking = playing.copy(

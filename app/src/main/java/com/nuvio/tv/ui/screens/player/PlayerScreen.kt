@@ -649,6 +649,7 @@ fun PlayerScreen(
             restoreStreamInfoFocus = false
         }
     }
+    com.nuvio.tv.xr.player.XrControlBar.RestoreInfoFocus(uiState, streamInfoFocusRequester, playPauseFocusRequester) // NuvioXR H80
     val moreDialogOpen by rememberUpdatedState(uiState.showMoreDialog)
     val controlsVisibleForMoreBack by rememberUpdatedState(uiState.showControls)
     val playerHasError by rememberUpdatedState(uiState.error != null)
