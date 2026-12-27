@@ -140,6 +140,19 @@ object PlayerSessionBroker {
         if (XrFeaturePolicy.isXr) execute(machine.onImmersiveReady())
     }
 
+    /**
+     * To be called before the film's picture moves to another surface. Upstream starts the film at every first frame on a new
+     * surface unless its own pause button was used; the headset's or headphones' media key, the system's media controls and
+     * another app taking the sound pause it without that mark. So the mark is set here; upstream clears it when the film plays.
+     */
+    fun keepPaused(viewModel: PlayerViewModel) {
+        val player = viewModel.exoPlayer ?: return
+        val controller = viewModel.controller
+        if (controller.userPausedManually || !PlayerHandoff.staysPaused(controller.hasRenderedFirstFrame, player.playWhenReady)) return
+        controller.userPausedManually = true
+        Log.i(TAG, "handoff: paused without the pause button; stays paused")
+    }
+
     // --- effects ---
 
     private fun execute(effects: List<PlayerHandoff.Effect>) {

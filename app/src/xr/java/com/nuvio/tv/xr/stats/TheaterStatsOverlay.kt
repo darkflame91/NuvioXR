@@ -32,7 +32,8 @@ import com.nuvio.xr.runtime.math.UvRect
  *
  * Off: no thread, texture, layer or runtime metrics. On: one sample a second on a background-priority thread, drawn
  * with a software canvas straight into the layer's texture, and only when the text changed (the layer is copied once
- * per drawn picture, never per frame). A session without frames is not sampled.
+ * per drawn picture, never per frame). A session without frames is not sampled. While a menu of the player is open the
+ * layer is hidden ([setCovered]); it stays above the view-settings menu, which leaves room for it.
  *
  * Main thread only, except where noted.
  */
@@ -49,6 +50,7 @@ internal class TheaterStatsOverlay(
     private var run: Run? = null
     private var rig: ScreenRig? = null
     private var active = false
+    private var covered = false
     private var closed = false
 
     /** Follows the view setting; off releases everything. */
@@ -73,6 +75,13 @@ internal class TheaterStatsOverlay(
         if (active == value) return
         active = value
         run?.resumeOrPause()
+    }
+
+    /** One of the player's menus is open: the box would lie over it, so only the layer goes; the sampling goes on. */
+    fun setCovered(value: Boolean) {
+        if (covered == value) return
+        covered = value
+        run?.pushLayer()
     }
 
     fun close() {
@@ -225,7 +234,7 @@ internal class TheaterStatsOverlay(
             val r = rig ?: return
             if (stopped || !drawn) return
             session.setQuad(
-                XrQuad(QUAD.id, Pose.IDENTITY, 1f, 1f, XrQuad.Content.EXTERNAL_TEXTURE, tex.id, zOrder = QUAD.z,
+                XrQuad(QUAD.id, Pose.IDENTITY, 1f, 1f, XrQuad.Content.EXTERNAL_TEXTURE, tex.id, zOrder = QUAD.z, visible = !covered,
                     contentWidthPx = StatsPainter.WIDTH, contentHeightPx = StatsPainter.HEIGHT,
                     layerFilter = XrQuad.LayerFilter.NONE, textureAlpha = true)  // super sampling costs GPU every frame
                     .onSurface(r.surface(StatsPlacement.rect(r.settings.aspect), RAISE_M)),

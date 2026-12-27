@@ -560,6 +560,12 @@ class PlayerHandoff(
         fun needsWindow(s: PlayerUiState, r: PostPlayRecommendationUiState = PostPlayRecommendationUiState()): Boolean =
             XrPlayerPrompts.leavesPlayer(s, r)
 
+        /**
+         * The film is paused, so it has to stay paused when its picture moves to another surface. Before the first frame upstream
+         * holds `playWhenReady` back itself; that is no pause.
+         */
+        fun staysPaused(firstFrameShown: Boolean, playWhenReady: Boolean): Boolean = firstFrameShown && !playWhenReady
+
         /** [needsWindow] must hold this long: the end of a stream sets `playbackEnded` just before what follows it. */
         const val NEEDS_WINDOW_SETTLE_MS = 300L
     }

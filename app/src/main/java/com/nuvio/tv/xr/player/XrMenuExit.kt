@@ -52,9 +52,13 @@ object XrMenuExit {
         ) return false
         // Without a stream, BACK in the sources panel leaves the player.
         if (s.showSourcesPanel && s.currentStreamUrl.isNullOrBlank()) return false
-        return s.showAudioOverlay || s.showSubtitleOverlay || s.showStreamInfoOverlay || s.showSubtitleDelayOverlay ||
-            s.showSubtitleTimingDialog || XrPlayerPrompts.sidePanelOpen(s)
+        return menuOpen(s, dialogOpen = false)
     }
+
+    /** One of the player's menus, side panels or dialogs is open; not the controls, the view menu, or a page. */
+    fun menuOpen(s: PlayerUiState, dialogOpen: Boolean): Boolean =
+        dialogOpen || s.showAudioOverlay || s.showSubtitleOverlay || s.showStreamInfoOverlay || s.showSubtitleDelayOverlay ||
+            s.showSubtitleTimingDialog || XrPlayerPrompts.sidePanelOpen(s)
 
     /**
      * What closes the open menu, in the order of upstream's `handleBackPress`; null: no menu, or BACK there leaves the player.

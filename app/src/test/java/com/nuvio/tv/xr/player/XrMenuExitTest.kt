@@ -64,6 +64,17 @@ class XrMenuExitTest {
         assertFalse(closes(menus.getValue("audio"), none.copy(isVisible = true)))
     }
 
+    /** The device stats hide there: they lie over the menu's top left corner. */
+    @Test
+    fun `every menu counts as open, the controls and the pages do not`() {
+        for ((name, s) in menus) assertTrue(XrMenuExit.menuOpen(s, dialogOpen = false), name)
+        assertTrue(XrMenuExit.menuOpen(playing, dialogOpen = true), "speed, disc titles and other dialogs")
+        assertTrue(XrMenuExit.menuOpen(menus.getValue("sources").copy(currentStreamUrl = null), dialogOpen = false))
+        for (s in listOf(playing, playing.copy(showControls = false), playing.copy(showLoadingOverlay = true), playing.copy(showPauseOverlay = true))) {
+            assertFalse(XrMenuExit.menuOpen(s, dialogOpen = false))
+        }
+    }
+
     /** Near the end of the film: upstream's back would leave the player there, so the menu's own event is sent. */
     @Test
     fun `while the recommendation is fetched a menu still closes, by its own event`() {

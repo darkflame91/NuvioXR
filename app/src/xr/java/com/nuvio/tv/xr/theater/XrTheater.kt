@@ -701,6 +701,7 @@ class XrTheater(
                             okSkips = it
                             updateInputTarget()
                         },
+                        onPlayerMenu = { stats.setCovered(it) },
                         onBack = ::onBack,
                     )
                 }
@@ -710,6 +711,7 @@ class XrTheater(
             view.disposeComposition()
             setFilmInWindow(false)
             okSkips = false
+            stats.setCovered(false)
             redraw.onContentVisible(false, SystemClock.uptimeMillis())
         }
         updateInputTarget()

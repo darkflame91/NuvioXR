@@ -287,6 +287,7 @@ class TheaterVideo(
             // (135 MB) that is thrown away at once, and the decoder drops pictures while it is made.
             detection.refresh()
             applySize(player.videoSize)
+            viewModel?.let(PlayerSessionBroker::keepPaused)
             player.setVideoSurface(tex.surface)
             meter = TheaterPlaybackMeter(player, visible = { session.state.isVisible }, pictures = {
                 tex.pictureSpeed = player.playbackParameters.speed
@@ -322,6 +323,7 @@ class TheaterVideo(
         val tex = texture ?: return
         if (closed) return
         if (viewModel?.exoPlayer !== player) return bind()  // a newer instance: bind it (its uiState may not have emitted)
+        viewModel?.let(PlayerSessionBroker::keepPaused)
         runCatching { player.setVideoSurface(tex.surface) }
             .onFailure { XrLog.w(COMPONENT, "handoff video: re-assert failed", throwable = it) }
         XrLog.i(COMPONENT, "handoff video: ExoPlayer back on the theater", "player" to System.identityHashCode(player),
@@ -341,6 +343,7 @@ class TheaterVideo(
         com.nuvio.tv.xr.mvstereo.MvStereoWindowFilter.theaterBound = false  // HF8: the 2D window shows the base view
         main.removeCallbacks(reassert)
         main.removeCallbacks(retrySuppressed)
+        if (restoreWindow) viewModel?.let(PlayerSessionBroker::keepPaused)
         val tex = texture
         runCatching {
             player.clearVideoFrameMetadataListener(metadata)

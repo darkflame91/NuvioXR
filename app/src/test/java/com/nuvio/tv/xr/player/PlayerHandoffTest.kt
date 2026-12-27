@@ -802,4 +802,15 @@ class PlayerHandoffTest {
         assertTrue(PlayerHandoff.needsWindow(playing.copy(pendingExitReason = PlayerExitReason.StillWatchingPrompt)))
         // The full table is in XrPlayerPromptsTest.
     }
+
+    /**
+     * A film paused by a media key started again on every change between window and theater: upstream's first frame on the new
+     * surface plays unless `userPausedManually` ([PlayerSessionBroker.keepPaused] sets it from this).
+     */
+    @Test
+    fun `a paused film stays paused when its picture moves, a playing or loading one is left alone`() {
+        assertTrue(PlayerHandoff.staysPaused(firstFrameShown = true, playWhenReady = false))
+        assertFalse(PlayerHandoff.staysPaused(firstFrameShown = true, playWhenReady = true))
+        assertFalse(PlayerHandoff.staysPaused(firstFrameShown = false, playWhenReady = false), "upstream starts it at its first frame")
+    }
 }

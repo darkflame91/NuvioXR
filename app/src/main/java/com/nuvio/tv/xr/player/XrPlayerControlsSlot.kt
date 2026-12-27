@@ -196,6 +196,8 @@ object XrPlayerControlsSlot {
      *
      * D103: [onOkSkips] reports whether the skip button ([XrSkipPrompt]) shows without the controls, so that OK means skip.
      *
+     * [onPlayerMenu] reports whether a menu of the player is open ([XrMenuExit.menuOpen]); false under the view-settings menu.
+     *
      * P6.8c (OH3): [onBack] is the theater's BACK, for the button on whatever has none of its own ([XrMenuExit.button]): a
      * bare hand has no BACK button.
      */
@@ -206,8 +208,10 @@ object XrPlayerControlsSlot {
         onFilmPlace: (XrPlayerPrompts.FilmPlace) -> Unit = {},
         vrBar: VrBar? = null,
         onOkSkips: (Boolean) -> Unit = {},
+        onPlayerMenu: (Boolean) -> Unit = {},
         onBack: () -> Unit = {},
     ) {
+        val reportPlayerMenu by rememberUpdatedState(onPlayerMenu)
         val reportOkSkips by rememberUpdatedState(onOkSkips)
         val reportVisible by rememberUpdatedState(onVisibleChanged)
         val source = XrPlayerControlsLink.current
@@ -216,6 +220,7 @@ object XrPlayerControlsSlot {
             LaunchedEffect(Unit) {
                 reportVisible(false)
                 reportOkSkips(false)
+                reportPlayerMenu(false)
             }
             LaunchedEffect(vrBar) { vrBar?.onHitTop?.invoke(NO_HIT) }
             return
@@ -230,6 +235,8 @@ object XrPlayerControlsSlot {
         val (skipShown, skipCountdown) = XrSkipPrompt.track(source.viewModel, uiState, covered = menuOpen || modal)
         val okSkips = XrSkipPrompt.ownsKeys(uiState, skipShown)
         LaunchedEffect(okSkips) { reportOkSkips(okSkips) }
+        val playerMenu = !menuOpen && XrMenuExit.menuOpen(uiState, XrPlayerControlsLink.panelDialogOpen)
+        LaunchedEffect(playerMenu) { reportPlayerMenu(playerMenu) }
         var skipTop by remember { mutableFloatStateOf(0.6f) }
         val visible = controlsShown || menuOpen || overlayShown || skipShown
         val filmPlace = XrPlayerPrompts.filmPlace(recommendation)
