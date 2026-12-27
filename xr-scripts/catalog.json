@@ -1402,6 +1402,54 @@
    }
   },
   {
+   "id": "circle_foa_aac",
+   "title": "Sound circle: AAC, 4 channels",
+   "path": "spatial/circle_foa_VR360.mp4",
+   "group": "spatial-audio",
+   "expect": {
+    "layout": "MONO",
+    "projection": "ERP_360",
+    "stereo": "MONO",
+    "audio": "FOA_AMBIX",
+    "hdr": "SDR",
+    "source": "filename"
+   },
+   "origin": "generated",
+   "notes": "First order, SA3D box. Noise circles the listener: front, left, behind, right in 12 s, three rounds. With Spatial sound (test) on it follows the circle and stays put when the head turns. Made by hand (notes:PLAN P5.4), not by make_test_media.sh."
+  },
+  {
+   "id": "circle_foa_opus",
+   "title": "Sound circle: Opus, 4 channels",
+   "path": "spatial/circle_foa_opus_VR360.mkv",
+   "group": "spatial-audio",
+   "expect": {
+    "layout": "MONO",
+    "projection": "ERP_360",
+    "stereo": "MONO",
+    "audio": "FOA_AMBIX",
+    "hdr": "SDR",
+    "source": "filename"
+   },
+   "origin": "generated",
+   "notes": "First order, Opus family 2. Noise circles the listener: front, left, behind, right in 12 s, three rounds. With Spatial sound (test) on it follows the circle and stays put when the head turns. Made by hand (notes:PLAN P5.4), not by make_test_media.sh."
+  },
+  {
+   "id": "circle_foa_beep",
+   "title": "Sound circle with a fixed beep on the left",
+   "path": "spatial/circle_foa_stereo_ambix_VR360.mkv",
+   "group": "spatial-audio",
+   "expect": {
+    "layout": "MONO",
+    "projection": "ERP_360",
+    "stereo": "MONO",
+    "audio": "FOA_AMBIX_HEADLOCKED",
+    "hdr": "SDR",
+    "source": "filename"
+   },
+   "origin": "generated",
+   "notes": "PCM, 4 field channels and head-locked stereo: the beep stays at the left ear. Noise circles the listener: front, left, behind, right in 12 s, three rounds. With Spatial sound (test) on it follows the circle and stays put when the head turns. Made by hand (notes:PLAN P5.4), not by make_test_media.sh."
+  },
+  {
    "id": "sub_ext_srt",
    "title": "External SRT (sidecar) on 2D 1080p",
    "path": "subs/sub_ext_srt.mp4",

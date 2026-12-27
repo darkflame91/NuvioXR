@@ -99,21 +99,32 @@ object XrMediaHooks {
     }
 
     /**
-     * P5.4: builds the audio sink with the xr flavor's sound field renderer; set once by it, null elsewhere. Dormant: the
-     * feature is off (D105), so upstream's `buildAudioSink` has no hook (was H67). To bring it back, put a line of our own
-     * there that calls [buildAudioSink].
+     * P5.4 (hook H79): the xr flavor's sound field renderer. Asked for every new player, with the sink's builder (which has
+     * upstream's [AudioProcessor]s already): null leaves it alone; else it has set up the builder, and the returned function
+     * wraps the built sink. Set only by the debug build's test switch: sound fields are off in releases (D105).
      */
     @Volatile
-    var audioSinkFactory: ((DefaultAudioSink.Builder, Array<AudioProcessor>) -> AudioSink)? = null
+    var audioSinkFactory: ((DefaultAudioSink.Builder, Array<AudioProcessor>) -> ((AudioSink) -> AudioSink)?)? = null
         set(value) {
             if (BuildConfig.IS_XR_BUILD) field = value
         }
 
-    /** The sink of [builder], which has [processors] already; the xr flavor puts its own in front of them. */
+    /** From [prepareAudioSink] to [finishAudioSink]: the builder that was set up, and the wrapper of its sink. */
+    private var preparedSink: Pair<DefaultAudioSink.Builder, (AudioSink) -> AudioSink>? = null
+
+    /** H79: before upstream's `builder.build()`. */
     @JvmStatic
-    fun buildAudioSink(builder: DefaultAudioSink.Builder, vararg processors: AudioProcessor): AudioSink {
-        if (BuildConfig.IS_XR_BUILD) audioSinkFactory?.let { return it(builder, arrayOf(*processors)) }
-        return builder.build()
+    fun prepareAudioSink(builder: DefaultAudioSink.Builder, vararg processors: AudioProcessor) {
+        if (!BuildConfig.IS_XR_BUILD) return
+        preparedSink = audioSinkFactory?.invoke(builder, arrayOf(*processors))?.let { builder to it }
+    }
+
+    /** H79: the sink [builder] built, wrapped if [prepareAudioSink] set that builder up; else [sink]. */
+    @JvmStatic
+    fun finishAudioSink(builder: DefaultAudioSink.Builder, sink: AudioSink): AudioSink {
+        val prepared = preparedSink ?: return sink
+        preparedSink = null
+        return if (prepared.first === builder) prepared.second(sink) else sink
     }
 
     /** HF17 (hook H28): the xr flavor's rules for late frames of frame-sequential 3D; a null answer means upstream's rule. */

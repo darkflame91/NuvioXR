@@ -2418,7 +2418,9 @@ private class SubtitleOffsetRenderersFactory(
             .setEnableFloatOutput(enableFloatOutput)
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
             .setAudioProcessors(arrayOf(gainAudioProcessor, nightModeAudioProcessor))
+            .also { com.nuvio.tv.xr.player.XrMediaHooks.prepareAudioSink(it, gainAudioProcessor, nightModeAudioProcessor) } // NuvioXR H79
         val baseAudioSink = builder.build()
+            .let { com.nuvio.tv.xr.player.XrMediaHooks.finishAudioSink(builder, it) } // NuvioXR H79
         // Audio sync hook: tap the base sink so the returned sink stays a PlaybackSpeedAwareAudioSink
         // and buildAudioRenderers keeps installing PlaybackSpeedAwareAudioRenderer.
         val playbackSpeedAwareAudioSink = PlaybackSpeedAwareAudioSink(

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- P6.7b, xrDebug only (added in app/xr.gradle): the Test Library, started by adb and xr-scripts/device.sh (explicit
-     component). No LAUNCHER entry: the headset's shell starts a package (apk://<package>), not an activity, so it gives a
+<!-- P6.7b, xrDebug only (added in app/xr.gradle): the Test Library, opened from Settings > About in the app, or by adb
+     and xr-scripts/device.sh (explicit component). No LAUNCHER entry: the headset's shell starts a package (apk://<package>), not an activity, so it gives a
      second launcher activity no tile of its own, and it opened this one instead of the app. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 

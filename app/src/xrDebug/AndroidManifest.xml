@@ -51,7 +51,12 @@
             android:exported="true"
             android:permission="android.permission.DUMP" />
 
-        <!-- The Test Library is declared in launcher-manifest.xml beside this file. -->
+        <!-- The Test Library is declared in launcher-manifest.xml beside this file. This adds the way to it in Settings >
+             About and the "Spatial sound (test)" switch. -->
+        <provider
+            android:name="com.nuvio.tv.xr.debug.XrDebugHooksInstaller"
+            android:authorities="${applicationId}.xr.debug"
+            android:exported="false" />
 
     </application>
 

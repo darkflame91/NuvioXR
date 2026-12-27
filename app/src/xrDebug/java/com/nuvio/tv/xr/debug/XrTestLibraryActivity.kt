@@ -7,6 +7,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +19,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -26,6 +30,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -38,7 +43,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -48,7 +55,8 @@ import kotlinx.coroutines.withContext
 /**
  * Debug-only "XR Test Library": lists the items of the local test-media server (`xr-scripts/serve_test_media.py`,
  * reached through `adb reverse tcp:8765 tcp:8765`) and plays the tapped one like [XrTestLaunchActivity] does: the app's normal player route (same PlayerViewModel), then, in "VR theater" mode, the normal Watch-in-VR handoff.
- * Pointer and D-pad friendly (plain Material 3 components). Debug builds only; no launcher entry, started by adb or `xr-scripts/device.sh library`.
+ * Pointer and D-pad friendly (plain Material 3 components). Debug builds only; no launcher entry: opened from Settings >
+ * About ([XrDebugHooksInstaller]), by adb or `xr-scripts/device.sh library`.
  */
 class XrTestLibraryActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -97,6 +105,7 @@ private fun TestLibraryScreen() {
             Text("XR Test Library", fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             OutlinedButton(onClick = { reload++ }) { Text("Refresh") }
         }
+        SpatialSoundSwitch()
         Text(
             "Server: $XR_TEST_SERVER_BASE (adb reverse)",
             style = MaterialTheme.typography.bodyMedium,
@@ -120,12 +129,13 @@ private fun TestLibraryScreen() {
             LibraryState.Loading -> CenteredMessage { CircularProgressIndicator() }
             is LibraryState.Error -> CenteredMessage {
                 Text("Test media server not reachable", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
-                Text(s.message, style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    "On the Mac run: xr-scripts/device.sh serve && xr-scripts/device.sh connect\n(starts serve_test_media.py and `adb reverse tcp:8765 tcp:8765`)",
+                    "The test server on the Mac has to be running. Connect the headset to the Mac by USB and run there:\n" +
+                        "xr-scripts/device.sh serve\nxr-scripts/device.sh connect\nThen press Retry.",
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(vertical = 12.dp)
                 )
+                Text(s.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
                 Button(onClick = { reload++ }) { Text("Retry") }
             }
             is LibraryState.Ready -> {
@@ -145,6 +155,35 @@ private fun TestLibraryScreen() {
                 }
             }
         }
+    }
+}
+
+/** Sound fields are off in the app (D105); on here, the next film that starts plays them head tracked. */
+@Composable
+private fun SpatialSoundSwitch() {
+    val context = LocalContext.current
+    var on by remember { mutableStateOf(XrDebugSettings.spatialSound(context)) }
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    Row(
+        modifier = Modifier
+            .padding(vertical = 8.dp)
+            .border(3.dp, if (focused) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(12.dp))
+            .toggleable(value = on, interactionSource = interaction, indication = LocalIndication.current, role = Role.Switch) {
+                on = it
+                XrDebugSettings.setSpatialSound(context, it)
+            }
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("Spatial sound (test)", style = MaterialTheme.typography.titleMedium)
+        Switch(checked = on, onCheckedChange = null)
+        Text(
+            if (on) "On for the next film you start (ExoPlayer)" else "Off",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 

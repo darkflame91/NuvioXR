@@ -13,7 +13,7 @@ import com.nuvio.xr.runtime.XrLog
 import java.nio.ByteBuffer
 
 /**
- * P5.4 (off, D105; no hook): the player's audio sink with a [SpatialAudioProcessor] in front of upstream's processors. Everything
+ * P5.4 (off, D105; hook H79, switched on only by the debug build's test switch): the player's audio sink with a [SpatialAudioProcessor] in front of upstream's processors. Everything
  * but a track tagged as ambisonic passes through untouched, with the processor inactive and the default buffer.
  *
  * For a sound field the buffer is short ([BUFFER_S]): what is in it was turned for a head that has moved since.
@@ -92,15 +92,16 @@ internal class SpatialAudioSink(
         @Volatile var corePct = Float.NaN
             private set
 
-        /** For [com.nuvio.tv.xr.player.XrMediaHooks.audioSinkFactory]. */
-        fun factory(context: Context): (DefaultAudioSink.Builder, Array<AudioProcessor>) -> AudioSink = { builder, processors ->
+        /** For [com.nuvio.tv.xr.player.XrMediaHooks.audioSinkFactory]: sets up the builder, returns the wrapper of its sink. */
+        fun factory(context: Context): (DefaultAudioSink.Builder, Array<AudioProcessor>) -> (AudioSink) -> AudioSink = { builder, processors ->
             val spatial = SpatialAudioProcessor(filters = {
                 filters ?: context.assets.open(HeadFilters.ASSET).use(HeadFilters::read).also { filters = it }
             })
-            SpatialAudioSink(builder
+            builder
                 .setAudioProcessors(arrayOf(spatial, *processors))
                 .setAudioTrackBufferSizeProvider(bufferSize(spatial))
-                .build(), spatial)
+            val wrap: (AudioSink) -> AudioSink = { SpatialAudioSink(it, spatial) }
+            wrap
         }
 
         /** Asked after the processors were configured, so an active [processor] means this format is a sound field. */

@@ -132,6 +132,7 @@ fun AboutSettingsContent(
                                 color = NuvioTheme.colors.TextSecondary,
                                 textAlign = TextAlign.Center
                             )
+                            com.nuvio.tv.xr.XrMaintainer.AboutLine() // NuvioXR H78
 
                             Text(
                                 text = stringResource(R.string.about_version, BuildConfig.VERSION_NAME),
