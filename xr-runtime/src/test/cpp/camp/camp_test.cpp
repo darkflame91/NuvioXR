@@ -24,8 +24,9 @@ constexpr float kDt = 1.0f / 72.0f;
 struct Night {
     CampDirector::Counts counts;
     double minGap[4] = {1e9, 1e9, 1e9, 1e9};  // twinkle, ripple, gust, firefly
-    float maxFly = 0, maxFrontFly = 0, maxTwinkle = 0, maxRipple = 0, maxGust = 0, maxStep = 0;
-    double anyFlySeconds = 0;
+    float maxFly = 0, maxTwinkle = 0, maxRipple = 0, maxGust = 0, maxStep = 0;
+    double anyFlySeconds = 0, firstFly = -1;
+    int mostFlies = 0;
 };
 
 Night Run(float paused, double hours, uint64_t seed) {
@@ -40,25 +41,26 @@ Night Run(float paused, double hours, uint64_t seed) {
         director.Step(t, kDt, paused);
         const CampState& s = director.state();
         const auto& c = director.counts();
-        const int now[4] = {c.twinkles, c.ripples, c.gusts, c.fireflies};
+        const int now[4] = {c.twinkles, c.ripples, c.gusts, c.fireflyGroups};
         for (int k = 0; k < 4; ++k) {
             if (now[k] == before[k]) continue;
             if (last[k] >= 0) night.minGap[k] = std::min(night.minGap[k], t - last[k]);
             last[k] = t;
             before[k] = now[k];
         }
-        bool any = false;
+        int lit = 0;
         for (int f = 0; f < kFireflies; ++f) {
             const auto& fly = s.fireflies[f];
             night.maxStep = std::max(night.maxStep, std::fabs(fly.glow - old.fireflies[f].glow));
             if (fly.glow <= 0.0f) continue;
-            any = true;
+            ++lit;
+            if (night.firstFly < 0 && fly.glow > 0.3f) night.firstFly = t;
             night.maxFly = std::max(night.maxFly, fly.glow);
-            if (std::fabs(std::atan2(fly.x, -fly.z)) < 40.0f * kDeg) night.maxFrontFly = std::max(night.maxFrontFly, fly.glow);
-            Check(!BehindOrBeforeFilm(fly.x, fly.y, fly.z, 0.5f), "a firefly crosses the film", t);
+            Check(BesideScreen(fly.x, fly.z), "a firefly comes before the screen", t);
             Check(fly.y > GroundY(fly.x, fly.z), "a firefly is under the ground", t);
         }
-        night.anyFlySeconds += any ? kDt : 0;
+        night.anyFlySeconds += lit > 0 ? kDt : 0;
+        night.mostFlies = std::max(night.mostFlies, lit);
         for (int k = 0; k < kTwinkles; ++k) night.maxTwinkle = std::max(night.maxTwinkle, s.twinkles[k].amount);
         for (int k = 0; k < kRipples; ++k) {
             night.maxRipple = std::max(night.maxRipple, s.ripples[k].strength);
@@ -79,8 +81,8 @@ void Events() {
     const Night play = Run(0, hours, 1), pause = Run(1, hours, 2);
     const EventRates* all[4] = {&rates.twinkle, &rates.ripple, &rates.gust, &rates.firefly};
     const char* names[4] = {"twinkle", "ripple", "gust", "firefly"};
-    const int playing[4] = {play.counts.twinkles, play.counts.ripples, play.counts.gusts, play.counts.fireflies};
-    const int paused[4] = {pause.counts.twinkles, pause.counts.ripples, pause.counts.gusts, pause.counts.fireflies};
+    const int playing[4] = {play.counts.twinkles, play.counts.ripples, play.counts.gusts, play.counts.fireflyGroups};
+    const int paused[4] = {pause.counts.twinkles, pause.counts.ripples, pause.counts.gusts, pause.counts.fireflyGroups};
     for (int k = 0; k < 4; ++k) {
         const double p = hours * 3600 / playing[k], q = hours * 3600 / paused[k];
         std::printf("%-8s playing: every %5.1f s (closest %5.1f)   paused: every %5.1f s (closest %5.1f)\n", names[k], p, play.minGap[k], q, pause.minGap[k]);
@@ -90,16 +92,24 @@ void Events() {
         Check(pause.minGap[k] >= all[k]->paused.minGap * 0.99, "smallest gap while paused", pause.minGap[k]);
         Check(playing[k] * 2 < paused[k], "rarer while playing");
     }
-    std::printf("firefly visible %.2f %% of a film, %.1f %% of a pause; brightest %.2f / %.2f, before the screen %.2f / %.2f\n",
-                play.anyFlySeconds / (hours * 36), pause.anyFlySeconds / (hours * 36), play.maxFly, pause.maxFly, play.maxFrontFly, pause.maxFrontFly);
+    std::printf("fireflies: %.1f / %.1f in a group, at most %d / %d lit at once, some lit %.0f %% of a film, %.0f %% of a pause; brightest %.2f / %.2f\n",
+                static_cast<double>(play.counts.fireflies) / play.counts.fireflyGroups, static_cast<double>(pause.counts.fireflies) / pause.counts.fireflyGroups,
+                play.mostFlies, pause.mostFlies, play.anyFlySeconds / (hours * 36), pause.anyFlySeconds / (hours * 36), play.maxFly, pause.maxFly);
     Check(play.maxFly <= rates.firefly.playing.strength + 1e-4, "dimmer while playing", play.maxFly);
-    Check(play.maxFrontFly <= rates.firefly.playing.strength * rates.frontStrengthPlaying + 1e-4, "dimmest before the screen", play.maxFrontFly);
+    Check(static_cast<double>(play.counts.fireflies) / play.counts.fireflyGroups > 1.8, "a few fireflies at a time");
+    Check(play.anyFlySeconds / (hours * 3600) < 0.25, "most of a film has no firefly", play.anyFlySeconds / (hours * 3600));
+    double latest = 0;
+    for (uint64_t seed = 100; seed < 140; ++seed) {
+        for (float paused : {0.0f, 1.0f}) {
+            const Night start = Run(paused, 60.0 / 3600.0, seed);
+            Check(start.firstFly > 0, "a firefly beside the screen within the first minute", static_cast<double>(seed));
+            latest = std::max(latest, start.firstFly);
+        }
+    }
+    std::printf("first firefly at the latest after %.0f s\n", latest);
     Check(play.maxTwinkle <= rates.twinkle.playing.strength + 1e-4, "twinkle while playing", play.maxTwinkle);
     Check(play.maxRipple <= rates.ripple.playing.strength + 1e-4, "ripple while playing", play.maxRipple);
     Check(play.maxGust <= rates.gust.playing.strength + 1e-4, "gust while playing", play.maxGust);
-    const double frontShare = static_cast<double>(play.counts.frontFireflies) / play.counts.fireflies;
-    const double frontPaused = static_cast<double>(pause.counts.frontFireflies) / pause.counts.fireflies;
-    Check(frontShare < 0.12 && frontShare < frontPaused, "fewer fireflies before the screen while playing", frontShare);
     Check(play.maxStep < 0.06f && pause.maxStep < 0.06f, "nothing jumps from one frame to the next", std::max(play.maxStep, pause.maxStep));
 }
 
@@ -138,9 +148,9 @@ void Same() {
     }
     Check(equal && differs, "the seed alone decides");
     // A long sleep of the headset arrives as one step: no burst of events.
-    const int before = a.counts().twinkles + a.counts().ripples + a.counts().gusts + a.counts().fireflies;
+    const int before = a.counts().twinkles + a.counts().ripples + a.counts().gusts + a.counts().fireflyGroups;
     a.Step(9999, 5000, 1);
-    Check(a.counts().twinkles + a.counts().ripples + a.counts().gusts + a.counts().fireflies - before <= 4, "no burst after a sleep");
+    Check(a.counts().twinkles + a.counts().ripples + a.counts().gusts + a.counts().fireflyGroups - before <= 4, "no burst after a sleep");
 }
 
 void Geometry() {
@@ -148,7 +158,7 @@ void Geometry() {
     const size_t triangles = (m.indices.size() + m.lakeIndices.size() + m.spriteIndices.size() + m.flameIndices.size()) / 3 + 12;
     const size_t bytes = m.vertices.size() * sizeof(Vertex) + m.indices.size() * 4 + m.sprites.size() * sizeof(Sprite) + m.flames.size() * sizeof(FlameVertex);
     std::printf("model: %zu triangles, %zu vertices, %.1f MB, %zu chunks\n", triangles, m.vertices.size(), static_cast<double>(bytes) / 1048576, m.chunks.size());
-    Check(triangles < 80000, "triangle budget", static_cast<double>(triangles));
+    Check(triangles < 112000, "triangle budget", static_cast<double>(triangles));
     for (uint32_t i : m.indices) Check(i < m.vertices.size(), "index");
     uint32_t end = 0;
     for (const Chunk& c : m.chunks) {
@@ -162,8 +172,58 @@ void Geometry() {
         Check(std::isfinite(v.pos[0]) && std::isfinite(v.pos[1]) && std::isfinite(v.pos[2]), "finite");
     }
     Check(before == 0, "vertices before the film", before);
+    // No empty horizon: a closed wood hides the hills or nearly so all round, and most of them across the lake.
+    float least = 1e9f, leastFar = 1e9f;
+    for (int t = 0; t < Model::kHorizonTexels; ++t) {
+        const float azimuth = 360.0f * (static_cast<float>(t) + 0.5f) / Model::kHorizonTexels - 180.0f;
+        const float ratio = m.horizon[static_cast<size_t>(t) * 2] / m.horizon[static_cast<size_t>(t) * 2 + 1];
+        float& low = LakeExit(azimuth) > 45.0f ? leastFar : least;
+        low = std::min(low, ratio);
+    }
+    std::printf("wood against hills, lowest place: %.2f, across the lake %.2f\n", static_cast<double>(least), static_cast<double>(leastFar));
+    Check(least > 0.9f, "a gap in the wood", static_cast<double>(least));
+    Check(leastFar > 0.6f, "a gap in the wood across the lake", static_cast<double>(leastFar));
     const double fire = -std::atan2(kFireX, -kFireZ) / kDeg;
     Check(fire > 65 && fire < 80, "the campfire is outside the view", fire);
+}
+
+// Every foot of the screen stands on the meadow with a wide strip of it before the water, from wherever the head may be.
+void Shore() {
+    double nearest = 1e9, strip = 1e9;
+    for (float side : {-1.0f, 1.0f}) {
+        const float pole = side * (kScreenWidth * 0.5f + 0.50f), z = kScreenZ - 0.10f;
+        const float feet[3][2] = {{pole, z}, {pole + side * 1.55f, z + 1.1f}, {pole + side * 1.55f, z - 1.9f}};
+        for (const auto& foot : feet) {
+            for (float r = 0; r < 12; r += 0.1f) {
+                bool wet = false;
+                for (int k = 0; k < 72; ++k) {
+                    wet = wet || LakeDistance(foot[0] + r * std::cos(static_cast<float>(k) * 5 * kDeg), foot[1] + r * std::sin(static_cast<float>(k) * 5 * kDeg)) < 0;
+                }
+                if (!wet) continue;
+                nearest = std::min(nearest, static_cast<double>(r));
+                break;
+            }
+            Check(GroundY(foot[0], foot[1]) > kMeadowY - 0.15f, "a foot stands below the meadow", GroundY(foot[0], foot[1]));
+            for (float ex : {-0.33f, -0.03f, 0.03f, 0.33f}) {
+                for (float ey : {-0.3f, 0.0f, 0.3f}) {
+                    for (float ez : {-0.3f, 0.0f, 0.3f}) {
+                        const float dx = foot[0] - ex, dz = foot[1] - ez, away = std::hypot(dx, dz);
+                        const float down = std::atan2(ey - GroundY(foot[0], foot[1]), away);
+                        for (float r = away; r < 70; r += 0.2f) {
+                            const float x = ex + dx / away * r, w = ez + dz / away * r;
+                            if (LakeDistance(x, w) > 0) continue;
+                            strip = std::min(strip, static_cast<double>((down - std::atan2(ey - kWaterY, r)) / kDeg));
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    std::printf("shore: nearest foot of the screen %.1f m from the water; ground seen between foot and water at least %.1f degrees%s\n", nearest,
+                strip, strip > 1e8 ? " (no water behind any foot)" : "");
+    Check(nearest > 5.0, "the screen stands too near to the water", nearest);
+    Check(strip > 4.0, "too little ground behind a foot of the screen", strip);
 }
 
 }  // namespace
@@ -173,6 +233,7 @@ int main() {
     Fire();
     Same();
     Geometry();
+    Shore();
     std::printf(failures == 0 ? "camp: all checks passed\n" : "camp: %d checks FAILED\n", failures);
     return failures == 0 ? 0 : 1;
 }

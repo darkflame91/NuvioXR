@@ -75,6 +75,9 @@ public:
     virtual void Destroy() = 0;
     // GPU bytes of textures (with mips) and buffers, for the log. Any thread after Load.
     virtual size_t GpuBytes() const = 0;
+    // Foveation (XrFoveationLevelFB) for a scene with fine detail beside and above the film; 0 = the default. Known after
+    // Load. A level set by hand or by the guard against missed frames goes first.
+    virtual int Foveation() const { return 0; }
     // Triangles submitted in the last Draw (one eye), for the log.
     virtual uint32_t LastTriangles() const { return 0; }
 };

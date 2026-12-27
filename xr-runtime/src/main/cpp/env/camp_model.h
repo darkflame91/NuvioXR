@@ -21,7 +21,7 @@ constexpr float kSwayMetres = 0.4f;
 
 struct Sprite {           // 28 bytes; four per sprite (clouds: free polygons); additive
     float pos[3];
-    float size;           // half size in metres at pos
+    float size;           // metres at pos: radius of a light (its Gaussian is 1.0 times as wide, sprite.vert), half size of the glow
     int8_t corner[2];     // -127 or 127
     uint8_t kind;         // SpriteKind
     uint8_t id;           // star or slot number (255 = none)

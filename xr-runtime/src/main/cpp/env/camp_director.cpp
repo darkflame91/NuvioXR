@@ -37,6 +37,9 @@ CampDirector::CampDirector(uint64_t seed, const CampRates& rates) : rates_(rates
         clock->rest = random_.Range(0.3f, 1.0f);
         clock->random = -std::log(1.0f - random_.Unit());
     }
+    // The first fireflies come soon, so that nobody has to wait to learn that there are any.
+    fireflyClock_.rest = random_.Range(0.1f, 0.4f);
+    fireflyClock_.random = random_.Range(0.0f, 0.5f);
     state_.fire = rates_.firePlaying;
 }
 
@@ -101,8 +104,8 @@ void CampDirector::Step(double timeS, float dtS, float paused) {
         CampState::Firefly& fly = state_.fireflies[i];
         if (path.duration <= 0.0f) continue;
         path.t += dt;
-        const float u = path.t / path.duration;
-        if (u >= 1.0f) {
+        if (path.t <= 0.0f) continue;
+        if (path.t >= path.duration) {
             path.duration = fly.glow = 0.0f;
             continue;
         }
@@ -111,24 +114,25 @@ void CampDirector::Step(double timeS, float dtS, float paused) {
         fly.x = p[0];
         fly.y = p[1];
         fly.z = p[2];
-        const float ends = Smooth(0.0f, 0.18f, u) * (1.0f - Smooth(0.75f, 1.0f, u));
-        fly.glow = path.strength *
-                   (path.pulses > 0 ? Swell(u * path.pulses - std::floor(u * path.pulses))
-                                    : ends * (0.72f + 0.28f * std::sin(path.t * 2.1f + path.phase)));
+        // Soft and slow: up in 0.8 s, down in 1.6 s, then dark for a while. Only whole blinks.
+        const float turn = (path.t + path.offset) / path.period, start = std::floor(turn) * path.period - path.offset;
+        const float in = path.t - start;
+        const bool whole = start >= 0.0f && start + 2.4f <= path.duration;
+        fly.glow = whole ? path.strength * Smooth(0.0f, 0.8f, in) * (1.0f - Smooth(0.8f, 2.4f, in)) : 0.0f;
     }
 
     // New ones.
     if (Tick(twinkleClock_, rates_.twinkle, dt, paused)) StartTwinkle(paused);
     if (Tick(rippleClock_, rates_.ripple, dt, paused)) StartRipple(paused);
     if (Tick(gustClock_, rates_.gust, dt, paused)) StartGust(paused);
-    if (Tick(fireflyClock_, rates_.firefly, dt, paused)) StartFirefly(paused);
+    if (Tick(fireflyClock_, rates_.firefly, dt, paused)) StartFireflies(paused);
 }
 
 void CampDirector::ForceEvents(float paused) {
     StartTwinkle(paused);
     StartRipple(paused);
     StartGust(paused);
-    StartFirefly(paused);
+    StartFireflies(paused);
 }
 
 void CampDirector::StartTwinkle(float paused) {
@@ -193,58 +197,87 @@ void CampDirector::FireflyPosition(const FireflyPath& path, float t, float out[3
     out[2] = path.z + path.vz * t + w * std::cos(t * 0.7f + path.phase) - w * std::cos(path.phase);
 }
 
-void CampDirector::StartFirefly(float paused) {
-    int slot = -1;
+// The middle of a group: over the meadow, along the shore or before the wood. False = this pick does not fit.
+bool CampDirector::FireflySpot(bool beside, float out[3]) {
+    const float side = random_.Unit() < 0.5f ? -1.0f : 1.0f;
+    const float azimuth = side * (beside ? random_.Range(36.5f, 47.0f) : random_.Range(48.0f, 150.0f));
+    const float x = std::sin(azimuth * kDeg), z = -std::cos(azimuth * kDeg);
+    const float kind = random_.Unit();
+    float distance = 0, low = 0, high = 0;
+    if (kind < 0.45f) {  // before the wood
+        distance = TreelineRadius(azimuth) - random_.Range(3.0f, 9.0f);
+        low = 0.8f;
+        high = 3.2f;
+        if (distance > 34.0f) return false;  // across the lake: too small to be seen
+    } else if (kind < 0.75f) {  // over the grass
+        distance = random_.Range(beside ? 8.5f : 4.5f, 15.0f);
+        low = 0.4f;
+        high = 1.5f;
+    } else {  // along the shore
+        distance = 5.0f;
+        while (distance < 24.0f && LakeDistance(x * distance, z * distance) > 1.0f) distance += 0.25f;
+        if (distance >= 24.0f) return false;
+        low = 0.4f;
+        high = 1.4f;
+    }
+    out[0] = x * distance;
+    out[2] = z * distance;
+    out[1] = std::max(GroundY(out[0], out[2]), kWaterY) + random_.Range(low, high);
+    const float fire = std::hypot(out[0] - kFireX, out[2] - kFireZ);
+    return fire > 2.5f;
+}
+
+void CampDirector::StartFireflies(float paused) {
+    int slots[kFireflies], open = 0;
     for (int i = 0; i < kFireflies; ++i) {
-        if (paths_[i].duration <= 0.0f) slot = i;
+        if (paths_[i].duration <= 0.0f) slots[open++] = i;
     }
-    if (slot < 0) return;
-    float azimuth = random_.Range(-150.0f, 150.0f);
-    float strength = Strength(rates_.firefly, paused);
-    bool front = std::fabs(azimuth) < rates_.frontDeg;
-    if (front) {
-        if (random_.Unit() < Mix(rates_.frontKeepPlaying, rates_.frontKeepPaused, paused)) {
-            strength *= Mix(rates_.frontStrengthPlaying, rates_.frontStrengthPaused, paused);
-        } else {
-            azimuth = (azimuth < 0.0f ? -1.0f : 1.0f) * random_.Range(rates_.frontDeg + 6.0f, 120.0f);
-            front = false;
-        }
-    }
-    FireflyPath path;
-    const float distance = front ? random_.Range(3.0f, 5.5f) : random_.Range(2.5f, 9.0f);
-    path.x = std::sin(azimuth * kDeg) * distance;
-    path.z = -std::cos(azimuth * kDeg) * distance;
-    const float ground = std::max(GroundY(path.x, path.z), kWaterY);
-    // Before the screen it stays low in the grass, so the film never cuts it off.
-    path.y = ground + (front ? random_.Range(0.25f, 0.4f) : random_.Range(0.35f, 1.5f));
-    path.phase = random_.Range(0.0f, 2.0f * kPi);
-    path.strength = strength;
-    if (random_.Unit() < 0.45f) {
-        path.pulses = random_.Unit() < 0.5f ? 1 : 2;
-        path.duration = 2.6f * static_cast<float>(path.pulses);
-    } else {
-        path.duration = random_.Range(5.0f, 9.0f);
-        const float heading = random_.Range(0.0f, 2.0f * kPi), speed = random_.Range(0.06f, 0.18f);
-        path.vx = std::cos(heading) * speed;
-        path.vz = std::sin(heading) * speed;
-        path.wobble = front ? 0.05f : random_.Range(0.08f, 0.2f);
-        for (int i = 0; i <= 16; ++i) {
-            float p[3];
-            FireflyPosition(path, path.duration * static_cast<float>(i) / 16.0f, p);
-            const bool low = p[1] < GroundY(p[0], p[2]) + 0.15f;
-            const bool enters = !front && p[2] < 0.0f && std::fabs(std::atan2(p[0], -p[2])) < rates_.frontDeg * kDeg;
-            // Would reach the grass, the film or, at full brightness, the space before the screen: stay in one place.
-            if (low || enters || BehindOrBeforeFilm(p[0], p[1], p[2], 2.0f)) {
-                path.vx = path.vz = path.wobble = 0.0f;
-                path.pulses = 1;
-                path.duration = 2.6f;
-                break;
+    if (open < 2) return;
+    const float least = Mix(static_cast<float>(rates_.groupMinPlaying), static_cast<float>(rates_.groupMinPaused), paused);
+    const float most = Mix(static_cast<float>(rates_.groupMaxPlaying), static_cast<float>(rates_.groupMaxPaused), paused);
+    const int count = std::min(open, static_cast<int>(random_.Range(least, most + 0.999f)));
+    const bool beside = firstGroup_ || random_.Unit() < Mix(rates_.besidePlaying, rates_.besidePaused, paused);
+    float spot[3];
+    bool found = false;
+    for (int attempt = 0; attempt < 24 && !found; ++attempt) found = FireflySpot(beside, spot);
+    if (!found) return;
+    const float away = std::hypot(spot[0], spot[2]);
+    const float spread = Mix(0.7f, 1.8f, Smooth(5.0f, 25.0f, away));
+    const float life = random_.Range(rates_.groupLifeMinS, rates_.groupLifeMaxS);
+    for (int k = 0; k < count; ++k) {
+        FireflyPath path;
+        path.duration = life * random_.Range(0.75f, 1.0f);
+        path.t = -random_.Range(0.0f, 3.0f);  // one after the other
+        path.strength = Strength(rates_.firefly, paused) * random_.Range(0.7f, 1.0f);
+        path.period = random_.Range(3.4f, 5.2f);
+        path.offset = path.period * random_.Unit();
+        path.phase = random_.Range(0.0f, 2.0f * kPi);
+        bool fits = false;
+        for (int attempt = 0; attempt < 12 && !fits; ++attempt) {
+            const float heading = random_.Range(0.0f, 2.0f * kPi), speed = random_.Range(0.03f, 0.14f);
+            path.x = spot[0] + random_.Range(-spread, spread);
+            path.y = spot[1] + random_.Range(-0.45f, 0.45f);
+            path.z = spot[2] + random_.Range(-spread, spread);
+            path.vx = std::cos(heading) * speed;
+            path.vz = std::sin(heading) * speed;
+            path.wobble = random_.Range(0.05f, 0.22f);
+            // Stays over the grass or the water, and beside the screen all the way.
+            fits = true;
+            for (int i = 0; i <= 40 && fits; ++i) {
+                float p[3];
+                FireflyPosition(path, path.duration * static_cast<float>(i) / 40.0f, p);
+                fits = p[1] > std::max(GroundY(p[0], p[2]), kWaterY) + 0.2f &&
+                       BesideScreen(p[0], p[2], 0.05f);
             }
         }
+        if (!fits) continue;
+        paths_[slots[k]] = path;
+        state_.fireflies[slots[k]] = {path.x, path.y, path.z, 0.0f};
+        ++counts_.fireflies;
     }
-    paths_[slot] = path;
-    ++counts_.fireflies;
-    if (front) ++counts_.frontFireflies;
+    firstGroup_ = false;
+    ++counts_.fireflyGroups;
+    if (beside) ++counts_.besideGroups;
 }
 
 }  // namespace camp

@@ -48,10 +48,13 @@ constexpr Rgb kGrassTip = Hex(0x2B6261);
 constexpr Rgb kGrassMoon = Hex(0x5C9C8E);
 constexpr Rgb kGrassAlbedo = Hex(0x93874C);
 constexpr Rgb kMist = Hex(0x2C4C68);
-constexpr Rgb kTreeFront = Hex(0x0B1A2C);
-constexpr Rgb kTreeMid = Hex(0x12273D);
-constexpr Rgb kTreeBack = Hex(0x1B3550);
-constexpr Rgb kTreeRim = Hex(0x3B6A80);
+// The wood gets darker with depth: moonlight only reaches the first rows, the last ones are a silhouette.
+constexpr Rgb kTreeFront = Hex(0x143440);
+constexpr Rgb kTreeSecond = Hex(0x0F2836);
+constexpr Rgb kTreeThird = Hex(0x0C1F2F);
+constexpr Rgb kTreeBack = Hex(0x0A192A);
+constexpr Rgb kTreeShade = Hex(0x08141F);  // between the trunks
+constexpr Rgb kTreeRim = Hex(0x4A7F8A);
 constexpr Rgb kHillNear = Hex(0x203B58);
 constexpr Rgb kHillFar = Hex(0x294766);
 constexpr Rgb kWoodTop = Hex(0x74767F);
@@ -500,7 +503,7 @@ private:
     void Ground() {
         constexpr std::array<float, 34> radii = {0.2f, 0.4f, 0.6f, 0.85f, 1.1f, 1.4f, 1.75f, 2.1f, 2.45f, 2.8f, 3.15f, 3.5f,
                                                  3.9f, 4.4f, 5.0f, 5.6f, 6.2f, 6.8f, 7.4f, 8.1f, 9.0f, 10.0f, 11.3f, 13.0f,
-                                                 15.0f, 17.5f, 20.5f, 24.0f, 28.0f, 33.0f, 40.0f, 50.0f, 66.0f, 92.0f};
+                                                 15.0f, 17.5f, 20.5f, 24.0f, 28.0f, 33.0f, 40.0f, 50.0f, 66.0f, 100.0f};
         constexpr int kSectors = 8, kPer = 16;
         for (int s = 0; s < kSectors; ++s) {
             Begin();
@@ -664,18 +667,21 @@ private:
     }
 
     // --- shore: a light water line, reeds, a few stones ---
+    static V3 LakePoint(float along, float across) {
+        return {kLakeX + along * kLakeAxisX - across * kLakeAxisZ, kWaterY, kLakeZ + along * kLakeAxisZ + across * kLakeAxisX};
+    }
     static float ShoreRadius(float angle) {  // distance from the lake's centre at which LakeDistance is 0
         float lo = 0.5f, hi = 1.5f;
         for (int i = 0; i < 24; ++i) {
             const float mid = 0.5f * (lo + hi);
-            const float x = kLakeX + std::cos(angle) * kLakeA * mid, z = kLakeZ + std::sin(angle) * kLakeB * mid;
-            (LakeDistance(x, z) < 0 ? lo : hi) = mid;
+            const V3 p = LakePoint(std::cos(angle) * kLakeA * mid, std::sin(angle) * kLakeB * mid);
+            (LakeDistance(p.x, p.z) < 0 ? lo : hi) = mid;
         }
         return lo;
     }
     static V3 ShorePoint(float angle, float offset) {
         const float s = ShoreRadius(angle);
-        return {kLakeX + std::cos(angle) * (kLakeA * s + offset), kWaterY, kLakeZ + std::sin(angle) * (kLakeB * s + offset)};
+        return LakePoint(std::cos(angle) * (kLakeA * s + offset), std::sin(angle) * (kLakeB * s + offset));
     }
     void ShoreDetails() {
         Begin();
@@ -696,7 +702,7 @@ private:
         End();
         Begin();
         // Reeds in groups on the near shore; the view to the moon's reflection stays open.
-        for (float azimuth : {40.0f, 43.0f, 57.5f, 61.0f, 76.0f, 80.0f, 99.0f, 103.0f}) {
+        for (float azimuth : {56.0f, 60.0f, 69.0f, 73.0f, 87.0f, 91.0f, 108.0f, 113.0f, 128.0f}) {
             const V3 d = AzimuthDir(azimuth);
             float r = 4.0f;
             while (r < 40.0f && LakeDistance(d.x * r, d.z * r) > 0.1f) r += 0.05f;
@@ -714,7 +720,7 @@ private:
                 Bar({x + 0.036f, g + h * 0.86f, z}, {x + 0.046f, g + h * 1.03f, z}, 0.028f, 0.026f, 8, Hex(0x1D2028), Hex(0x5B5F66), kBarkAlbedo);
             }
         }
-        for (float azimuth : {47.0f, 66.0f, 69.0f, 88.0f, 92.5f}) {
+        for (float azimuth : {53.0f, 64.0f, 78.0f, 81.0f, 98.0f, 102.5f}) {
             const V3 d = AzimuthDir(azimuth);
             float r = 4.0f;
             while (r < 40.0f && LakeDistance(d.x * r, d.z * r) > 0.0f) r += 0.05f;
@@ -829,19 +835,6 @@ private:
     }
 
     // --- forest ---
-    static float LakeExit(float azimuth) {  // farthest water in this direction, 0 = none
-        const V3 d = AzimuthDir(azimuth);
-        float last = 0;
-        for (float r = 6; r < 90; r += 0.5f) {
-            if (LakeDistance(d.x * r, d.z * r) < 0.0f) last = r;
-        }
-        return last;
-    }
-    static float TreelineRadius(float azimuth) {
-        // Wavering edge of the wood, behind the lake where there is one.
-        const float edge = 38.0f + 5.0f * std::sin(azimuth * kDeg * 3 + 0.5f) + 3.0f * std::sin(azimuth * kDeg * 7);
-        return std::max(edge, LakeExit(azimuth) + 2.5f);
-    }
     static float Skyline(float azimuth) {  // taller and lower groups along the wood
         return 0.72f + 0.55f * Noise(azimuth * 0.055f + 40.0f, 1.5f);
     }
@@ -914,63 +907,165 @@ private:
             apex = low + tier * 0.42f;
         }
     }
+    // A leafy tree: a crown of overlapping round clumps, each with a crescent of moonlight on the moon's side.
+    void Leafy(float azimuth, float radius, float height, const TreeStyle& style) {
+        const V3 d = AzimuthDir(azimuth);
+        const V3 right{-d.z, 0, d.x};
+        const V3 foot{d.x * radius, GroundY(d.x * radius, d.z * radius) - 0.3f, d.z * radius};
+        const float moonSide = AngleDiff(kMoonAzimuth, azimuth) >= 0 ? 1.0f : -1.0f;
+        const float moonNear = 0.5f + 0.5f * std::cos(AngleDiff(kMoonAzimuth, azimuth) * kDeg);
+        const float phase = random_.Unit();
+        const V3 n = d * -1.0f;
+        auto at = [&](float x, float y, float forward) { return foot + right * x + V3{0, y, 0} - d * forward; };
+        auto paint = [&](float y, Rgb c) {
+            const float up = y / height;
+            return Paint{Lerp(style.base, c, Smooth(0.10f, 0.60f, up)), kBlack, 0, style.sway * up * up};
+        };
+        const float w = height * 0.028f;
+        Quad(Add(at(-w, 0, 0), n, paint(0, style.body), phase), Add(at(w, 0, 0), n, paint(0, style.body), phase),
+             Add(at(w, height * 0.5f, 0), n, paint(height * 0.3f, style.body), phase), Add(at(-w, height * 0.5f, 0), n, paint(height * 0.3f, style.body), phase));
+        // Wide clumps below, a smaller one on top.
+        struct Clump { float x, y, r; };
+        const std::array<Clump, 8> clumps = {{{-0.24f, 0.38f, 0.14f}, {0.25f, 0.41f, 0.14f}, {0.0f, 0.42f, 0.18f}, {-0.17f, 0.56f, 0.16f},
+                                              {0.18f, 0.58f, 0.15f}, {0.02f, 0.64f, 0.18f}, {-0.08f, 0.78f, 0.14f}, {0.08f, 0.85f, 0.13f}}};
+        for (size_t k = 0; k < clumps.size(); ++k) {
+            const float r = clumps[k].r * height * random_.Range(0.85f, 1.12f);
+            const float cx = clumps[k].x * height + random_.Range(-0.03f, 0.03f) * height, cy = std::min(clumps[k].y * height, height - r * 0.9f);
+            const Rgb leaves = Scale(style.body, random_.Range(0.84f, 1.10f));
+            const float forward = 0.03f * static_cast<float>(k), seed = random_.Range(0, 6.28f);
+            constexpr int kSides = 16;
+            auto edge = [&](int i) {
+                const float a = 2 * kPi * static_cast<float>(i % kSides) / kSides;
+                const float q = r * (1.0f + 0.07f * std::sin(a * 5 + seed) + 0.04f * std::sin(a * 3 + seed * 2));
+                return std::array<float, 3>{cx + std::cos(a) * q, cy + std::sin(a) * q * 0.88f, a};
+            };
+            const uint32_t mid = Add(at(cx, cy, forward), n, paint(cy, leaves), phase);
+            uint32_t prev = 0, po = 0, pi = 0;
+            for (int i = 0; i <= kSides; ++i) {
+                const auto e = edge(i);
+                const uint32_t v = Add(at(e[0], e[1], forward), n, paint(e[1], Scale(leaves, e[1] < cy ? 0.86f : 1.0f)), phase);
+                if (i > 0) Tri(mid, prev, v);
+                prev = v;
+            }
+            if (style.rimWidth <= 0.0f) continue;
+            const Rgb lit = Lerp(style.body, style.rim, (0.35f + 0.50f * moonNear) * Smooth(0.2f, 0.7f, cy / height));
+            for (int i = -3; i <= 4; ++i) {  // about 150 degrees round the upper side towards the moon
+                const int side = moonSide > 0 ? i + kSides + 2 : kSides / 2 - i + kSides - 2;
+                const auto e = edge(side);
+                const float in = 1.0f - 0.17f * std::cos(static_cast<float>(i * 2 - 1) / 7.0f * kPi * 0.5f);
+                const uint32_t o = Add(at(e[0], e[1], forward + 0.015f), n, paint(e[1], lit), phase);
+                const uint32_t q = Add(at(cx + (e[0] - cx) * in, cy + (e[1] - cy) * in, forward + 0.015f), n, paint(e[1], lit), phase);
+                if (i > -3) Quad(po, o, q, pi);
+                po = o;
+                pi = q;
+            }
+        }
+    }
+    // A closed wood in rows, near to far. The rows are planted by metres, not by degrees, so that the far shore is as thick
+    // as the near edge; every tree has its own height, width, number of tiers and tone.
     void Trees() {
         constexpr int kSectors = 12;
-        struct Layer { int count; float out, h0, h1, slim; TreeStyle style; };
-        const std::array<Layer, 3> layers = {{
-            {104, 0.0f, 6.5f, 10.5f, 0.36f, {kTreeFront, Lerp(kTreeFront, kMist, 0.55f), kTreeRim, 0.075f, 7, 0.22f}},
-            {92, 7.0f, 9.5f, 14.0f, 0.34f, {kTreeMid, Lerp(kTreeMid, kMist, 0.8f), Lerp(kTreeRim, kTreeMid, 0.35f), 0.06f, 6, 0.18f}},
-            {80, 16.0f, 12.5f, 17.5f, 0.33f, {kTreeBack, kMist, kTreeBack, 0.0f, 5, 0.0f}},
+        struct Row { float spacing, out, scatter, h0, h1, leafy; TreeStyle style; };
+        const std::array<Row, 5> rows = {{
+            {13.0f, -4.5f, 2.0f, 2.2f, 4.6f, 0.35f, {kTreeFront, kGroundDark, kTreeRim, 0.08f, 6, 0.10f}},  // young ones before the wood
+            {2.3f, 0.0f, 1.6f, 5.0f, 10.5f, 0.11f, {kTreeFront, kTreeShade, kTreeRim, 0.075f, 7, 0.22f}},
+            {2.2f, 4.5f, 1.5f, 8.0f, 13.5f, 0.06f, {kTreeSecond, kTreeShade, Lerp(kTreeRim, kTreeSecond, 0.45f), 0.06f, 7, 0.18f}},
+            {2.3f, 9.0f, 1.6f, 10.5f, 16.0f, 0.0f, {kTreeThird, kTreeShade, Lerp(kTreeRim, kTreeThird, 0.75f), 0.05f, 6, 0.10f}},
+            {2.2f, 13.5f, 1.5f, 12.5f, 18.5f, 0.0f, {kTreeBack, kTreeShade, kTreeBack, 0.0f, 6, 0.0f}},
         }};
-        for (const Layer& layer : layers) {
+        for (size_t k = 0; k < rows.size(); ++k) {
+            const Row& row = rows[k];
+            if (k > 0) Undergrowth(row.out - 0.6f, 1.2f + 0.10f * row.out, Lerp(row.style.base, row.style.body, 0.75f), row.style.base);
+            float az = -180.0f;
             for (int s = 0; s < kSectors; ++s) {
                 Begin();
-                for (int i = layer.count * s / kSectors; i < layer.count * (s + 1) / kSectors; ++i) {
-                    const float az = -180.0f + 360.0f * (static_cast<float>(i) + random_.Range(-0.62f, 0.62f)) / static_cast<float>(layer.count);
-                    const float r = TreelineRadius(az) + layer.out + random_.Range(-1.5f, 1.5f);
-                    // Across the lake the wood is farther away and a little lower: the sky opens there.
-                    const float open = LakeExit(az) > 0 ? 0.88f : 1.0f;
+                const float end = -180.0f + 360.0f * static_cast<float>(s + 1) / kSectors;
+                while (az < end) {
+                    const float edge = TreelineRadius(az);
+                    // Across the lake the wood stands lower and less deep: the sky opens there, and the hills stay behind it.
+                    const float far = Smooth(40.0f, 60.0f, edge);
+                    const float r = edge + row.out * Mix(1.0f, 0.75f, far) + random_.Range(-row.scatter, row.scatter);
+                    const V3 d = AzimuthDir(az);
                     const float u = random_.Unit();
-                    const float h = Mix(layer.h0 * 0.62f, layer.h1 * 1.08f, u) * Skyline(az) * open;
-                    Spruce(az, r, h, h * layer.slim * random_.Range(0.72f, 1.18f) * Mix(1.15f, 0.92f, u), layer.style);
+                    const float h = Mix(row.h0, row.h1, u) * Skyline(az) * Mix(1.0f, 0.86f, far);
+                    TreeStyle style = row.style;
+                    const float tone = random_.Range(0.86f, 1.14f);
+                    style.body = Scale(style.body, tone);
+                    if (random_.Unit() < 0.35f) --style.tiers;
+                    const bool young = k == 0;
+                    if (!young || LakeDistance(d.x * r, d.z * r) > 1.5f) {
+                        if (random_.Unit() < row.leafy) {
+                            Leafy(az, r, h * 0.72f, style);
+                        } else {
+                            // From slim firs to broad old spruces.
+                            const float slim = Mix(0.27f, 0.50f, random_.Unit() * random_.Unit()) * Mix(1.12f, 0.95f, u);
+                            Spruce(az, r, h, h * slim, style);
+                        }
+                    }
+                    // Along the edge, also where it runs back to the far end of the lake.
+                    const float back = (TreelineRadius(az + 0.5f) - TreelineRadius(az - 0.5f)) / kDeg;
+                    az += row.spacing * random_.Range(0.55f, 1.45f) / std::hypot(edge, back) / kDeg;
                 }
                 End();
             }
-            Undergrowth(layer.out, layer.style.body, layer.style.base);
         }
+        DarkWood();
     }
-    // Low bushes that close the gaps under the trees.
-    void Undergrowth(float out, Rgb body, Rgb base) {
+    // Behind the last row: the dark inside of the wood with a jagged top, so that no horizon shows between the trees.
+    void DarkWood() {
         Begin();
-        constexpr int kSteps = 360;
+        constexpr int kSteps = 600;
         uint32_t a0 = 0, b0 = 0;
         for (int i = 0; i <= kSteps; ++i) {
-            const float az = -180.0f + static_cast<float>(i % kSteps);
+            const int k = i % kSteps;
+            const float az = -180.0f + 360.0f * static_cast<float>(k) / kSteps;
             const V3 d = AzimuthDir(az);
-            const float r = TreelineRadius(az) + out + 0.5f;
-            const float g = GroundY(d.x * r, d.z * r);
-            const float bump = std::fabs(std::sin(az * 0.31f + out)) * 0.6f + std::fabs(std::sin(az * 0.13f + 1.0f)) * 0.5f;
-            const float h = 1.0f + 1.1f * bump + 0.10f * out;
-            const V3 p{d.x * r, g - 0.4f, d.z * r};
-            const uint32_t a = Add(p, d * -1.0f, {base, kBlack, 0, 0});
-            const uint32_t b = Add(p + V3{0, 0.4f + h, 0}, d * -1.0f, {Lerp(base, body, 0.45f), kBlack, 0, 0});
+            const float edge = TreelineRadius(az), far = Smooth(40.0f, 60.0f, edge);
+            const float r = edge + 16.0f * Mix(1.0f, 0.75f, far);
+            const float h = (k % 2 == 0 ? 12.0f + 3.0f * Hash(k, 7) : 9.5f + 1.5f * Hash(k, 8)) * Skyline(az) * Mix(1.0f, 0.86f, far);
+            const V3 p{d.x * r, GroundY(d.x * r, d.z * r) - 0.4f, d.z * r};
+            const uint32_t a = Add(p, d * -1.0f, {kTreeShade, kBlack, 0, 0});
+            const uint32_t b = Add(p + V3{0, h, 0}, d * -1.0f, {Lerp(kTreeShade, kTreeBack, 0.8f), kBlack, 0, 0});
             if (i > 0) Quad(a0, a, b, b0);
             a0 = a;
             b0 = b;
         }
         End();
     }
+    // Bushes that close the gaps under the trees: rounded tops of uneven size.
+    void Undergrowth(float out, float height, Rgb body, Rgb base) {
+        Begin();
+        constexpr int kSteps = 720;
+        uint32_t a0 = 0, b0 = 0;
+        for (int i = 0; i <= kSteps; ++i) {
+            const float az = -180.0f + 360.0f * static_cast<float>(i % kSteps) / kSteps;
+            const V3 d = AzimuthDir(az);
+            const float edge = TreelineRadius(az);
+            const float r = edge + out * Mix(1.0f, 0.75f, Smooth(40.0f, 60.0f, edge));
+            const float arc = az * kDeg * 34.0f + out * 3.7f;  // about metres along the edge
+            const float bump = 0.55f * std::fabs(std::sin(arc * 0.83f)) + 0.45f * std::fabs(std::sin(arc * 0.47f + 1.0f));
+            const float h = height * (0.45f + 0.8f * bump * (0.5f + Noise(arc * 0.35f, out)));
+            const V3 p{d.x * r, GroundY(d.x * r, d.z * r) - 0.4f, d.z * r};
+            const uint32_t a = Add(p, d * -1.0f, {base, kBlack, 0, 0});
+            const uint32_t b = Add(p + V3{0, 0.4f + h, 0}, d * -1.0f, {body, kBlack, 0, 0});
+            if (i > 0) Quad(a0, a, b, b0);
+            a0 = a;
+            b0 = b;
+        }
+        End();
+    }
+    static constexpr float kHillRadius = 100.0f;
     static float HillTop(float azimuth, int ridge) {  // tangent of the elevation
         const float a = azimuth * kDeg;
         const float open = 1.0f - 0.38f * std::exp(-0.0016f * AngleDiff(azimuth, kMoonAzimuth + 4) * AngleDiff(azimuth, kMoonAzimuth + 4));
         return open * (ridge == 0 ? 0.125f + 0.03f * std::sin(a * 2 + 0.7f) + 0.018f * std::sin(a * 5 + 1.9f) + 0.008f * std::sin(a * 11)
-                          : 0.18f + 0.045f * std::sin(a * 3 - 0.5f) + 0.022f * std::sin(a * 7 + 0.3f) + 0.007f * std::sin(a * 17));
+                          : 0.16f + 0.040f * std::sin(a * 3 - 0.5f) + 0.022f * std::sin(a * 7 + 0.3f) + 0.007f * std::sin(a * 17));
     }
     void Hills() {
         Begin();
         constexpr int kSteps = 240;
         for (int ridge = 0; ridge < 2; ++ridge) {
-            const float r = ridge == 0 ? 90.0f : 96.0f;
+            const float r = ridge == 0 ? kHillRadius : kHillRadius + 6.0f;
             uint32_t a0 = 0, b0 = 0, c0 = 0;
             for (int i = 0; i <= kSteps; ++i) {
                 const float az = -180.0f + 360.0f * static_cast<float>(i % kSteps) / kSteps;
@@ -1087,11 +1182,11 @@ private:
                 ++quiet;
             }
             const float mag = std::pow(random_.Unit(), 3.4f);
-            const float size = 0.095f + 0.145f * mag;  // metres at 100 m: 0.06 to 0.16 degrees
+            const float size = 0.085f + 0.095f * mag;  // metres at 100 m: 0.05 to 0.10 degrees; sprite.vert widens the small ones
             const Rgb tint = random_.Unit() < 0.2f ? Hex(0xFFE9C8) : (random_.Unit() < 0.5f ? Hex(0xCFE0FF) : Hex(0xF2F5FF));
             float d[3];
             Direction(az, el, d);
-            AddSprite({d[0] * 100, d[1] * 100, d[2] * 100}, size * 1.35f, kStar, static_cast<uint8_t>(id), tint,
+            AddSprite({d[0] * 100, d[1] * 100, d[2] * 100}, size, kStar, static_cast<uint8_t>(id), tint,
                       0.35f + 0.65f * mag, random_.Unit());
         }
         // Thin flat clouds, azimuth and elevation of the middle, length and height in degrees.
@@ -1106,7 +1201,7 @@ private:
             AddSprite(fire + V3{random_.Range(-0.1f, 0.1f), 0.3f, random_.Range(-0.1f, 0.1f)}, 0.011f, kSpark,
                       static_cast<uint8_t>(i), Hex(0xFFA24A), 0.9f, random_.Unit());
         }
-        for (int i = 0; i < kFireflies; ++i) AddSprite({0, 0, 0}, 0.11f, kFirefly, static_cast<uint8_t>(i), Hex(0xD9F27A), 1.0f, 0);
+        for (int i = 0; i < kFireflies; ++i) AddSprite({0, 0, 0}, 0.018f, kFirefly, static_cast<uint8_t>(i), Hex(0xD9F27A), 1.0f, 0);
         AddSprite(fire + V3{0, 0.32f, 0}, 0.85f, kFireGlow, 255, Hex(0xFF7A30), 0.4f, 0);
         // Flames: three tongues in three flat layers, the inner ones nearer to the viewer.
         const V3 view = Normal({-fire.x, 0, -fire.z});
@@ -1150,7 +1245,7 @@ private:
         for (size_t i = 0; i + 2 < m_.indices.size(); i += 3) {
             const Vertex* v[3] = {&m_.vertices[m_.indices[i]], &m_.vertices[m_.indices[i + 1]], &m_.vertices[m_.indices[i + 2]]};
             const float r = std::hypot(v[0]->pos[0], v[0]->pos[2]);
-            if (r < 32.0f || r > 88.0f || std::fabs(v[0]->normal[1]) > 1) continue;  // upright cards of the wood only
+            if (r < 24.0f || r > kHillRadius - 1.0f || std::fabs(v[0]->normal[1]) > 1) continue;  // upright cards of the wood only
             float az[3], h[3];
             for (int k = 0; k < 3; ++k) {
                 az[k] = std::atan2(v[k]->pos[0], -v[k]->pos[2]) / (2 * kPi) + 0.5f;
@@ -1175,7 +1270,7 @@ private:
         }
         for (int t = 0; t < Model::kHorizonTexels; ++t) {
             const float az = 360.0f * (static_cast<float>(t) + 0.5f) / Model::kHorizonTexels - 180.0f;
-            m_.horizon[static_cast<size_t>(t) * 2 + 1] = std::max(HillTop(az, 0), HillTop(az, 1)) + below / 92.0f;
+            m_.horizon[static_cast<size_t>(t) * 2 + 1] = std::max(HillTop(az, 0), HillTop(az, 1)) + below / (kHillRadius + 2.0f);
         }
     }
 };
@@ -1184,8 +1279,8 @@ private:
 
 Model BuildModel() {
     Model model;
-    model.vertices.reserve(90000);
-    model.indices.reserve(260000);
+    model.vertices.reserve(140000);
+    model.indices.reserve(340000);
     Builder(model).Build();
     return model;
 }

@@ -39,11 +39,13 @@ from grand_views import VIEWS  # noqa: E402
 CLOSE = 1 / 7.5  # what is nearer than 7.5 m gets the finest cells
 NEAR_REAL = (1.5, 8.0)  # metres: up to here true size, from there on the full scale
 LICENCE = "made for NuvioXR by xr-scripts/rooms/grand_*.py; velvet and walnut textures: Poly Haven, CC0 1.0"
-ATLAS_W = 4096
+ATLAS_W = 4608  # times FINE at most 8192, height too
 FLOOR = 0.25  # see env_convert.write_light_maps()
 ec.SECTORS = 14  # narrower draws: most of the hall is out of view
 GAP = 8
-FINE, COARSE = 1.375, 0.75  # size of the house and film maps, times the atlas
+FINE, COARSE = 1.375, 1.0  # size of the house and film maps, times the atlas
+LIGHT_BIAS = -0.7  # the pictures are finer than the eye buffer: plain trilinear reading blurs them (D122)
+FOVEATION = 1  # walls and arch lie where level 2 already draws at half resolution
 
 
 # --- pictures -------------------------------------------------------------------------------------------------------
@@ -296,7 +298,7 @@ def main():
         Image.fromarray(ec.to_bytes(ec.srgb(house * big))[::2, ::2]).save(a.work / "atlas_house.png")
 
     # One material; its copies only split the draws by height, so that the parts out of view can be skipped.
-    scene = ec.Scene(materials=[ec.Material(n, texture="albedo0.ntex") for n in ("seats", "low", "middle", "high")], light_scale=tuple(np.load(scale_file)), screen_floor=FLOOR, repeat={"albedo0.ntex": False})
+    scene = ec.Scene(materials=[ec.Material(n, texture="albedo0.ntex") for n in ("seats", "low", "middle", "high")], light_scale=tuple(np.load(scale_file)), screen_floor=FLOOR, light_bias=LIGHT_BIAS, foveation=FOVEATION, repeat={"albedo0.ntex": False})
     total = {}
 
     def put(name, points, normals, tris, uv):

@@ -13,6 +13,7 @@
 #include <fstream>
 #include <string>
 
+#include "camp_model.h"
 #include "env_gl.h"
 #include "env_preview_astc.h"
 #include "env_scene.h"
@@ -191,7 +192,117 @@ const char* kHelp =
         "  --screen cx,cy,cz,w,h[,curveRadius[,tiltDeg]]  the film; default 0,0.35,-7,5.4,3.04\n"
         "  --film <image|none|r,g,b>  picture on the screen (default none = dark grey); its mean colour lights the scene\n"
         "  --light r,g,b        screenLight instead of the picture's mean (linear 0..1)\n"
+        "  --flicker <file.csv> camp: turns the head in 48 steps of a fraction of a pixel and measures every star (scene time\n"
+        "                       stands still); prints how much their light changes; --out is the first picture\n"
         "  --brighten <x>       multiplies the finished picture, to inspect dark scenes\n";
+
+// How steady the camp's stars are while the head turns by fractions of a pixel. Light of a star = linear light of the
+// pixels around it minus the sky's; peak = its brightest pixel. Change = (highest - lowest) / mean over the sequence.
+struct StarTrack {
+    int id;
+    float dir[3];
+    float offAxis = 0;          // degrees
+    std::vector<float> light, peak;
+};
+
+std::vector<StarTrack> Stars() {
+    std::vector<StarTrack> stars;
+    const camp::Model model = camp::BuildModel();
+    for (size_t i = 0; i < model.sprites.size(); ++i) {
+        const camp::Sprite& s = model.sprites[i];
+        if (s.kind != camp::kStar || s.corner[0] > 0 || s.corner[1] > 0) continue;
+        stars.push_back({static_cast<int>(stars.size()), {s.pos[0] / 100, s.pos[1] / 100, s.pos[2] / 100}, 0, {}, {}});
+    }
+    return stars;
+}
+
+void MeasureStars(std::vector<StarTrack>& stars, const std::vector<uint8_t>& pixels, int width, int height, const float viewProj[16],
+                  size_t step) {
+    const auto light = [&](int x, int y) {
+        const uint8_t* p = &pixels[(size_t(y) * width + x) * 4];
+        const auto linear = [](uint8_t v) { return v <= 10 ? v / 255.0f / 12.92f : std::pow((v / 255.0f + 0.055f) / 1.055f, 2.4f); };
+        return 0.2126f * linear(p[0]) + 0.7152f * linear(p[1]) + 0.0722f * linear(p[2]);
+    };
+    const int reach = std::max(4, width / 160);
+    std::vector<float> at(stars.size() * 2, -1e6f);
+    for (size_t i = 0; i < stars.size(); ++i) {
+        const float* d = stars[i].dir;
+        const float w = viewProj[3] * d[0] + viewProj[7] * d[1] + viewProj[11] * d[2];
+        if (w < 0.3f) continue;
+        at[i * 2] = ((viewProj[0] * d[0] + viewProj[4] * d[1] + viewProj[8] * d[2]) / w * 0.5f + 0.5f) * float(width);
+        at[i * 2 + 1] = ((viewProj[1] * d[0] + viewProj[5] * d[1] + viewProj[9] * d[2]) / w * 0.5f + 0.5f) * float(height);
+        if (step == 0) stars[i].offAxis = std::acos(std::min(1.0f, w)) * 180 / float(M_PI);
+    }
+    for (size_t i = 0; i < stars.size(); ++i) {
+        const float x = at[i * 2], y = at[i * 2 + 1];
+        const float edge = float(reach) + 3;
+        bool alone = x > edge && y > edge && x < float(width) - edge && y < float(height) - edge;
+        for (size_t k = 0; k < stars.size() && alone; ++k) {
+            alone = k == i || std::hypot(at[k * 2] - x, at[k * 2 + 1] - y) > 2.2f * edge;
+        }
+        if (!alone) continue;
+        const int cx = int(x), cy = int(y);
+        std::vector<float> ring;
+        float sum = 0, peak = 0;
+        int count = 0;
+        for (int dy = -reach - 2; dy <= reach + 2; ++dy) {
+            for (int dx = -reach - 2; dx <= reach + 2; ++dx) {
+                const float v = light(cx + dx, cy + dy);
+                if (std::max(std::abs(dx), std::abs(dy)) > reach) {
+                    ring.push_back(v);
+                } else {
+                    sum += v;
+                    peak = std::max(peak, v);
+                    ++count;
+                }
+            }
+        }
+        float sky = 0;
+        for (float v : ring) sky += v / float(ring.size());
+        const auto [dark, bright] = std::minmax_element(ring.begin(), ring.end());
+        if (*bright - *dark > 0.25f * sky + 0.002f) continue;  // a tree, the screen or a neighbour is in the way
+        stars[i].light.push_back(sum - sky * float(count));
+        stars[i].peak.push_back(peak - sky);
+    }
+}
+
+void ReportStars(const std::vector<StarTrack>& stars, size_t steps, const char* csv) {
+    std::ofstream file(csv);
+    file << "star,off_axis_deg,kind,values\n";
+    struct Class { const char* name; float from, to; std::vector<float> light, peak; };
+    Class classes[3] = {{"0-25 degrees off axis", 0, 25, {}, {}}, {"25-40", 25, 40, {}, {}}, {"over 40", 40, 90, {}, {}}};
+    for (const StarTrack& s : stars) {
+        if (s.light.size() != steps) continue;
+        float change[2];
+        const std::vector<float>* both[2] = {&s.light, &s.peak};
+        float mean = 0;
+        for (int k = 0; k < 2; ++k) {
+            mean = 0;
+            for (float v : *both[k]) mean += v / float(steps);
+            const auto [lo, hi] = std::minmax_element(both[k]->begin(), both[k]->end());
+            change[k] = (*hi - *lo) / std::max(mean, 1e-6f);
+        }
+        if (mean < 0.004f) continue;  // behind a tree or too faint against the sky's dither
+        for (int k = 0; k < 2; ++k) {
+            file << s.id << ',' << s.offAxis << ',' << (k == 0 ? "light" : "peak");
+            for (float v : *both[k]) file << ',' << v;
+            file << '\n';
+        }
+        for (Class& c : classes) {
+            if (s.offAxis < c.from || s.offAxis >= c.to) continue;
+            c.light.push_back(change[0]);
+            c.peak.push_back(change[1]);
+        }
+    }
+    for (Class& c : classes) {
+        if (c.light.empty()) continue;
+        std::sort(c.light.begin(), c.light.end());
+        std::sort(c.peak.begin(), c.peak.end());
+        const size_t n = c.light.size();
+        printf("%-22s %3zu stars: light changes by %4.0f %% (median), %4.0f %% (worst tenth); brightest pixel by %4.0f %%, %4.0f %%\n", c.name, n,
+               100 * c.light[n / 2], 100 * c.light[n * 9 / 10], 100 * c.peak[n / 2], 100 * c.peak[n * 9 / 10]);
+    }
+}
 
 bool Floats(const char* text, float* out, int min, int max) {
     int n = 0;
@@ -208,7 +319,7 @@ bool Floats(const char* text, float* out, int min, int max) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    std::string scene, out, assets = NUVIO_ENV_ASSETS, film = "none";
+    std::string flicker, scene, out, assets = NUVIO_ENV_ASSETS, film = "none";
     double time = 2;
     float paused = 0, pauseAt = -1, yaw = 0, pitch = 0, fov = 95, brighten = 1;
     float eye[3] = {0, 0, 0}, light[3] = {0, 0, 0}, rect[7] = {0, 0.35f, -7, 5.4f, 3.04f, 0, 0};
@@ -230,6 +341,7 @@ int main(int argc, char** argv) {
         else if (key == "--pitch") pitch = std::strtof(value, nullptr);
         else if (key == "--fov") fov = std::strtof(value, nullptr);
         else if (key == "--brighten") brighten = std::strtof(value, nullptr);
+        else if (key == "--flicker") flicker = value;
         else if (key == "--msaa") msaa = std::atoi(value);
         else if (key == "--eye") ok = Floats(value, eye, 3, 3);
         else if (key == "--light") ok = lightSet = Floats(value, light, 3, 3);
@@ -329,6 +441,38 @@ int main(int argc, char** argv) {
             frame.paused = t * t * (3 - 2 * t);
         }
         env->Update(frame);
+    }
+
+    if (!flicker.empty()) {
+        constexpr size_t kSteps = 48;
+        std::vector<StarTrack> stars = Stars();
+        std::vector<uint8_t> shot(size_t(width) * height * 4);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        for (size_t step = 0; step < kSteps; ++step) {
+            // 0.11 and 0.07 of a middle pixel per step: about 1 degree per second at 72 pictures a second.
+            const float pixel = std::tan(fov * float(M_PI) / 360) * 2 / float(width) * 180 / float(M_PI);
+            EnvViews turned;
+            turned.count = 1;
+            ViewProjection(yaw + 0.11f * pixel * float(step), pitch + 0.07f * pixel * float(step), fov, float(width) / height, eye, turned.viewProj[0]);
+            memcpy(turned.cullViewProj, turned.viewProj[0], sizeof(turned.cullViewProj));
+            memcpy(turned.eyePos[0], eye, sizeof(eye));
+            glBindFramebuffer(GL_FRAMEBUFFER, framebuffers[0]);
+            glEnable(GL_FRAMEBUFFER_SRGB);
+            glViewport(0, 0, width, height);
+            glClearColor(0, 0, 0, 1);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+            glEnable(GL_DEPTH_TEST);
+            glEnable(GL_CULL_FACE);
+            env->Draw(turned);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffers[0]);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffers[1]);
+            glDisable(GL_FRAMEBUFFER_SRGB);
+            glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            glBindFramebuffer(GL_FRAMEBUFFER, framebuffers[1]);
+            glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, shot.data());
+            MeasureStars(stars, shot, width, height, turned.viewProj[0], step);
+        }
+        ReportStars(stars, kSteps, flicker.c_str());
     }
 
     EnvViews views;

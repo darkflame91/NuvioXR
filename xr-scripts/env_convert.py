@@ -163,6 +163,8 @@ class Scene:
     meshes: list = field(default_factory=list)
     light_scale: tuple = (1, 1, 1)
     screen_floor: float = 0.0    # see write_light_maps
+    light_bias: float = 0.0      # see FileHeader in mesh_scene.cpp, also the next one
+    foveation: int = 0
     repeat: dict = field(default_factory=dict)  # texture file -> wraps
 
 
@@ -231,8 +233,8 @@ def pack(scene, head_box=0.6):
 def write_nmesh(path, scene, vertices, indices, batches):
     """Layout: FileHeader … FileVertex in mesh_scene.cpp."""
     textures = sorted({m.texture for m in scene.materials if m.texture})
-    out = [struct.pack("<4s6I4f5I", b"NMSH", 1, len(textures), len(scene.materials), len(batches), len(vertices),
-                       len(indices), *scene.light_scale, scene.screen_floor, *[0] * 5)]
+    out = [struct.pack("<4s6I5f4I", b"NMSH", 1, len(textures), len(scene.materials), len(batches), len(vertices),
+                       len(indices), *scene.light_scale, scene.screen_floor, scene.light_bias, scene.foveation, *[0] * 3)]
     for t in textures:
         name = t.encode()
         if len(name) > 59:

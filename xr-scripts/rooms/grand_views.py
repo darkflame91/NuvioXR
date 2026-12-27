@@ -12,8 +12,8 @@ def pano(layer, lon, lat, density, turn=0):
 
 VIEWS = {
     "front": pano("hall", (-52, 52), (-28, 49), 21),
-    "left": pano("hall", (-41, 41), (-30, 49), 15, -91),
-    "right": pano("hall", (-41, 41), (-30, 49), 15, 91),
+    "left": pano("hall", (-41, 41), (-30, 49), 21, -91),
+    "right": pano("hall", (-41, 41), (-30, 49), 21, 91),
     "rear": pano("hall", (-51, 51), (-26, 49), 10, 180),
     "up": {"kind": "up", "layer": "hall", "fov": 88, "size": (1408, 1408)},
     "low": pano("hall", (-180, 180), (-47, -25), 9),

@@ -35,7 +35,7 @@ void main() {
     highp vec3 c = sky;
     c = mix(c, vec3(0.0165, 0.0420, 0.0760), 1.0 - smoothstep(h.y - 0.006, h.y + 0.006, mirrored));
     highp float wood = 1.0 - smoothstep(h.x - 0.008, h.x + 0.008, mirrored);
-    c = mix(c, vec3(0.0050, 0.0130, 0.0270), wood * 0.92);
+    c = mix(c, vec3(0.0048, 0.0150, 0.0250), wood * 0.88);
     // Deeper and darker where one looks down into it.
     highp float deep = smoothstep(0.10, 0.55, slope);
     c = mix(c * 0.86, vec3(0.0045, 0.0155, 0.0290), deep * 0.72);
@@ -54,7 +54,7 @@ void main() {
     highp float shape = max(1.0 - a1 * a1 - inRow * inRow * thick, 0.8 - a2 * a2 - inRow * inRow * thick * 1.6);
     highp float edge = clamp(fwidth(shape), 0.02, 0.6);
     highp float dash = smoothstep(0.0, edge * 1.5, shape) * smoothstep(0.05, 0.10, slope) * step(0.16 * abs(along) * 2.0, r2);
-    c += vec3(0.31, 0.30, 0.24) * dash * (0.25 + 0.75 * exp(-along * along * 3.0)) * (1.0 - 0.5 * wood);
+    c += vec3(0.31, 0.30, 0.24) * dash * (0.25 + 0.75 * exp(-along * along * 1.6)) * (1.0 - 0.2 * wood);
     c += vec3(0.060, 0.105, 0.120) * ring;
 
     fragColor = finish(c * uExposure);

@@ -23,8 +23,13 @@ struct CampRates {
     EventRates twinkle{{6.0f, 16.0f, 0.45f}, {1.5f, 5.0f, 1.0f}};
     EventRates ripple{{90.0f, 240.0f, 0.45f}, {25.0f, 70.0f, 1.0f}};
     EventRates gust{{120.0f, 300.0f, 0.45f}, {45.0f, 110.0f, 1.0f}};
-    EventRates firefly{{150.0f, 360.0f, 0.35f}, {25.0f, 75.0f, 1.0f}};
-    // In front of or beside the screen (|azimuth| < frontDeg): this share of the picks is kept, at this strength.
+    // One event = a small group of fireflies near one spot, see StartFireflies. The first group comes within 40 s.
+    EventRates firefly{{45.0f, 80.0f, 0.55f}, {12.0f, 28.0f, 1.0f}};
+    int groupMinPlaying = 2, groupMaxPlaying = 3, groupMinPaused = 3, groupMaxPaused = 5;
+    float groupLifeMinS = 14.0f, groupLifeMaxS = 24.0f;
+    // Share of the groups beside the screen, where they can be seen without turning the head; the first one always.
+    float besidePlaying = 0.65f, besidePaused = 0.7f;
+    // Twinkles in front of or beside the screen (|azimuth| < frontDeg): this share is kept, at this strength.
     float frontDeg = 42.0f;
     float frontKeepPlaying = 0.2f, frontStrengthPlaying = 0.4f;
     float frontKeepPaused = 0.8f, frontStrengthPaused = 0.8f;
@@ -34,7 +39,7 @@ struct CampRates {
 };
 
 constexpr int kRipples = 3;
-constexpr int kFireflies = 2;
+constexpr int kFireflies = 8;   // also in sprite.vert
 constexpr int kTwinkles = 4;
 
 struct CampState {
@@ -68,7 +73,7 @@ public:
     void ForceEvents(float paused);
 
     // Counters for tests.
-    struct Counts { int twinkles = 0, ripples = 0, gusts = 0, fireflies = 0, frontFireflies = 0, frontTwinkles = 0; };
+    struct Counts { int twinkles = 0, ripples = 0, gusts = 0, fireflyGroups = 0, fireflies = 0, besideGroups = 0, frontTwinkles = 0; };
     const Counts& counts() const { return counts_; }
 
 private:
@@ -77,9 +82,9 @@ private:
         float random = 0.0f;  // then: exponential amount still to wait
     };
     struct FireflyPath {
-        float t = 0, duration = 0, strength = 0;
+        float t = 0, duration = 0, strength = 0;           // t < 0: its turn comes later
         float x = 0, y = 0, z = 0, vx = 0, vz = 0, wobble = 0, phase = 0;
-        int pulses = 0;  // > 0: glows in one place that many times
+        float period = 4, offset = 0;                      // of its blinking, seconds
     };
     struct TwinkleRun { float t = 0, duration = 0, strength = 0; };
 
@@ -87,7 +92,8 @@ private:
     void StartTwinkle(float paused);
     void StartRipple(float paused);
     void StartGust(float paused);
-    void StartFirefly(float paused);
+    void StartFireflies(float paused);
+    bool FireflySpot(bool beside, float out[3]);
     static void FireflyPosition(const FireflyPath& path, float t, float out[3]);
 
     CampRates rates_;
@@ -98,6 +104,7 @@ private:
     FireflyPath paths_[kFireflies];
     TwinkleRun runs_[kTwinkles];
     float rippleStrength_[kRipples] = {0, 0, 0};
+    bool firstGroup_ = true;
     float gustT_ = 0, gustDuration_ = 0, gustStrength_ = 0;
 };
 

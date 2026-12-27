@@ -9,11 +9,20 @@ uniform highp float uTime;
 uniform float uExposure;
 uniform float uFire;
 uniform vec2 uTwinkle[4];                // star id, amount
-uniform vec4 uFirefly[2];                // position, glow
-out mediump vec2 vCorner;
-out mediump vec4 vColor;                 // linear; a: shape (0 dot, 1 dot with halo, 2 wide glow)
+uniform vec4 uFirefly[8];                // position, glow
+out highp vec2 vCorner;
+out mediump vec4 vColor;                 // linear; a: shape (0 light, 1 light with halo, 2 wide glow)
 
 vec3 toLin(vec3 c) { return c * c * (c * 0.305306011 + 0.682171111) + c * 0.012522878; }
+
+// Lights are Gaussians. One that is narrower than about a pixel of the eye buffer (1.7 mrad in the middle at 0.9 of the
+// recommended size) falls between the pixels and flickers with every movement of the head, and MSAA does not help, as it
+// only smooths the edges of triangles. So: never narrower than this, and the brightness goes down as the area goes up.
+// Towards the edge of the view foveation makes the pixels two to four times as large; there the lights get wider.
+const float kNarrowest = 0.0016;         // radians, standard deviation
+float narrowest(vec3 toLight, float w) {
+    return kNarrowest * (1.0 + 0.25 * smoothstep(0.09, 0.30, 1.0 - w / length(toLight)));
+}
 
 void main() {
     vec3 p = aPos;
@@ -27,8 +36,7 @@ void main() {
             if (abs(uTwinkle[i].x - float(id)) < 0.5) t = uTwinkle[i].y;
         }
         if (id == 255) t = 0.0;
-        bright *= (0.62 + 0.75 * t) * (0.35 + 0.65 * uExposure) * smoothstep(0.10, 0.42, p.y * 0.01);
-        size *= 1.0 + 0.45 * t;
+        bright *= (0.62 + 1.1 * t) * (0.35 + 0.65 * uExposure) * smoothstep(0.10, 0.42, p.y * 0.01);
         p += ENV_EYE;
     } else if (kind == 1) {
         float life = fract(uTime * (0.23 + 0.11 * aPhase) + aPhase * 7.0);
@@ -40,7 +48,6 @@ void main() {
         vec4 fly = uFirefly[id];
         p = fly.xyz;
         bright = fly.w;
-        size *= 0.75 + 0.05 * length(p);
         shape = 1.0;
     } else if (kind == 4) {
         bright *= uExposure;
@@ -48,6 +55,16 @@ void main() {
     } else {
         bright *= uFire;
         shape = 2.0;
+    }
+    if (kind <= 2) {
+        // `size` was the radius of the light; from here on it is the half width of the quad: 3 standard deviations.
+        vec3 toLight = p - ENV_EYE;
+        float away = length(toLight);
+        float least = narrowest(toLight, (ENV_VIEW_PROJ * vec4(p, 1.0)).w) * away;
+        // Fireflies are wider and do not fade with distance: they are there to be noticed.
+        float wide = max(size, kind == 2 ? 1.35 * least : least);
+        if (kind != 2) bright *= size * size / (wide * wide);
+        size = wide * (kind == 2 ? 12.0 : 3.0);
     }
     vec3 forward = normalize(p - ENV_EYE);
     vec3 right = normalize(vec3(-forward.z, 0.0001, forward.x));

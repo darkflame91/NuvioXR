@@ -32,8 +32,10 @@ constexpr float kMoonAzimuth = 47.0f;
 constexpr float kMoonElevation = 16.0f;
 constexpr float kMoonRadiusDeg = 1.9f;
 
-// Lake: an ellipse with a wavering edge, right of the screen and beside the viewer.
-constexpr float kLakeX = 34.0f, kLakeZ = -10.0f, kLakeA = 29.5f, kLakeB = 26.0f;
+// Lake: an ellipse with a wavering edge. Its long axis runs from beside the viewer away to the front right, past the
+// moon. No water left of 42 degrees, so that all feet and ropes of the screen stand before the meadow (camp_test).
+constexpr float kLakeX = 35.7f, kLakeZ = -10.0f, kLakeA = 40.0f, kLakeB = 18.0f;
+constexpr float kLakeAxisX = 0.6427876f, kLakeAxisZ = -0.7660444f;  // unit vector of the long axis: azimuth 40
 
 inline float Clamp01(float v) { return std::min(1.0f, std::max(0.0f, v)); }
 inline float Mix(float a, float b, float t) { return a + (b - a) * t; }
@@ -44,11 +46,12 @@ inline float Smooth(float a, float b, float v) {
 
 // Approximate distance to the lake's edge in metres: negative on the water.
 inline float LakeDistance(float x, float z) {
-    const float dx = (x - kLakeX) / kLakeA, dz = (z - kLakeZ) / kLakeB;
-    const float angle = std::atan2(dz, dx);
+    const float dx = x - kLakeX, dz = z - kLakeZ;
+    const float a = (dx * kLakeAxisX + dz * kLakeAxisZ) / kLakeA, b = (dz * kLakeAxisX - dx * kLakeAxisZ) / kLakeB;
+    const float angle = std::atan2(b, a);
     const float edge = 1.0f + 0.022f * std::sin(5.0f * angle + 0.6f) + 0.014f * std::sin(11.0f * angle + 2.0f) +
                        0.006f * std::sin(23.0f * angle);
-    return (std::sqrt(dx * dx + dz * dz) - edge) * 27.0f;
+    return (std::sqrt(a * a + b * b) - edge) * 0.5f * (kLakeA + kLakeB);
 }
 
 inline float GroundY(float x, float z) {
@@ -60,6 +63,21 @@ inline float GroundY(float x, float z) {
     if (lake <= 0.0f) return kWaterY - 0.05f - 0.4f * Smooth(0.0f, 2.0f, -lake);
     const float bank = kWaterY + 0.07f * std::min(lake / 0.3f, 1.0f);  // a small step, so that the shore is a clear line
     return Mix(bank, y, Smooth(0.0f, 5.0f, lake));
+}
+
+// Farthest water in this direction, 0 = none.
+inline float LakeExit(float azimuthDeg) {
+    const float x = std::sin(azimuthDeg * kDeg), z = -std::cos(azimuthDeg * kDeg);
+    float last = 0;
+    for (float r = 6; r < 90; r += 0.5f) {
+        if (LakeDistance(x * r, z * r) < 0.0f) last = r;
+    }
+    return last;
+}
+// Wavering front edge of the wood, behind the lake where there is one.
+inline float TreelineRadius(float azimuthDeg) {
+    const float edge = 31.5f + 4.0f * std::sin(azimuthDeg * kDeg * 3 + 0.5f) + 2.5f * std::sin(azimuthDeg * kDeg * 7);
+    return std::max(edge, LakeExit(azimuthDeg) + 2.5f);
 }
 
 inline void Direction(float azimuthDeg, float elevationDeg, float out[3]) {
@@ -79,6 +97,16 @@ inline bool BehindOrBeforeFilm(float x, float y, float z, float marginDeg) {
     const float low = std::atan2(kScreenCenterY - kScreenHeight * 0.5f, -kScreenZ) / kDeg - marginDeg;
     const float high = std::atan2(kScreenCenterY + kScreenHeight * 0.5f, -kScreenZ) / kDeg + marginDeg;
     return ax < edge && el > low && el < high;
+}
+
+// True when the point lies beside the screen and its poles, also for a head up to 35 cm to either side of the seat.
+constexpr float kPoleEdgeX = kScreenWidth * 0.5f + 0.57f;
+inline bool BesideScreen(float x, float z, float margin = 0.02f) {
+    if (z >= -0.01f) return true;
+    for (float head : {-0.35f, 0.35f}) {
+        if ((std::fabs(x) - head) / -z < (kPoleEdgeX - head) / (0.1f - kScreenZ) + margin) return false;
+    }
+    return true;
 }
 
 // The first kTwinkleSide star indices are eligible to twinkle and lie away from the screen, the next kTwinkleFront are
