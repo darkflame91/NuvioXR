@@ -1,11 +1,14 @@
 package com.nuvio.tv.xr.player
 
+import android.view.KeyEvent
 import com.nuvio.tv.ui.screens.player.NextEpisodeInfo
+import com.nuvio.tv.ui.screens.player.PlayerExitReason
 import com.nuvio.tv.ui.screens.player.PlayerUiState
 import com.nuvio.tv.ui.screens.player.PostPlayMode
 import com.nuvio.tv.ui.screens.player.PostPlayRecommendationUiState
 import com.nuvio.tv.ui.screens.player.TrackInfo
 import com.nuvio.tv.data.local.StreamAutoPlayMode
+import com.nuvio.tv.xr.player.XrPlayerControlsLink.BackStep
 import com.nuvio.tv.xr.player.XrPlayerControlsLink.ExitRoute
 import com.nuvio.tv.xr.player.XrPlayerControlsSlot.UpTarget
 import com.nuvio.tv.xr.pointer.XrPlayerPointerBridge
@@ -67,6 +70,107 @@ class XrPlayerControlsLinkTest {
         for (s in listOf(visible, visible.copy(error = "x"), asking)) {
             assertEquals(ExitRoute.NONE, XrPlayerControlsLink.exitRoute(s, none, left = true))
         }
+    }
+
+    private val none = PostPlayRecommendationUiState()
+    private val hidden = visible.copy(showControls = false)
+    private val asking = hidden.copy(
+        playbackEnded = true, nextEpisode = next,
+        streamAutoPlayMode = StreamAutoPlayMode.FIRST_STREAM, streamAutoPlayNextEpisodeEnabled = false,
+    )
+    private val searching = PostPlayMode.AutoPlay(nextEpisode = next, searching = true)
+
+    @Test
+    fun `P2_14 back with nothing open leaves the film`() {
+        assertEquals(BackStep.LEAVE, XrPlayerControlsLink.backStep(hidden, none))
+        assertEquals(ExitRoute.PLAYER, XrPlayerControlsLink.exitRoute(hidden, none, left = false))
+        // Also while the recommendation is fetched near the end.
+        assertEquals(BackStep.LEAVE, XrPlayerControlsLink.backStep(hidden, none.copy(isLoadingRecommendation = true)))
+    }
+
+    @Test
+    fun `P2_14 back closes what is open first`() {
+        val open = mapOf(
+            "controls" to visible,
+            "audio" to hidden.copy(showAudioOverlay = true), "subtitles" to hidden.copy(showSubtitleOverlay = true),
+            "stream info" to hidden.copy(showStreamInfoOverlay = true), "pause" to hidden.copy(showPauseOverlay = true),
+            "more" to visible.copy(showMoreDialog = true), "timing" to hidden.copy(showSubtitleTimingDialog = true),
+            "delay" to hidden.copy(showSubtitleDelayOverlay = true), "style" to hidden.copy(showSubtitleStylePanel = true),
+            "sources" to hidden.copy(showSourcesPanel = true, currentStreamUrl = "u"),
+            "sources over loading" to hidden.copy(showSourcesPanel = true, currentStreamUrl = "u", showLoadingOverlay = true),
+            "chapters" to hidden.copy(showChaptersPanel = true), "episodes" to hidden.copy(showEpisodesPanel = true),
+            "next-episode card" to hidden.copy(postPlayMode = PostPlayMode.AutoPlay(nextEpisode = next)),
+        )
+        for ((name, s) in open) assertEquals(BackStep.UPSTREAM, XrPlayerControlsLink.backStep(s, none), name)
+        assertEquals(BackStep.DIALOG, XrPlayerControlsLink.backStep(hidden, none, dialogOpen = true))
+        assertEquals(BackStep.DISMISS_SKIP, XrPlayerControlsLink.backStep(hidden, none, skipShown = true))
+        val fetching = none.copy(isLoadingRecommendation = true)
+        assertEquals(BackStep.DISMISS_MENU, XrPlayerControlsLink.backStep(open.getValue("audio"), fetching))
+        assertEquals(BackStep.HIDE_CONTROLS, XrPlayerControlsLink.backStep(visible, fetching))
+    }
+
+    @Test
+    fun `P2_14 back on a loading page gives the film up, first start and next episode alike`() {
+        val searches = hidden.copy(isEpisodeAutoPlaySearching = true, loadingOverlayEnabled = true, postPlayMode = searching)
+        for (s in listOf(
+            hidden.copy(showLoadingOverlay = true), visible.copy(showLoadingOverlay = true),
+            searches, searches.copy(showControls = true), searches.copy(playbackEnded = true),
+        )) {
+            assertEquals(BackStep.LEAVE, XrPlayerControlsLink.backStep(s, none))
+            assertEquals(ExitRoute.PLAYER, XrPlayerControlsLink.exitRoute(s, none, left = false))
+        }
+    }
+
+    @Test
+    fun `P2_14 back on the error page and the questions`() {
+        assertEquals(BackStep.LEAVE, XrPlayerControlsLink.backStep(visible.copy(error = "x"), none))
+        assertEquals(BackStep.LEAVE, XrPlayerControlsLink.backStep(asking, none))
+        val still = hidden.copy(postPlayMode = PostPlayMode.StillWatching(next))
+        assertEquals(BackStep.END_STILL_WATCHING, XrPlayerControlsLink.backStep(still, none))
+        // The recommendation page decides itself: back to the running film, or out.
+        assertEquals(BackStep.UPSTREAM, XrPlayerControlsLink.backStep(hidden, none.copy(isVisible = true)))
+    }
+
+    @Test
+    fun `P2_14 where upstream leaves by itself nothing exits a second time`() {
+        val refused = hidden.copy(pendingExitReason = PlayerExitReason.StillWatchingPrompt)
+        for (s in listOf(refused, hidden.copy(playbackEnded = true))) {
+            assertEquals(BackStep.LEAVE, XrPlayerControlsLink.backStep(s, none))
+            assertEquals(ExitRoute.BY_ITSELF, XrPlayerControlsLink.exitRoute(s, none, left = false))
+        }
+    }
+
+    @Test
+    fun `P2_14 a second back after the film was left does nothing more to it`() {
+        for (s in listOf(hidden, visible, asking, visible.copy(error = "x"), hidden.copy(showAudioOverlay = true))) {
+            assertEquals(BackStep.LEFT, XrPlayerControlsLink.backStep(s, none, dialogOpen = true, left = true))
+            assertEquals(ExitRoute.NONE, XrPlayerControlsLink.exitRoute(s, none, left = true))
+        }
+    }
+
+    @Test
+    fun `P2_14 the second half of a double back is dropped as a whole, a later one goes to the window`() {
+        var closing = true
+        var leftAt: Long? = null
+        val guard = XrBackAfterExit({ closing }, { leftAt })
+        val back = KeyEvent.KEYCODE_BACK
+        val down = KeyEvent.ACTION_DOWN
+        val up = KeyEvent.ACTION_UP
+        assertFalse(guard.drops(KeyEvent.KEYCODE_DPAD_CENTER, down, 0, 0))
+        assertTrue(guard.drops(back, down, 0, 0), "the theater still closes")
+        closing = false
+        assertTrue(guard.drops(back, down, 1, 0), "still the same press")
+        assertTrue(guard.drops(back, up, 0, 0))
+        assertFalse(guard.drops(back, down, 0, 0), "no film was left")
+        closing = true
+        assertFalse(guard.drops(back, up, 0, 0), "began before")
+        closing = false
+        leftAt = 10_000
+        // Pressed at once, delivered only when the window had the input.
+        assertTrue(guard.drops(back, down, 0, 10_400))
+        assertTrue(guard.drops(back, up, 0, 10_400))
+        assertFalse(guard.drops(back, down, 0, 10_000 + XrBackAfterExit.DOUBLE_PRESS_MS))
+        assertFalse(guard.drops(back, up, 0, 10_000 + XrBackAfterExit.DOUBLE_PRESS_MS))
     }
 
     @Test

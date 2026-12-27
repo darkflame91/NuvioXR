@@ -61,7 +61,7 @@ import kotlinx.coroutines.launch
  * in [XrMissing]. Send it before entering the theater; it lasts until the app's process ends.
  *
  * `--es startMode window|theater|none|show` (P2.13) = sets, forgets or logs the player films open in. `--es to` never changes it;
- * the buttons and B/Y (`--es press b`) do.
+ * the corner button and "Watch in VR" do.
  *
  * `--es mem dump` = the graphics buffers this process holds, by size ([XrMemoryDump], BL33).
  *

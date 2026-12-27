@@ -71,6 +71,30 @@ class PlayerHandoffTest {
     }
 
     @Test
+    fun `P2_14 a left film counts as left until its theater has closed, a switch to the window does not`() {
+        enterImmersive()
+        assertFalse(m.filmLeft)
+        m.onPlayerExited()
+        assertTrue(m.filmLeft)
+        window(Event.ON_START)
+        window(Event.ON_RESUME)
+        assertTrue(m.filmLeft, "the theater still closes")
+        m.onPlayerDetached(vm)
+        immersive(Event.ON_DESTROY)
+        assertEquals(State.WINDOW, m.state)
+        assertFalse(m.filmLeft)
+
+        val other = PlayerHandoff()
+        other.onPlayerAttached(vm)
+        other.requestImmersive()
+        other.onImmersiveCreated(activity)
+        other.onImmersiveReady()
+        other.requestWindow(byViewer = true)
+        assertEquals(State.LEAVING, other.state)
+        assertFalse(other.filmLeft)
+    }
+
+    @Test
     fun `a VR and back round trip runs no pause or stop`() {
         openWindow()
         val enter = m.requestImmersive()

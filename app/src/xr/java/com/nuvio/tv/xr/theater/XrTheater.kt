@@ -85,7 +85,7 @@ import kotlinx.coroutines.SupervisorJob
  *   session runs no frames.
  * - Input (P2.5b, [XrTheaterInput]): the controllers' rays hit [panelSurface] (flat when the runtime draws it flat),
  *   map to [panelLayout] pixels and go through the panel window's tap layer ([XrPointerInput.installOnWindow]) as
- *   in the 2D window; sticks and A/X off the panel are D-pad keys; B/Y runs the 2D player's back logic ([onBack]).
+ *   in the 2D window; sticks and A/X off the panel are D-pad keys; B/Y closes what is open or leaves the film ([onBack]).
  *   Input stays on while the controls are hidden (hover / a tap shows or toggles them as in 2D).
  * - HMD menu (P3.3b, [XrViewMenu]): passed to the panel content; the HMD button opens it ([XrHmdMenu]); BACK closes it
  *   first ([onBack]); leaving the theater closes it.
@@ -646,15 +646,15 @@ class XrTheater(
     }
 
     /**
-     * B/Y (or system BACK): the 2D player's back logic (hook H22); without a player, back to the window. When the back
-     * chain exits the player, the broker sees its session close and leaves the theater (D69).
+     * B/Y (or system BACK): closes what is open, else leaves the film as the exit button does (P2.14, D125); without a
+     * player, back to the window. The broker sees that the player has left and closes the theater (D69).
      */
     private fun onBack() {
         if (closed) return
         if (XrHmdMenu.close()) return  // P3.3b: the menu first (D67 chain)
         if (!XrPlayerControlsLink.onBack()) {
             XrLog.i(COMPONENT, "back without a player: leaving the theater")
-            XrPlayerControlsLink.requestWindow()
+            XrPlayerControlsLink.leaveWithoutChoice()
         }
     }
 

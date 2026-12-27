@@ -200,6 +200,8 @@ private class XrPointerWindowCallback(
     /** P6.6: null for the theater's panel, whose events are our own. */
     private val inputLog: XrWindowInputLines? = null,
 ) : Window.Callback by delegate {
+    /** P2.14: not for the theater's panel. */
+    private val backAfterExit = inputLog?.let { com.nuvio.tv.xr.player.XrBackAfterExit() }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         inputLog?.let { XrWindowInputLog.motion(it, event) }
@@ -214,6 +216,10 @@ private class XrPointerWindowCallback(
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         inputLog?.let { XrWindowInputLog.key(it, event) }
         val mapped = XrControllerMapping.mapKey(event.keyCode)
+        if (backAfterExit?.drops(mapped ?: event.keyCode, event.action, event.repeatCount, event.downTime) == true) {
+            if (event.action == KeyEvent.ACTION_DOWN) Log.i(XrPointerInput.TAG, "[window2d] BACK dropped: the film was only just left")
+            return true
+        }
         if (event.action == KeyEvent.ACTION_DOWN) layer.onKeyInput(XrFocusSelect.keyArmsFocusSelect(mapped ?: event.keyCode))
         if (mapped == null) return delegate.dispatchKeyEvent(event)
         return delegate.dispatchKeyEvent(

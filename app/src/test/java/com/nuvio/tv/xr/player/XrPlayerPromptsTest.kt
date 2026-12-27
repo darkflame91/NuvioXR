@@ -128,7 +128,7 @@ class XrPlayerPromptsTest {
     }
 
     @Test
-    fun `back runs the player's own logic while something is open, else returns to the window`() {
+    fun `back runs the player's own logic while something is open, else leaves the film`() {
         assertTrue(XrPlayerControlsLink.backLeavesPlayer(playing.copy(showControls = false), none))
         assertFalse(XrPlayerControlsLink.backLeavesPlayer(playing.copy(showControls = false), page))
         assertFalse(XrPlayerControlsLink.backLeavesPlayer(playing.copy(error = "x"), none))

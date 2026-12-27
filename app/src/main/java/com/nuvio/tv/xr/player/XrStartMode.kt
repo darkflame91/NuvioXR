@@ -6,7 +6,6 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.data.local.ProfileDataStoreFactory
 import com.nuvio.tv.ui.screens.player.PlayerViewModel
@@ -16,7 +15,6 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
-import java.lang.ref.WeakReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,8 +27,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * P2.13 (D124): which player a film opens in. The first one ever in the theater, later ones in the player that was last chosen.
  *
- * - Only a switch on purpose changes the choice: the corner button, and B/Y back to the window ([PlayerHandoff.Effect.Chosen],
- *   for the theater once it shows). Leaving the film, its end, the headset going home and a theater that fails do not.
+ * - Only a switch on purpose changes the choice: the corner button and "Watch in VR" ([PlayerHandoff.Effect.Chosen], for the
+ *   theater once it shows). Leaving the film (exit button, B/Y: P2.14), its end, the headset going home and a theater that
+ *   fails do not.
  * - Hook H81 ([begin]) asks for the theater when the player's screen opens, before the film's start. The start then runs as
  *   usual, up to where the player is built: there it waits for the theater (H82, [PlayerSessionBroker.awaitTheater]).
  * - Asked once per player screen, so a theater that fails or is left stays gone for that film. After a crash in the theater
@@ -51,9 +50,6 @@ object XrStartMode {
     /** For the next film only, and without changing the choice (debug launches, Test Library). */
     var explicit: Mode? = null
 
-    /** The film that the start rule opened in the theater, until its first picture. */
-    private var opening: WeakReference<PlayerViewModel>? = null
-
     internal fun decide(explicit: Mode?, chosen: Mode?, crashedInTheater: Boolean): Mode =
         explicit ?: if (crashedInTheater) Mode.WINDOW else chosen ?: Mode.THEATER
 
@@ -71,21 +67,8 @@ object XrStartMode {
         val mode = decide(explicit, chosen, crashed)
         Log.i(TAG, "start mode: $mode (explicit=$explicit chosen=$chosen crashedInTheater=$crashed)")
         if (mode == Mode.WINDOW) return
-        val asked = WeakReference(viewModel)
-        opening = asked
-        if (!PlayerSessionBroker.requestImmersive(context)) {
-            opening = null
-            return
-        }
-        viewModel.viewModelScope.launch {
-            viewModel.uiState.first { viewModel.controller.hasRenderedFirstFrame }
-            if (opening === asked) opening = null
-        }
+        PlayerSessionBroker.requestImmersive(context)
     }
-
-    /** [viewModel]'s film was opened in the theater and has not shown a picture yet. */
-    fun isOpening(viewModel: PlayerViewModel): Boolean =
-        opening?.get() === viewModel && !viewModel.controller.hasRenderedFirstFrame
 
     /** The viewer's own choice; choosing the theater also ends the window rule after a crash there. */
     internal fun remember(context: Context, mode: Mode) {

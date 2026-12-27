@@ -43,7 +43,7 @@ import kotlinx.coroutines.launch
  *   the next frame; outputs computed before that are dropped (epoch).
  * - Keys while the controls are hidden show them first (the key is swallowed until its UP), unless a prompt or overlay
  *   takes them ([XrPlayerControlsLink.panelTakesKey]). BACK (B/Y, [XrFaceButtons]) is not sent to the panel and
- *   needs none (P6.6): on release it runs the 2D player's back logic (hook H22) via [onBack], de-duplicated against a
+ *   needs none (P6.6): on release it closes what is open or leaves the film ([onBack]), de-duplicated against a
  *   system KEYCODE_BACK ([onSystemBack]). The log names the hand and button of every A/B/X/Y press.
  */
 class XrTheaterInput(

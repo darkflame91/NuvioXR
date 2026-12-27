@@ -159,6 +159,10 @@ class PlayerHandoff(
     /** P2.13: during a handoff: the player is in front, in the theater or in the window that is coming back. */
     val playerInFront: Boolean get() = handoffActive && delivered == Lifecycle.State.RESUMED
 
+    /** P2.14: the film was left from the theater, which is still closing ([XrBackAfterExit]). */
+    val filmLeft: Boolean get() = state == State.LEAVING &&
+        (lastReason == Reason.PLAYER_EXITED || lastReason == Reason.PLAYER_NEEDS_WINDOW || lastReason == Reason.PLAYER_LOST)
+
     /** P6.7b: a theater that was asked for is still to come (to be closed: the request was taken back meanwhile). */
     val theaterExpected: Boolean get() = closePending
 

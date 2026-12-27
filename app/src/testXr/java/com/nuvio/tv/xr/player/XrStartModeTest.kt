@@ -71,7 +71,7 @@ class XrStartModeTest {
     }
 
     @Test
-    fun `the button or B back to the window chooses the window`() {
+    fun `the corner button back to the window chooses the window`() {
         open()
         m.requestImmersive()
         show()

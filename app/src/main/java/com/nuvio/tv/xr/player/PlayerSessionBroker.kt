@@ -8,6 +8,7 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.Lifecycle
@@ -89,6 +90,13 @@ object PlayerSessionBroker {
      */
     val playerInFront: Boolean get() = machine.playerInFront
 
+    /** P2.14: see [PlayerHandoff.filmLeft]. */
+    val filmLeft: Boolean get() = machine.filmLeft
+
+    /** P2.14: when a film was last left from the theater (`uptimeMillis`, as key events); null: never. */
+    var filmLeftAtMs: Long? = null
+        private set
+
     // --- hook H4 ---
 
     /**
@@ -137,6 +145,11 @@ object PlayerSessionBroker {
     /** The player has left its screen while in VR; harmless when the handoff already leaves. */
     internal fun onPlayerExited() {
         if (XrFeaturePolicy.isXr) execute(machine.onPlayerExited())
+    }
+
+    /** Upstream will leave the player as soon as its window runs again ([PlayerHandoff.needsWindow]); harmless when leaving. */
+    internal fun onPlayerNeedsWindow() {
+        if (XrFeaturePolicy.isXr) execute(machine.onPlayerNeedsWindow())
     }
 
     /**
@@ -192,6 +205,7 @@ object PlayerSessionBroker {
                 is PlayerHandoff.Effect.Transition -> {
                     Log.i(TAG, "handoff: ${effect.from} -> ${effect.to} (${effect.reason})")
                     appContext?.let { XrTheaterCrash.mark(it, inTheater = effect.to != PlayerHandoff.State.WINDOW) }
+                    if (effect.to == PlayerHandoff.State.LEAVING && machine.filmLeft) filmLeftAtMs = SystemClock.uptimeMillis()
                     updateMonitor()
                 }
                 PlayerHandoff.Effect.StartImmersive -> startImmersive()

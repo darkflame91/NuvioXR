@@ -211,64 +211,84 @@ object XrPlayerControlsLink {
         }
     }
 
+    /** What one BACK does in the theater ([backStep]). */
+    internal enum class BackStep {
+        /** Closes the newest dialog inside the panel. */
+        DIALOG,
+        /** Upstream has left the player already: this press must not act on the 2D screens behind it. */
+        LEFT,
+        DISMISS_SKIP,
+        /** Leaves the film as the exit button does ([exitPlayer]). */
+        LEAVE,
+        /** "No" to the still-watching question; upstream then leaves by itself. */
+        END_STILL_WATCHING,
+        /** Closes the open menu while the recommendation is fetched. */
+        DISMISS_MENU,
+        HIDE_CONTROLS,
+        /** Closes what is open the way the 2D player does. */
+        UPSTREAM,
+    }
+
     /**
-     * Theater BACK (B/Y): runs the 2D player's back logic. Returns false when no player is composed (nothing to go
-     * back in; the caller leaves immersive mode instead). Main thread.
+     * P2.14 (D125): what is open closes first; with nothing open BACK leaves the film as the exit button does. A loading page
+     * (first start, source change, next episode), the error page and "no" to the end-of-episode question leave it too.
+     */
+    internal fun backStep(
+        s: PlayerUiState, r: PostPlayRecommendationUiState, skipShown: Boolean = false, dialogOpen: Boolean = false,
+        left: Boolean = false,
+    ): BackStep = when {
+        left -> BackStep.LEFT
+        dialogOpen -> BackStep.DIALOG
+        // D103: BACK dismisses the skip button first, as in 2D.
+        XrSkipPrompt.ownsKeys(s, skipShown) -> BackStep.DISMISS_SKIP
+        exitRoute(s, r, left = false).let { it == ExitRoute.ERROR || it == ExitRoute.END_PROMPT || it == ExitRoute.BY_ITSELF } ->
+            BackStep.LEAVE
+        // While it searches for the next episode, upstream's back only takes the (covered) card away.
+        XrPlayerPrompts.loading(s, r) && !XrMenuExit.menuOpen(s, dialogOpen = false) -> BackStep.LEAVE
+        backLeavesPlayer(s, r) -> BackStep.LEAVE
+        // The composed handler asks its own, possibly stale "the skip button shows" before it gets to this prompt.
+        XrPlayerPrompts.cardMode(s, r) is PostPlayMode.StillWatching -> BackStep.END_STILL_WATCHING
+        // P6.8c: while the recommendation is fetched, upstream's back leaves the player before it looks at what is open.
+        r.isLoadingRecommendation && !r.isVisible && XrMenuExit.dismissEvent(s) != null -> BackStep.DISMISS_MENU
+        r.isLoadingRecommendation && !r.isVisible && controlsVisible(s, r) -> BackStep.HIDE_CONTROLS
+        else -> BackStep.UPSTREAM
+    }
+
+    /**
+     * Theater BACK (B/Y), one [backStep]. Returns false when no player is composed (nothing to go back in; the caller closes
+     * the theater instead, [leaveWithoutChoice]). Main thread.
      */
     fun onBack(): Boolean {
-        panelDialogs.lastOrNull()?.let {
-            it()
+        val vm = current?.viewModel
+        if (vm == null) {
+            panelDialogs.lastOrNull()?.let {
+                it()
+                return true
+            }
+            val handler = backHandler ?: return false
+            handler()
             return true
         }
-        val handler = backHandler ?: return false
-        val vm = current?.viewModel
-        if (vm != null) {
-            val s = vm.uiState.value
-            val r = vm.postPlayRecommendationUiState.value
-            // HF4: with nothing left to close, upstream's back would exit the player (popping it while MainActivity is
-            // stopped). The theater goes back to the 2D player instead, like the panel toggle (user 2026-12-21).
-            // D103: except the skip button, which BACK dismisses first, as in 2D.
-            if (XrSkipPrompt.ownsKeys(s, XrSkipPrompt.shown)) {
-                vm.onEvent(PlayerEvent.OnDismissSkipIntro)
-                return true
+        val s = vm.uiState.value
+        val step = backStep(s, vm.postPlayRecommendationUiState.value, XrSkipPrompt.shown, panelDialogs.isNotEmpty(), hasLeft(vm))
+        Log.i(TAG, "back: $step")
+        when (step) {
+            BackStep.DIALOG -> panelDialogs.lastOrNull()?.invoke()
+            BackStep.LEFT, BackStep.LEAVE -> exitPlayer()
+            BackStep.DISMISS_SKIP -> vm.onEvent(PlayerEvent.OnDismissSkipIntro)
+            BackStep.END_STILL_WATCHING -> vm.onEvent(PlayerEvent.OnDismissStillWatchingPrompt)
+            BackStep.DISMISS_MENU -> {
+                XrMenuExit.dismissEvent(s)?.let(vm::onEvent)
+                vm.scheduleHideControls()
             }
-            if (backLeavesPlayer(s, r)) {
-                // P2.13: a film that opened in the theater and has shown nothing yet: there is no window player to go back to,
-                // BACK gives the film up as in 2D.
-                if (!XrStartMode.isOpening(vm)) return false
-                exitPlayer()
-                return true
-            }
-            // The composed handler asks its own, possibly stale "the skip button shows" before it gets to this prompt.
-            if (XrPlayerPrompts.cardMode(s, r) is PostPlayMode.StillWatching) {
-                vm.onEvent(PlayerEvent.OnDismissStillWatchingPrompt)
-                return true
-            }
-            // RV7: "no" to the end-of-episode question leaves the player. The composed back handler decides from what it
-            // saw when it was last composed (stale behind the theater: it may only hide the controls), so call upstream's
-            // "return to details" itself.
-            val end = endPromptExit
-            if (end != null && endPromptRefused(s, r)) {
-                refuseEndPrompt(vm, end)
-                return true
-            }
-            // P6.8c: while the recommendation is fetched, upstream's back leaves the player before it looks at what is open.
-            if (r.isLoadingRecommendation && !r.isVisible) {
-                val dismiss = XrMenuExit.dismissEvent(s)
-                if (dismiss != null) {
-                    vm.onEvent(dismiss)
-                    vm.scheduleHideControls()
-                    return true
-                }
-                if (controlsVisible(s, r)) {
-                    vm.hideControls()
-                    return true
-                }
-            }
+            BackStep.HIDE_CONTROLS -> vm.hideControls()
+            BackStep.UPSTREAM -> (backHandler ?: return false)()
         }
-        handler()
         return true
     }
+
+    /** [vm]'s screen was left already ([exitPlayer] works once per player). */
+    private fun hasLeft(vm: PlayerViewModel): Boolean = playerExited || endPromptRefusedBy?.get() === vm
 
     private fun refuseEndPrompt(vm: PlayerViewModel, end: () -> Unit) {
         if (endPromptRefusedBy?.get() !== vm) {
@@ -279,33 +299,40 @@ object XrPlayerControlsLink {
     }
 
     /**
-     * P2.12, the panel's exit button: stops the video and goes to the screen that leaving the 2D player leads to. Unlike
-     * [onBack] it closes nothing first. Upstream's own exits save the progress and navigate; the broker then sees that the
-     * player has left and closes the theater (D69). They read the state live, so an episode switch in VR counts. Main thread.
+     * P2.12, the panel's exit button, and BACK with nothing open (P2.14): stops the video and goes to the screen that leaving
+     * the 2D player leads to. It closes nothing first. Upstream's own exits save the progress and navigate; the broker then
+     * sees that the player has left and closes the theater (D69). They read the state live, so an episode switch in VR counts.
+     * Never changes the stored start mode (D124). Main thread.
      */
     fun exitPlayer() {
         val vm = current?.viewModel
         val route = if (vm == null) null else exitRoute(
-            vm.uiState.value, vm.postPlayRecommendationUiState.value,
-            left = playerExited || endPromptRefusedBy?.get() === vm,
+            vm.uiState.value, vm.postPlayRecommendationUiState.value, left = hasLeft(vm),
         )
         val run = when (route) {
-            ExitRoute.NONE -> return
+            // Left already: nothing may navigate twice, but a theater that is still open closes.
+            ExitRoute.NONE -> PlayerSessionBroker::onPlayerExited
             ExitRoute.PLAYER -> playerExit
             ExitRoute.ERROR -> backHandler
             ExitRoute.END_PROMPT -> endPromptExit?.let { end -> { refuseEndPrompt(vm!!, end) } }
+            ExitRoute.BY_ITSELF -> PlayerSessionBroker::onPlayerNeedsWindow
             null -> null
         }
         // No composed player to leave: as the toggle, so that the button always closes the theater.
-        if (run == null) leaveTheater(byViewer = false) else run()
+        if (run == null) leaveWithoutChoice() else run()
     }
 
     /** Which of upstream's ways out [exitPlayer] takes. */
-    internal enum class ExitRoute { NONE, PLAYER, ERROR, END_PROMPT }
+    internal enum class ExitRoute {
+        NONE, PLAYER, ERROR, END_PROMPT,
+        /** Upstream leaves as soon as its window runs again; a second exit would go back one screen too many. */
+        BY_ITSELF,
+    }
 
     /** Upstream's order in `handleBackPress`: recommendation page, end-of-episode question, error. [left]: it has left already. */
     internal fun exitRoute(s: PlayerUiState, r: PostPlayRecommendationUiState, left: Boolean): ExitRoute = when {
         left -> ExitRoute.NONE
+        XrPlayerPrompts.leavesPlayer(s, r) -> ExitRoute.BY_ITSELF
         endPromptRefused(s, r) -> ExitRoute.END_PROMPT
         s.error != null && !r.isVisible && !r.isLoadingRecommendation -> ExitRoute.ERROR
         else -> ExitRoute.PLAYER
@@ -422,10 +449,13 @@ object XrPlayerControlsLink {
     }
 
     /**
-     * VR/window toggle on the panel, or B/Y without a player: back to the window through the broker. If the broker
-     * has no handoff to leave, the theater is closed directly so the toggle always works.
+     * VR/window toggle on the panel: back to the window through the broker, and films open there from now on (D124). If the
+     * broker has no handoff to leave, the theater is closed directly so the toggle always works.
      */
     fun requestWindow() = leaveTheater(byViewer = true)
+
+    /** Back to the window where no player can be left (BACK or exit without one); the stored start mode stays. */
+    fun leaveWithoutChoice() = leaveTheater(byViewer = false)
 
     private fun leaveTheater(byViewer: Boolean) {
         if (PlayerSessionBroker.requestWindow(byViewer)) return
