@@ -70,12 +70,12 @@ object XrPlayerControlsSlot {
 
     /**
      * Hook H7, the right end of the button row ([XrControlBar.End]). Emits nothing outside xr. In xr: the VR/window toggle
-     * (R12) in the corner and, on the panel only, before it the HMD button (R8) and the exit button (P2.12).
+     * (R12) in the corner and, on the panel only, before it the HMD button (R8). The exit button (P2.12) stands in the left
+     * group (H84, [XrPlayerControlsLink.exitPlayer]).
      * - Toggle, 2D window: opens the immersive theater ([XrPlayerControlsLink.requestImmersive]; the handoff is P2.6).
      * - Toggle, panel: back to the window ([XrPlayerControlsLink.requestWindow]).
      * - HMD button: opens / closes the view-settings menu ([XrHmdMenu], P3.3b), which the theater passes to
      *   [PanelContent].
-     * - Exit button: stops the video and leaves the player ([XrPlayerControlsLink.exitPlayer]).
      * Clicking on the panel needs the immersive input of P2.5.
      */
     @Composable
@@ -89,12 +89,6 @@ object XrPlayerControlsSlot {
                     icon = Icons.Default.ViewInAr,
                     contentDescription = stringResource(R.string.xr_cd_hmd_menu),
                     onClick = { XrHmdMenu.toggle() },
-                    onFocused = onFocused,
-                )
-                RightButton.EXIT -> SlotButton(
-                    icon = XrIcons.Exit,
-                    contentDescription = stringResource(R.string.still_watching_exit),  // upstream's "Exit"
-                    onClick = { XrPlayerControlsLink.exitPlayer() },
                     onFocused = onFocused,
                 )
                 RightButton.SWITCH -> SlotButton(

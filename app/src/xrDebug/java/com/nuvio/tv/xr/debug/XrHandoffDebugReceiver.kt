@@ -13,6 +13,7 @@ import com.nuvio.tv.xr.DebugPlayerLaunch
 import com.nuvio.tv.xr.player.PlayerSessionBroker
 import com.nuvio.tv.xr.player.XrHmdMenu
 import com.nuvio.tv.xr.player.XrPlayerControlsLink
+import com.nuvio.tv.xr.player.XrStartMode
 import com.nuvio.tv.xr.theater.DepthPerfOverride
 import com.nuvio.tv.xr.theater.TheaterPointerOverride
 import com.nuvio.tv.xr.theater.TheaterStereoOverride
@@ -23,6 +24,9 @@ import com.nuvio.xr.runtime.depth.DepthRuntimeCheck
 import com.nuvio.xr.runtime.depth.DepthTuning
 import com.nuvio.xr.runtime.math.StereoLayout
 import com.nuvio.xr.runtime.math.StereoPacking
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
  * Debug builds only (P2.6b device check): drives the VR ↔ window handoff the way the VR/window toggle does, so an
@@ -43,7 +47,7 @@ import com.nuvio.xr.runtime.math.StereoPacking
  * <url> [--es subLang en]` = pick that file as an addon subtitle; `--ei subTrack <index>` = embedded track (-1 = off);
  * `--ez subMenu true|false` = open / close the subtitle menu; `--ez subStyled true|false` = a subtitle background
  * colour (forces upstream's styled renderer) / back to the colour before it. `--es playUrl <url>` = play in the window that
- * is already open. Use it with the app started from its launcher icon (`launcher.AppIconDefault`), like a user: Quest
+ * is already open, in the 2D player (`--ez asChosen true`: as the app starts any film, P2.13). Use it with the app started from its launcher icon (`launcher.AppIconDefault`), like a user: Quest
  * then stops that window behind the theater, which it does not do for one opened by `XrTestLaunchActivity`.
  *
  * `--es depthcheck RUNS` (BL52 b) = compares the processor's and the graphics chip's EdgePad ([DepthRuntimeCheck]).
@@ -55,6 +59,9 @@ import com.nuvio.xr.runtime.math.StereoPacking
  *
  * `--es missing "cylinder,passthrough,…"|none` (OH4) = the next theater believes this headset lacks these functions; names
  * in [XrMissing]. Send it before entering the theater; it lasts until the app's process ends.
+ *
+ * `--es startMode window|theater|none|show` (P2.13) = sets, forgets or logs the player films open in. `--es to` never changes it;
+ * the buttons and B/Y (`--es press b`) do.
  *
  * `--es mem dump` = the graphics buffers this process holds, by size ([XrMemoryDump], BL33).
  *
@@ -141,9 +148,11 @@ class XrHandoffDebugReceiver : BroadcastReceiver() {
         }
         intent.getStringExtra("nextUrl")?.let(XrPlayerStateDebug::switchTo)
         handleSubtitles(intent)
+        intent.getStringExtra("startMode")?.let { startMode(context.applicationContext, it.trim().uppercase()) }
         intent.getStringExtra("playUrl")?.let { url ->
             val plan = XrLaunchRequest(url = url, title = fileNameOf(url)).toPlan(SystemClock.elapsedRealtime())
-            DebugLaunchRequests.submit(context, DebugPlayerLaunch(route = plan.route, window = topWindow(context)))
+            DebugLaunchRequests.submit(context, DebugPlayerLaunch(route = plan.route, window = topWindow(context),
+                startMode = if (intent.getBooleanExtra("asChosen", false)) null else XrStartMode.Mode.WINDOW))
         }
         val to = intent.getStringExtra("to") ?: return
         val accepted = when (to) {
@@ -152,6 +161,19 @@ class XrHandoffDebugReceiver : BroadcastReceiver() {
             else -> false
         }
         Log.i("NuvioXR", "handoff debug request to=$to accepted=$accepted state=${PlayerSessionBroker.state}")
+    }
+
+    private fun startMode(context: Context, value: String) {
+        val store = XrStartMode.store(context)
+        val done = goAsync()
+        CoroutineScope(Dispatchers.Main).launch {
+            when (value) {
+                "NONE" -> store.set(null)
+                "WINDOW", "THEATER" -> store.set(XrStartMode.Mode.valueOf(value))
+            }
+            Log.i("NuvioXR", "start mode debug: stored=${store.get() ?: "never chosen"}")
+            done.finish()
+        }
     }
 
     private fun handleSubtitles(intent: Intent) {

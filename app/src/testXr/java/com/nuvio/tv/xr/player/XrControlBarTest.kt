@@ -33,14 +33,15 @@ class XrControlBarTest {
             RegexOption.DOT_MATCHES_ALL).findAll(inXr).map { it.groupValues[1] + it.groupValues[2] }.toList()
         assertEquals(
             listOf("cd_pause", "next_episode_label", "cd_subtitles", "cd_audio_tracks", "player_chapters", "cd_sources",
-                "player_disc_titles", "cd_episodes", "party_title", "cd_playback_speed", "cd_stream_info", "ReportControlButton"),
+                "player_disc_titles", "cd_episodes", "party_title", "cd_playback_speed", "cd_stream_info",
+                "still_watching_exit", "ReportControlButton"),
             names,
         )
     }
 
     @Test
     fun `the right end, the switch always in the corner`() {
-        assertEquals(listOf(RightButton.VIEW_SETTINGS, RightButton.EXIT, RightButton.SWITCH), XrControlBar.rightEnd(inPanel = true))
+        assertEquals(listOf(RightButton.VIEW_SETTINGS, RightButton.SWITCH), XrControlBar.rightEnd(inPanel = true))
         assertEquals(listOf(RightButton.SWITCH), XrControlBar.rightEnd(inPanel = false))
     }
 

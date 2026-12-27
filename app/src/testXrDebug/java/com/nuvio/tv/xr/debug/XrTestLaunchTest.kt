@@ -1,6 +1,7 @@
 package com.nuvio.tv.xr.debug
 
 import com.nuvio.tv.data.local.InternalPlayerEngine
+import com.nuvio.tv.xr.player.XrStartMode
 import java.net.URLEncoder
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -23,9 +24,10 @@ class XrTestLaunchTest {
     }
 
     @Test
-    fun `defaults give a 2d launch titled after the file`() {
+    fun `defaults give a launch in the player last chosen, titled after the file`() {
         val r = valid("url" to "http://127.0.0.1:8765/2d/ref_1080p_h264_sdr_30fps.mp4").request
-        assertEquals(XrLaunchMode.TWO_D, r.mode)
+        assertNull(r.mode)
+        assertNull(r.startMode)
         assertEquals("ref_1080p_h264_sdr_30fps.mp4", r.title)
         assertNull(r.engine)
         assertNull(r.startMs)
@@ -61,10 +63,16 @@ class XrTestLaunchTest {
     }
 
     @Test
+    fun `an explicit mode decides where the film opens`() {
+        assertEquals(XrStartMode.Mode.WINDOW, valid("url" to "http://h/x.mp4", "mode" to "2d").request.startMode)
+        assertEquals(XrStartMode.Mode.THEATER, valid("url" to "http://h/x.mp4", "mode" to "immersive").request.startMode)
+    }
+
+    @Test
     fun `unknown mode engine and startMs produce warnings and safe fallbacks`() {
         val v = valid("url" to "http://h/x.mp4", "mode" to "vr", "engine" to "vlc", "startMs" to "soon")
         assertEquals(3, v.warnings.size)
-        assertEquals(XrLaunchMode.TWO_D, v.request.mode)
+        assertNull(v.request.mode)
         assertNull(v.request.engine)
         assertNull(v.request.startMs)
     }

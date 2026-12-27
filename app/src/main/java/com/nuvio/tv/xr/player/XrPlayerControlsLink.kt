@@ -232,7 +232,13 @@ object XrPlayerControlsLink {
                 vm.onEvent(PlayerEvent.OnDismissSkipIntro)
                 return true
             }
-            if (backLeavesPlayer(s, r)) return false
+            if (backLeavesPlayer(s, r)) {
+                // P2.13: a film that opened in the theater and has shown nothing yet: there is no window player to go back to,
+                // BACK gives the film up as in 2D.
+                if (!XrStartMode.isOpening(vm)) return false
+                exitPlayer()
+                return true
+            }
             // The composed handler asks its own, possibly stale "the skip button shows" before it gets to this prompt.
             if (XrPlayerPrompts.cardMode(s, r) is PostPlayMode.StillWatching) {
                 vm.onEvent(PlayerEvent.OnDismissStillWatchingPrompt)
@@ -291,7 +297,7 @@ object XrPlayerControlsLink {
             null -> null
         }
         // No composed player to leave: as the toggle, so that the button always closes the theater.
-        if (run == null) requestWindow() else run()
+        if (run == null) leaveTheater(byViewer = false) else run()
     }
 
     /** Which of upstream's ways out [exitPlayer] takes. */
@@ -412,15 +418,17 @@ object XrPlayerControlsLink {
      * the theater screen stays the placeholder (the video keeps its 2D surface) but playback no longer pauses (H4).
      */
     fun requestImmersive(context: Context) {
-        PlayerSessionBroker.requestImmersive(context)
+        PlayerSessionBroker.requestImmersive(context, byViewer = true)
     }
 
     /**
      * VR/window toggle on the panel, or B/Y without a player: back to the window through the broker. If the broker
      * has no handoff to leave, the theater is closed directly so the toggle always works.
      */
-    fun requestWindow() {
-        if (PlayerSessionBroker.requestWindow()) return
+    fun requestWindow() = leaveTheater(byViewer = true)
+
+    private fun leaveTheater(byViewer: Boolean) {
+        if (PlayerSessionBroker.requestWindow(byViewer)) return
         exitHandler?.invoke() ?: Log.w(TAG, "XrPlayerControlsLink: no immersive theater to leave")
     }
 }

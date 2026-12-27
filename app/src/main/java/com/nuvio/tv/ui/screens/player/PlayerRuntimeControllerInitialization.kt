@@ -1078,6 +1078,7 @@ internal fun PlayerRuntimeController.initializePlayer(
 
             disposeExoPlayerBeforeRebuild()
             delay(PLAYER_REBUILD_SETTLE_DELAY_MS)
+            com.nuvio.tv.xr.player.PlayerSessionBroker.awaitTheater() // NuvioXR H82
             if (!afrPreflightGate.isCurrent(afrPreflightToken)) return@launch
             // Sync background state in case the host activity already left RESUMED before
             // PlayerScreen registered its lifecycle observer.
@@ -1088,6 +1089,7 @@ internal fun PlayerRuntimeController.initializePlayer(
             ) {
                 isInBackground = true
             }
+            if (com.nuvio.tv.xr.player.PlayerSessionBroker.playerInFront) isInBackground = false // NuvioXR H83
             // Left the foreground while preparing: build on return instead of claiming a decoder
             // the foreground app may need. The resume rebuild uses currentStreamUrl.
             if (releaseDecoderOnBackground && isInBackground && url == currentStreamUrl) {

@@ -7,6 +7,7 @@ import com.nuvio.tv.data.local.InternalPlayerEngine
 import com.nuvio.tv.data.local.PlayerSettingsDataStore
 import com.nuvio.tv.xr.player.PlayerHandoff
 import com.nuvio.tv.xr.player.PlayerSessionBroker
+import com.nuvio.tv.xr.player.XrStartMode
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -34,7 +35,9 @@ data class DebugPlayerLaunch(
     /** Player engine to select before playback (persisted in the active profile's player settings), or null to keep it. */
     val engine: InternalPlayerEngine? = null,
     /** Class name of the window activity that should open it, or null for any (several windows can be composed). */
-    val window: String? = null
+    val window: String? = null,
+    /** Opens the film in this player, without changing the stored choice; null: as any other film (P2.13). */
+    val startMode: XrStartMode.Mode? = null
 )
 
 object DebugLaunchRequests {
@@ -83,7 +86,8 @@ object DebugLaunchRequests {
 
     /** True for the one [window] that should open [request]; clears it. */
     fun consume(request: DebugPlayerLaunch, window: Activity): Boolean =
-        (request.window == null || request.window == window.javaClass.name) && _pending.compareAndSet(request, null)
+        ((request.window == null || request.window == window.javaClass.name) && _pending.compareAndSet(request, null))
+            .also { if (it) XrStartMode.explicit = request.startMode }
 
     @EntryPoint
     @InstallIn(SingletonComponent::class)

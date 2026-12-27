@@ -28,8 +28,8 @@ import kotlin.math.roundToInt
  * P6.8c (D120): the player's button row in xr, in the 2D window and the theater. Upstream hides speed, stream info and
  * others behind a ">" button; in xr they are always there and ">" is gone, and so are three buttons that do nothing useful
  * on a headset. Order, left: play, next episode, subtitles, audio, chapters, sources, disc titles, episodes, party, speed,
- * info, report (upstream's own order: most used first). Right end, always at the same place: time, view settings, exit, and
- * the switch between window and theater in the corner.
+ * info, exit (theater only, H84), report (upstream's own order: most used first). Right end, always at the same place: time,
+ * view settings, and the switch between window and theater in the corner.
  */
 object XrControlBar {
     /** Hook H73: the state with upstream's "more" row open, for the button row only. */
@@ -77,10 +77,10 @@ object XrControlBar {
         if (needPx <= availablePx || needPx <= 0) 1f else availablePx.toFloat() / needPx
 
     /** Our buttons at the right end, in this order; the switch keeps the corner in the window and the theater. */
-    internal enum class RightButton { VIEW_SETTINGS, EXIT, SWITCH }
+    internal enum class RightButton { VIEW_SETTINGS, SWITCH }
 
     internal fun rightEnd(inPanel: Boolean): List<RightButton> =
-        if (inPanel) listOf(RightButton.VIEW_SETTINGS, RightButton.EXIT, RightButton.SWITCH) else listOf(RightButton.SWITCH)
+        if (inPanel) listOf(RightButton.VIEW_SETTINGS, RightButton.SWITCH) else listOf(RightButton.SWITCH)
 
     /**
      * Hook H80, 2D window: closing stream info gives the focus back to its button ([info], else [play]). Upstream does it when

@@ -1,0 +1,184 @@
+package com.nuvio.tv.xr.player
+
+import android.app.ApplicationExitInfo
+import androidx.lifecycle.Lifecycle.Event
+import com.nuvio.tv.TestPreferencesStore
+import com.nuvio.tv.xr.player.PlayerHandoff.Effect
+import com.nuvio.tv.xr.player.PlayerHandoff.Reason
+import com.nuvio.tv.xr.player.PlayerHandoff.State
+import com.nuvio.tv.xr.player.PlayerHandoff.Timer
+import com.nuvio.tv.xr.player.XrStartMode.Mode
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.test.runTest
+
+/** P2.13 (D124): the player a film opens in, and what changes it. */
+class XrStartModeTest {
+    private val m = PlayerHandoff()
+    private val film = Any()
+    private val theater = Any()
+
+    private fun List<Effect>.chosen() = filterIsInstance<Effect.Chosen>().map { it.mode }
+
+    /** A player whose screen is still sliding in: started, not resumed. */
+    private fun open(key: Any = film) {
+        m.onPlayerAttached(key)
+        listOf(Event.ON_CREATE, Event.ON_START).forEach { m.onWindowEvent(key, it) {} }
+    }
+
+    private fun show(): List<Effect> {
+        m.onImmersiveCreated(theater)
+        m.onImmersiveEvent(theater, Event.ON_START)
+        m.onImmersiveEvent(theater, Event.ON_RESUME)
+        return m.onImmersiveReady()
+    }
+
+    @Test
+    fun `the first film opens in the theater, later ones in the player last chosen`() {
+        assertEquals(Mode.THEATER, XrStartMode.decide(explicit = null, chosen = null, crashedInTheater = false))
+        for (mode in Mode.entries) assertEquals(mode, XrStartMode.decide(null, mode, false))
+    }
+
+    @Test
+    fun `an explicit mode wins, a crash in the theater means the window`() {
+        for (explicit in Mode.entries) for (chosen in Mode.entries + null) for (crashed in listOf(false, true)) {
+            assertEquals(explicit, XrStartMode.decide(explicit, chosen, crashed))
+        }
+        for (chosen in Mode.entries + null) assertEquals(Mode.WINDOW, XrStartMode.decide(null, chosen, true))
+    }
+
+    @Test
+    fun `the start rule itself chooses nothing, and the film waits until the theater shows`() {
+        open()
+        assertFalse(m.theaterComing)
+        val asked = m.requestImmersive()
+        assertTrue(m.theaterComing)
+        val shown = show()
+        assertFalse(m.theaterComing)
+        assertTrue(m.playerInFront, "though the window never resumed")
+        assertEquals(emptyList(), (asked + shown).chosen())
+    }
+
+    @Test
+    fun `the button chooses the theater once it shows`() {
+        open()
+        assertEquals(emptyList(), m.requestImmersive(byViewer = true).chosen())
+        assertEquals(listOf(Mode.THEATER), show().chosen())
+    }
+
+    @Test
+    fun `the button or B back to the window chooses the window`() {
+        open()
+        m.requestImmersive()
+        show()
+        assertEquals(listOf(Mode.WINDOW), m.requestWindow(byViewer = true).chosen())
+        assertEquals(emptyList(), m.requestWindow(byViewer = true).chosen(), "once")
+    }
+
+    @Test
+    fun `exit, the end of the film, a lost player and a closed theater choose nothing`() {
+        val ways = listOf<(PlayerHandoff) -> List<Effect>>(
+            { it.onPlayerExited() }, { it.onPlayerNeedsWindow() }, { it.onPlayerDetached(film) }, { it.requestWindow() },
+            { it.onImmersiveEvent(theater, Event.ON_PAUSE) + it.onImmersiveEvent(theater, Event.ON_STOP) },
+            { it.onImmersiveEvent(theater, Event.ON_DESTROY) },
+        )
+        for ((i, way) in ways.withIndex()) {
+            val h = PlayerHandoff()
+            h.onPlayerAttached(film)
+            h.requestImmersive()
+            h.onImmersiveCreated(theater)
+            h.onImmersiveEvent(theater, Event.ON_RESUME)
+            h.onImmersiveReady()
+            assertEquals(emptyList(), way(h).chosen(), "way $i")
+            assertFalse(h.theaterComing, "way $i")
+        }
+    }
+
+    @Test
+    fun `a theater that fails chooses nothing and lets the film start in the window`() {
+        val failures = listOf<() -> List<Effect>>(
+            { m.onStartFailed() },
+            { m.onTimeout(Timer.ENTER) },
+            { m.onImmersiveCreated(theater) + m.onImmersiveEvent(theater, Event.ON_DESTROY) },
+        )
+        for ((i, fail) in failures.withIndex()) {
+            open(film)
+            m.requestImmersive(byViewer = i % 2 == 0)
+            val out = fail()
+            assertEquals(Reason.ENTER_FAILED, out.filterIsInstance<Effect.Transition>().first().reason)
+            assertEquals(emptyList(), out.chosen())
+            assertFalse(m.theaterComing, "failure $i")
+            m.onWindowEvent(film, Event.ON_RESUME) {}
+            m.onTimeout(Timer.SETTLE)
+            m.onTimeout(Timer.LEAVE)
+            m.onTimeout(Timer.CLOSE)
+            assertEquals(State.WINDOW, m.state)
+        }
+    }
+
+    @Test
+    fun `the next film waits while the last theater closes, and a dropped request lets it go`() {
+        open()
+        m.requestImmersive()
+        show()
+        m.onPlayerExited()
+        val next = Any()
+        open(next)
+        m.requestImmersive()
+        assertEquals(State.LEAVING, m.state)
+        assertTrue(m.theaterComing, "queued")
+        m.onImmersiveEvent(theater, Event.ON_DESTROY)
+        assertEquals(State.ENTERING, m.state)
+        assertTrue(m.theaterComing)
+
+        val h = PlayerHandoff()
+        h.onPlayerAttached(film)
+        h.requestImmersive()
+        h.onImmersiveCreated(theater)
+        h.onImmersiveReady()
+        h.requestWindow()
+        h.requestImmersive(byViewer = true)
+        assertTrue(h.theaterComing)
+        h.onTimeout(Timer.QUEUED)
+        assertFalse(h.theaterComing)
+    }
+
+    @Test
+    fun `a queued press of the button still chooses`() {
+        open()
+        m.requestImmersive()
+        show()
+        m.requestWindow(byViewer = true)
+        m.requestImmersive(byViewer = true)
+        m.onImmersiveEvent(theater, Event.ON_DESTROY)
+        m.onWindowEvent(film, Event.ON_RESUME) {}
+        assertEquals(State.ENTERING, m.state)
+        assertEquals(listOf(Mode.THEATER), show().chosen())
+    }
+
+    @Test
+    fun `the choice is kept per profile and can be forgotten`() = runTest {
+        val stores = mapOf(1 to TestPreferencesStore(), 2 to TestPreferencesStore())
+        var profile = 1
+        val store = XrStartModeStore({ stores.getValue(it) }) { profile }
+        assertNull(store.get())
+        store.set(Mode.WINDOW)
+        assertEquals(Mode.WINDOW, store.get())
+        profile = 2
+        assertNull(store.get())
+        profile = 1
+        store.set(null)
+        assertNull(store.get())
+    }
+
+    @Test
+    fun `only failures of the app count as a crash`() {
+        assertTrue(XrTheaterCrash.isFailure(ApplicationExitInfo.REASON_CRASH_NATIVE))
+        assertTrue(XrTheaterCrash.isFailure(ApplicationExitInfo.REASON_LOW_MEMORY))
+        assertFalse(XrTheaterCrash.isFailure(ApplicationExitInfo.REASON_USER_REQUESTED))
+        assertFalse(XrTheaterCrash.isFailure(ApplicationExitInfo.REASON_EXIT_SELF))
+    }
+}

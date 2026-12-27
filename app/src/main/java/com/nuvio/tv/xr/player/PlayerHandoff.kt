@@ -75,6 +75,8 @@ class PlayerHandoff(
         data class Fallback(val event: Lifecycle.Event, val player: Any?) : Effect
         /** HF14: [player] opened while the handoff ran and is the session player now: watch it instead of the old one. */
         data class SessionPlayerChanged(val player: Any) : Effect
+        /** P2.13 (D124): the viewer switched on purpose, and the switch worked: films open in this player from now on. */
+        data class Chosen(val mode: XrStartMode.Mode) : Effect
         data class Arm(val timer: Timer, val delayMs: Long) : Effect
         data class Cancel(val timer: Timer) : Effect
         /** Log the session player's position and play state (device-check evidence; ARCHITECTURE-handoff.md §2.1). */
@@ -138,6 +140,10 @@ class PlayerHandoff(
      */
     private var queued = false
     private var queuedPlayer: Any? = null
+    private var queuedByViewer = false
+
+    /** P2.13: the viewer asked for the theater that is coming up (not the start rule, not adb). */
+    private var enteringByViewer = false
 
     /** BL39: LEAVING and the session player was exited or detached: there is no lifecycle body left to hold. */
     private var sessionGone = false
@@ -147,6 +153,12 @@ class PlayerHandoff(
 
     val handoffActive: Boolean get() = state != State.WINDOW
 
+    /** P2.13: a theater is on its way for a player: nothing of the film should start in the window meanwhile. */
+    val theaterComing: Boolean get() = state == State.ENTERING || queued
+
+    /** P2.13: during a handoff: the player is in front, in the theater or in the window that is coming back. */
+    val playerInFront: Boolean get() = handoffActive && delivered == Lifecycle.State.RESUMED
+
     /** P6.7b: a theater that was asked for is still to come (to be closed: the request was taken back meanwhile). */
     val theaterExpected: Boolean get() = closePending
 
@@ -155,28 +167,36 @@ class PlayerHandoff(
     /**
      * VR/window toggle in the window. While leaving (or the old theater is still closing) the request is kept and runs
      * once that is finished (BL39). No effects = refused: already entering / immersive, or already queued.
+     * [byViewer]: a switch on purpose, reported as [Effect.Chosen] once the theater shows.
      */
-    fun requestImmersive(): List<Effect> {
+    fun requestImmersive(byViewer: Boolean = false): List<Effect> {
         if (state == State.ENTERING || state == State.IMMERSIVE) return emptyList()
         val out = ArrayList<Effect>()
         // A theater activity that has not reported ON_DESTROY would drop the ENTER intent (D57).
         if (immersiveInstance == null) {
             if (settling && window == Lifecycle.State.RESUMED) toWindow(Reason.WINDOW_RESUMED, out)
             if (state == State.WINDOW) {
-                enter(out)
+                enter(byViewer, out)
                 return out
             }
         }
         if (player == null || (queued && queuedPlayer === player)) return out
         queued = true
+        queuedByViewer = byViewer
         queuedPlayer = player
         out += Effect.Arm(Timer.QUEUED, leaveTimeoutMs)
         return out
     }
 
-    /** Panel toggle (or B/Y without a player); also takes back a queued VR request. No effects = nothing to leave. */
-    fun requestWindow(): List<Effect> = when (state) {
-        State.ENTERING, State.IMMERSIVE -> leave(Reason.WINDOW_REQUESTED)
+    /**
+     * Panel toggle (or B/Y without a player); also takes back a queued VR request. No effects = nothing to leave.
+     * [byViewer]: a switch on purpose, out of a theater that showed ([Effect.Chosen]).
+     */
+    fun requestWindow(byViewer: Boolean = false): List<Effect> = when (state) {
+        State.ENTERING, State.IMMERSIVE -> {
+            val chosen = byViewer && state == State.IMMERSIVE && sessionPlayer != null
+            leave(Reason.WINDOW_REQUESTED) + (if (chosen) listOf(Effect.Chosen(XrStartMode.Mode.WINDOW)) else emptyList())
+        }
         else -> ArrayList<Effect>().also { dropQueued(it) }
     }
 
@@ -318,6 +338,8 @@ class PlayerHandoff(
                 out += Effect.AttachVideo(sessionPlayer)
                 out += Effect.Snapshot("immersive", sessionPlayer)
                 deliver(out)
+                if (enteringByViewer) out += Effect.Chosen(XrStartMode.Mode.THEATER)
+                enteringByViewer = false
             }
             // A theater that came up after a cancel: it has an exit handler now.
             State.LEAVING -> out += Effect.CloseImmersive
@@ -364,8 +386,9 @@ class PlayerHandoff(
 
     // --- internals ---
 
-    private fun enter(out: MutableList<Effect>) {
+    private fun enter(byViewer: Boolean, out: MutableList<Effect>) {
         begin(Reason.REQUESTED, out)
+        enteringByViewer = byViewer
         out += Effect.Arm(Timer.ENTER, enterTimeoutMs)
         deliver(out)
         // Last: a start failure feeds onStartFailed() back in while these effects run.
@@ -390,8 +413,9 @@ class PlayerHandoff(
         }
         if (queued && state == State.WINDOW) {
             val stillThere = queuedPlayer === player
+            val byViewer = queuedByViewer
             dropQueued(out)
-            if (stillThere) enter(out)
+            if (stillThere) enter(byViewer, out)
         }
     }
 
@@ -404,6 +428,7 @@ class PlayerHandoff(
 
     private fun begin(reason: Reason, out: MutableList<Effect>) {
         dropQueued(out)
+        enteringByViewer = false
         sessionGone = false
         sessionPlayer = player
         delivered = window

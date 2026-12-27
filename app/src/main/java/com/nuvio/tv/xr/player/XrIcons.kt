@@ -18,11 +18,10 @@ internal object XrIcons {
         icon("Theater", "M2.5 4.5Q12 7 21.5 4.5V15Q12 12.5 2.5 15Z", dot(6f, 19.5f, 1.6f) + dot(12f, 18.5f, 1.6f) + dot(18f, 19.5f, 1.6f))
     }
 
-    /** Back to the 2D window: an app window. */
+    /** Back to the 2D window: a screen that shrinks into the corner. */
     val Window: ImageVector by lazy {
-        icon("Window",
-            "M5 4.5H19A2 2 0 0 1 21 6.5V17.5A2 2 0 0 1 19 19.5H5A2 2 0 0 1 3 17.5V6.5A2 2 0 0 1 5 4.5ZM3 9H21",
-            dot(6.2f, 6.8f, 0.8f) + dot(9f, 6.8f, 0.8f))
+        icon("Window", "M21 10V6.5A2 2 0 0 0 19 4.5H5A2 2 0 0 0 3 6.5V17.5A2 2 0 0 0 5 19.5H9",
+            "M13.5 13H20.5A1.5 1.5 0 0 1 22 14.5V19A1.5 1.5 0 0 1 20.5 20.5H13.5A1.5 1.5 0 0 1 12 19V14.5A1.5 1.5 0 0 1 13.5 13Z")
     }
 
     /** Stops the film and leaves the player: out of the door. */

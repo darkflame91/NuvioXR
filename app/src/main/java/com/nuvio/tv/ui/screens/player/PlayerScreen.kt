@@ -552,6 +552,7 @@ fun PlayerScreen(
     val activity = LocalContext.current as? android.app.Activity
     LaunchedEffect(activity) {
         viewModel.attachHostActivity(activity)
+        com.nuvio.tv.xr.player.XrStartMode.begin(viewModel, context) // NuvioXR H81
         viewModel.startInitialPlaybackIfNeeded()
     }
     DisposableEffect(activity) {
@@ -3351,6 +3352,7 @@ private fun PlayerControlsOverlay(
                                 onDownKey = onHideControls,
                                 onFocused = onResetHideTimer
                             )
+                            if (com.nuvio.tv.xr.player.XrPlayerControlsSlot.LocalInXrPanel.current) ControlButton(com.nuvio.tv.xr.player.XrIcons.Exit, contentDescription = stringResource(R.string.still_watching_exit), onClick = com.nuvio.tv.xr.player.XrPlayerControlsLink::exitPlayer, upFocusRequester = progressUpTarget, onDownKey = onHideControls, onFocused = onResetHideTimer) // NuvioXR H84
                             if (uiState.playbackIssueReportsEnabled) {
                                 ReportControlButton(
                                     reportId = uiState.playbackIssueReportId,

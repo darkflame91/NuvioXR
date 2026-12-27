@@ -20,9 +20,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
 
@@ -65,6 +67,26 @@ object PlayerSessionBroker {
     /** P6.7b: see [PlayerHandoff.theaterExpected]. */
     val theaterExpected: Boolean get() = machine.theaterExpected
 
+    private val theaterComing = MutableStateFlow(false)
+
+    /**
+     * Hook H82, before an ExoPlayer is built: waits while the theater is coming up (P2.13), so that the film's first picture and
+     * sound are the theater's. Returns at once when no theater is coming, also when it failed or the viewer went back.
+     */
+    suspend fun awaitTheater() {
+        if (!theaterComing.value) return
+        Log.i(TAG, "handoff: the film waits for the theater")
+        theaterComing.first { !it }
+        Log.i(TAG, "handoff: the film goes on (${machine.state})")
+    }
+
+    /**
+     * Hook H83, where a new player looks at the window's lifecycle to see whether the app is in the background: behind the
+     * theater the window is paused or stopped, yet the player is in front. Taken for the background, errors would wait for a
+     * return that never comes, and other sources would not be tried.
+     */
+    val playerInFront: Boolean get() = machine.playerInFront
+
     // --- hook H4 ---
 
     /**
@@ -93,15 +115,15 @@ object PlayerSessionBroker {
 
     /**
      * VR/window toggle in the 2D window. Returns false when refused (already entering / immersive); a request made while
-     * leaving is queued and counts as accepted (BL39).
+     * leaving is queued and counts as accepted (BL39). [byViewer]: a switch on purpose, which [XrStartMode] remembers.
      */
-    fun requestImmersive(context: Context): Boolean {
+    fun requestImmersive(context: Context, byViewer: Boolean = false): Boolean {
         if (!XrFeaturePolicy.isXr) return false
         appContext = context.applicationContext
         window = context.findActivity()?.let { WeakReference(it) }
         // A start that fails or is cancelled never moves the video, but the window's surface may still be made anew.
         (machine.player as? PlayerViewModel)?.let(::keepPaused)
-        val effects = machine.requestImmersive()
+        val effects = machine.requestImmersive(byViewer)
         if (effects.isEmpty()) Log.i(TAG, "handoff: VR request ignored in ${machine.state} (handoff active or already queued)")
         if (effects.any { it is PlayerHandoff.Effect.Arm && it.timer == PlayerHandoff.Timer.QUEUED }) {
             Log.i(TAG, "handoff: VR request queued in ${machine.state} until leaving is finished")
@@ -115,10 +137,13 @@ object PlayerSessionBroker {
         if (XrFeaturePolicy.isXr) execute(machine.onPlayerExited())
     }
 
-    /** Panel toggle / B-Y without a player. Returns false when there is no handoff to leave and nothing queued. */
-    fun requestWindow(): Boolean {
+    /**
+     * Panel toggle / B-Y without a player. Returns false when there is no handoff to leave and nothing queued. [byViewer] as
+     * in [requestImmersive].
+     */
+    fun requestWindow(byViewer: Boolean = false): Boolean {
         if (!XrFeaturePolicy.isXr) return false
-        val effects = machine.requestWindow()
+        val effects = machine.requestWindow(byViewer)
         execute(effects)
         return effects.isNotEmpty()
     }
@@ -164,6 +189,7 @@ object PlayerSessionBroker {
             when (effect) {
                 is PlayerHandoff.Effect.Transition -> {
                     Log.i(TAG, "handoff: ${effect.from} -> ${effect.to} (${effect.reason})")
+                    appContext?.let { XrTheaterCrash.mark(it, inTheater = effect.to != PlayerHandoff.State.WINDOW) }
                     updateMonitor()
                 }
                 PlayerHandoff.Effect.StartImmersive -> startImmersive()
@@ -187,11 +213,13 @@ object PlayerSessionBroker {
                     monitor = null
                     updateMonitor()
                 }
+                is PlayerHandoff.Effect.Chosen -> appContext?.let { XrStartMode.remember(it, effect.mode) }
                 is PlayerHandoff.Effect.Arm -> arm(effect.timer, effect.delayMs)
                 is PlayerHandoff.Effect.Cancel -> timers.remove(effect.timer)?.let(main::removeCallbacks)
                 is PlayerHandoff.Effect.Snapshot -> snapshot(effect.label, effect.player as? PlayerViewModel)
             }
         }
+        theaterComing.value = machine.theaterComing
     }
 
     private fun startImmersive() {

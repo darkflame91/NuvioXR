@@ -78,7 +78,7 @@ private fun TestLibraryScreen() {
     var state by remember { mutableStateOf<LibraryState>(LibraryState.Loading) }
     var reload by remember { mutableIntStateOf(0) }
     var engine by rememberSaveable { mutableStateOf<XrLaunchEngine?>(null) }
-    var immersive by rememberSaveable { mutableStateOf(false) }
+    var mode by rememberSaveable { mutableStateOf<XrLaunchMode?>(null) }  // P2.13: null = as the app starts any film
 
     LaunchedEffect(reload) {
         state = LibraryState.Loading
@@ -114,8 +114,9 @@ private fun TestLibraryScreen() {
             FilterChip(selected = engine == XrLaunchEngine.EXO, onClick = { engine = XrLaunchEngine.EXO }, label = { Text("ExoPlayer") })
             FilterChip(selected = engine == XrLaunchEngine.MPV, onClick = { engine = XrLaunchEngine.MPV }, label = { Text("mpv") })
             Text("  Mode:")
-            FilterChip(selected = !immersive, onClick = { immersive = false }, label = { Text("2D window") })
-            FilterChip(selected = immersive, onClick = { immersive = true }, label = { Text("VR theater") })
+            FilterChip(selected = mode == null, onClick = { mode = null }, label = { Text("last used") })
+            FilterChip(selected = mode == XrLaunchMode.TWO_D, onClick = { mode = XrLaunchMode.TWO_D }, label = { Text("2D window") })
+            FilterChip(selected = mode == XrLaunchMode.IMMERSIVE, onClick = { mode = XrLaunchMode.IMMERSIVE }, label = { Text("VR theater") })
         }
 
         when (val s = state) {
@@ -139,7 +140,7 @@ private fun TestLibraryScreen() {
                         val request = XrLaunchRequest(
                             url = item.url ?: return@ItemList,
                             title = item.title,
-                            mode = if (immersive) XrLaunchMode.IMMERSIVE else XrLaunchMode.TWO_D,
+                            mode = mode,
                             engine = engine
                         )
                         launchXrPlayback(context, request)
