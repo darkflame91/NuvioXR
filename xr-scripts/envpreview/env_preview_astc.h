@@ -1,4 +1,4 @@
-// Preview only: decodes one ASTC mip level with macOS ImageIO (desktop OpenGL on the Mac has no ASTC).
+// Preview only: decodes one ASTC mip level with macOS ImageIO (desktop OpenGL on macOS has no ASTC).
 #pragma once
 
 #include <cstddef>

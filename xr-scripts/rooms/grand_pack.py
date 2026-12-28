@@ -2,10 +2,10 @@
 # requires-python = ">=3.11"
 # dependencies = ["numpy", "pillow", "scipy"]
 # ///
-"""Grand theater (P7.5): turns the pictures from the seat into the packed scene. All steps, from nothing:
+"""Grand theater: turns the pictures from the seat into the packed scene. All steps, from nothing:
 
-    uv run xr-scripts/rooms/grand_ornament.py xr-local/assets/grand/work/ornament
-    B=/Applications/Blender.app/Contents/MacOS/Blender; W=$PWD/xr-local/assets/grand
+    B=/Applications/Blender.app/Contents/MacOS/Blender; W=<work folder>
+    uv run xr-scripts/rooms/grand_ornament.py $W/work/ornament
     $B -b --factory-startup --python xr-scripts/rooms/grand_build.py -- $W/work $W
     $B -b --factory-startup $W/work/grand.blend --python xr-scripts/rooms/grand_render.py -- $W/work views 256
     uv run xr-scripts/rooms/grand_pack.py $W/work app/src/xr/assets/env/grand_theater --scale 0.75
@@ -44,7 +44,7 @@ FLOOR = 0.25  # see env_convert.write_light_maps()
 ec.SECTORS = 14  # narrower draws: most of the hall is out of view
 GAP = 8
 FINE, COARSE = 1.375, 1.0  # size of the house and film maps, times the atlas
-LIGHT_BIAS = -0.7  # the pictures are finer than the eye buffer: plain trilinear reading blurs them (D122)
+LIGHT_BIAS = -0.7  # the pictures are finer than the eye buffer: plain trilinear reading blurs them
 FOVEATION = 1  # walls and arch lie where level 2 already draws at half resolution
 
 

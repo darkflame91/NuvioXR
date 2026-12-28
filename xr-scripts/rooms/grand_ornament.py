@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["numpy", "pillow", "scipy"]
 # ///
-"""Grand theater (P7.5): draws the plaster ornaments as height maps, by code only (no scans, no downloads).
+"""Grand theater: draws the plaster ornaments as height maps, by code only (no scans, no downloads).
 
     uv run xr-scripts/rooms/grand_ornament.py <out folder>
 

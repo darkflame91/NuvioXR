@@ -25,23 +25,20 @@ import com.nuvio.tv.xr.detect.DetectionTestData.VR180_BOUND
 import com.nuvio.tv.xr.detect.DetectionTestData.mkvCubemap
 import com.nuvio.tv.xr.detect.DetectionTestData.mkvEqui
 import com.nuvio.tv.xr.detect.DetectionTestData.mp4ProjEqui
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
-import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * One test per row of TESTING-media.md §5 (`xr-scripts/catalog.json`, 87 items), with the expected detection.
+ * One test per file of the test catalog (`resources/catalog.json`), with the expected detection.
  *
  * Inputs model what the app sees for each file: frame size, the container metadata it carries (`*_meta_*`: MKV
- * StereoMode/ProjectionPrivate via mkvmerge, MP4 st3d/sv3d via spatial-media; see `xr-scripts/make_test_media.sh`),
- * codec markers for MV-HEVC/MVC (Media3 `video/mv-hevc`; NAL 20 / PID 0x1012 / SSIF from P4.3 probes), and the
- * file's own name (its catalog basename) on every row. The bare "nometa" files have neutral names (`clip02_1920x1080_nometa.mkv`,
- * P3.2b) so they exercise "no metadata, no token: 2D"; [filenameMatchesCatalogJson]
- * keeps every row's file name and `xr-scripts/catalog.json` in step.
+ * StereoMode/ProjectionPrivate, MP4 st3d/sv3d), codec markers for MV-HEVC/MVC (Media3 `video/mv-hevc`; NAL 20 /
+ * PID 0x1012 / SSIF), and the file's own name on every row. The bare "nometa" files have neutral names
+ * (`clip02_1920x1080_nometa.mkv`) so they exercise "no metadata, no token: 2D"; [filenameMatchesCatalogJson] keeps
+ * the rows and the catalog in step.
  */
 @RunWith(Parameterized::class)
 class CatalogDetectionTest(private val row: Row) {
@@ -64,31 +61,31 @@ class CatalogDetectionTest(private val row: Row) {
     }
 
     /**
-     * `device.sh play` passes the catalog title to the app, where it is a name hint (source TITLE). Detection with the
+     * A film's title is a name hint too (source TITLE). Detection with the
      * title added must give the same layout and projection for every row, so no title can leak a stereo/VR token.
      */
     @Test
     fun catalogTitleDoesNotChangeDetection() {
-        val json = listOf("../xr-scripts/catalog.json", "xr-scripts/catalog.json").map(::File).firstOrNull { it.isFile }
-        assumeTrue("catalog.json not found", json != null)
-        val title = Regex(""""id": "${Regex.escape(row.id)}",\s*"title": "((?:[^"\\]|\\.)*)"""").find(json!!.readText())?.groupValues?.get(1)
+        val title = Regex(""""id": "${Regex.escape(row.id)}",\s*"title": "((?:[^"\\]|\\.)*)"""").find(CATALOG)?.groupValues?.get(1)
         assertTrue(title != null, "${row.id}: not in catalog.json")
         val result = FormatDetector.detect(DetectionInput.of(row.metadata, filename = row.filename, title = title))
         assertEquals(Pair(row.layout, row.projection), Pair(result.layout, result.projection), "${row.id}: title \"$title\" changed detection: $result")
         if (row.source == DEFAULT) assertEquals(DEFAULT, result.source, "${row.id}: title \"$title\" gave a name hint: $result")
     }
 
-    /** The row's file name is the basename of its `path` in `xr-scripts/catalog.json` (skipped when run outside the repo). */
+    /** The row's file name is the basename of its `path` in `catalog.json`. */
     @Test
     fun filenameMatchesCatalogJson() {
-        val json = listOf("../xr-scripts/catalog.json", "xr-scripts/catalog.json").map(::File).firstOrNull { it.isFile }
-        assumeTrue("catalog.json not found", json != null)
-        val path = Regex(""""id": "${Regex.escape(row.id)}",\s*"title": "(?:[^"\\]|\\.)*",\s*"path": "([^"]+)"""").find(json!!.readText())?.groupValues?.get(1)
+        val path = Regex(""""id": "${Regex.escape(row.id)}",\s*"title": "(?:[^"\\]|\\.)*",\s*"path": "([^"]+)"""").find(CATALOG)?.groupValues?.get(1)
         assertTrue(path != null, "${row.id}: not in catalog.json")
         assertEquals(path!!.substringAfterLast('/'), row.filename, "${row.id}: file name differs from catalog.json path $path")
     }
 
     companion object {
+        private val CATALOG: String by lazy {
+            checkNotNull(CatalogDetectionTest::class.java.getResource("/catalog.json")) { "catalog.json not on the test classpath" }.readText()
+        }
+
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")
         fun rows(): List<Row> = ROWS
@@ -137,7 +134,7 @@ class CatalogDetectionTest(private val row: Row) {
         Row("mvc_ssif_small", StreamMetadata(codecMarkers = setOf(CodecMarker.MVC_SSIF, CodecMarker.MVC_PID_1012)), "ffmpeg_3D_small-00000.ssif", MVC, FLAT, METADATA),
         Row("mvc_mts_999", StreamMetadata(codecMarkers = setOf(CodecMarker.MVC_PID_1012, CodecMarker.MVC_NAL20)), "ffmpeg_3D_999.MTS", MVC, FLAT, METADATA),
         Row("mvc_trailer_mts", StreamMetadata(codecMarkers = setOf(CodecMarker.MVC_PID_1012, CodecMarker.MVC_NAL20)), "ffmpeg_Trailer_3D_MVC.mts", MVC, FLAT, METADATA),
-        // P4.3: the xr extractor marks the rewritten MKV MVC track (MvStereoInfo -> MVC_NAL20).
+        // The xr extractor marks the rewritten MKV MVC track (MvStereoInfo -> MVC_NAL20).
         Row("mvc_trailer_mkv", StreamMetadata(width = 1920, height = 1080, codecMarkers = setOf(CodecMarker.MVC_NAL20)), "mvc_trailer_40s.mkv", MVC, FLAT, METADATA),
         Row("3d_sisvel_tile", StreamMetadata(width = 1920, height = 1080), "ffmpeg_3D_Sisvel3DTile.ts", MONO, FLAT, DEFAULT),
         Row("3d_lg_cinema", StreamMetadata(width = 1920, height = 1080), "ffmpeg_3D_lg_cinema_3d_world_2-DWEU.m2ts", MONO, FLAT, DEFAULT),

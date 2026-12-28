@@ -1,4 +1,4 @@
-"""Grand theater (P7.5): the pictures taken from the seated eye. lon: degrees right of the screen, lat: up.
+"""Grand theater: the pictures taken from the seated eye. lon: degrees right of the screen, lat: up.
 pano = equal steps of angle (longitude, latitude); up / down = ordinary square picture straight up / down.
 Neighbours overlap; `lat`/`lon` limits of the hall's surface that each one paints are in "use" (default: all)."""
 

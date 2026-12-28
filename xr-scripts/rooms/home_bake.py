@@ -1,4 +1,4 @@
-"""Home theater (P7.6): what the eye can see, the light map layout, the bakes and the glTF. Called by home_build.py."""
+"""Home theater: what the eye can see, the light map layout, the bakes and the glTF. Called by home_build.py."""
 import math
 import time
 

@@ -1,7 +1,7 @@
-"""Home theater (P7.6): the model. Used by home_build.py inside Blender 5.3; see there for how to run it.
+"""Home theater: the model. Used by home_build.py inside Blender 5.3; see there for how to run it.
 
 Blender axes: metres, seated eye at the origin, +X right, +Y towards the screen, +Z up (glTF export turns that into the
-app's -Z forward). All shapes are our own; the textures are CC0 (xr-local/assets/home/SOURCES.md).
+app's -Z forward). All shapes are our own; the textures are CC0 (xr-licenses/NOTICE-NUVIOXR.md).
 """
 import math
 import random

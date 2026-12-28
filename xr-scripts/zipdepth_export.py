@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Export the ZipDepth `_npu` checkpoint to the static-shape ONNX model NuvioXR bundles (P3.5b, ZD-8).
+"""Export the ZipDepth `_npu` checkpoint to the static-shape ONNX model NuvioXR bundles.
 
-ZipDepth: https://github.com/fabiotosi92/ZipDepth (code MIT; weights treated as MIT by the user's
-decision of 2026-12-20, D84). The output is committed as
+ZipDepth: https://github.com/fabiotosi92/ZipDepth (licence: see
+xr-licenses/NOTICE-NUVIOXR.md). The output is committed as
 `app/src/xr/assets/zipdepth/zipdepth_base_npu_384x224.onnx` (xr flavor only); the build
-pins its SHA-256 (`ZipDepthModel.SHA256`, checked by a JVM test), so re-run this script only when changing
+pins its SHA-256 (`TheaterDepth3d.MODEL_SHA256`, checked by a JVM test), so re-run this script only when changing
 the pinned commit or the input shape, and update both pins.
 
 Usage (macOS / Linux, needs `uv`, network for the first run):

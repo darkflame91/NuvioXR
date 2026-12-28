@@ -1,4 +1,4 @@
-"""Grand theater (P7.5), run inside Blender: builds the hall by code and saves it as a .blend.
+"""Grand theater, run inside Blender: builds the hall by code and saves it as a .blend.
 
     Blender -b --factory-startup --python xr-scripts/rooms/grand_build.py -- <work folder> <downloads folder>
 

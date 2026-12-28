@@ -1,4 +1,4 @@
-"""Grand theater (P7.5), run inside Blender on grand.blend: the pictures from the seated eye.
+"""Grand theater, run inside Blender on grand.blend: the pictures from the seated eye.
 
     Blender -b <work>/grand.blend --python xr-scripts/rooms/grand_render.py -- <work> preview <state> <yaw> <pitch> <fov> <size> <samples> <out.png>
     Blender -b <work>/grand.blend --python xr-scripts/rooms/grand_render.py -- <work> views <samples> [view,view... [state,state...]]

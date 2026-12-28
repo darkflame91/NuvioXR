@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""NuvioXR (D127): fails when R8 renamed or removed fields of a class that is stored or sent by reflection.
+"""Fails when R8 renamed or removed fields of a class that is stored or sent by reflection.
 
 Gson, Moshi without a generated adapter, and Jackson write a class's field names into files and requests. If R8 renames
 them, the next release (other names) reads nulls from what this one stored. This looks up such classes in the sources

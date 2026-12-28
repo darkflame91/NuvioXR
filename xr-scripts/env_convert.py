@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["numpy", "pillow"]
 # ///
-"""Makes the baked scene files that the headset's MeshScene reads (P7.1, D98; xr-runtime/src/main/cpp/env/mesh_scene.cpp).
+"""Makes the baked scene files that the headset's MeshScene reads (xr-runtime/src/main/cpp/env/mesh_scene.cpp).
 
     uv run xr-scripts/env_convert.py pack --gltf hall.glb --config hall.json --out app/src/xr/assets/env/grand_theater \\
         --light-film film.png --light-house house.png --light-screen screen.png --screen 1.2,15,18,9,0.3

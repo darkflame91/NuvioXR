@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["numpy", "pillow"]
 # ///
-"""Home theater (P7.6): mixes the baked light groups into the three light maps and packs app/src/xr/assets/env/home_theater.
+"""Home theater: mixes the baked light groups into the three light maps and packs app/src/xr/assets/env/home_theater.
 
     uv run xr-scripts/rooms/home_pack.py [--out folder]        # after home_build.py -- build and -- bake
 

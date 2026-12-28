@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Quantise a bundled fp32 depth model to the int8 model NuvioXR bundles beside it (P3.5c, BL52, ZD-8).
+"""Quantise a bundled fp32 depth model to the int8 model NuvioXR bundles beside it.
 
 --model zipdepth: zipdepth_base_npu_384x224.onnx  (made by zipdepth_export.py)  -> zipdepth_base_npu_384x224_int8.onnx
 --model edgepad : zipdepth_wide_512x288.onnx      (release file, see NOTICE)    -> zipdepth_wide_512x288_int8.onnx
@@ -58,7 +58,7 @@ def load_frames(directory: Path, size):
 
 
 def normalise(depth: np.ndarray) -> np.ndarray:
-    """The app's robust normalisation (ZD-3c): 2nd / 98th percentile to [0, 1]."""
+    """The app's robust normalisation: 2nd / 98th percentile to [0, 1]."""
     lo, hi = np.percentile(depth, [2, 98])
     return np.clip((depth - lo) / max(hi - lo, 1e-6), 0.0, 1.0)
 

@@ -1,4 +1,4 @@
-// Renders one NuvioXR surroundings scene (the real C++ scene code, shaders and assets of the app) into a PNG on the Mac,
+// Renders one NuvioXR surroundings scene (the real C++ scene code, shaders and assets of the app) into a PNG on macOS,
 // with desktop OpenGL 4.1 offscreen: no headset, no browser. See build.sh and `envpreview --help`.
 #include <CoreGraphics/CoreGraphics.h>
 #include <ImageIO/ImageIO.h>

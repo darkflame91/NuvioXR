@@ -19,7 +19,7 @@ import upstream_sync as sync
 
 
 class StoredNames(unittest.TestCase):
-    """D127: classes stored by reflection are found in the sources, and changed field names are reported."""
+    """Classes stored by reflection are found in the sources, and changed field names are reported."""
     SOURCES = {
         "Model.kt": """package com.nuvio.tv.model
             enum class Kind { A, B }

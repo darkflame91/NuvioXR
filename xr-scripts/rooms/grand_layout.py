@@ -1,4 +1,4 @@
-"""Grand theater (P7.5): sizes shared by the scripts, metres at scale 1. Eye = origin, y = towards the screen, z = up."""
+"""Grand theater: sizes shared by the scripts, metres at scale 1. Eye = origin, y = towards the screen, z = up."""
 
 import math
 

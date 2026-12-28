@@ -1,4 +1,4 @@
-"""Home theater (P7.6): builds the room in Blender, renders it, bakes its light. Blender 5.3, headless:
+"""Home theater: builds the room in Blender, renders it, bakes its light. Blender 5.3, headless:
 
     B="/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --disable-autoexec --python-exit-code 1"
     $B --python xr-scripts/rooms/home_build.py -- build            # work/home.blend, 1-2 min
@@ -6,9 +6,10 @@
     $B --python xr-scripts/rooms/home_build.py -- bake [samples] [size]     # work/bake_<light>.exr + work/home.glb
     uv run xr-scripts/rooms/home_pack.py                           # mixes the lights, packs the scene
 
-Needs the CC0 textures listed in xr-local/assets/home/SOURCES.md. How the light gets into the scene: every light group is
-baked alone, seen from the viewer's eye (bake.view_from = camera), so soft reflections in leather and wood are part of the
-light maps. All bake materials have one plain colour; the grain comes at run time from textures whose mean is TEXTURE_MEAN.
+Needs the CC0 textures listed in xr-licenses/NOTICE-NUVIOXR.md, in the folder ASSETS below. How the light gets into the
+scene: every light group is baked alone, seen from the viewer's eye (bake.view_from = camera), so soft reflections in
+leather and wood are part of the light maps. All bake materials have one plain colour; the grain comes at run time from
+textures whose mean is TEXTURE_MEAN.
 """
 import math
 import sys

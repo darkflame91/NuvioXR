@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""P5.4: makes app/src/xr/assets/audio/sh_hrir.bin, the filters that turn ambisonics into sound for two ears.
+"""Makes app/src/xr/assets/audio/sh_hrir.bin, the filters that turn ambisonics into sound for two ears.
 
-The head is computed, not measured, so no foreign data ships (D105):
+The head is computed, not measured, so no foreign data ships:
   - a rigid sphere (radius 8.75 cm, ears 100 degrees off the nose): the exact series of a plane wave scattered by a sphere
     (Duda & Martens 1998) gives the time and level differences between the ears;
   - the outer ear only as a shelf: sound from behind loses up to 7 dB above about 4 kHz;

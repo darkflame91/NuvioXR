@@ -75,7 +75,7 @@ case "${1:-}" in
     #   1. draft with the APK     only we see it          dies after it: the next run deletes the draft and starts again
     #   2. push tag and xr        both or neither         dies after it: "find" builds a plain tag without a release again
     #   3. draft -> published     one call
-    # A draft for the user gets an annotated tag instead, which "find" leaves alone, and xr stays (see the job promote).
+    # A draft for the maintainer gets an annotated tag instead, which "find" leaves alone, and xr stays (see the job promote).
     apk="${2:?APK}" notes="${3:?notes}"
     : "${VERSION:?}" "${COMMIT:?}" "${BASE:?}" "${GH_REPO:?}"
     flags=() latest=(--latest)

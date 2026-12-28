@@ -10,7 +10,7 @@ here pushes or publishes. Tests: python3 -m unittest discover -s xr-scripts/test
   hooks    write or check xr-scripts/upstream_hooks.txt, the list of our lines in upstream-owned files
   tests    check JUnit results against xr-scripts/upstream_known_failures.txt (run the tests with -PxrAllTests: our builds
            leave the listed ones out, app/xr.gradle)
-  apk      check the built APK's version and application ID, and that R8 kept the field names of stored classes (D127)
+  apk      check the built APK's version and application ID, and that R8 kept the field names of stored classes
   notes    write the release notes (Markdown): our part from XR_CHANGELOG.md, then upstream's release texts, then source and
            SHA-256
   changelog  warn when xrVersion has no section in XR_CHANGELOG.md
@@ -124,7 +124,7 @@ def cmd_find(a):
     in_file = xr_version(a.ref)
     if a.xr_version and not xr_parts(a.xr_version):
         sys.exit(f"Our version must be like 1.1 or 1.1.2, not {a.xr_version}")
-    # A tag of ours without a published release: annotated = a draft that waits for the user, plain = a run that was
+    # A tag of ours without a published release: annotated = a draft that waits for the maintainer, plain = a run that was
     # interrupted between its push and the release (see "publish" in upstream_ci.sh), so it is built again.
     published = [t for t in load_releases(a.own) if "-xr-" in t]
     waiting, unfinished = [], []
@@ -389,7 +389,7 @@ def cmd_apk(a):
     for e in meta["elements"]:
         if e["versionName"] != a.version or e["versionCode"] != code:
             bad.append(f"{e['outputFile']}: {e['versionName']} ({e['versionCode']}), expected {a.version} ({code})")
-    # D127: field names of stored classes. The name map lies beside the APKs in build/outputs.
+    # Field names of stored classes. The name map lies beside the APKs in build/outputs.
     folder = os.path.dirname(os.path.abspath(a.metadata))
     mapping = os.path.join(folder, "../../../mapping/xrRelease/mapping.txt")
     try:

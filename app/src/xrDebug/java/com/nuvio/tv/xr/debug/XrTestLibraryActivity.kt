@@ -47,10 +47,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Debug-only "XR Test Library": lists the items of the local test-media server (`xr-scripts/serve_test_media.py`,
- * reached through `adb reverse tcp:8765 tcp:8765`) and plays the tapped one like [XrTestLaunchActivity] does: the app's normal player route (same PlayerViewModel), then, in "VR theater" mode, the normal Watch-in-VR handoff.
- * Pointer and D-pad friendly (plain Material 3 components). Debug builds only; no launcher entry: opened from Settings >
- * About ([XrDebugHooksInstaller]), by adb or `xr-scripts/device.sh library`.
+ * Debug-only "XR Test Library": lists the items of the local test-media server (reached through `adb reverse
+ * tcp:8765 tcp:8765`) and plays the tapped one like [XrTestLaunchActivity] does: the app's normal player route, then, in
+ * "VR theater" mode, the normal Watch-in-VR handoff. Debug builds only; no launcher entry: opened from Settings > About
+ * ([XrDebugHooksInstaller]) or by adb.
  */
 class XrTestLibraryActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -78,7 +78,7 @@ private fun TestLibraryScreen() {
     var state by remember { mutableStateOf<LibraryState>(LibraryState.Loading) }
     var reload by remember { mutableIntStateOf(0) }
     var engine by rememberSaveable { mutableStateOf<XrLaunchEngine?>(null) }
-    var mode by rememberSaveable { mutableStateOf<XrLaunchMode?>(null) }  // P2.13: null = as the app starts any film
+    var mode by rememberSaveable { mutableStateOf<XrLaunchMode?>(null) }  // Null = as the app starts any film
 
     LaunchedEffect(reload) {
         state = LibraryState.Loading
@@ -124,8 +124,8 @@ private fun TestLibraryScreen() {
             is LibraryState.Error -> CenteredMessage {
                 Text("Test media server not reachable", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
                 Text(
-                    "The test server on the Mac has to be running. Connect the headset to the Mac by USB and run there:\n" +
-                        "xr-scripts/device.sh serve\nxr-scripts/device.sh connect\nThen press Retry.",
+                    "The test server on the Mac has to be running. Start it there, connect the headset to the Mac by USB and run:\n" +
+                        "adb reverse tcp:8765 tcp:8765\nThen press Retry.",
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(vertical = 12.dp)
                 )
@@ -144,7 +144,7 @@ private fun TestLibraryScreen() {
                             engine = engine
                         )
                         launchXrPlayback(context, request)
-                        (context as? Activity)?.finish() // HF19: Back in the player must not return to a stale list
+                        (context as? Activity)?.finish() // Back in the player must not return to a stale list
                     }
                 }
             }
