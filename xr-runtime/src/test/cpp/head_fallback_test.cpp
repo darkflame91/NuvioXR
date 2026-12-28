@@ -49,6 +49,15 @@ int main() {
     CHECK(views[0].fov.angleLeft == -0.9f);                                 // the runtime's own is kept
     CHECK(views[1].fov.angleRight > 0.7f && views[1].fov.angleDown < 0.0f);  // none given
     CHECK(Near(HeadOf(views, 2, views[0].pose).position, {0, 0, 0}));
+
+    // OH5: a screen turned 90 degrees to the left (and raised) is straight ahead of the default views aimed at it.
+    CHECK(HeadingOf(V{0, 0.5f, -5}) == 0.0f);
+    const float yaw = HeadingOf(V{-5, 0.5f, 0});
+    CHECK(std::fabs(yaw - 1.5707963f) < 1e-4f);
+    DefaultViews(views, 2, yaw);
+    const P aimed = HeadOf(views, 2, views[0].pose);
+    CHECK(Near(Apply(InversePose(aimed), {-5, 0, 0}), {0, 0, -5}));
+    CHECK(Near(views[1].pose.position, Apply(aimed, {0.0315f, 0, 0})));  // the right eye stays on the right
     if (failures == 0) printf("head_fallback: all passed\n");
     return failures == 0 ? 0 : 1;
 }

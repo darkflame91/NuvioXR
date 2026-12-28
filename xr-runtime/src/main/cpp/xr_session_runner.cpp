@@ -1274,6 +1274,11 @@ void XrSessionRunner::HandleStateChange(XrSessionState state) {
         }
         sessionRunning_ = true;
         XR_LOGI("session begun");
+        // OH5 (notes:D119): after a pause the last look may be away from the screen: until the head is found again,
+        // face the screen instead. Nothing changes if it is found at once.
+        headLossLogged_ = false;
+        UnlockFromHead();
+        seenViews_.clear();
         if (setPerfLevel_ != nullptr) ApplyCpuPerfLevel();  // also what was asked for while no session ran
         // An explicit refresh-rate request survives sleep/wake and recreation: re-apply it if the runtime reset it.
         if (desiredRefreshHz_ > 0.0f && requestRefreshRate_ != nullptr && getRefreshRate_ != nullptr) {
@@ -1522,8 +1527,9 @@ bool XrSessionRunner::RenderFrame() {
 
 XrSpace XrSessionRunner::LockToHead(uint32_t viewCount) {
     const bool seen = seenViews_.size() == views_.size();
+    if (!seen && lockedSinceNs_ == 0) lockedYaw_ = ScreenHeading();  // once per loss: it copies the quads
     if (seen) views_ = seenViews_;
-    else DefaultViews(views_.data(), static_cast<int>(views_.size()));
+    else DefaultViews(views_.data(), static_cast<int>(views_.size()), lockedYaw_);
     if (lockedSpace_ == XR_NULL_HANDLE && viewCount > 0) {
         XrReferenceSpaceCreateInfo info{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
         info.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
@@ -1545,6 +1551,15 @@ XrSpace XrSessionRunner::LockToHead(uint32_t viewCount) {
                 seen ? "lost" : "not found yet", ++headLosses_);
     }
     return lockedSpace_ != XR_NULL_HANDLE ? lockedSpace_ : appSpace_;
+}
+
+// Of the lowest quad shown: the film, else what is on the screen without it. VR video has its own heading.
+float XrSessionRunner::ScreenHeading() const {
+    for (const QuadDesc& quad : scene_.Snapshot()) {
+        if (quad.content == QuadContent::kSolid) continue;  // pointer and laser go anywhere
+        return quad.vr() ? quad.vrYaw : HeadingOf(quad.pose.position);
+    }
+    return 0.0f;
 }
 
 void XrSessionRunner::UnlockFromHead() {

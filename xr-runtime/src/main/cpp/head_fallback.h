@@ -3,6 +3,8 @@
 // goes back to its place when the head is found again. Pure; tested by head_fallback_test.cpp.
 #pragma once
 
+#include <cmath>
+
 namespace nuvioxr {
 
 // The rigid transform that undoes `pose` (XrPosef, or a type with the same fields).
@@ -36,16 +38,25 @@ Pose HeadOf(const View* views, int count, const Pose& looking) {
     return head;
 }
 
-// No view was ever located: eyes 63 mm apart at the origin, looking straight ahead (where a new session has its screen).
+// The direction of a point seen from the origin, about the vertical (rad, + = left, 0 = straight ahead).
+template <typename Vector>
+float HeadingOf(const Vector& point) {
+    return std::atan2(-point.x, -point.z);
+}
+
+// No view located since the session began: eyes 63 mm apart at the origin, looking level at heading `yaw` (the screen's).
 // The field of view is kept if the runtime gave one.
 template <typename View>
-void DefaultViews(View* views, int count) {
+void DefaultViews(View* views, int count, float yaw = 0.0f) {
     for (int i = 0; i < count; ++i) {
         auto& pose = views[i].pose;
-        pose.orientation.x = pose.orientation.y = pose.orientation.z = 0.0f;
-        pose.orientation.w = 1.0f;
-        pose.position.x = count == 2 ? (i == 0 ? -0.0315f : 0.0315f) : 0.0f;
-        pose.position.y = pose.position.z = 0.0f;
+        pose.orientation.x = pose.orientation.z = 0.0f;
+        pose.orientation.y = std::sin(yaw / 2);
+        pose.orientation.w = std::cos(yaw / 2);
+        const float side = count == 2 ? (i == 0 ? -0.0315f : 0.0315f) : 0.0f;
+        pose.position.x = side * std::cos(yaw);
+        pose.position.y = 0.0f;
+        pose.position.z = -side * std::sin(yaw);
         auto& fov = views[i].fov;
         if (!(fov.angleRight > fov.angleLeft) || !(fov.angleUp > fov.angleDown)) {
             fov.angleLeft = fov.angleDown = -0.785f;

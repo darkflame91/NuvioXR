@@ -270,6 +270,7 @@ private:
     // The space of a frame without a head orientation, fixed to the head as last seen (head_fallback.h); sets views_ to match.
     XrSpace LockToHead(uint32_t viewCount);
     void UnlockFromHead();
+    float ScreenHeading() const;
     // Renders both eyes with quads and fills projectionLayer_. False on a swapchain failure.
     bool RenderProjection(const std::vector<QuadDesc>& quads, uint32_t viewCount, bool transparent);
     uint32_t EyeViewCount() const;
@@ -315,10 +316,11 @@ private:
     std::vector<XrView> views_;
     // P2.5b: head pose of the last located views (FrameInfo::head).
     bool headValid_ = false;
-    // The last views with an orientation; empty = none in this session yet. LockToHead uses them.
+    // The last views with an orientation; empty = none since the session began. LockToHead uses them.
     std::vector<XrView> seenViews_;
     XrSpace lockedSpace_ = XR_NULL_HANDLE;  // while the head's orientation is unknown
     int64_t lockedSinceNs_ = 0;
+    float lockedYaw_ = 0.0f;  // where the default views look, while seenViews_ is empty
     uint32_t headLosses_ = 0;  // logged ones
     bool headLossLogged_ = false;
     XrSpace frameSpace_ = XR_NULL_HANDLE;  // appSpace_ or lockedSpace_: what this frame's layers are placed in
