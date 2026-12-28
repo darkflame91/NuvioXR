@@ -26,6 +26,7 @@ class XrFeaturePolicyTest {
         dv7ToDv81PreserveMappingEnabled = true,
         dv7LibdoviModeOverride = 3,
         stripHdr10PlusSei = true,
+        playbackIssueReportsEnabled = true,
         downmixEnabled = true,
         decoderPriority = 2,
         skipSilence = true
@@ -54,6 +55,7 @@ class XrFeaturePolicyTest {
         assertFalse(adjusted.dv7ToDv81PreserveMappingEnabled)
         assertEquals(-1, adjusted.dv7LibdoviModeOverride)
         assertFalse(adjusted.stripHdr10PlusSei)
+        assertFalse(adjusted.playbackIssueReportsEnabled)
     }
 
     @Test
@@ -70,7 +72,8 @@ class XrFeaturePolicyTest {
             dv5ToDv81Enabled = false,
             dv7ToDv81PreserveMappingEnabled = false,
             dv7LibdoviModeOverride = -1,
-            stripHdr10PlusSei = false
+            stripHdr10PlusSei = false,
+            playbackIssueReportsEnabled = false
         )
         assertEquals(expected, adjusted)
         assertTrue(adjusted.downmixEnabled)
@@ -104,6 +107,7 @@ class XrFeaturePolicyTest {
         assertEquals(xr, XrFeaturePolicy.hideAutoEngine)
         assertEquals(xr, XrFeaturePolicy.hideAppIconPicker)
         assertEquals(xr, XrFeaturePolicy.hideSentryReports)
+        assertEquals(xr, XrFeaturePolicy.hidePlaybackReports)
         assertEquals(!xr, XrFeaturePolicy.allowAmbient)
         val settings = allTvOptionsOn
         assertEquals(XrFeaturePolicy.adjust(settings, xr), XrFeaturePolicy.adjustPlayerSettings(settings))

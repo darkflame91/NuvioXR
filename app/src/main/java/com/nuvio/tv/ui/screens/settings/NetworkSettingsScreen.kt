@@ -570,6 +570,7 @@ fun AdvancedSettingsContent(
                     checked = uiState.sentryEnabled,
                     onToggle = { showSentryDialog = true }
                 )
+                if (!com.nuvio.tv.xr.XrFeaturePolicy.hidePlaybackReports) // NuvioXR H86
                 SettingsToggleRow(
                     title = stringResource(R.string.advanced_playback_issue_reports),
                     subtitle = stringResource(R.string.advanced_playback_issue_reports_subtitle),
