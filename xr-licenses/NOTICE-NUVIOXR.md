@@ -1,6 +1,6 @@
 # NuvioXR: open-source work and models
 
-NuvioXR is a modified version of NuvioTV (https://github.com/NuvioMedia/NuvioTV) that runs on Android VR headsets. The changes were made from December 2026 on. NuvioXR is free software under the GNU General Public License, version 3 (https://www.gnu.org/licenses/gpl-3.0.html), and comes with no warranty. The licence text is in the file LICENSE of the source code and is also packed into the app file. The source code of every release is published with it at https://github.com/darkflame91/NuvioXR/releases.
+NuvioXR is a modified version of NuvioTV (https://github.com/NuvioMedia/NuvioTV) that runs on Android VR headsets. NuvioXR is free software under the GNU General Public License, version 3 (https://www.gnu.org/licenses/gpl-3.0.html), and comes with no warranty. The licence text is in the file LICENSE of the source code and is also packed into the app file. The source code of every release is published with it at https://github.com/darkflame91/NuvioXR/releases.
 
 This list covers what the VR version adds or relies on, and the libraries that come with NuvioTV. NuvioTV's other credits are in the other sections of the Licenses & Attribution screen and in the notice files of the app.
 

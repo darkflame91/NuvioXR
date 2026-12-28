@@ -4,13 +4,13 @@
 
 # NuvioXR
 
-**Nuvio TV for VR headsets: your films on a huge screen, in 2D and real 3D.**
+**Nuvio for VR headsets - Quest, Pico and most other XR devices**
 
-[Download](https://github.com/darkflame91/NuvioXR/releases) · [Report a problem](https://github.com/darkflame91/NuvioXR/issues/new/choose)
+[Download](https://github.com/darkflame91/NuvioXR/releases) · [Report a problem](https://github.com/darkflame91/NuvioXR/issues/new/choose) · [Compatible Headsets](#headsets)
 
 </div>
 
-NuvioXR is an **unofficial**, free, non-commercial version of [Nuvio TV](https://github.com/NuvioMedia/NuvioTV). It is not made, tested or supported by the Nuvio team. Please report problems with NuvioXR here and not to them.
+NuvioXR is an **unofficial**, XR port of [Nuvio TV](https://github.com/NuvioMedia/NuvioTV). It is not made, tested or supported by the Nuvio team. Please report problems with NuvioXR here and not to them.
 
 ## Screenshots
 
@@ -34,7 +34,29 @@ NuvioXR is an **unofficial**, free, non-commercial version of [Nuvio TV](https:/
 
 Film in the pictures: "Big Buck Bunny", (c) Blender Foundation, [peach.blender.org](https://peach.blender.org), licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The pictures show the film inside the app.
 
-## What it adds
+## Major Features
+ - **Plays pretty much ALL (popular!) 2D/3D/VR formats, with automatic format detection.**
+   - Yes, ALL. **4K 3D DV MV-HEVC**? Yeah. **3D-MVC ISO**? Yup. **EAC with spatial audio?** Yes. **SBS/HSBS/OU/HOU?** Of course, and more! 
+ - **Based on and kept updated with the official Nuvio TV project.**
+   - So you always have that fresh beta-release goodness!
+ - **Fullscreen theater view with complete customization.**
+   - Be the master of time and space! Or at least the master of screen size, distance, curve, tilt, height and sharpness!
+ - **Dynamic bias lighting, windowed player, passthrough mode, and a variety of environments**
+   - For when the vibe matters.
+ - **Realtime 2D to 3D conversion.**
+   - YMMV depending on device, honestly don't expect great results, but it works!
+
+And more! The complete list of features is below.
+
+## Coming Soon
+ - Virtual Surround Sound
+ - Revamped player control bar and menus
+ - 3D mode for the rest of the app
+ - Menu support in Blu-ray ISO's
+ - Trakt, Simkl, MDBList, Premiumize registration.
+ - More environments!
+
+## All Features
 
 **Theater**
 
@@ -47,7 +69,7 @@ Film in the pictures: "Big Buck Bunny", (c) Blender Foundation, [peach.blender.o
 **3D films**
 
 - Side by side and top and bottom, in half or full size.
-- MV-HEVC, and MVC from MKV files, M2TS files and 3D Blu-ray images.
+- MV-HEVC, and MVC from MKV files, M2TS files and 3D Blu-ray ISO images.
 - Most 3D is recognised by itself. You can also choose the type and swap the eyes; the app remembers it for that file.
 - 3D depth strength from -10 (flat) to +10. 0 is as filmed; "+" brings the scene nearer to you.
 
@@ -86,38 +108,31 @@ Film in the pictures: "Big Buck Bunny", (c) Blender Foundation, [peach.blender.o
 
 Nearly everything else, from addons to your library, works as in Nuvio TV. You bring your own sources; the app contains none.
 
+## Headsets
+
+Tested on the Quest 2 only. Most other XR-based devices should work, and are theoretically supported, but haven't been tested.
+
+- **Should work:** Quest 3, 3S and Pro; Pico 4 and 4 Ultra; Samsung Galaxy XR.
+- **Might work:** Quest 1; Pico Neo 3 and G3; HTC Vive Focus 3, XR Elite and Focus Vision; Xreal Aura.
+- **No theater:** Pico G2, Neo 1 and Neo 2; HTC Vive Focus, Focus Plus and Flow; Xreal glasses with a phone, Beam or Beam Pro. Use the normal Nuvio TV there.
+
+If you try one of these, please [share a Compatibility Report](https://github.com/darkflame91/NuvioXR/issues/new?template=compatibility_report.yml).
+
 ## Known limits
 
 - Tested on the Meta Quest 2 only.
 - No HDR output: HDR and Dolby Vision are always converted to standard dynamic range.
 - 3D shows in the theater only. In the window, 3D films play flat or as they are stored in the file.
 - Surround sound in films is not turned into spatial sound.
-- Spatial sound in VR videos has no effect over Bluetooth. A video with 16-channel Opus sound can crash the app.
-- VR180 and 360 degree videos were tested only briefly, and not in every format. Very large ones can stop.
-- Interlaced 3D plays in 2D.
+- Spatial sound in VR videos has no effect over Bluetooth.
+- Unusually large VR360 videos might not play.
+- Rare/unusual formats like row-interlaced 3D plays in 2D.
 - Very demanding 3D films can be too much for the headset. The app then says so and plays them in 2D.
 - If a scene or the glow is too much for the headset, the app turns it off.
 - Blu-ray menus, DVD images and encrypted discs don't work. The source of a disc image must allow jumping inside the file.
 - Signing in to Trakt, Simkl, MDBList and Premiumize is not possible yet.
-- IMDb ratings of single episodes are missing.
 - TV features such as audio passthrough, frame rate matching settings and external players are left out.
 - The mpv player is still in the settings, but it is not supported here. Use ExoPlayer.
-
-## Headsets
-
-Tested on the Quest 2 only. Nobody has tried the others yet, so this is what we expect, not a promise. "Work" here means plain 1080p films in the theater with black surroundings. Everything beyond that, such as 4K, 3D, Dolby Vision, VR video, the surroundings or seeing your own room, depends on the headset.
-
-- **Should work:** Quest 3, 3S and Pro; Pico 4 and 4 Ultra with current system software; Samsung Galaxy XR.
-- **Might work:** Quest 1; Pico Neo 3 (with its newest system software) and G3; HTC Vive Focus 3, XR Elite and Focus Vision; Xreal Aura.
-- **No theater:** Pico G2, Neo 1 and Neo 2; HTC Vive Focus, Focus Plus and Flow; Xreal glasses with a phone, Beam or Beam Pro. Use the normal Nuvio TV there.
-
-Good to know:
-
-- 3D Blu-ray (MVC) and MV-HEVC films need no special 3D support from the headset, so we know of no reason why they should fail on the others. 4K MV-HEVC films are probably too much for the Quest 1 and then switch to 2D.
-- On Pico you may see a second NuvioXR icon that does nothing, and pointing with bare hands may not work. On HTC headsets you need the controllers.
-- On the Galaxy XR you can't see your own room behind the screen; it stays black.
-
-If you try one of these, please [tell us how it went](https://github.com/darkflame91/NuvioXR/issues).
 
 ## Install
 

@@ -1,40 +1,14 @@
-# NuvioXR (fork only): makes and publishes our release for each new upstream release, without anybody's help. GitHub can't
-# tell us about a release in another repo, so the schedule looks once a day and does nothing when there is none. Our own changes
-# only raise xrVersion in app/xr-version.properties, get a section in XR_CHANGELOG.md and go out with upstream's next release.
-# Hotfix: do the same, push, then Actions > XR release > Run workflow, all fields empty: it stays on the upstream release xr is
-# on. Version and tag: <upstream version>-xr-<xr version>.
+# Builds and publishes a NuvioXR release for each new Nuvio TV release. Checks for one daily; can also be started by hand.
 #
-#   prepare  upstream release -> merge into xr (in memory) -> hook check; what to look at in the headset: summary of the run
-#   test     xr unit tests; only the failures in xr-scripts/upstream_known_failures.txt are allowed
-#   build    release APK, signed with a throwaway key (this job runs upstream's code, so it never sees our key)
-#   publish  signs with our key, moves xr to the merged commit, publishes; steps and recovery: "publish" in upstream_ci.sh
-#   report   merge conflict, new upstream workflow or failed job -> the one issue with the label xr-upstream; nothing is published
-#   promote  only after you published a draft yourself: moves xr to that release
+#   prepare  merges the Nuvio TV release into xr
+#   test     runs the XR unit tests
+#   build    builds the release APK, without access to the signing key because this job runs upstream's code
+#   publish  signs the APK, moves xr to the merged commit and publishes the release
+#   report   opens an issue if something needs a person; nothing is published then
+#   promote  moves xr to a release that was tested as a draft and published by hand
 #
-# Nobody has seen the picture in a headset before such a release goes out. To test one first, start it by hand with "draft" on,
-# then publish the draft. The schedule leaves its upstream release alone until you publish it or remove it with
-# gh release delete <version> --cleanup-tag
-#
-# TO STOP IT: Actions > XR release > ... > Disable workflow (and cancel a run in progress). To leave out one upstream release,
-# add its tag to the variable XR_IGNORE_UPSTREAM; do that too before you delete a published release, or it is built again.
-#
-# ONE-TIME SETUP in darkflame91/NuvioXR (until it is done, nothing here does any harm: no release by schedule before the
-# first one made by hand, and in any other repo every job is skipped):
-#   1. Settings: default branch xr (schedules only run from the default branch); Issues on; Actions on.
-#   2. Switch upstream's own workflows off. Don't delete or edit the files: that conflicts when upstream changes them.
-#        for w in android-release close-stale-issues close-unlabeled-issues pr-full-debug-build \
-#            pr-full-debug-build-comment pr-template-check stale-needs-info triage-needs-info; do
-#          gh workflow disable "$w.yml" --repo darkflame91/NuvioXR; done
-#      A release in which upstream adds a workflow stops and opens the issue: a new one starts switched on.
-#   3. Deploy key with write access (Settings > Deploy keys): ssh-keygen -t ed25519 -N "" -f xr_deploy_key
-#      Its private half is the secret XR_DEPLOY_KEY. GITHUB_TOKEN can't push commits that change workflow files.
-#   4. Secrets: XR_DEPLOY_KEY, XR_KEYSTORE_BASE64, XR_KEYSTORE_PASSWORD, XR_KEY_ALIAS, XR_KEY_PASSWORD, and
-#      XR_LOCAL_PROPERTIES_BASE64 (local.properties for a release build; signing entries in it are ignored; everything
-#      else in it ends up in the APK, so the build job may read it).
-#   5. Variables (optional): XR_TRACK = all (default) or stable (no upstream betas); XR_IGNORE_UPSTREAM = upstream tags
-#      the schedule leaves out, separated by spaces.
-#   6. The first release: Actions > XR release > Run workflow, xr_version 1.0, "draft" on. Test it, publish the draft.
-#      From then on everything goes by itself.
+# Versions: <Nuvio TV version>-xr-<xrVersion from app/xr-version.properties>.
+# Optional repository variables: XR_TRACK (all or stable), XR_IGNORE_UPSTREAM (Nuvio TV tags to skip, separated by spaces).
 name: XR release
 
 on:

@@ -1,0 +1,71 @@
+name: Compatibility report
+description: Tell us how NuvioXR runs on your headset, good or bad.
+title: "[Headset] "
+labels: ["xr", "compatibility"]
+body:
+  - type: markdown
+    attributes:
+      value: Thank you! Fill in what you tried and skip the rest. Please don't post links to streams, addon addresses or account details.
+  - type: input
+    id: headset
+    attributes:
+      label: Headset
+      placeholder: Pico 4 Ultra
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System version
+      description: From the headset's settings, usually under "About".
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: NuvioXR version
+      description: Settings > About, for example 1.2.0-xr-1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: How well does it work?
+      options:
+        - Everything I tried works
+        - Films play in the theater, with some problems
+        - Only the window works, not the theater
+        - It installs but doesn't start
+        - It doesn't install
+    validations:
+      required: true
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What works?
+      description: Tick what you tried and what worked.
+      options:
+        - label: Browsing in the window
+        - label: A 1080p film in the theater
+        - label: Going back from the theater to the window
+        - label: Controllers (point, select, back)
+        - label: Bare hands (point and pinch)
+        - label: 4K
+        - label: HDR or Dolby Vision, with normal colours
+        - label: 3D side by side or top and bottom
+        - label: 3D MV-HEVC
+        - label: 3D Blu-ray (MVC)
+        - label: VR180 or 360 degree video
+        - label: Surroundings (camp, grand theater, home theater)
+        - label: Seeing your own room (passthrough)
+        - label: 2D to 3D
+  - type: textarea
+    id: problems
+    attributes:
+      label: What doesn't work?
+      description: What you tried and what happened. For video problems, add the resolution, 3D format, HDR or Dolby Vision, and file type.
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: Smoothness, heat, controller type, screenshots.

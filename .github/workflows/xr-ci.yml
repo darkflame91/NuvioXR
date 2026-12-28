@@ -1,5 +1,4 @@
-# NuvioXR (fork only): tests and builds every push and pull request to xr. Needs no secrets. The debug APK is signed with a
-# throwaway key, so it doesn't install over another build. Releases and the one-time setup: xr-upstream-release.yml.
+# Tests and builds every push and pull request to xr. The debug APK is signed with a throwaway key.
 name: XR build and test
 
 on:
