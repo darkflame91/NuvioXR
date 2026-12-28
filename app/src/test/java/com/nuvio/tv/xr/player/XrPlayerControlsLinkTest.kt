@@ -141,6 +141,17 @@ class XrPlayerControlsLinkTest {
     }
 
     @Test
+    fun `BL62 the source search ends only when the film is really left`() {
+        for (route in listOf(ExitRoute.PLAYER, ExitRoute.ERROR, ExitRoute.END_PROMPT)) {
+            assertTrue(XrPlayerControlsLink.stopsSourceSearch(route, canLeave = true))
+            assertFalse(XrPlayerControlsLink.stopsSourceSearch(route, canLeave = false), "it plays on in the window")
+        }
+        for (route in listOf(null, ExitRoute.NONE, ExitRoute.BY_ITSELF)) {
+            assertFalse(XrPlayerControlsLink.stopsSourceSearch(route, canLeave = true))
+        }
+    }
+
+    @Test
     fun `P2_14 a second back after the film was left does nothing more to it`() {
         for (s in listOf(hidden, visible, asking, visible.copy(error = "x"), hidden.copy(showAudioOverlay = true))) {
             assertEquals(BackStep.LEFT, XrPlayerControlsLink.backStep(s, none, dialogOpen = true, left = true))
@@ -204,6 +215,8 @@ class XrPlayerControlsLinkTest {
         assertEquals(BackStep.JUST_GONE, XrPlayerControlsLink.backStep(hidden, none, justGone = true))
         assertEquals(BackStep.UPSTREAM, XrPlayerControlsLink.backStep(visible, none, justGone = true), "still there")
         assertEquals(BackStep.LEFT, XrPlayerControlsLink.backStep(hidden, none, left = true, justGone = true))
+        assertEquals(BackStep.LEAVE, XrPlayerControlsLink.backStep(asking, none, justGone = true, click = true),
+            "BL62: a button on the panel was aimed at")
         target.spend()
         assertFalse(target.justGone(5_100), "the next one leaves")
     }

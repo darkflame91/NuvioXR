@@ -44,7 +44,7 @@ import kotlinx.coroutines.launch
  * - Keys while the controls are hidden show them first (the key is swallowed until its UP), unless a prompt or overlay
  *   takes them ([XrPlayerControlsLink.panelTakesKey]). BACK (B/Y, [XrFaceButtons]) is not sent to the panel and
  *   needs none (P6.6): on release it closes what is open or leaves the film ([onBack]), de-duplicated against a
- *   system KEYCODE_BACK ([onSystemBack]). The log names the hand and button of every A/B/X/Y press.
+ *   system KEYCODE_BACK ([onSystemBack]).
  */
 class XrTheaterInput(
     private val session: XrImmersiveSession,
@@ -166,8 +166,7 @@ class XrTheaterInput(
     private fun onControllerBack(button: XrFaceButtons.Button) {
         if (closed || ending) return
         val accepted = backDedup.accept(XrBackDedup.Source.XR_ACTION, SystemClock.uptimeMillis())
-        XrLog.i(COMPONENT, if (accepted) "back" else "back deduplicated", "source" to "xr", "hand" to button.hand,
-            "button" to button)
+        XrLog.i(COMPONENT, if (accepted) "back" else "back deduplicated", "source" to "xr", "button" to button)
         if (accepted) onBack()
     }
 
@@ -197,9 +196,7 @@ class XrTheaterInput(
         val nowNs = System.nanoTime()
         val t = target
         val controllers = TheaterPointerOverride.apply(frame.controllers, t?.scene?.surface?.pose?.position, t?.scene?.surface)
-        val face = faceButtons.update(controllers, frame.focused)
-        for (b in face.pressed) XrLog.i(COMPONENT, "button", "hand" to b.hand, "button" to b, "pointer" to lastHand)
-        for (b in face.backs) main.post { onControllerBack(b) }
+        for (b in faceButtons.update(controllers, frame.focused)) main.post { onControllerBack(b) }
         val m = modelFor(t)
         val currentEpoch = epoch.get()
         if (currentEpoch != seenEpoch) {

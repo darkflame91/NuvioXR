@@ -145,7 +145,7 @@ object XrPlayerPrompts {
                 NextEpisodeEndPromptOverlay(
                     nextEpisode = next,
                     onContinue = { viewModel.onEvent(PlayerEvent.OnPlayNextEpisode) },
-                    onReturnToDetails = { XrPlayerControlsLink.onBack() },
+                    onReturnToDetails = { XrPlayerControlsLink.onBack(click = true) },
                 )
             }
         }

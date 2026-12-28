@@ -239,8 +239,10 @@ object XrPlayerControlsLink {
      */
     internal fun backStep(
         s: PlayerUiState, r: PostPlayRecommendationUiState, skipShown: Boolean = false, dialogOpen: Boolean = false,
-        left: Boolean = false, justGone: Boolean = false,
-    ): BackStep = nextStep(s, r, skipShown, dialogOpen, left).let { if (it == BackStep.LEAVE && justGone) BackStep.JUST_GONE else it }
+        left: Boolean = false, justGone: Boolean = false, click: Boolean = false,
+    ): BackStep = nextStep(s, r, skipShown, dialogOpen, left).let {
+        if (it == BackStep.LEAVE && justGone && !click) BackStep.JUST_GONE else it
+    }
 
     private fun nextStep(
         s: PlayerUiState, r: PostPlayRecommendationUiState, skipShown: Boolean, dialogOpen: Boolean, left: Boolean,
@@ -273,9 +275,10 @@ object XrPlayerControlsLink {
 
     /**
      * Theater BACK (B/Y), one [backStep]. Returns false when no player is composed (nothing to go back in; the caller closes
-     * the theater instead, [leaveWithoutChoice]). Main thread.
+     * the theater instead, [leaveWithoutChoice]). [click]: a button on the panel did it; it was aimed at, so what went away
+     * just before does not matter (BL62). Main thread.
      */
-    fun onBack(): Boolean {
+    fun onBack(click: Boolean = false): Boolean {
         val vm = current?.viewModel
         if (vm == null) {
             panelDialogs.lastOrNull()?.let {
@@ -289,7 +292,7 @@ object XrPlayerControlsLink {
         val s = vm.uiState.value
         val r = vm.postPlayRecommendationUiState.value
         val step = backStep(s, r, XrSkipPrompt.shown, panelDialogs.isNotEmpty(), hasLeft(vm),
-            justGone = backTarget.justGone(SystemClock.uptimeMillis()))
+            justGone = backTarget.justGone(SystemClock.uptimeMillis()), click = click)
         Log.i(TAG, "back: $step")
         backTarget.spend()
         val hides = step == BackStep.JUST_GONE || step == BackStep.HIDE_CONTROLS || step == BackStep.UPSTREAM && controlsVisible(s, r)
@@ -341,9 +344,16 @@ object XrPlayerControlsLink {
             ExitRoute.BY_ITSELF -> PlayerSessionBroker::onPlayerNeedsWindow
             null -> null
         }
-        if (vm != null && route != ExitRoute.NONE) stopSourceSearch(vm)
+        if (vm != null && stopsSourceSearch(route, canLeave = run != null)) stopSourceSearch(vm)
         // No composed player to leave: as the toggle, so that the button always closes the theater.
         if (run == null) leaveWithoutChoice() else run()
+    }
+
+    /** Whether [exitPlayer] ends the search for a source. [canLeave] false: the player can't exit and plays on in the window. */
+    internal fun stopsSourceSearch(route: ExitRoute?, canLeave: Boolean): Boolean = canLeave && when (route) {
+        // BY_ITSELF may still stay, for the next episode (BL62); at a natural end no source is starting.
+        null, ExitRoute.NONE, ExitRoute.BY_ITSELF -> false
+        ExitRoute.PLAYER, ExitRoute.ERROR, ExitRoute.END_PROMPT -> true
     }
 
     /**
@@ -419,7 +429,7 @@ object XrPlayerControlsLink {
 
     /** P6.8c: one press of BACK where [menuClosesOutside] (there it never leaves the player). Main thread. */
     fun closeTop() {
-        if (!XrHmdMenu.close()) onBack()
+        if (!XrHmdMenu.close()) onBack(click = true)
     }
 
     /** P6.8c: a dialog is open inside the panel ([XrPlayerControlsSlot.DialogOrPanel]). */

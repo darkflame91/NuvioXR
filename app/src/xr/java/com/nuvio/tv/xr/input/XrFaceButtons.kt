@@ -1,64 +1,43 @@
 package com.nuvio.tv.xr.input
 
-import com.nuvio.xr.runtime.input.ActiveHand.Hand
 import com.nuvio.xr.runtime.input.ControllerFrame
+import com.nuvio.xr.runtime.input.HandInput
 
 /**
- * P6.6: the A/B/X/Y presses of both controllers in the theater, per hand, from the OpenXR actions. B or Y released = BACK
- * ([Output.backs]), whatever the other controller does (asleep, missing, on the table), wherever the ray points and
- * whether or not there is a controls panel; only losing focus or that
- * controller itself (OH3: off, or put down for bare hands) ends a press without BACK. [Output.pressed] is for the log.
- * A button already held when the theater (or its focus) starts counts only after it was released. Pure (JVM-tested),
- * render thread.
+ * P6.6: B and Y in the theater, each by itself, from the OpenXR actions. Released = BACK, whatever the other controller does
+ * (asleep, missing, on the table), wherever the ray points and whether or not there is a controls panel; only losing focus or
+ * that controller itself (OH3: off, or put down for bare hands) ends a press without BACK. A button already held when the
+ * theater (or its focus) starts counts only after it was released. A and X: [XrImmersiveButtons]. Pure (JVM-tested), render
+ * thread.
  */
 class XrFaceButtons {
-    enum class Button(val hand: Hand, val isBack: Boolean) {
-        X(Hand.LEFT, false),
-        Y(Hand.LEFT, true),
-        A(Hand.RIGHT, false),
-        B(Hand.RIGHT, true),
-    }
-
-    data class Output(val pressed: List<Button>, val backs: List<Button>) {
-        companion object {
-            val NONE = Output(emptyList(), emptyList())
-        }
-    }
+    enum class Button { Y, B }
 
     private enum class State { WAIT_RELEASE, UP, DOWN }
 
-    private val states = Array(BUTTONS.size) { State.WAIT_RELEASE }
+    private val states = Array(Button.entries.size) { State.WAIT_RELEASE }
 
-    fun update(frame: ControllerFrame, focused: Boolean): Output {
-        if (!focused) {
-            states.fill(State.WAIT_RELEASE)
-            return Output.NONE
+    /** The buttons whose release is a BACK in this frame. */
+    fun update(frame: ControllerFrame, focused: Boolean): List<Button> {
+        val y = released(Button.Y, frame.left, focused)
+        val b = released(Button.B, frame.right, focused)
+        return when {
+            y && b -> listOf(Button.Y, Button.B)
+            y -> listOf(Button.Y)
+            b -> listOf(Button.B)
+            else -> emptyList()
         }
-        var pressed: MutableList<Button>? = null
-        var backs: MutableList<Button>? = null
-        for (i in BUTTONS.indices) {
-            val button = BUTTONS[i]
-            val input = if (button.hand == Hand.LEFT) frame.left else frame.right
-            if (!input.active) {
-                states[i] = State.UP  // a sleeping controller wakes with the press, which counts
-                continue
-            }
-            val held = if (button.isBack) input.secondary else input.primary
-            when {
-                held && states[i] == State.UP -> {
-                    states[i] = State.DOWN
-                    pressed = (pressed ?: ArrayList(1)).apply { add(button) }
-                }
-                !held -> {
-                    if (button.isBack && states[i] == State.DOWN) backs = (backs ?: ArrayList(1)).apply { add(button) }
-                    states[i] = State.UP
-                }
-            }
-        }
-        return if (pressed == null && backs == null) Output.NONE else Output(pressed.orEmpty(), backs.orEmpty())
     }
 
-    private companion object {
-        val BUTTONS = Button.entries
+    private fun released(button: Button, input: HandInput, focused: Boolean): Boolean {
+        val before = states[button.ordinal]
+        states[button.ordinal] = when {
+            !focused -> State.WAIT_RELEASE
+            !input.active -> State.UP  // a sleeping controller wakes with the press, which counts
+            !input.secondary -> State.UP
+            before == State.UP -> State.DOWN
+            else -> before
+        }
+        return focused && input.active && !input.secondary && before == State.DOWN
     }
 }

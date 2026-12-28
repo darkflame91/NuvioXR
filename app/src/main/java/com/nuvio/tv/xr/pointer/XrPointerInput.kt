@@ -133,8 +133,7 @@ private class XrPointerSession(private val activity: Activity) {
             isActivityWindow = onUserInteraction != null,
             sendKey = { key -> current.dispatchKeyEvent(key) },
         )
-        window.callback = XrPointerWindowCallback(current, layer,
-            XrWindowInputLines(if (onUserInteraction != null) "activity" else "dialog"))
+        window.callback = XrPointerWindowCallback(current, layer, com.nuvio.tv.xr.player.XrBackAfterExit())
         // A dialog opened by a focus-select must not leave the key anchor armed: disarm on window-focus loss.
         decor.viewTreeObserver.addOnWindowFocusChangeListener(
             ViewTreeObserver.OnWindowFocusChangeListener { hasFocus -> if (!hasFocus) layer.onWindowFocusLost() }
@@ -197,27 +196,19 @@ private class XrPointerSession(private val activity: Activity) {
 private class XrPointerWindowCallback(
     private val delegate: Window.Callback,
     private val layer: XrTapLayer,
-    /** P6.6: null for the theater's panel, whose events are our own. */
-    private val inputLog: XrWindowInputLines? = null,
+    /** P2.14: null for the theater's panel. */
+    private val backAfterExit: com.nuvio.tv.xr.player.XrBackAfterExit? = null,
 ) : Window.Callback by delegate {
-    /** P2.14: not for the theater's panel. */
-    private val backAfterExit = inputLog?.let { com.nuvio.tv.xr.player.XrBackAfterExit() }
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean =
+        layer.dispatchTouchEvent(event, delegate::dispatchTouchEvent)
 
-    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        inputLog?.let { XrWindowInputLog.motion(it, event) }
-        return layer.dispatchTouchEvent(event, delegate::dispatchTouchEvent)
-    }
-
-    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        inputLog?.let { XrWindowInputLog.motion(it, event) }
-        return layer.dispatchGenericMotionEvent(event, delegate::dispatchGenericMotionEvent)
-    }
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
+        layer.dispatchGenericMotionEvent(event, delegate::dispatchGenericMotionEvent)
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        inputLog?.let { XrWindowInputLog.key(it, event) }
         val mapped = XrControllerMapping.mapKey(event.keyCode)
         if (backAfterExit?.drops(mapped ?: event.keyCode, event.action, event.repeatCount, event.downTime) == true) {
-            if (event.action == KeyEvent.ACTION_DOWN) Log.i(XrPointerInput.TAG, "[window2d] BACK dropped: the film was only just left")
+            if (event.action == KeyEvent.ACTION_DOWN) Log.i(XrPointerInput.TAG, "[pointer] BACK dropped: the film was only just left")
             return true
         }
         if (event.action == KeyEvent.ACTION_DOWN) layer.onKeyInput(XrFocusSelect.keyArmsFocusSelect(mapped ?: event.keyCode))

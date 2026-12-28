@@ -24,9 +24,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
@@ -57,6 +55,7 @@ object PlayerSessionBroker {
     private val timers = HashMap<PlayerHandoff.Timer, Runnable>()
     private var appContext: Context? = null
     private var monitor: Job? = null
+    private val needsWindowWatch = NeedsWindowWatch { execute(machine.onPlayerNeedsWindow()) }
     private var returnWatch: Job? = null
 
     /** The activity whose window showed the player when the handoff started (HF14). */
@@ -148,9 +147,12 @@ object PlayerSessionBroker {
         if (XrFeaturePolicy.isXr) execute(machine.onPlayerExited())
     }
 
-    /** Upstream will leave the player as soon as its window runs again ([PlayerHandoff.needsWindow]); harmless when leaving. */
+    /**
+     * The viewer wants out while upstream is about to leave the player by itself ([PlayerHandoff.needsWindow]): now, or as soon
+     * as that has settled ([NeedsWindowWatch.onExit]). Harmless when leaving.
+     */
     internal fun onPlayerNeedsWindow() {
-        if (XrFeaturePolicy.isXr) execute(machine.onPlayerNeedsWindow())
+        if (XrFeaturePolicy.isXr) needsWindowWatch.onExit()
     }
 
     /**
@@ -384,19 +386,9 @@ object PlayerSessionBroker {
                 }
             }
             launch {
-                var needed: Boolean? = null
-                combine(vm.uiState, vm.postPlayRecommendationUiState) { s, r -> PlayerHandoff.needsWindow(s, r) }
-                    .distinctUntilChanged()
-                    .collectLatest { now ->
-                        val was = needed
-                        if (now && was == false) {
-                            delay(PlayerHandoff.NEEDS_WINDOW_SETTLE_MS)
-                            needed = true
-                            execute(machine.onPlayerNeedsWindow())
-                        } else {
-                            needed = now
-                        }
-                    }
+                needsWindowWatch.watch(
+                    combine(vm.uiState, vm.postPlayRecommendationUiState) { s, r -> PlayerHandoff.needsWindow(s, r) },
+                )
             }
         }
     }

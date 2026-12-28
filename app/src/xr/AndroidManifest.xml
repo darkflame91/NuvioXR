@@ -54,7 +54,10 @@
     <!-- NOT removed: RECEIVE_BOOT_COMPLETED. The in-app updater (UpdateJobService, JobScheduler setPersisted(true))
          needs it to survive reboots. Only TvChannelBootReceiver (F3) is removed. -->
 
+    <!-- enableOnBackInvokedCallback (BL62): with targetSdk 36 on Android 16, BACK would otherwise skip dispatchKeyEvent, and
+         with it the guard against a double press after a film (XrBackAfterExit). -->
     <application
+        android:enableOnBackInvokedCallback="false"
         android:label="@string/xr_app_name"
         tools:replace="android:label">
 
@@ -68,12 +71,6 @@
         <provider
             android:name="com.nuvio.tv.xr.disc.XrDiscHooksInstaller"
             android:authorities="${applicationId}.xr.disc"
-            android:exported="false" />
-
-        <!-- P6.6: puts the 2D window's button log into nuvioxr.log (not exported). -->
-        <provider
-            android:name="com.nuvio.tv.xr.input.XrWindowInputLogInstaller"
-            android:authorities="${applicationId}.xr.input"
             android:exported="false" />
 
         <!-- D127: after an install, files with field names of an earlier version (not exported). -->
@@ -99,7 +96,7 @@
         <!-- Meta Quest: headsets this build targets. -->
         <meta-data
             android:name="com.oculus.supportedDevices"
-            android:value="quest2|questpro|quest3|quest3s" />
+            android:value="quest2|questpro|quest3|quest3s|vrglasses" />
         <!-- Meta Quest: hands are a valid input (pinch/system gestures), so the app may start without controllers. -->
         <meta-data
             android:name="com.oculus.handtracking.version"

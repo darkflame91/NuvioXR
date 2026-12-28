@@ -647,13 +647,14 @@ class XrTheater(
 
     /**
      * B/Y (or system BACK): closes what is open, else leaves the film as the exit button does (P2.14, D125); without a
-     * player, back to the window. The broker sees that the player has left and closes the theater (D69).
+     * player, back to the window. The broker sees that the player has left and closes the theater (D69). [click]: the Back or
+     * Close button on the panel.
      */
-    private fun onBack() {
+    private fun onBack(click: Boolean = false) {
         if (closed) return
         XrPlayerControlsLink.onViewerAct()
         if (XrHmdMenu.close()) return  // P3.3b: the menu first (D67 chain)
-        if (!XrPlayerControlsLink.onBack()) {
+        if (!XrPlayerControlsLink.onBack(click)) {
             XrLog.i(COMPONENT, "back without a player: leaving the theater")
             XrPlayerControlsLink.leaveWithoutChoice()
         }
@@ -715,7 +716,7 @@ class XrTheater(
                             updateInputTarget()
                         },
                         onPlayerMenu = { stats.setCovered(it) },
-                        onBack = ::onBack,
+                        onBack = { onBack(click = true) },
                     )
                 }
             }
