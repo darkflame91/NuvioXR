@@ -1,11 +1,10 @@
 package com.nuvio.xr.runtime
 
 /**
- * Fixed foveated rendering of the eye buffers (P2.1; XR_FB_foveation on Quest). Only the projection layer's eye
- * swapchains are foveated. Since P2.0 video, subtitles and UI are compositor quad layers, which are never foveated, so
- * on the default render path foveation only touches the cursor/laser layer (and, later, eye-buffer content such as
- * Phase 5 VR projections). On the PROJECTION A/B path the video is drawn into the eye buffers, so foveation stays off
- * there unless [FoveationConfig.allowOnEyeBufferVideo] says otherwise. Default: [FoveationConfig.OFF].
+ * Fixed foveated rendering of the eye buffers (XR_FB_foveation on Quest). Only the projection layer's eye swapchains
+ * are foveated; video, subtitles and UI are compositor layers, so on the default render path this only touches the
+ * cursor/laser layer. On the PROJECTION path the video is drawn into the eye buffers, so foveation stays off there
+ * unless [FoveationConfig.allowOnEyeBufferVideo] says otherwise. Default: [FoveationConfig.OFF].
  */
 enum class FoveationLevel(
     /** XrFoveationLevelFB value. */
@@ -64,14 +63,13 @@ object FoveationPolicy {
     }
 }
 
-/** What the native runner does when the requested foveation is (re)evaluated (P2.1a). Values match foveation.h. */
+/** What the native runner does when the requested foveation is (re)evaluated. Values match foveation.h. */
 enum class FoveationUpdate(val nativeValue: Int) { NONE(0), RECORD_NONE(1), APPLY(2), RECREATE(3) }
 
 /**
- * Pure mirror of the native `DecideFoveationUpdate` (xr-runtime/src/main/cpp/foveation.h; keep both in sync, P2.1a).
- * A foveation profile only ever goes to eye swapchains that have not been rendered yet: fresh swapchains get the
- * requested level right after creation; a change on swapchains already in use recreates them rather than calling
- * xrUpdateSwapchainFB on them (the first such late update crashed xrEndFrame on Quest 2 GLES).
+ * Pure mirror of the native `DecideFoveationUpdate` (xr-runtime/src/main/cpp/foveation.h; keep both in sync). A
+ * foveation profile only ever goes to eye swapchains that have not been rendered yet; a change on swapchains already in
+ * use recreates them, because a late xrUpdateSwapchainFB crashes xrEndFrame on Quest 2 (GLES).
  */
 object FoveationUpdateRule {
     fun decide(
@@ -89,7 +87,7 @@ object FoveationUpdateRule {
     }
 }
 
-/** What surrounds the screen (R8 "environment"): black, or the room through XR_FB_passthrough (Quest). */
+/** What surrounds the screen: black, or the room through XR_FB_passthrough (Quest). */
 enum class XrEnvironment {
     BLACK, PASSTHROUGH;
 

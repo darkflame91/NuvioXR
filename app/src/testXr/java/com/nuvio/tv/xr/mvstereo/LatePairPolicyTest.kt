@@ -8,7 +8,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** HF17: late 3D pictures are shown or dropped with both eyes. */
+/** Late 3D pictures are shown or dropped with both eyes. */
 class LatePairPolicyTest {
     private val gapUs = 31_250L
     private val pictureUs = 41_708L

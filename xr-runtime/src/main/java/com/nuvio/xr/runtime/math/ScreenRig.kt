@@ -8,30 +8,24 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /*
- * P2.3 screen rig (R5b): one transform shared by the video, subtitle (P2.7) and UI/controls (P2.4) layers.
- *
- * Parameterisation (all in the session's LOCAL space, viewer's head at the origin, -Z forward, +Y up, metres):
- *  - the rig pivot is the eye point raised by [ScreenRigSettings.heightM];
- *  - the screen centre sits [ScreenRigSettings.distanceM] in front of the pivot, then the pivot is rotated by
- *    [ScreenRigSettings.tiltDeg] (pitch about +X; positive = screen moves up and tips to keep facing the pivot) and by
- *    [ScreenRigSettings.yawDeg] (about +Y; positive = to the left, counter-clockwise seen from above). Orbiting the
- *    pivot keeps the screen facing the viewer at any tilt/yaw (lying-down use);
- *  - [ScreenRigSettings.widthM] is the screen width along its surface (arc length when curved), so the content aspect
- *    never changes with curvature; height = width / [ScreenRigSettings.aspect];
- *  - [ScreenRigSettings.curvature] = distance / radius: 0 = flat, 1 = a cylinder centred on the pivot (radius =
- *    distance). The cylinder axis is the rig's local Y (tilts with the screen). The arc is capped at
- *    [ScreenRigSettings.MAX_ARC_RAD] (the effective curvature is lowered for very wide screens).
- *
- * A layer of the rig ([ScreenRig.surface]) covers a rectangle of the screen in screen UV (u left->right, v
- * top->bottom) and is raised towards the viewer along the surface normal: flat = moved forward, same metric size;
- * curved = concentric cylinder with radius (R - raise) over the same angles, so it covers the same view directions as
- * the screen region it belongs to.
- *
- * A [RigSurface] is what the renderer needs: pose of its front centre (facing +Z like an XrQuad), width (arc length),
- * height and radius (0 = flat). Native twin of the cylinder layer formulas: layer_math.h CylinderLayerFor.
+ * One transform shared by the video, subtitle and UI/controls layers. All in the session's LOCAL space: viewer's head
+ * at the origin, -Z forward, +Y up, metres.
+ * - The pivot is the eye point raised by [ScreenRigSettings.heightM]. The screen centre sits
+ *   [ScreenRigSettings.distanceM] in front of it, then the pivot is rotated by [ScreenRigSettings.tiltDeg] (+ = up) and
+ *   [ScreenRigSettings.yawDeg] (+ = left), which keeps the screen facing the viewer.
+ * - [ScreenRigSettings.widthM] is measured along the surface (arc length when curved), so the aspect never changes with
+ *   curvature; height = width / [ScreenRigSettings.aspect].
+ * - [ScreenRigSettings.curvature] = distance / radius: 0 = flat, 1 = a cylinder centred on the pivot; the axis tilts
+ *   with the screen. The arc is capped at [ScreenRigSettings.MAX_ARC_RAD].
+ * A layer of the rig ([ScreenRig.surface]) covers a rectangle in screen UV (u left->right, v top->bottom), raised
+ * towards the viewer along the normal: flat = moved forward, same size; curved = concentric cylinder over the same
+ * angles. A [RigSurface] is what the renderer needs: pose of its front centre, width, height and radius (0 = flat).
+ * Native twin: layer_math.h CylinderLayerFor.
  */
 
-/** Settings of the screen rig (persisted per profile by P3.3; [toPersisted] / [fromPersisted]). Values are clamped by [clamped]. */
+/**
+ * Settings of the screen rig (stored per profile; [toPersisted] / [fromPersisted]). Values are clamped by [clamped].
+ */
 data class ScreenRigSettings(
     val distanceM: Float = DEFAULT_DISTANCE_M,
     val widthM: Float = DEFAULT_WIDTH_M,

@@ -18,15 +18,14 @@ import com.nuvio.xr.runtime.color.XrToneMapping
 import com.nuvio.xr.runtime.math.ScreenRigSettings
 
 /**
- * Registry of the P0.6 feasibility probes (PROBE-ONLY scaffolding; the reusable parts live in :xr-runtime).
+ * Registry of the feasibility probes.
  *
- * Probes a–e and s (P2.1 soak) run inside [XrPlayerActivity] (immersive), started with extra `probe=<id>`; f and g are separate
- * activities owned by P0.6f-g, looked up by class name and skipped when absent. [com.nuvio.tv.xr.XrDiagnosticsActivity]
- * lists all of them and forwards `--es probe <id>` from adb. Results: `xr-diag/probe-<id>-<runId>.json`,
- * `probe-<id>-latest.json` and the index `probes-latest.json` (XrDiag.writeProbeReport), pulled by
- * `xr-scripts/device.sh pull-logs`.
+ * Probes a–e, r and s run inside [XrPlayerActivity] (immersive), started with extra `probe=<id>`; f and g are separate
+ * activities, looked up by class name and skipped when absent. [com.nuvio.tv.xr.XrDiagnosticsActivity] lists all of
+ * them and forwards `--es probe <id>` from adb. Results: `xr-diag/probe-<id>-<runId>.json`, `probe-<id>-latest.json`
+ * and the index `probes-latest.json` (XrDiag.writeProbeReport).
  *
- * Probes only run in debug builds ([enabled]): XrPlayerActivity is exported, and a probe plays arbitrary URLs.
+ * Probes only run in debug builds ([enabled]): XrPlayerActivity is exported there, and a probe plays arbitrary URLs.
  */
 object XrProbes {
     const val EXTRA_PROBE = "probe"
@@ -34,15 +33,12 @@ object XrProbes {
     const val EXTRA_RUN_ID = "runId"
     /** Optional override of a probe's main measuring window (seconds). */
     const val EXTRA_DURATION_S = "durationS"
-    /**
-     * A/B switch (P2.0): `layers` (default: compositor quad layers) or `projection` (P0.6 path, quads drawn into the
-     * projection layer). E.g. `device.sh probe b -- --es render projection`.
-     */
+    /** `layers` (default: compositor quad layers) or `projection` (quads drawn into the projection layer). */
     const val EXTRA_RENDER = "render"
     /** Compositor-layer filter for the probe's content quads: `none` / `ss` (default) / `sharpen` / `both`. */
     const val EXTRA_LAYER_FILTER = "layerFilter"
     /**
-     * P2.1 render-core switches for any immersive launch (debug builds): eye-buffer foveation
+     * Render-core switches for any immersive launch (debug builds): eye-buffer foveation
      * `off|low|medium|high[,dynamic][,video]` (default off), `--ez multiview false` (default true: GL_OVR_multiview2
      * where supported), environment `black|passthrough` (default black).
      */
@@ -50,17 +46,17 @@ object XrProbes {
     const val EXTRA_MULTIVIEW = "multiview"
     const val EXTRA_ENVIRONMENT = "environment"
     /**
-     * P2.0a A/B switch for the compositor-layer path: `--ez edgeAa false` removes the transparent border around each
-     * layer's content (jagged quad edges as before P2.0a); default true (smooth edges).
+     * For the compositor-layer path: `--ez edgeAa false` removes the transparent border around each layer's content
+     * (jagged quad edges); default true.
      */
     const val EXTRA_EDGE_AA = "edgeAa"
 
     /**
-     * P2.2 HDR -> SDR A/B switches (debug builds, any immersive launch): `--es toneMap off|clip|bt2390|hable` (default
-     * bt2390), `--ef toneMapPeakNits N` (HDR nits that land on display white, default 203), `--es gamutMap
-     * clamp|soft|hard` (default soft), `--es yuv auto|implicit|ext` (default auto: GL_EXT_YUV_target for HDR),
-     * `--es colorSpace default|rec709|rec2020|unmanaged|quest|p3` (XR_FB_color_space; default: no call), and for the
-     * video probes `--es latch video|immediate` (latch pacing, default video).
+     * HDR -> SDR switches (debug builds, any immersive launch): `--es toneMap off|clip|bt2390|hable` (default bt2390),
+     * `--ef toneMapPeakNits N` (HDR nits that land on display white, default 203), `--es gamutMap clamp|soft|hard`
+     * (default soft), `--es yuv auto|implicit|ext` (default auto: GL_EXT_YUV_target for HDR), `--es colorSpace
+     * default|rec709|rec2020|unmanaged|quest|p3` (XR_FB_color_space; default: no call), and for the video probes `--es
+     * latch video|immediate` (latch pacing, default video).
      */
     const val EXTRA_TONE_MAP = "toneMap"
     const val EXTRA_TONE_MAP_PEAK = "toneMapPeakNits"
@@ -70,10 +66,10 @@ object XrProbes {
     const val EXTRA_LATCH = "latch"
 
     /**
-     * P2.3 screen rig (debug builds; probes b, d, r): `--ef screenDistance M`, `--ef screenWidth M` or
-     * `--ef screenDiagonal M` (along the surface), `--ef screenHeight M` (pivot above eye level), `--ef screenTilt DEG`
-     * (orbit up), `--ef screenYaw DEG` (orbit left), `--ef screenCurve 0..1` (distance / radius; 1 = centred cylinder).
-     * Probe r: `--ez screenAnim false` stops the stepping of curvature and tilt during its controller phase.
+     * Screen rig (debug builds; probes b, d, r): `--ef screenDistance M`, `--ef screenWidth M` or `--ef screenDiagonal
+     * M` (along the surface), `--ef screenHeight M` (pivot above eye level), `--ef screenTilt DEG` (orbit up), `--ef
+     * screenYaw DEG` (orbit left), `--ef screenCurve 0..1` (distance / radius; 1 = centred cylinder). Probe r: `--ez
+     * screenAnim false` stops the stepping of curvature and tilt during its controller phase.
      */
     const val EXTRA_SCREEN_DISTANCE = "screenDistance"
     const val EXTRA_SCREEN_WIDTH = "screenWidth"
@@ -84,7 +80,7 @@ object XrProbes {
     const val EXTRA_SCREEN_CURVE = "screenCurve"
     const val EXTRA_SCREEN_ANIM = "screenAnim"
 
-    /** Local test media server, reached through `adb reverse tcp:8765` (TESTING.md §2–3). */
+    /** Local test media server, reached through `adb reverse tcp:8765`. */
     const val MEDIA_BASE = "http://127.0.0.1:8765"
     const val DEFAULT_1080P_H264 = "$MEDIA_BASE/2d/ref_1080p_h264_sdr_30fps.mp4"
     const val DEFAULT_2160P_HEVC = "$MEDIA_BASE/2d/ref_2160p_hevc_sdr_30fps.mp4"
@@ -112,7 +108,7 @@ object XrProbes {
 
     fun info(id: String?): Info? = ALL.firstOrNull { it.id == id?.trim()?.lowercase() }
 
-    /** True when the probe's activity is part of this build (f/g may not exist yet). */
+    /** True when the probe's activity is part of this build. */
     fun isAvailable(context: Context, info: Info): Boolean = runCatching {
         val cls = Class.forName(info.className)
         Activity::class.java.isAssignableFrom(cls) &&
@@ -154,7 +150,7 @@ object XrProbes {
         )
     }
 
-    /** Rig settings from the P2.3 screen extras over [base] (clamped), or null when none is present. */
+    /** Rig settings from the screen extras over [base] (clamped), or null when none is present. */
     fun screenRig(intent: Intent, base: ScreenRigSettings = ScreenRigSettings.DEFAULT): ScreenRigSettings? {
         fun float(key: String): Float? = if (!intent.hasExtra(key)) null else
             intent.getFloatExtra(key, Float.NaN).takeIf { it.isFinite() }
@@ -179,9 +175,9 @@ object XrProbes {
         if (intent == null || !enabled) null else XrImmersiveSession.RenderPath.parse(intent.getStringExtra(EXTRA_RENDER))
 
     /**
-     * Applies [EXTRA_RENDER], [EXTRA_EDGE_AA], [EXTRA_FOVEATION], [EXTRA_MULTIVIEW], [EXTRA_ENVIRONMENT] and the P2.2
-     * colour extras ([EXTRA_TONE_MAP], [EXTRA_TONE_MAP_PEAK], [EXTRA_GAMUT_MAP], [EXTRA_YUV], [EXTRA_COLOR_SPACE]) from [intent] to [session]
-     * (debug builds only; before or after start). Returns what was applied, for the log.
+     * Applies [EXTRA_RENDER], [EXTRA_EDGE_AA], [EXTRA_FOVEATION], [EXTRA_MULTIVIEW], [EXTRA_ENVIRONMENT] and the colour
+     * extras ([EXTRA_TONE_MAP], [EXTRA_TONE_MAP_PEAK], [EXTRA_GAMUT_MAP], [EXTRA_YUV], [EXTRA_COLOR_SPACE]) from
+     * [intent] to [session] (debug builds only; before or after start). Returns what was applied, for the log.
      */
     fun applySessionOptions(intent: Intent?, session: XrImmersiveSession): Map<String, Any?> {
         if (intent == null || !enabled) return emptyMap()
@@ -206,7 +202,7 @@ object XrProbes {
             session.setMultiview(on)
             applied["multiview"] = on
         }
-        // P7.1: `--es sceneQuality 2:0.8:3` = MSAA samples : scale of the recommended size : foveation level.
+        // `--es sceneQuality 2:0.8:3` = MSAA samples : scale of the recommended size : foveation level.
         intent.getStringExtra("sceneQuality")?.split(':')?.let { q ->
             val samples = q.getOrNull(0)?.toIntOrNull() ?: 4
             val scale = q.getOrNull(1)?.toFloatOrNull()?.coerceIn(0.3f, 1.5f) ?: 0.9f
@@ -227,9 +223,9 @@ object XrProbes {
         val renderPath: XrImmersiveSession.RenderPath? = null,
         /** Null: each probe's default ([XrQuad.LayerFilter.SUPER_SAMPLING]). */
         val layerFilter: XrQuad.LayerFilter? = null,
-        /** P2.2 latch pacing of the video probes' texture; null: [LatchPacer.Pacing.VIDEO]. */
+        /** Latch pacing of the video probes' texture; null: [LatchPacer.Pacing.VIDEO]. */
         val latch: LatchPacer.Pacing? = null,
-        /** P2.3 screen-rig extras; null: each probe's own placement. */
+        /** Screen-rig extras; null: each probe's own placement. */
         val screenRig: ScreenRigSettings? = null,
         /** Probe r: step curvature and tilt during the controller phase. */
         val screenAnim: Boolean = true,
@@ -237,7 +233,7 @@ object XrProbes {
         val contentFilter: XrQuad.LayerFilter get() = layerFilter ?: XrQuad.LayerFilter.SUPER_SAMPLING
     }
 
-    /** [base] with the P2.2 tone-mapping extras of [intent] applied, or null if none is present. */
+    /** [base] with the tone-mapping extras of [intent] applied, or null if none is present. */
     fun toneMapping(intent: Intent, base: XrToneMapping): XrToneMapping? {
         var result = base
         XrToneMapping.parseOperator(intent.getStringExtra(EXTRA_TONE_MAP))?.let { result = result.copy(operator = it) }

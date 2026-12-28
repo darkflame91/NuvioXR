@@ -1,9 +1,8 @@
 package com.nuvio.tv.xr.detect
 
 /**
- * Detection model (P3.2, ARCHITECTURE.md §6, D15, D73). Pure Kotlin, no Android or Media3 types, so it is JVM-testable;
- * [Media3DetectionAdapter] maps a Media3 `Format` to [StreamMetadata].
- * Vocabulary matches TESTING-media.md §5 ("Expected detection" column).
+ * Detection model. Pure Kotlin, no Android or Media3 types; [Media3DetectionAdapter] maps a Media3 `Format` to
+ * [StreamMetadata].
  */
 
 /** How the two eye views are stored. `*_HALF` = each eye squeezed to half the frame, `*_FULL` = each eye at full size. */
@@ -14,17 +13,17 @@ enum class StereoLayout(val isStereo: Boolean, val isFramePacked: Boolean) {
     TB_HALF(true, true),
     TB_FULL(true, true),
 
-    /** Two-layer HEVC (MV-HEVC); playback in Phase 4 (P4.3/P4.4: 2D base view until then). */
+    /** Two-layer HEVC (MV-HEVC). */
     MV_HEVC(true, false),
 
-    /** H.264 MVC (Blu-ray 3D); playback in Phase 4 (P4.3/P4.4: 2D base view until then). */
+    /** H.264 MVC (Blu-ray 3D). */
     MVC(true, false),
 }
 
 /** Which eye is stored first (left/top half, or the base/primary view for multiview codecs). */
 enum class EyeOrder { LEFT_FIRST, RIGHT_FIRST }
 
-/** Projection of each eye's picture. [HEQ_180] is ERP 180 of mono content (TESTING-media.md §5.1 caveats). */
+/** Projection of each eye's picture. [HEQ_180] is equirectangular 180°. */
 enum class Projection(val isVr: Boolean, val fovDegrees: Int) {
     FLAT(false, 0),
     ERP_360(true, 360),
@@ -38,25 +37,27 @@ enum class Projection(val isVr: Boolean, val fovDegrees: Int) {
     FISHEYE_200(true, 200),
     FISHEYE_220(true, 220),
 
-    /** Custom mesh from MP4 `sv3d`/`mshp` (P5.1). */
+    /** Custom mesh from MP4 `sv3d`/`mshp`. */
     MESH(true, 0),
 }
 
-/** Where the answer came from, in D15 order. Name sources are ordered too: filename before stream name before title. */
+/**
+ * Where the answer came from, strongest first. Name sources are ordered too: filename before stream name before title.
+ */
 enum class DetectionSource { OVERRIDE, METADATA, FILENAME, STREAM_NAME, STREAM_DESCRIPTION, TITLE, DEFAULT;
 
     val isName: Boolean get() = this == FILENAME || this == STREAM_NAME || this == STREAM_DESCRIPTION || this == TITLE
 }
 
 /**
- * - HIGH: user override, container/codec metadata or an unambiguous name token (`HSBS`, `VR180`, ...).
+ * - HIGH: the viewer's choice, container/codec metadata or an unambiguous name token (`HSBS`, `VR180`, ...).
  * - MEDIUM: an ambiguous token (`SBS`, `TB`, `LR`, `360`, `3D`, ...) confirmed by another token or the frame aspect.
- * - LOW: default 2D, but an unconfirmed hint exists (see [DetectedFormat.hints]); the HMD menu (P3.3) may offer it.
+ * - LOW: default 2D, but an unconfirmed hint exists (see [DetectedFormat.hints]); the view menu may offer it.
  * - NONE: default 2D, nothing found.
  */
 enum class DetectionConfidence { NONE, LOW, MEDIUM, HIGH }
 
-/** Signals from the codec/bitstream that mean MV-HEVC or MVC (ARCHITECTURE.md §6 step 1). */
+/** Signals from the codec/bitstream that mean MV-HEVC or MVC. */
 enum class CodecMarker(val layout: StereoLayout) {
     /** Media3 `Format.sampleMimeType == "video/mv-hevc"` (MP4 `lhvC` in the sample entry). */
     MV_HEVC_MIME(StereoLayout.MV_HEVC),
@@ -82,31 +83,31 @@ enum class CodecMarker(val layout: StereoLayout) {
     MVC_SSIF(StereoLayout.MVC),
 }
 
-/** Result tuple `(layout, projection, confidence, source)` plus details for the HMD menu and diagnostics. */
+/** Result tuple `(layout, projection, confidence, source)` plus details for the view menu and diagnostics. */
 data class DetectedFormat(
     val layout: StereoLayout,
     val projection: Projection,
     val confidence: DetectionConfidence,
     val source: DetectionSource,
     val eyeOrder: EyeOrder = EyeOrder.LEFT_FIRST,
-    /** Source of [layout] and of [projection] separately (D73: attributes are decided independently). */
+    /** Source of [layout] and of [projection] separately (attributes are decided independently). */
     val layoutSource: DetectionSource = source,
     val projectionSource: DetectionSource = source,
-    /** Unconfirmed hints (e.g. "3D" on a 16:9 frame), for the HMD menu to suggest. */
+    /** Unconfirmed hints (e.g. "3D" on a 16:9 frame), for the view menu to suggest. */
     val hints: List<String> = emptyList(),
-    /** Disagreements resolved by D15 order (e.g. metadata TB vs filename SBS); logged for P3.4 / D15 "Revisit". */
+    /** Disagreements that the order of sources resolved (e.g. metadata TB vs filename SBS); for the log. */
     val conflicts: List<String> = emptyList(),
 ) {
     companion object {
         val DEFAULT_2D = DetectedFormat(StereoLayout.MONO, Projection.FLAT, DetectionConfidence.NONE, DetectionSource.DEFAULT)
 
-        /** A user choice from the HMD menu (P3.3), remembered per title; wins over everything. */
+        /** A user choice from the view menu, remembered per title; wins over everything. */
         fun override(layout: StereoLayout, projection: Projection, eyeOrder: EyeOrder = EyeOrder.LEFT_FIRST) =
             DetectedFormat(layout, projection, DetectionConfidence.HIGH, DetectionSource.OVERRIDE, eyeOrder)
     }
 }
 
-/** Container/stream metadata of the selected video track (ARCHITECTURE.md §6 step 1). */
+/** Container/stream metadata of the selected video track. */
 data class StreamMetadata(
     /** Stored (coded) frame size; null when unknown. */
     val width: Int? = null,
@@ -118,7 +119,7 @@ data class StreamMetadata(
      * payload (20 bytes for equirect, 12 for cubemap, an `mshp` body for mesh).
      */
     val projectionData: ByteArray? = null,
-    /** Matroska `ProjectionType` when an extractor exposes it (the forked extractor keeps it internal today). */
+    /** Matroska `ProjectionType` when an extractor exposes it (the forked extractor does not). */
     val projectionType: MetaProjectionType? = null,
     val codecMarkers: Set<CodecMarker> = emptySet(),
 ) {
@@ -145,8 +146,8 @@ enum class MetaProjectionType { RECTANGULAR, EQUIRECTANGULAR, CUBEMAP, MESH }
 data class NameHint(val text: String, val source: DetectionSource)
 
 /**
- * Everything the engine looks at. [override] is the P3.3 seam: the per-title choice remembered by the HMD menu
- * (looked up by P3.3's store, keyed per title / content type); when set it is returned as is.
+ * Everything the engine looks at. [override] is the per-title choice remembered by the view menu; when set it is
+ * returned as is.
  */
 data class DetectionInput(
     val metadata: StreamMetadata? = null,

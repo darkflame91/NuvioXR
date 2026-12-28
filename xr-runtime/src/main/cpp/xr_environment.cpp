@@ -265,7 +265,7 @@ XrResult XrEnvironment::CreateSwapchain() {
     info.arraySize = 2;
     info.mipCount = 1;
     XrSwapchainCreateInfoFoveationFB foveationInfo{XR_TYPE_SWAPCHAIN_CREATE_INFO_FOVEATION_FB};
-    // P7.5 (D122): a scene may ask for its own level; a quality set by hand or by LoadGuard goes first.
+    // A scene may ask for its own level; a quality set by hand or by LoadGuard goes first.
     const int wanted = scene_ != nullptr ? scene_->Foveation() : 0;
     const int foveation = wanted > 0 && !qualitySet_ ? wanted : quality_.foveation;
     const bool foveate = foveation_ != nullptr && foveation_->available() && foveation > 0;
@@ -336,7 +336,7 @@ XrResult XrEnvironment::CreateSwapchain() {
         DestroySwapchain();
         return XR_ERROR_RUNTIME_FAILURE;
     }
-    // P2.1a: a foveation profile only ever goes to a swapchain that was not rendered yet.
+    // A foveation profile only ever goes to a swapchain that was not rendered yet.
     if (foveate) {
         const XrResult f = foveation_->Apply(session_, {swapchain_}, std::min(foveation, 3), 0.0f, false);
         if (XR_FAILED(f)) XR_LOGW("environment foveation: %s", ResultName(f));

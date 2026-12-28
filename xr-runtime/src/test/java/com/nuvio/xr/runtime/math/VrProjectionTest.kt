@@ -14,7 +14,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** P5.1: where each projection's picture shows a direction, and the size of the equirectangular layer picture. */
+/** Where each projection's picture shows a direction, and the size of the equirectangular layer picture. */
 class VrProjectionTest {
     private val front = Vec3(0f, 0f, 1f)
     private val back = Vec3(0f, 0f, -1f)

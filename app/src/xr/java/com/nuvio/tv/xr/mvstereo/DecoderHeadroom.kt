@@ -7,11 +7,10 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import com.nuvio.xr.runtime.XrLog
 
 /**
- * HF17: the decoder sets its clocks by the picture rate it is told. Told exactly the rate of a frame-sequential film it has
- * little left to catch up with after a hiccup (a scene cut, the switch to the theater), so 3D streams ask for twice the
- * rate they need, as far as [MAX_PIXELS_PER_S] (4K at 120 pictures/s, the most the Quest 2's video hardware is made for).
- * Not `low-latency`: with 4K MV-HEVC it left the Quest 2's decoder stopped for good where it otherwise only slowed down.
- * Playback thread.
+ * The decoder sets its clocks by the picture rate it is told. Told exactly the rate of a frame-sequential film it has
+ * little left to catch up with after a hiccup, so 3D streams ask for twice the rate they need, as far as
+ * [MAX_PIXELS_PER_S] (4K at 120 pictures/s, the most the Quest 2's video hardware is made for). Not `low-latency`: with
+ * 4K MV-HEVC that can stop the Quest 2's decoder for good. Playback thread.
  */
 @androidx.media3.common.util.UnstableApi
 class DecoderHeadroom {
@@ -39,7 +38,7 @@ class DecoderHeadroom {
     companion object {
         const val MAX_PIXELS_PER_S = 3840L * 2160 * 120
 
-        /** Pictures the decoder handles per second: MV-HEVC adds a copy picture to the two views (D80). */
+        /** Pictures the decoder handles per second: MV-HEVC adds a copy picture to the two views. */
         fun decodedPerS(codec: MvCodec, inputFrameRate: Float): Float =
             if (inputFrameRate > 0f) inputFrameRate * (if (codec == MvCodec.MV_HEVC) 3 else 2) else 0f
 

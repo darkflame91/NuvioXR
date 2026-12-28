@@ -24,8 +24,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.concurrent.thread
 
 /**
- * A probe that runs inside [com.nuvio.tv.xr.XrPlayerActivity] while its OpenXR session is visible
- * (PROBE-ONLY scaffolding). The activity forwards session callbacks; the probe ends by writing its report.
+ * A probe that runs inside [com.nuvio.tv.xr.XrPlayerActivity] while its OpenXR session is visible. The activity
+ * forwards session callbacks; the probe ends by writing its report.
  */
 interface ImmersiveProbe {
     val id: String
@@ -38,7 +38,7 @@ interface ImmersiveProbe {
     fun onPassthroughChanged(requested: Boolean, enabled: Boolean, xrResultCode: Int) {}
     fun onInteractionProfileChanged(left: String, right: String) {}
     /**
-     * P2.1: lifecycle news from the session and the activity (main thread): `phase` (XrSessionLifecycle.Phase),
+     * Lifecycle news from the session and the activity (main thread): `phase` (XrSessionLifecycle.Phase),
      * `environment`, `referenceSpace` (recenter), `userPresence`, `sessionRecreated`, `foveation`, `activity`
      * (onPause/onResume). Recorded as report events by [BaseImmersiveProbe].
      */
@@ -109,12 +109,12 @@ abstract class BaseImmersiveProbe(
             "compositionLayerSettingsExt" to (features and XrImmersiveSession.FEATURE_LAYER_SETTINGS != 0),
             "layerFilter" to contentFilter.name,
             "edgeAa" to session.edgeAa,
-            // P2.2 colour pipeline.
+            // Colour pipeline.
             "toneMapping" to session.toneMapping.describe(),
             "yuvTargetShader" to (features and XrImmersiveSession.FEATURE_YUV_TARGET != 0),
             "colorSpaceExt" to (features and XrImmersiveSession.FEATURE_COLOR_SPACE != 0),
             "colorSpaceRequested" to session.colorSpace.name,
-            // P2.1 render core.
+            // Render core.
             "multiviewSupported" to (features and XrImmersiveSession.FEATURE_MULTIVIEW != 0),
             "foveationSupported" to (features and XrImmersiveSession.FEATURE_FOVEATION != 0),
             "renderThreadRegistered" to (features and XrImmersiveSession.FEATURE_RENDER_THREAD_REGISTERED != 0),
@@ -228,7 +228,7 @@ abstract class BaseImmersiveProbe(
         if (finished) return
         finished = true
         recorder.metric("sessionInterruptions", interruptions)
-        // P2.1: lifecycle record, eye-buffer setup and native object counts at the end of every probe.
+        // Lifecycle record, eye-buffer setup and native object counts at the end of every probe.
         recorder.metric("lifecycle", session.lifecycle().toMap())
         recorder.metric("eyeBuffers", session.renderInfo()?.toMap())
         recorder.metric("resourcesAtEnd", endResources ?: XrImmersiveSession.resourceCounts())

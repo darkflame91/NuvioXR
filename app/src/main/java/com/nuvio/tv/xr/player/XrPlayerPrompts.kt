@@ -29,11 +29,11 @@ import com.nuvio.tv.ui.screens.player.PostPlayRecommendationUiState
 import com.nuvio.tv.ui.screens.player.showEpisodeAutoPlayLoadingOverlay
 
 /**
- * P2.11: what the player shows around the end of a stream, for the theater (D72; ARCHITECTURE-handoff.md §2.3).
+ * What the player shows around the end of a stream, for the theater.
  *
- * Upstream decides these with plain values inside `PlayerScreen`'s composition, which stands still behind the theater, so
- * the rules are repeated here on the live state (check at every upstream merge: UPSTREAM_HOOKS "Upstream inputs reused in
- * place"). Countdowns and the switch to the next episode run in the player's ViewModel, never here, so they happen once.
+ * Upstream decides these with plain values inside `PlayerScreen`'s composition, which stands still behind the theater,
+ * so the rules are repeated here on the live state (check at every upstream merge). Countdowns and the switch to the
+ * next episode run in the player's ViewModel, never here, so they happen once.
  */
 object XrPlayerPrompts {
 
@@ -122,7 +122,7 @@ object XrPlayerPrompts {
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // P6.8c: the card starts the next episode by itself; a bare hand has no BACK to stop that.
+                // The card starts the next episode by itself; a bare hand has no BACK to stop that.
                 if (card is PostPlayMode.AutoPlay) {
                     XrPanelTextScale { XrMenuExit.LeaveButton({ viewModel.onEvent(PlayerEvent.OnDismissNextEpisodeCard) }) }
                 }

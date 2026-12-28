@@ -18,12 +18,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
 /**
- * Debug builds only (P2.11 device check): puts the open player into the states around the end of a stream, which a raw
- * test URL cannot reach (it has no series, no next episode and no recommendations). `--es state <name>` of
- * [XrHandoffDebugReceiver]: `card` (next episode, countdown text), `searching`, `still`, `ask` (the end question comes
- * when the stream ends; use with a stream near its end), `recommend`, `error`, `episodes`, `sources`, `speed`, `nearEnd` (seek to 8 s
- * before the end), `clear`;
- * `--es nextUrl <url>` switches to that stream the way the next episode does. Nothing here asks an addon.
+ * Debug builds only: puts the open player into the states around the end of a stream, which a raw test URL cannot
+ * reach. `--es state <name>` of [XrHandoffDebugReceiver]: `card` (next episode, countdown text), `searching`, `still`,
+ * `ask` (the end question comes when the stream ends), `recommend`, `error`, `episodes`, `sources`, `speed`, `nearEnd`
+ * (seek to 8 s before the end), `clear`; `--es nextUrl <url>` switches to that stream the way the next episode does.
+ * Nothing here asks an addon.
  */
 internal object XrPlayerStateDebug {
     private val next = NextEpisodeInfo(
@@ -58,7 +57,7 @@ internal object XrPlayerStateDebug {
             "episodes" -> ui { it.copy(showEpisodesPanel = true) }
             "sources" -> ui { it.copy(showSourcesPanel = true) }
             "speed" -> vm.onEvent(PlayerEvent.OnShowSpeedDialog)
-            "audio" -> vm.onEvent(PlayerEvent.OnSelectAudioTrack((vm.uiState.value.selectedAudioTrackIndex + 1) % vm.uiState.value.audioTracks.size.coerceAtLeast(1)))  // HF23: the next one
+            "audio" -> vm.onEvent(PlayerEvent.OnSelectAudioTrack((vm.uiState.value.selectedAudioTrackIndex + 1) % vm.uiState.value.audioTracks.size.coerceAtLeast(1)))  // The next one
             "nearEnd" -> vm.exoPlayer?.let { it.seekTo((it.duration - 8_000).coerceAtLeast(0)) }
             "clear" -> {
                 ui { it.copy(nextEpisode = null, postPlayMode = null, error = null, showEpisodesPanel = false, showSourcesPanel = false, showSpeedDialog = false) }

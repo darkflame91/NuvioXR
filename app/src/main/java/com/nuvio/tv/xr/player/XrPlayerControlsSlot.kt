@@ -58,9 +58,7 @@ import com.nuvio.tv.xr.XrFeaturePolicy
 import com.nuvio.tv.xr.player.XrControlBar.RightButton
 import com.nuvio.tv.xr.pointer.XrPointerSemantics
 
-/**
- * XR additions to the player controls (task P2.4, hook H7) and the content of the immersive controls panel.
- */
+/** XR additions to the player controls (hook H7) and the content of the immersive controls panel. */
 object XrPlayerControlsSlot {
 
     /** True inside the immersive controls panel (provided by [PanelContent]); false in the 2D window. */
@@ -69,14 +67,11 @@ object XrPlayerControlsSlot {
     private const val FADE_MS = 200  // upstream PLAYER_CONTROLS_FADE_DURATION_MS
 
     /**
-     * Hook H7, the right end of the button row ([XrControlBar.End]). Emits nothing outside xr. In xr: the VR/window toggle
-     * (R12) in the corner and, on the panel only, before it the HMD button (R8). The exit button (P2.12) stands in the left
-     * group (H84, [XrPlayerControlsLink.exitPlayer]).
-     * - Toggle, 2D window: opens the immersive theater ([XrPlayerControlsLink.requestImmersive]; the handoff is P2.6).
-     * - Toggle, panel: back to the window ([XrPlayerControlsLink.requestWindow]).
-     * - HMD button: opens / closes the view-settings menu ([XrHmdMenu], P3.3b), which the theater passes to
+     * Hook H7, the right end of the button row ([XrControlBar.End]). Emits nothing outside xr.
+     * - Toggle in the corner: opens the theater from the 2D window ([XrPlayerControlsLink.requestImmersive]) or goes
+     *   back to it from the panel ([XrPlayerControlsLink.requestWindow]).
+     * - View-settings button, on the panel only: opens / closes the menu ([XrHmdMenu]), which the theater passes to
      *   [PanelContent].
-     * Clicking on the panel needs the immersive input of P2.5.
      */
     @Composable
     fun ExtraButtons(onFocused: () -> Unit) {
@@ -153,9 +148,9 @@ object XrPlayerControlsSlot {
     }
 
     /**
-     * P5.2 (R7b, D90): the controls as an opaque bar along the bottom edge of the panel, for VR video. [onHitTop]: how much of
-     * the panel from the top (0..1) takes no pointer now: 0 with a menu, prompt or page, the part above the bar with the
-     * bar, [NO_HIT] with nothing to point at. [onShown]: the bar starts to show.
+     * The controls as an opaque bar along the bottom edge of the panel, for VR video. [onHitTop]: how much of the panel
+     * from the top (0..1) takes no pointer now: 0 with a menu, prompt or page, the part above the bar with the bar,
+     * [NO_HIT] with nothing to point at. [onShown]: the bar starts to show.
      */
     class VrBar(val onHitTop: (Float) -> Unit, val onShown: () -> Unit)
 
@@ -165,7 +160,7 @@ object XrPlayerControlsSlot {
     internal fun vrHitTop(controlsShown: Boolean, wholePanel: Boolean, barTop: Float, skipTop: Float = NO_HIT): Float =
         if (wholePanel) 0f else minOf(if (controlsShown) barTop else NO_HIT, skipTop)
 
-    /** BL40: behind whole-panel content over VR video; upstream's scrims leave a bright picture showing through the text. */
+    /** Behind whole-panel content over VR video; upstream's scrims leave a bright picture showing through the text. */
     private val VR_BACKING = Color.Black.copy(alpha = 0.92f)
 
     /** Content of unbounded height: upstream's full-screen overlay shrinks to its controls. Its dark gradients vanish on black. */
@@ -179,21 +174,16 @@ object XrPlayerControlsSlot {
         .background(Color.Black)
 
     /**
-     * Content of the immersive controls panel (a ComposeView in the panel's Presentation, src/xr `XrControlsPanel`).
+     * Content of the immersive controls panel (a ComposeView in the panel's Presentation, see `XrPanel`).
      * Shows upstream's controls published by [XrPlayerControlsLink.Publish], with the locals of the 2D player (theme,
-     * fonts, ViewModel store) under the panel's own platform locals (context, view, density, lifecycle, focus), and
-     * fades them like the 2D controls. [onVisibleChanged] reports whether the controls (or the menu) are showing (the
-     * panel hides its layer after the fade, PanelRedraw).
-     *
-     * P3.3b: [menu] (the theater's HMD view-settings menu, src/xr) is composed over the same locals; while
-     * [XrHmdMenu.isOpen] the controls are hidden and the menu shows (it fades itself in and out).
-     *
-     * D103: [onOkSkips] reports whether the skip button ([XrSkipPrompt]) shows without the controls, so that OK means skip.
-     *
-     * [onPlayerMenu] reports whether a menu of the player is open ([XrMenuExit.menuOpen]); false under the view-settings menu.
-     *
-     * P6.8c (OH3): [onBack] is the theater's BACK, for the button on whatever has none of its own ([XrMenuExit.button]): a
-     * bare hand has no BACK button.
+     * fonts, ViewModel store) under the panel's own platform locals, and fades them like the 2D controls.
+     * - [menu]: the view-settings menu; while [XrHmdMenu.isOpen] it shows instead of the controls.
+     * - [onVisibleChanged]: whether the controls (or the menu) are showing; the panel hides its layer after the fade.
+     * - [onOkSkips]: whether the skip button ([XrSkipPrompt]) shows without the controls, so that OK means skip.
+     * - [onPlayerMenu]: whether a menu of the player is open ([XrMenuExit.menuOpen]); false under the view-settings
+     *   menu.
+     * - [onBack]: the theater's BACK, for the button on whatever has none of its own ([XrMenuExit.button]): a bare hand
+     *   has no BACK button.
      */
     @Composable
     fun PanelContent(
@@ -245,8 +235,8 @@ object XrPlayerControlsSlot {
         val hitTop = vrHitTop(controlsShown, menuOpen || modal || card, barTop, if (skipShown) skipTop else NO_HIT)
         LaunchedEffect(vrBar, hitTop) { vrBar?.onHitTop?.invoke(hitTop) }
         LaunchedEffect(vrBar, controlsShown) { if (controlsShown) vrBar?.onShown?.invoke() }
-        // HF11: the subtitle button always shows on the panel (hook H31); with nothing to list, opening the menu asks
-        // the subtitle addons again (the startup request may have failed or found nothing yet).
+        // The subtitle button always shows on the panel (hook H31); with nothing to list, opening the menu asks the
+        // subtitle addons again (the startup request may have failed or found nothing yet).
         LaunchedEffect(uiState.showSubtitleOverlay) {
             if (shouldRefetchSubtitles(uiState)) source.viewModel.controller.fetchAddonSubtitles()
         }
@@ -257,7 +247,7 @@ object XrPlayerControlsSlot {
                     XrMenuExit.WithButton(
                         XrMenuExit.button(uiState, recommendation, menuOpen, XrPlayerControlsLink.panelDialogOpen), onBack,
                     ) {
-                        // BL40 (R7b, D90): menus, pages and prompts over VR video get a dark backing over the panel's own area. Not the
+                        // Menus, pages and prompts over VR video get a dark backing over the panel's own area. Not the
                         // subtitle delay: it has its own, and the subtitles must stay in view.
                         AnimatedVisibility(
                             visible = vrBar != null && (menuOpen || modal && !XrSubtitleTiming.stripOpen(uiState)),
@@ -274,8 +264,8 @@ object XrPlayerControlsSlot {
                             Box(modifier = if (vrBar != null) Modifier.vrBar { barTop = it } else Modifier.fillMaxSize()) { controls() }
                         }
                         XrSkipPrompt.Button(source.viewModel, uiState, skipShown, skipCountdown) { skipTop = it }
-                        // HF4, P2.11 (hook H27): menus, side panels, loading, error, recommendation page; each fades on its
-                        // own `visible`. The names sort them bottom to top.
+                        // Hook H27: menus, side panels, loading, error, recommendation page; each fades on its own
+                        // `visible`. The names sort them bottom to top.
                         if (!menuOpen) {
                             XrPlayerControlsLink.overlays.entries.sortedBy { it.key }.forEach { (name, overlay) ->
                                 key(name) {
@@ -330,7 +320,7 @@ object XrPlayerControlsSlot {
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.6f))
-                // P6.8c: also stops clicks from reaching what is behind the dialog.
+                // Also stops clicks from reaching what is behind the dialog.
                 .semantics { this[XrPointerSemantics.Modal] = true }
                 .focusProperties { onExit = { cancelFocusChange() } }
                 .focusGroup(),
@@ -341,13 +331,15 @@ object XrPlayerControlsSlot {
         }
     }
 
-    /** P2.11: the [XrPlayerControlsLink.overlays] name of upstream's player window on the recommendation page, and where
-     *  upstream puts it (`postPlayRecommendationPlayerWidth` / `Padding`); the theater puts the film there. */
+    /**
+     * The [XrPlayerControlsLink.overlays] name of upstream's player window on the recommendation page, and where
+     * upstream puts it (`postPlayRecommendationPlayerWidth` / `Padding`); the theater puts the film there.
+     */
     const val FILM_WINDOW_KEY = "recommendationWindow"
     const val FILM_WINDOW_SHARE = 0.32f
     const val FILM_WINDOW_PAD_DP = 32
 
-    /** HF11: the open subtitle menu has no track of any kind and no request is running. */
+    /** The open subtitle menu has no track of any kind and no request is running. */
     internal fun shouldRefetchSubtitles(s: PlayerUiState): Boolean =
         s.showSubtitleOverlay && !s.isLoadingAddonSubtitles && s.subtitleTracks.isEmpty() &&
             s.serverSubtitleTracks.isEmpty() && s.addonSubtitles.isEmpty()

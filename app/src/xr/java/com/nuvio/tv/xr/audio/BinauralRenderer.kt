@@ -3,13 +3,13 @@ package com.nuvio.tv.xr.audio
 import kotlin.math.abs
 
 /**
- * P5.4: a sound field to two ears. Per piece of up to [maxFrames] frames: the field is turned (the matrices move in a
+ * A sound field to two ears. Per piece of up to [maxFrames] frames: the field is turned (the matrices move in a
  * straight line from the last piece's to this one's, so nothing clicks), each component is convolved with its filter
  * (overlap-add in the frequency domain, two components per FFT), and the stereo that belongs to the head is added.
  *
  * As many frames come out as went in, without a delay beyond the filters' own millisecond. The left and right ear need
- * only one convolution per component: the even ones add to both, the odd ones to the left and off the right.
- * One thread; no garbage after the constructor.
+ * only one convolution per component: the even ones add to both, the odd ones to the left and off the right. One
+ * thread; no garbage after the constructor.
  */
 internal class BinauralRenderer(val layout: AmbisonicLayout, val sampleRate: Int, filters: HeadFilters) {
     private val components = layout.components.size

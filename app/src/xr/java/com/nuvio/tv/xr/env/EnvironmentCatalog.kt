@@ -7,8 +7,8 @@ import com.nuvio.tv.xr.view.XrEnvironmentMode
 enum class EnvironmentProblem { VR_VIDEO, FAILED, TOO_SLOW }
 
 /**
- * P7.1 (D98): the surroundings this APK can show. A scene counts once `assets/env/<folder>/scene.json` exists, so an
- * unfinished one is never offered; the test room's files are only in debug builds.
+ * The surroundings this APK can show. A scene counts once `assets/env/<folder>/scene.json` exists, so an unfinished one
+ * is never offered; the test room's files are only in debug builds.
  */
 object EnvironmentCatalog {
     const val MARKER = "scene.json"

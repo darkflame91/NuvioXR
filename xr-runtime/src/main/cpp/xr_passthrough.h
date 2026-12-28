@@ -1,6 +1,6 @@
-// XR_FB_passthrough (Meta Quest): full-screen reconstruction passthrough behind the projection layer. Created lazily
-// on the first enable. Needs the manifest feature com.oculus.feature.PASSTHROUGH (otherwise the runtime does not
-// even offer the extension). Seed of P2.8.
+// XR_FB_passthrough (Meta Quest): full-screen reconstruction passthrough behind the projection layer. Created lazily on
+// the first enable. Needs the manifest feature com.oculus.feature.PASSTHROUGH (otherwise the runtime does not even
+// offer the extension).
 #pragma once
 
 #include "xr_common.h"

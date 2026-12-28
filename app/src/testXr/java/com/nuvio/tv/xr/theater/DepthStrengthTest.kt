@@ -7,7 +7,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Test
 
-/** P3.6 (D108): the "3D depth strength" slider. The formula itself: DepthRangeTest. */
+/** The "3D depth strength" slider. The formula itself: DepthRangeTest. */
 class DepthStrengthTest {
     private val width = 6.64f
     private val distance = 5.25f
@@ -81,7 +81,7 @@ class DepthStrengthTest {
         assertNone(shifts(10, inWindow = true), "the small window")
         assertNone(shifts(-5, inWindow = true), "the small window, flatter")
 
-        val wide = 10f  // wide enough for D107's own shift
+        val wide = 10f  // wide enough for the frame's own shift
         val screen = FilmPosition.eyeShiftM(true, wide)
         assertTrue(screen > 0f)
         val asFilmed = shifts(0, widthM = wide)

@@ -1,4 +1,4 @@
-// P7.3: see camp_model.h.
+// See camp_model.h.
 #include "camp_model.h"
 
 #include <algorithm>

@@ -1,10 +1,10 @@
 package com.nuvio.xr.runtime
 
 /**
- * OH4, debug builds: functions the session is made to believe that this headset does not have, so a Quest shows how the
- * app does on a lesser one. Only the xrDebug receiver sets it (`--es missing "cylinder,passthrough"`), before the theater
+ * Debug builds: functions the session is made to believe that this headset does not have, so a Quest shows how the app
+ * does on a lesser one. Only the xrDebug receiver sets it (`--es missing "cylinder,passthrough"`), before the theater
  * is entered: the session asks once, when it is created ([offered], the single place where extensions are read). Empty
- * in normal use. Pure (JVM-tested).
+ * in normal use. Pure.
  */
 object XrMissing {
     /** The buttons' profiles (Touch, Pico, Vive), which leaves hands and the simple controller: [com.nuvio.xr.runtime.input.InteractionProfiles]. */

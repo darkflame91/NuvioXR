@@ -1,9 +1,9 @@
 package com.nuvio.xr.runtime
 
 /**
- * HF20: `XR_META_performance_metrics` counters of the running session ([XrImmersiveSession.openPerfMetrics]). The
- * runtime collects nothing until [setEnabled]. Use from one thread; [query] takes neither the session lock nor
- * anything the render loop holds. Stays valid (without values) after the session ended; [close] it once.
+ * `XR_META_performance_metrics` counters of the running session ([XrImmersiveSession.openPerfMetrics]). The runtime
+ * collects nothing until [setEnabled]. Use from one thread; [query] takes neither the session lock nor anything the
+ * render loop holds. Stays valid (without values) after the session ended; [close] it once.
  */
 class XrPerfMetrics internal constructor(private var perf: Long) {
 

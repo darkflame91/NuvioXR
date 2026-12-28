@@ -25,11 +25,10 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /**
- * P6.8c (D120): the player's button row in xr, in the 2D window and the theater. Upstream hides speed, stream info and
- * others behind a ">" button; in xr they are always there and ">" is gone, and so are three buttons that do nothing useful
- * on a headset. Order, left: play, next episode, subtitles, audio, chapters, sources, disc titles, episodes, party, speed,
- * info, exit (theater only, H84), report (upstream's own order: most used first). Right end, always at the same place: time,
- * view settings, and the switch between window and theater in the corner.
+ * The player's button row in xr, in the 2D window and the theater. Upstream hides speed, stream info and others behind
+ * a ">" button; in xr they always show and ">" is gone, and so are three buttons that do nothing useful on a headset.
+ * The left group keeps upstream's order. Right end, always at the same place: time, view settings, and the switch
+ * between window and theater in the corner.
  */
 object XrControlBar {
     /** Hook H73: the state with upstream's "more" row open, for the button row only. */

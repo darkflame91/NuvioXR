@@ -4,10 +4,9 @@ import android.util.Log
 import java.io.File
 
 /**
- * BL33: where the graphics memory of this process is. `dumpsys meminfo` only gives one sum ("EGL mtrack"); the kernel
- * tells the size of each dma-buf the process has open, and decoder pictures, window buffers and swapchain images differ
- * in size. Memory of the decoder itself (input buffers, its own work buffers) belongs to other processes: see the ION
- * line of `dumpsys meminfo`.
+ * Where the graphics memory of this process is. `dumpsys meminfo` only gives one sum ("EGL mtrack"); the kernel tells
+ * the size of each dma-buf the process has open, and decoder pictures, window buffers and swapchain images differ in
+ * size. Memory of the decoder itself belongs to other processes: see the ION line of `dumpsys meminfo`.
  */
 object XrMemoryDump {
     fun log() {

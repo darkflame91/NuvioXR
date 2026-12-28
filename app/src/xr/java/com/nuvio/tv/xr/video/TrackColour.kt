@@ -12,9 +12,9 @@ import com.nuvio.xr.bitstream.hevc.HevcNalUnit
 import com.nuvio.xr.bitstream.hevc.HevcSps
 
 /**
- * D126: the colour of an HEVC track whose container says nothing or only half of it (many MKVs: mkvmerge writes no colour
- * element for a raw stream). Media3 reads the SPS only for MP4 and TS. Filled field by field, a stated value always stays:
- * first from the SPS, then from the Dolby Vision base layer compatibility ID.
+ * The colour of an HEVC track whose container says nothing or only half of it (many MKVs: mkvmerge writes no colour
+ * element for a raw stream). Media3 reads the SPS only for MP4 and TS. Filled field by field, a stated value always
+ * stays: first from the SPS, then from the Dolby Vision base layer compatibility ID.
  */
 @UnstableApi
 object TrackColour {

@@ -88,7 +88,7 @@ bool ControllerInput::CreateActions(XrInstance instance, const std::vector<std::
         return info;
     };
     const XrActionCreateInfo triggerInfo = actionInfo(XR_ACTION_TYPE_FLOAT_INPUT, "trigger", "Trigger");
-    // P2.5b (D32/D66): A/X = select at the pointer (or OK), B/Y = back, thumbstick = D-pad directions.
+    // A/X = select at the pointer (or OK), B/Y = back, thumbstick = D-pad directions.
     const XrActionCreateInfo primaryInfo = actionInfo(XR_ACTION_TYPE_BOOLEAN_INPUT, "primary", "Select (A / X)");
     const XrActionCreateInfo secondaryInfo = actionInfo(XR_ACTION_TYPE_BOOLEAN_INPUT, "secondary", "Back (B / Y)");
     const XrActionCreateInfo stickInfo = actionInfo(XR_ACTION_TYPE_VECTOR2F_INPUT, "thumbstick", "Thumbstick");

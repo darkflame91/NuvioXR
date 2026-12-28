@@ -10,14 +10,14 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * P2.12: how the pointer looks (ARCHITECTURE-input.md §5.9.3). What it hits and which hand holds it is decided elsewhere.
- * - [beam]: starts [BEAM_START_M] off the hand and fades out on the way, long before the target, so no line crosses the film.
- * - [cursor]: a dot with a ring, always [CURSOR_DEG] wide for the viewer, lying on what it points at. The ring opens over
- *   something clickable and closes while pressed, and turns to the app's accent colour ([setPressedColor]).
- * - Both fade in and out where they were last, and every other change is eased. The eased values go in [STEPS] steps: the
- *   renderer draws a picture again only when one of them changes, and nothing at rest.
- *
- * Pure (JVM-tested), one instance, render thread; makes no objects per frame.
+ * How the pointer looks. What it hits and which hand holds it is decided elsewhere.
+ * - [beam]: starts [BEAM_START_M] off the hand and fades out on the way, long before the target, so no line crosses the
+ *   film.
+ * - [cursor]: a dot with a ring, always [CURSOR_DEG] wide for the viewer, lying on what it points at. The ring opens
+ *   over something clickable and closes while pressed, and turns to the app's accent colour ([setPressedColor]).
+ * - Every change is eased, in [STEPS] steps: the renderer draws a picture again only when one of the values changes,
+ *   and nothing at rest.
+ * Pure, one instance, render thread; makes no objects per frame.
  */
 class PointerLook {
     /** One layer: [pose] = px, py, pz, qx, qy, qz, qw. */
@@ -128,10 +128,11 @@ class PointerLook {
     }
 
     /**
-     * Cursor at [pose] on the panel, or no cursor (null). [clickable]: something under it takes a click. [controlsShown]: the
-     * panel is visible. [filmShiftM]: how far each eye's picture of the film is moved inwards ([com.nuvio.xr.runtime.XrQuad.eyeShiftM],
-     * D107) along [right], the screen's right side: over the film the cursor then stands where the film is seen, nearer
-     * than the panel, and over the controls on the panel, itself moved by [panelShiftM] (D123). [eyeDistanceM]: 0 = unknown.
+     * Cursor at [pose] on the panel, or no cursor (null). [clickable]: something under it takes a click.
+     * [controlsShown]: the panel is visible. [filmShiftM]: how far each eye's picture of the film is moved inwards
+     * ([com.nuvio.xr.runtime.XrQuad.eyeShiftM]) along [right], the screen's right side: over the film the cursor then
+     * stands where the film is seen, nearer than the panel, and over the controls on the panel, itself moved by
+     * [panelShiftM]. [eyeDistanceM]: 0 = unknown.
      */
     fun updateCursor(
         pose: Pose?,

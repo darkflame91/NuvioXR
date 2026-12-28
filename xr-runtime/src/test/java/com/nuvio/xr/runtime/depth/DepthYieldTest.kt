@@ -4,7 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** BL52 b: depth on the graphics chip gives way before the film or the room does. */
+/** Depth on the graphics chip gives way before the film or the room does. */
 class DepthYieldTest {
     private val yield = DepthYield()
     private var now = 1_000_000_000L

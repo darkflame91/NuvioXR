@@ -3,26 +3,21 @@ package com.nuvio.xr.runtime.math
 import kotlin.math.max
 
 /**
- * P3.6 (D108, D123): how the depth of a film with its own two views is flattened ([gain] below 1) or deepened (above 1).
+ * How the depth of a film with its own two views is flattened ([gain] below 1) or deepened (above 1). Parallax = the
+ * way between a point's two pictures as a share of the film's width, + = behind the screen. [farShare]: the eye
+ * distance e as such a share: a point with that parallax is infinitely far away.
  *
- * Parallax = the way between a point's two pictures as a share of the film's width, + = behind the screen. [farShare]: the
- * eye distance e as such a share: a point with that parallax is infinitely far away.
+ * **Flatter, 0 to 1:** [gain] multiplies the distance that a point seems to have from the screen; 0 = flat. A point
+ * with parallax p seems `D * p / (e - p)` behind a screen D away, so g times that needs `g * p * e / (e + (g - 1) *
+ * p)`. Behind the screen by more than the viewer is in front of it, the parallax itself shrinks: a sky at infinity
+ * would otherwise stay there at every gain above 0 and jump to the screen at 0.
  *
- * **Flatter, 0 to 1:** [gain] multiplies the distance that a point seems to have from the screen; 0 = flat. What lies on the
- * screen stays there. A point with parallax p seems `D * p / (e - p)` behind a screen D away, so g times that needs
- * `g * p * e / (e + (g - 1) * p)`. Behind the screen by more than the viewer is in front of it, the parallax itself shrinks: a
- * sky at infinity would otherwise stay there at every gain above 0 and jump to the screen at 0.
+ * **Deeper, above 1:** infinity stays and all else comes nearer: `p' = e - g (e - p)`. The part that is the same for
+ * the whole picture, `(g - 1) e`, moves the film's layers and its frame ([frameShiftM]); [map] gives what is left
+ * within the frame, `g p`. Beyond infinity the picture stays as it is; in front of the frame the gain fades out, half
+ * of it at [nearLimit].
  *
- * **Deeper, above 1:** infinity stays and all else comes nearer, so that the layers of a scene lie [gain] times as far apart for
- * the eyes: `p' = e - g (e - p)`. The screen plane comes nearer too, by `(g - 1) e`. That part is the same for the whole
- * picture, so it is no matter of [map]: the film's layers move ([frameShiftM]), its frame with it. Nothing new is cut by the
- * picture's edges, and subtitles and controls that move alike stay in front. [map] gives what is left within the frame, `g p`:
- * - Beyond infinity the film turns the eyes outwards already: it stays exactly as it is, never worse.
- * - In front of the frame the gain fades out, half of it at [nearLimit] (a share of the way from the frame to the viewer) and
- *   nearly all of it far beyond: what a film shows very near only goes along with the frame. It never becomes flat there.
- *
- * TWIN: `rangeMap` (shader) and `RangeMap` in depth_range.cpp. Change them together; xr-scripts/depthpreview measures the result
- * against the same rule written in metres.
+ * TWIN: `rangeMap` (shader) and `RangeMap` in depth_range.cpp. Change them together.
  */
 data class DepthRange(val gain: Float, val farShare: Float, val nearLimit: Float) {
     /** The parallax within the film's frame to show instead of [parallax] (shares of the film's width, + = behind it). */

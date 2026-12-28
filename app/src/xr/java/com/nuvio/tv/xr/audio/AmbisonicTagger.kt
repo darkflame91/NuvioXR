@@ -7,9 +7,9 @@ import androidx.media3.extractor.TrackOutput
 import com.nuvio.xr.runtime.XrLog
 
 /**
- * P5.4: finds the ambisonic audio tracks of one file while its extractor reads it and puts an [AmbisonicTag] on their
- * formats. Media3 drops an MP4's `SA3D` box, so the box is taken from the bytes on their way into the parser, which reads
- * each box with one `readFully` behind its 8-byte header. Loader thread only.
+ * Finds the ambisonic audio tracks of one file while its extractor reads it and puts an [AmbisonicTag] on their
+ * formats. Media3 drops an MP4's `SA3D` box, so the box is taken from the bytes on their way into the parser, which
+ * reads each box with one `readFully` behind its 8-byte header. Loader thread only.
  */
 @UnstableApi
 internal class AmbisonicTagger {

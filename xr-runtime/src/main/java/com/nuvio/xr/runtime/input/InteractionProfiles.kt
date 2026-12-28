@@ -3,8 +3,8 @@ package com.nuvio.xr.runtime.input
 import com.nuvio.xr.runtime.XrMissing
 
 /**
- * OH3: the controllers and hands the app suggests bindings for, one suggestion each: the runtime uses the one that fits
- * the device in the hand, or the nearest. A profile's list is refused as a whole if one path does not belong to it; the
+ * The controllers and hands the app suggests bindings for, one suggestion each: the runtime uses the one that fits the
+ * device in the hand, or the nearest. A profile's list is refused as a whole if one path does not belong to it; the
  * others are not affected. Pure (JVM-tested); `xr_input.cpp` makes the calls.
  */
 object InteractionProfiles {
@@ -38,8 +38,9 @@ object InteractionProfiles {
     private val BASIC = both("aim", "/input/aim/pose") + both("trigger", "/input/select/click") + both("secondary", "/input/menu/click")
 
     /**
-     * D130: what of the [offered] extensions to use on a headset of this [manufacturer]. HTC's runtime switches to the bare
-     * hands while a controller is held, which loses its buttons, so there hands are not asked for (WiVRn does the same).
+     * What of the [offered] extensions to use on a headset of this [manufacturer]. HTC's runtime switches to the bare
+     * hands while a controller is held, which loses its buttons, so there hands are not asked for (WiVRn does the
+     * same).
      */
     fun usable(offered: List<String>, manufacturer: String?): List<String> =
         if (manufacturer.equals("HTC", ignoreCase = true)) offered - EXT_HAND else offered
@@ -73,8 +74,8 @@ object InteractionProfiles {
 }
 
 /**
- * OH3: a pinch as a trigger value. 1 = the fingertips touch. Google's guide presses at 0.8 and releases at 0.6 (fingers
- * come near each other all the time); moved here onto the trigger's own 0.6 and 0.35, so all press logic stays one.
+ * A pinch as a trigger value. 1 = the fingertips touch. Google's guide presses at 0.8 and releases at 0.6 (fingers come
+ * near each other all the time); moved here onto the trigger's own 0.6 and 0.35, so all press logic stays one.
  */
 object Pinch {
     private const val PRESS = 0.8f

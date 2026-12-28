@@ -5,9 +5,8 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
- * P2.5b laser beam (ARCHITECTURE-input.md §5.9.1): a thin flat quad along the ray, turned about its own axis so its face
- * points at the head (a flat strip seen edge-on would vanish). Pure (JVM-tested); P2.12: runs every frame, so it writes
- * into the caller's array instead of making objects.
+ * Laser beam: a thin flat quad along the ray, turned about its own axis so its face points at the head (a flat strip
+ * seen edge-on would vanish). Pure; runs every frame, so it writes into the caller's array instead of making objects.
  */
 object LaserGeometry {
 

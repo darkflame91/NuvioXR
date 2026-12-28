@@ -15,7 +15,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** P2.11 (D72): which player states stay in VR, leave it, or show what in the theater. */
+/** Which player states stay in VR, leave it, or show what in the theater. */
 class XrPlayerPromptsTest {
     private val next = NextEpisodeInfo(
         videoId = "v", season = 1, episode = 2, title = "t", thumbnail = null, overview = null, released = "2020-01-01",

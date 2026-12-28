@@ -1,15 +1,15 @@
 package com.nuvio.tv.xr.detect
 
 /**
- * Token table for filenames, addon stream names/descriptions and titles (ARCHITECTURE.md §6 step 2, D73).
+ * Token table for filenames, addon stream names/descriptions and titles.
  *
- * Names are split into whole words on every non-alphanumeric character (`Movie.2024.3D.Half-SBS` →
- * `MOVIE 2024 3D HALF SBS`), so a token never matches inside another word (`SBSX`, `EAC3`, `360P`, `TABLE`).
- * Multi-word tokens (`HALF SBS`, `H OU`, `VR 180`, `FISHEYE 190`) are matched longest first.
+ * Names are split into whole words on every non-alphanumeric character (`Movie.2024.3D.Half-SBS` → `MOVIE 2024 3D HALF
+ * SBS`), so a token never matches inside another word (`SBSX`, `EAC3`, `360P`, `TABLE`). Multi-word tokens (`HALF SBS`,
+ * `H OU`, `VR 180`, `FISHEYE 190`) are matched longest first.
  *
- * Strong tokens are unambiguous. Weak tokens are common words or numbers (`SBS` is also a Korean TV network,
- * `OU` French "or", `360` a file size): they only count when the same name has another stereo/VR token, or when
- * the frame aspect supports them (step 3). `3D` alone says "stereo" but not which layout.
+ * Strong tokens are unambiguous. Weak tokens are common words or numbers (`SBS` is also a Korean TV network, `OU`
+ * French "or", `360` a file size): they only count when the same name has another stereo/VR token, or when the frame
+ * aspect supports them. `3D` alone says "stereo" but not which layout.
  */
 internal object NameTokens {
 

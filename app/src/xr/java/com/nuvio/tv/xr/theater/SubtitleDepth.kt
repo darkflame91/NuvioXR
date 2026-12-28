@@ -5,15 +5,15 @@ import kotlin.math.abs
 import kotlin.math.max
 
 /**
- * How far the subtitles float in front of the screen (BL21, P4.5h; ARCHITECTURE-render-subtitles.md SU-9), as the way
- * that each eye's image moves along the screen, in metres: + = the left eye's to the right and the right eye's to the
- * left, which is towards the viewer. Eyes here are the viewer's own, so swapping the film's eyes changes nothing.
+ * How far the subtitles float in front of the screen, as the way that each eye's image moves along the screen, in
+ * metres: + = the left eye's to the right and the right eye's to the left, which is towards the viewer. Eyes here are
+ * the viewer's own, so swapping the film's eyes changes nothing.
  */
 internal object SubtitleDepth {
     /** Average distance between the eyes. */
     const val EYE_DISTANCE_M = 0.063f
 
-    /** For the user's setting: [depthM] in front of a screen [distanceM] away. At most half the distance. */
+    /** For the menu's setting: [depthM] in front of a screen [distanceM] away. At most half the distance. */
     fun shiftForDepth(depthM: Float, distanceM: Float): Float {
         if (!depthM.isFinite() || !distanceM.isFinite() || depthM <= 0f || distanceM <= 0f) return 0f
         val depth = depthM.coerceAtMost(distanceM / 2f)
@@ -35,8 +35,8 @@ internal object SubtitleDepth {
 }
 
 /**
- * Follows the disc's own subtitle depth for the selected PGS track (P4.5h). [inUse] is decided per track, not per
- * picture: once the track's sequence has had a value it stays, over gaps and from one clip of a title to the next.
+ * Follows the disc's own subtitle depth for the selected PGS track. [inUse] is decided per track, not per picture: once
+ * the track's sequence has had a value it stays, over gaps and from one clip of a title to the next.
  */
 internal class DiscSubtitleDepth {
     /** Why the disc's depth is not used, for the log. */

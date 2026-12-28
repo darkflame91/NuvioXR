@@ -13,7 +13,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** D103: when the theater shows the skip button, for how long, and which keys it takes. */
+/** When the theater shows the skip button, for how long, and which keys it takes. */
 class XrSkipPromptTest {
     private val none = PostPlayRecommendationUiState()
     private val playing = PlayerUiState(showLoadingOverlay = false, isBuffering = false, showControls = false)

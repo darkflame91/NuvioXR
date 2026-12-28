@@ -5,10 +5,10 @@ import android.content.res.AssetManager
 import com.nuvio.xr.runtime.XrLog
 import java.io.File
 
-/** BL52 b: where a depth model runs. */
+/** Where a depth model runs. */
 enum class DepthRuntime { CPU, GPU }
 
-/** BL52 b: whether the graphics chip can run the depth model. */
+/** Whether the graphics chip can run the depth model. */
 object DepthGpu {
     /**
      * It could not run the model in this process: the processor does it until the app is started again. Or the app went
@@ -43,10 +43,10 @@ object DepthGpu {
 }
 
 /**
- * BL52 b: a crash in the graphics driver takes the app with it, and as the choice is stored, every start would crash
- * again. So [marker] exists from before a model is first loaded until it has worked once, or has failed or was closed in
- * an orderly way. Found at the next start ([crashed]), it stays until [retry]. If the user or the system ends the app in
- * those seconds, that looks the same: the menu says that it failed, and choosing it again helps.
+ * A crash in the graphics driver takes the app with it, and as the choice is stored, every start would crash again. So
+ * [marker] exists from before a model is first loaded until it has worked once, or has failed or was closed in an
+ * orderly way. Found at the next start ([crashed]), it stays until [retry]. If the app is ended in those seconds, that
+ * looks the same: the menu says that it failed, and choosing it again helps.
  */
 internal class DepthGpuAttempt(private val marker: File) {
     var crashed = marker.exists()

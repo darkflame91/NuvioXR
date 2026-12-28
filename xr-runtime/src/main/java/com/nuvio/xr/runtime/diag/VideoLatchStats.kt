@@ -3,14 +3,13 @@ package com.nuvio.xr.runtime.diag
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Statistics of a video stream shown through an external texture (P0.6b/e): time to first frame, latched frame
- * rate, buffers that were replaced before being shown, and the A/V offset estimate.
+ * Statistics of a video stream shown through an external texture: time to first frame, latched frame rate, buffers that
+ * were replaced before being shown, and the A/V offset estimate.
  *
- * A/V offset: a player schedules each video buffer for a release time T (ExoPlayer: `releaseOutputBuffer(i, T)`,
- * which becomes the SurfaceTexture timestamp) such that the frame would be on screen at T, in sync with audio.
- * In VR the frame is shown at the predicted display time D of the XR frame that latched it, so D − T estimates how
- * late (+) or early (−) video is relative to audio, on top of the player's own sync. Pure; times in ns on
- * CLOCK_MONOTONIC (System.nanoTime()).
+ * A/V offset: a player schedules each video buffer for a release time T (which becomes the SurfaceTexture timestamp)
+ * such that the frame would be on screen at T, in sync with audio. In VR the frame is shown at the predicted display
+ * time D of the XR frame that latched it, so D − T estimates how late (+) or early (−) video is relative to audio.
+ * Pure; times in ns on CLOCK_MONOTONIC (System.nanoTime()).
  */
 class VideoLatchStats(private val startNs: Long, private val warmupNs: Long = 2_000_000_000L) {
 

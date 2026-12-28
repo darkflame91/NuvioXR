@@ -6,9 +6,9 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * P5.4: how the sound field lies around the head right now. The theater writes, the audio thread reads.
- * The field is fixed to the picture: [yawDeg] is the direction the picture's centre has (+ = left; the view's recentering),
- * and a recentering by the headset turns the space the head's poses are in.
+ * How the sound field lies around the head right now. The theater writes, the audio thread reads. The field is fixed to
+ * the picture: [yawDeg] is the direction the picture's centre has (+ = left; the view's recentering), and a recentering
+ * by the headset turns the space the head's poses are in.
  */
 internal object SpatialScene {
     private val head = HeadTrack()

@@ -12,21 +12,21 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * HF16 debug only: a synthetic right controller for unattended runs, so the laser, the cursor and hover exist as they do
- * for a person (a controller on the table sleeps, and runs without one passed what the user saw broken). Only the
- * xrDebug `XrHandoffDebugReceiver` sets it (`--es laser on|away|off`); nothing in release builds does.
+ * Debug only: a synthetic right controller for unattended runs, so the laser, the cursor and hover exist as they do for
+ * a person (a controller on the table sleeps). Only the xrDebug `XrHandoffDebugReceiver` sets it (`--es laser
+ * on|away|off`); nothing in release builds does.
  */
 internal object TheaterPointerOverride {
-    /** HAND (OH3): as ON_SCREEN, but a bare hand, whose trigger is its pinch. */
+    /** HAND: as ON_SCREEN, but a bare hand, whose trigger is its pinch. */
     enum class Mode { ON_SCREEN, AWAY, HAND }
 
     @Volatile var mode: Mode? = null
 
-    /** P2.11: the point of the panel (0..1 from the top left) the hand points at in ON_SCREEN mode. */
+    /** The point of the panel (0..1 from the top left) the hand points at in ON_SCREEN mode. */
     @Volatile var aimU = 0.5f
     @Volatile var aimV = 0.5f
 
-    /** P5.2: turns the head that placement and recentering see by this much (+ = left); the real view does not turn. */
+    /** Turns the head that placement and recentering see by this much (+ = left); the real view does not turn. */
     @Volatile var headYawDeg = 0f
 
     fun turnHead(head: Pose): Pose = if (headYawDeg == 0f) head else {
@@ -35,7 +35,7 @@ internal object TheaterPointerOverride {
 
     enum class Press { TRIGGER, A, B, LEFT, RIGHT, UP, DOWN }
 
-    /** P2.11: a press held until this time (System.nanoTime), so runs use the theater's own input path. */
+    /** A press held until this time (System.nanoTime), so runs use the theater's own input path. */
     @Volatile private var press: Pair<Press, Long>? = null
 
     fun press(what: Press, ms: Long = 120) { press = what to System.nanoTime() + ms * 1_000_000 }

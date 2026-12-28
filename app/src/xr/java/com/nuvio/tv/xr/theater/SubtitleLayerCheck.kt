@@ -3,10 +3,9 @@ package com.nuvio.tv.xr.theater
 import com.nuvio.xr.runtime.XrLayerStats
 
 /**
- * HF16: is the subtitle layer really handed to the compositor? [TheaterSubtitles] only knows what it asked for
- * (`setQuad`); on the user's headset that said "visible" while no frame ever had the layer. Compares the display frame
- * counters of the subtitle and the screen layer between two looks, so a paused session (no frames at all) is no alarm.
- * Pure; one look per second is enough.
+ * Is the subtitle layer really handed to the compositor? [TheaterSubtitles] only knows what it asked for (`setQuad`).
+ * Compares the display frame counters of the subtitle and the screen layer between two looks, so a paused session (no
+ * frames at all) is no alarm. Pure; one look per second is enough.
  */
 internal class SubtitleLayerCheck(private val subtitleId: Int, private val screenId: Int) {
     enum class Result { UNKNOWN, SUBMITTED, MISSING }

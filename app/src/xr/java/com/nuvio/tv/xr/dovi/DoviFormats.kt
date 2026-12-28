@@ -9,7 +9,7 @@ import com.nuvio.xr.bitstream.NalFraming
 import com.nuvio.xr.bitstream.hevc.HevcNalUnit
 import com.nuvio.xr.runtime.XrLog
 
-/** What a track says about its Dolby Vision (HF10); null fields are unknown. */
+/** What a track says about its Dolby Vision; null fields are unknown. */
 data class DoviTrack(
     val profile: Int?,
     val level: Int?,
@@ -26,10 +26,10 @@ data class DoviTrack(
 }
 
 /**
- * HF10: Dolby Vision HEVC tracks as the xr build plays them. No headset has a Dolby Vision decoder, so a track still
- * labelled `video/dolby-vision` here (profiles 5 and 20, whose RPU hook H30 keeps) becomes plain HEVC, or MV-HEVC when it
- * holds a second layer; [DoviVideoStage] corrects the colours from the RPU. Upstream turns the other profiles into plain HEVC
- * already, also a 3D one (D126). Then [TrackColour] fills in colours the container left out, for every HEVC track. Every track
+ * Dolby Vision HEVC tracks as the xr build plays them. No headset has a Dolby Vision decoder, so a track still labelled
+ * `video/dolby-vision` here (profiles 5 and 20, whose RPU hook H30 keeps) becomes plain HEVC, or MV-HEVC when it holds
+ * a second layer; [DoviVideoStage] corrects the colours from the RPU. Upstream turns the other profiles into plain HEVC
+ * already, also a 3D one. Then [TrackColour] fills in colours the container left out, for every HEVC track. Every track
  * with Dolby Vision signs is logged once per format.
  */
 @UnstableApi

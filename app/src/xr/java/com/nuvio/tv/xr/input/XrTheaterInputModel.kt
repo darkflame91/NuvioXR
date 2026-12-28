@@ -14,18 +14,14 @@ import com.nuvio.xr.runtime.math.RigSurface
 import com.nuvio.xr.runtime.math.Vec3
 
 /**
- * P2.5b per-frame input of the immersive theater (ARCHITECTURE-input.md §5.9.1, D32, D66), pure (JVM-tested); one
- * instance per theater, render thread. Order per frame: [ActiveHand] → [XrImmersiveButtons] → [RayPointerGesture]
- * (gesture and hand times in ns, buttons in ms).
- * - Both hands' rays are hit-tested against the panel ([Scene.surface]) so A/X knows whether its hand points at it.
+ * Per-frame input of the immersive theater, pure; one instance per theater, render thread. Order per frame:
+ * [ActiveHand] → [XrImmersiveButtons] → [RayPointerGesture] (gesture and hand times in ns, buttons in ms).
  * - A hand switch cancels the gesture in the same frame (the switching press only activates the hand).
- * - OH3: a hand that is gone ([HandInput.active] false: out of the cameras' sight, controller off, or the frame in which
- *   its device changes) ends what it held without a click; what it still holds on its return presses only after a release.
- * - Not focused or no [Scene] (panel missing or its composition disposed): everything still held is canceled once
- *   ([cancel]: `XrImmersiveButtons.cancelAll` and `RayPointerGesture.cancel` together, so the gesture never sees a
- *   release and clicks), then nothing until both are back.
- * - P6.8c: a press beside the panel ([Output.offPanelTap]) closes menus, so it must be meant: clearly beside what can be
- *   pointed at ([besidePanel]), and not the end of a pull that began on it (the pinch dips the ray).
+ * - A hand that is gone ([HandInput.active] false) ends what it held without a click; what it still holds on its return
+ *   presses only after a release.
+ * - Not focused or no [Scene]: everything still held is canceled once ([cancel]), then nothing until both are back.
+ * - A press beside the panel ([Output.offPanelTap]) closes menus, so it must be clearly beside what can be pointed at
+ *   ([besidePanel]), and not the end of a pull that began on it (the pinch dips the ray).
  * - [Output.laser] / [Output.cursor]: what the renderer shows for the active hand (null = hidden).
  */
 class XrTheaterInputModel(
@@ -33,9 +29,10 @@ class XrTheaterInputModel(
     longPressTimeoutMs: Long = XrImmersiveButtons.DEFAULT_LONG_PRESS_MS,
 ) {
     /**
-     * Where the panel is and how big its VirtualDisplay is; [panelSubmitted]: its layer is shown (controls up). P5.2, VR
-     * video: only the panel below [hitTop] (0..1 from the top) can be pointed at, and with [offPanelTaps] a trigger press
-     * elsewhere is reported ([Output.offPanelTap]). [primaryIsOk]: A / X is the OK key even with its ray on the panel (D103).
+     * Where the panel is and how big its VirtualDisplay is; [panelSubmitted]: its layer is shown (controls up). VR
+     * video: only the panel below [hitTop] (0..1 from the top) can be pointed at, and with [offPanelTaps] a trigger
+     * press elsewhere is reported ([Output.offPanelTap]). [primaryIsOk]: A / X is the OK key even with its ray on the
+     * panel.
      */
     data class Scene(
         val surface: RigSurface,

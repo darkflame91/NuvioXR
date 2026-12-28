@@ -174,7 +174,6 @@ class IsoTitleTest {
         assertEquals(title.playlist, title.titles.single { it.clips === title.clips }.playlist)
     }
 
-    /** P4.5h */
     @Test
     fun `clips of a 3D title know their depth values by subtitle stream`() {
         val subtitles = listOf(TestClip.Subtitle(0x1200, 3), TestClip.Subtitle(0x1201, 0xFF))

@@ -7,12 +7,12 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * BL52 b, debug builds: gives the same pictures to EdgePad on the processor and on the graphics chip and writes both raw
- * maps, to be compared on a computer. A graphics driver can take a model and still compute nonsense, so this belongs to
- * every new model, LiteRT version and headset.
+ * Debug builds: gives the same pictures to EdgePad on the processor and on the graphics chip and writes both raw maps,
+ * to be compared on a computer. A graphics driver can take a model and still compute nonsense, so run this for every
+ * new model, LiteRT version and headset.
  *
- * `--es depthcheck RUNS`: every `*.rgba` in the app's external files folder `depthcheck/` (RGBA8, the picture size WxH in
- * the name: `a_512x288.rgba`), RUNS inferences each. Not while a film plays.
+ * `--es depthcheck RUNS`: every `*.rgba` in the app's external files folder `depthcheck/` (RGBA8, the picture size WxH
+ * in the name: `a_512x288.rgba`), RUNS inferences each. Not while a film plays.
  */
 object DepthRuntimeCheck {
     fun start(context: Context, runs: String) = Thread({ run(context, runs.trim().toIntOrNull() ?: 1) }, "nuvio-depthcheck").start()

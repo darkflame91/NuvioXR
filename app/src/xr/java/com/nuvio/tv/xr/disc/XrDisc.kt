@@ -30,10 +30,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** The second view of a 3D title's clip (P4.5d). [skipped] is where the base view's reader leaves what it passes of it. */
+/** The second view of a 3D title's clip. [skipped] is where the base view's reader leaves what it passes of it. */
 internal class StereoClip(
     val dependentPath: String, val baseIsRight: Boolean, val durationMs: Long,
-    /** The clip's depth values by PGS PID; null when the playlist has no such table (P4.5h). */
+    /** The clip's depth values by PGS PID; null when the playlist has no such table. */
     val subtitleOffsets: Map<Int, OffsetTimeline.PgOffset>? = null
 ) {
     val skipped = SkippedData()
@@ -44,10 +44,10 @@ internal class StereoClip(
 internal class IsoDisc(val id: String, val address: ImageAddress, val cache: BlockCache, private val image: UdfImage, private val stereo: Map<String, StereoClip> = emptyMap()) {
     private val files = HashMap<String, UdfFile>()
 
-    /** By playlist name, for the titles that can be played (P4.5g). Set once, before the disc is shared. */
+    /** By playlist name, for the titles that can be played. Set once, before the disc is shared. */
     var chapterStartsMs: Map<String, List<Long>> = emptyMap()
 
-    /** Set once the menu type is being logged (BL41a). */
+    /** Set once the menu type is being logged. */
     val menuLogged = AtomicBoolean()
 
     /** See [DiscMenu.describe]. Blocking. */
@@ -66,8 +66,8 @@ internal class IsoDisc(val id: String, val address: ImageAddress, val cache: Blo
 }
 
 /**
- * Blu-ray disc images for the player (P4.5b, hooks H35 to H37, notes:ARCHITECTURE-iso I7). Keeps the few discs
- * opened last, so that a retry or a source rebuilt for the same stream reads nothing again.
+ * Blu-ray disc images for the player (hooks H35 to H37). Keeps the few discs opened last, so that a retry or a source
+ * rebuilt for the same stream reads nothing again.
  */
 @UnstableApi
 internal class XrDisc(private val context: Context) : XrDiscHooks.DiscImages {
@@ -139,7 +139,7 @@ internal class XrDisc(private val context: Context) : XrDiscHooks.DiscImages {
         val disc = if (uri.scheme == SCHEME) disc(uri.host.orEmpty()) else null
         val clip = disc?.stereo(uri.path.orEmpty()) ?: return ClipStereo(null)
         return ClipStereo(runCatching { SeparateView.open(uri, disc, clip, sources) }.getOrElse { e ->
-            // P6.7b: an exception's message can hold the address: the class only.
+            // An exception's message can hold the address: the class only.
             Log.w(TAG, "no second view for ${uri.lastPathSegment}: ${e.javaClass.simpleName}")
             null
         })
@@ -183,7 +183,7 @@ internal class XrDisc(private val context: Context) : XrDiscHooks.DiscImages {
                 stereo.getOrPut("$STREAMS/${clip.fileName}") { StereoClip("$STREAMS/$dependent", each.baseIsRight, clip.durationMs, clip.subtitleOffsets) }
             }
             val disc = IsoDisc("d${nextId.incrementAndGet()}", address, cache, image, stereo)
-            disc.chapterStartsMs = (title.titles + title).associate { it.playlist to it.chapterStartsMs } // P4.5g
+            disc.chapterStartsMs = (title.titles + title).associate { it.playlist to it.chapterStartsMs }
             fun playlist(of: IsoTitle) = RemoteLayout.Playlist(
                 name = of.playlist,
                 segmentUrls = of.clips.map { "$SCHEME://${disc.id}/$STREAMS/${Uri.encode(it.fileName)}" },
@@ -211,7 +211,7 @@ internal class XrDisc(private val context: Context) : XrDiscHooks.DiscImages {
 
     /** A title that fails when it is opened: the reason then takes the player's own way to the user, or to the next source. */
     private fun refused(refusal: IsoRefusal, cause: Exception): RemoteLayout.Playlist {
-        // P6.7b: messages can hold addresses or names; debug builds only.
+        // Messages can hold addresses or names; debug builds only.
         XrLog.w("iso", "refused: $refusal: ${if (XrDiag.verbose) cause.message else cause.javaClass.simpleName}")
         return RemoteLayout.Playlist(name = refusal.name, segmentUrls = listOf("$SCHEME://$REFUSED_HOST/${refusal.name}"))
     }

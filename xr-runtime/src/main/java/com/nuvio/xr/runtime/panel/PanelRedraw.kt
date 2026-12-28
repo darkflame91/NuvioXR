@@ -3,16 +3,15 @@ package com.nuvio.xr.runtime.panel
 import com.nuvio.xr.runtime.XrSessionLifecycle
 
 /**
- * When a UI panel costs anything (P2.4, "dirty redraw"). Pure, JVM-tested in PanelRedrawTest.
- *
- * - The layer copy already runs only when the VirtualDisplay queues a new frame (D37: a layer is refilled only on a
- *   new texture frame), and Compose queues one only when the UI changed. On top of that:
- * - [layerVisible]: the panel's quad is submitted only once its first frame arrived (else the compositor would show
- *   the "no frame" grey) and while its content is visible, plus [hideDelayMs] after it was hidden so a fade-out
- *   animation can finish. A hidden quad is not submitted at all (no compositor cost, no copies).
+ * When a UI panel costs anything. Pure.
+ * - The layer copy runs only when the VirtualDisplay queues a new frame, and Compose queues one only when the UI
+ *   changed.
+ * - [layerVisible]: the panel's quad is submitted only once its first frame arrived (else the compositor would show the
+ *   "no frame" grey) and while its content is visible, plus [hideDelayMs] after it was hidden so a fade-out animation
+ *   can finish.
  * - [producerAttached]: the VirtualDisplay renders into the texture only while the session runs frames. While it is
- *   stopped (sleep, background, exiting) nobody latches the SurfaceTexture, so the display's surface is detached
- *   (VirtualDisplay.setSurface(null)) and nothing can block on a full buffer queue (ARCHITECTURE.md §4).
+ *   stopped nobody latches the SurfaceTexture, so the display's surface is detached (VirtualDisplay.setSurface(null))
+ *   and nothing can block on a full buffer queue.
  */
 class PanelRedraw(private val hideDelayMs: Long = DEFAULT_HIDE_DELAY_MS) {
 

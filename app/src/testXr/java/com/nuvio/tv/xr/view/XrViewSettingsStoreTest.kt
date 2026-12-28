@@ -30,7 +30,7 @@ class XrViewSettingsStoreTest {
             "rig keys use the ScreenRigSettings names")
     }
 
-    /** BL21: what was stored before the depth was drawn (the 2 cm default, or a try on the slider) must not move anything. */
+    /** A stored value of the older subtitle-depth setting must not move anything. */
     @Test
     fun oldSubtitleDepthIsIgnored() {
         val prefs = mutablePreferencesOf()
@@ -72,7 +72,7 @@ class XrViewSettingsStoreTest {
         assertTrue(amounts.first() > 0f, "without sharpening a step looks like 0 on the headset")
     }
 
-    /** P3.6: the percentage of 2D to 3D that was stored before becomes a step of the new slider, once. */
+    /** A percentage stored by an older version becomes a step of the slider, once. */
     @Test
     fun oldDepthPercentageBecomesAStep() {
         for ((pct, level) in mapOf(100 to 0, 25 to -7, 150 to 5, 200 to 10, 175 to 8)) {
@@ -86,7 +86,10 @@ class XrViewSettingsStoreTest {
         }
     }
 
-    /** P3.6: "3D position" (P7.8) is gone. A title that has one stored is shown without it, and everything else stays. */
+    /**
+     * A title that has a value of the removed "3D position" setting stored is shown without it, and everything else
+     * stays.
+     */
     @Test
     fun oldFilmPositionOfATitleIsForgotten() {
         val prefs = mutablePreferencesOf(XrViewSettingsCodec.KEY_TITLE_OVERRIDES to
@@ -175,7 +178,7 @@ class XrViewSettingsStoreTest {
         assertEquals(3f, XrViewSettingsCodec.readDefaults(stores.getValue(1).value).distanceM)
     }
 
-    /** BL52: what the former two rows ("2D to 3D" and "2D to 3D model") stored means the same in the one row. */
+    /** What the former two rows ("2D to 3D" and "2D to 3D model") stored means the same in the one row. */
     @Test
     fun formerDepthRowsKeepTheirMeaning() {
         fun stored(on: Boolean, model: String?) = mutablePreferencesOf().let {

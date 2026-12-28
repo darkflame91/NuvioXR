@@ -31,7 +31,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** State of the probe-d test panel; read by the probe script (main thread). PROBE-ONLY. */
+/** State of the probe-d test panel; read by the probe script (main thread). */
 class PanelTestState {
     var clicks by mutableIntStateOf(0)
     @Volatile var lastClickNs = 0L

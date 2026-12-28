@@ -401,7 +401,7 @@ class HevcSliceSegment private constructor(
         }
 
         /**
-         * [parse] from the NAL unit bytes without unescaping the slice data (HF17): 4K slices are 100 KB and more, and the
+         * [parse] from the NAL unit bytes without unescaping the slice data: 4K slices are 100 KB and more, and the
          * rewriter only changes their first bytes. [nal] is kept, not copied.
          */
         fun parse(nal: ByteArray, header: HevcNalHeader, sets: HevcParameterSets): ParseResult<HevcSliceSegment> = ParseResult.catching {

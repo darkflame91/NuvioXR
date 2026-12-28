@@ -202,7 +202,7 @@ XrResult QuadLayers::Copy(Layer& layer, const QuadDesc& quad, const ExternalText
     glViewport(layer.border, layer.borderY, layer.width - 2 * layer.border, layer.height - 2 * layer.borderY);
     if (!layer.sphere) {
         copy_.DrawFullscreen(quad, texture, srcRect, synthEye, warp, sharpen);
-    } else if (texture != nullptr && texture->hasFrame) {  // P5.1; without a frame the surroundings stay black
+    } else if (texture != nullptr && texture->hasFrame) {  // without a frame the surroundings stay black
         if (quad.vrKind >= static_cast<int32_t>(VrKind::kFisheye)) {
             copy_.DrawReprojected(quad, *texture, srcRect, contentWidth, contentHeight);
         } else {
@@ -216,10 +216,10 @@ XrResult QuadLayers::Copy(Layer& layer, const QuadDesc& quad, const ExternalText
         glGenerateMipmap(GL_TEXTURE_2D);
         glBindTexture(GL_TEXTURE_2D, 0);
     }
-    if (quad.film && !layer.sphere && texture != nullptr && texture->hasFrame && &layer == &layers_[quad.id]) {  // P7.2
+    if (quad.film && !layer.sphere && texture != nullptr && texture->hasFrame && &layer == &layers_[quad.id]) {
         glow_.OnFilmImage(image, layer.width, layer.height, layer.border, layer.mipLevels);
     }
-    const bool firstSharp = sharpen.amount > 0.0f && !sharpChecked_;  // PQ3: another program
+    const bool firstSharp = sharpen.amount > 0.0f && !sharpChecked_;  // Another program
     if (layer.stats.copies == 0 || firstSharp) {
         const GLenum err = glGetError();
         if (err != GL_NO_ERROR) XR_LOGE("layer %d: GL error 0x%x after first copy/mipmap generation", layer.id, err);
@@ -366,25 +366,26 @@ QuadLayers::Prepared QuadLayers::PrepareLayer(Layer& layer, const QuadDesc& quad
                                               bool edgeAa, bool diagnostics, BorderedLayer& fit, XrResult& error,
                                               int32_t layerEye, int32_t synthEye) {
     const float aspect = quad.height > 0.0f ? quad.width / quad.height : 0.0f;
-    const bool shaped = quad.content == QuadContent::kSolid && quad.solidShape != 0;  // P2.12
+    const bool shaped = quad.content == QuadContent::kSolid && quad.solidShape != 0;
     const int32_t border = edgeAa && !shaped ? kEdgeBorderPx : 0;
     LayerSize limit{config_.maxWidth, config_.maxHeight};
     const bool sphere = SphereLayer(quad);
-    if (!sphere && !quad.textureAlpha && quad.content == QuadContent::kExternalTexture) {  // HF17; HF22: 2D video too
+    if (!sphere && !quad.textureAlpha && quad.content == QuadContent::kExternalTexture) {  // 2D video too
         limit = VideoLayerLimit(contentWidth, contentHeight, limit.width, limit.height, border);
     }
     if (sphere) {
         LayerSize picture = SphereLayerSize(static_cast<VrKind>(quad.vrKind), contentWidth, contentHeight,
                                             quad.vrCoverage, quad.vrFisheyeFov);
         if (picture.width <= 0) picture = {2048, 1024};  // size not known yet
-        if (quad.stereo()) picture = LimitStereoSphere(picture);  // BL54
+        if (quad.stereo()) picture = LimitStereoSphere(picture);
         fit = FitSphereLayer(picture, quad.vrCoverage, limit.width, limit.height, border);
     } else {
         fit = FitBorderedLayer(contentWidth, contentHeight, aspect, limit.width, limit.height, border);
     }
     const LayerSize& size = fit.total;
-    // PQ3. A frame-sequential eye takes a change with its next picture: the texture holds only one eye's, so a paused film would
-    // become sharper in one eye, or show one eye's picture to both. (The theater asks a paused player for the picture again.)
+    // A frame-sequential eye takes a change with its next picture: the texture holds only one eye's, so a paused film
+    // would become sharper in one eye, or show one eye's picture to both. (The theater asks a paused player for the
+    // picture again.)
     Sharpness sharp = SharpnessFor(layer, quad, sphere, contentWidth, contentHeight, fit);
     if (layerEye >= 0 && layer.hasImage && texture != nullptr) {
         const int32_t tagged = quad.taggedEyeFor(layerEye);
@@ -417,19 +418,19 @@ QuadLayers::Prepared QuadLayers::PrepareLayer(Layer& layer, const QuadDesc& quad
     uint64_t frame = texture != nullptr ? texture->frameCounter : 0;
     bool mayCopy = true;
     if (layerEye >= 0 && texture != nullptr) {
-        // P4.3 frame-sequential: this layer follows its own eye's frames; it may only copy while the texture holds a
-        // frame of that eye (or an untagged one), else it keeps its image (a first image is taken from any frame).
+        // Frame-sequential: this layer follows its own eye's frames; it may only copy while the texture holds a frame
+        // of that eye (or an untagged one), else it keeps its image (a first image is taken from any frame).
         const int32_t tagged = quad.taggedEyeFor(layerEye);
         frame = texture->eyeFrame[tagged];
         mayCopy = texture->eye < 0 || texture->eye == tagged || !layer.hasImage;
     }
     const uint64_t colorGeneration = texture != nullptr ? texture->colorGeneration : 0;
-    // P3.5: a synthesised eye (ZD-5) re-copies when its shift, the convergence or the depth map changes (paused frame).
+    // A synthesised eye re-copies when its shift, the convergence or the depth map changes (paused frame).
     const bool synth = synthEye >= 0 && quad.synth() && texture != nullptr && texture->depthName != 0;
     const float synthShift = synth ? (synthEye == 0 ? -quad.synthShift : quad.synthShift) : 0.0f;
     const float synthConvergence = synth ? quad.synthConvergence : 0.0f;
     const uint64_t depthGeneration = synth ? texture->depthGeneration : 0;
-    // P3.6: only the eye that is not the reference depends on the depth strength.
+    // Only the eye that is not the reference depends on the depth strength.
     const int32_t eye = &layer == &layers_[quad.id] ? 0 : 1;
     const bool ranged = quad.ranged() && !quad.flattened() && !sphere && hasFrame && eye != RangeReference(quad);
     const DepthRangeParams range =
@@ -488,12 +489,12 @@ const XrCompositionLayerBaseHeader* QuadLayers::BuildLayer(size_t slot, const La
                                                            bool& cylinder) {
     XrCompositionLayerQuad& q = quadStructs_[slot];
     XrCompositionLayerSettingsFB& settings = settingsStructs_[slot];
-    // Content alpha below 1 (translucent panels): blend with what is below, straight alpha from the copy pass.
-    // With an edge border (P2.0a) every layer blends by texture alpha so the transparent border fades the edge;
-    // opaque content stays premultiplied (alpha 1 inside, 0 in the border), which also keeps the mip levels right
-    // (box-filtering premultiplied texels does not darken the edge as straight alpha would).
-    // P2.4: a panel with texture alpha (QuadDesc::textureAlpha) is premultiplied and always blends by it.
-    // Rule: LayerBlendMode (layer_math.h; JVM twin LayerMath.layerBlend).
+    // Content alpha below 1 (translucent panels): blend with what is below, straight alpha from the copy pass. With an
+    // edge border every layer blends by texture alpha so the transparent border fades the edge; opaque content stays
+    // premultiplied (alpha 1 inside, 0 in the border), which also keeps the mip levels right (box-filtering
+    // premultiplied texels does not darken the edge as straight alpha would). A panel with texture alpha
+    // (QuadDesc::textureAlpha) is premultiplied and always blends by it. Rule: LayerBlendMode (layer_math.h; JVM twin
+    // LayerMath.layerBlend).
     switch (LayerBlendMode(quad.textureAlpha || quad.solidShape != 0, quad.color[3], layer.border)) {
         case kLayerBlendStraight:
             q.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT |
@@ -507,13 +508,13 @@ const XrCompositionLayerBaseHeader* QuadLayers::BuildLayer(size_t slot, const La
             break;
     }
     q.space = config_.space;
-    // Mono: one layer for both eyes. Stereo (P3.1): two layers, LEFT / RIGHT, each with its own swapchain.
+    // Mono: one layer for both eyes. Stereo: two layers, LEFT / RIGHT, each with its own swapchain.
     q.eyeVisibility = eye;
     q.subImage.swapchain = layer.swapchain;
     q.subImage.imageRect.offset = {0, 0};
     q.subImage.imageRect.extent = {layer.width, layer.height};
     q.subImage.imageArrayIndex = 0;
-    const XrPosef& pose = quad.poseFor(eye == XR_EYE_VISIBILITY_RIGHT ? 1 : 0);  // BL21
+    const XrPosef& pose = quad.poseFor(eye == XR_EYE_VISIBILITY_RIGHT ? 1 : 0);
     q.pose = pose;
     // The scene quad spans the inner (content) rectangle; the layer also covers the border around it.
     q.size = {quad.width * fit.scaleX, quad.height * fit.scaleY};
@@ -522,7 +523,7 @@ const XrCompositionLayerBaseHeader* QuadLayers::BuildLayer(size_t slot, const La
         settings.layerFlags = flags;
         q.next = &settings;
     }
-    if (layer.sphere) {  // P5.1
+    if (layer.sphere) {
         cylinder = false;
         XrCompositionLayerEquirect2KHR& e = equirectStructs_[slot];
         e.next = q.next;
@@ -540,8 +541,8 @@ const XrCompositionLayerBaseHeader* QuadLayers::BuildLayer(size_t slot, const La
         e.lowerVerticalAngle = -kPi * 0.5f;
         return reinterpret_cast<const XrCompositionLayerBaseHeader*>(&e);
     }
-    // P2.3 curved screen surface: same swapchain, flags and settings as a cylinder layer. The section's front centre is
-    // the quad pose; the cylinder pose is on the axis (CylinderCenter), the arc and aspect include the border.
+    // Curved screen surface: same swapchain, flags and settings as a cylinder layer. The section's front centre is the
+    // quad pose; the cylinder pose is on the axis (CylinderCenter), the arc and aspect include the border.
     cylinder = false;
     if (quad.curveRadius > 0.0f) {
         const CylinderLayerParams params =
@@ -590,7 +591,7 @@ XrResult QuadLayers::FlushEye(const std::vector<QuadDesc>& quads, const std::map
         }
         // The layer (LEFT = layers_, RIGHT = rightLayers_) that shows the eye the texture holds now.
         const int32_t layerEye = quad.taggedEyeFor(texture.eye);
-        rangeReference_ = layerEye;  // P3.6
+        rangeReference_ = layerEye;
         Layer& layer = layerEye == 0 ? layers_[quad.id] : rightLayers_[quad.id];
         layer.id = quad.id;
         layer.stats.id = quad.id;
@@ -610,7 +611,7 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
                             const XrView& eye, int32_t eyeWidthPx, uint32_t maxQuadLayers,
                             std::vector<const XrCompositionLayerBaseHeader*>& out,
                             std::vector<QuadDesc>& projectionQuads) {
-    PollDepthCapture();  // P3.5b: hand a finished capture to Kotlin (never waits)
+    PollDepthCapture();  // Hand a finished capture to Kotlin (never waits)
     glowSubmitted_ = false;
     // Layers whose quad left the scene: free their swapchains.
     std::set<int32_t> ids;
@@ -635,21 +636,21 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
     settingsStructs_.assign(slots, XrCompositionLayerSettingsFB{XR_TYPE_COMPOSITION_LAYER_SETTINGS_FB});
     const bool edgeAa = edgeAa_.load();
     const float pixelsPerTangent = PixelsPerTangent(eyeWidthPx, eye.fov.angleLeft, eye.fov.angleRight);
-    pixelsPerTangent_ = pixelsPerTangent;  // PQ3
+    pixelsPerTangent_ = pixelsPerTangent;
     eyePosition_ = eye.pose.position;
     uint32_t submitted = 0;
     size_t slot = 0;
-    bool film = false;  // P7.2
+    bool film = false;
 
     for (const QuadDesc& quad : quads) {
-        // HF17: a solid quad with a content size (laser, cursor) is a small layer of its own; without one it is drawn into
+        // A solid quad with a content size (laser, cursor) is a small layer of its own; without one it is drawn into
         // the projection layer, which costs a full-size eye buffer and another full-screen layer for the compositor.
         if (quad.content == QuadContent::kSolid && (quad.contentWidth <= 0 || quad.contentHeight <= 0)) {
             // Content changed to solid: its swapchains are no longer used.
             for (auto* map : {&layers_, &rightLayers_}) {
                 auto stale = map->find(quad.id);
                 if (stale != map->end()) {
-                    // HF16: no quad does this on purpose; it means two users of one id (the laser hid the subtitles).
+                    // No quad does this on purpose; it means two users of one id (the laser hid the subtitles).
                     if (contentConflictsLogged_.insert(quad.id).second) {
                         XR_LOGW("quad %d: a texture layer was replaced by solid content; is its id used twice?", quad.id);
                     }
@@ -674,7 +675,7 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
         layer.stats.id = quad.id;
         layer.stats.visible = quad.visible;
         if (!quad.visible) {  // keep the swapchains, submit nothing
-            if (quad.film && !film) {  // P7.2: the glow fades out
+            if (quad.film && !film) {  // The glow fades out
                 film = true;
                 XrResult glowError = XR_SUCCESS;
                 const auto* glow = glow_.Frame(quad, false, false, glowError);
@@ -688,7 +689,7 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
             continue;
         }
 
-        const bool perEye = stereo || quad.eyePoses;  // BL21: mono content at another place for each eye
+        const bool perEye = stereo || quad.eyePoses;  // Mono content at another place for each eye
         const uint32_t needed = perEye ? 2 : 1;
         if (submitted + needed > maxQuadLayers) {
             projectionQuads.push_back(quad);
@@ -700,7 +701,7 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
             if (it != textures.end()) texture = &it->second;
         }
 
-        // Mono: eyeSrcRect[0] is the whole frame, so the size is the content size (unchanged P2.0 behaviour).
+        // Mono: eyeSrcRect[0] is the whole frame, so the size is the content size.
         XrResult error = XR_SUCCESS;
         BorderedLayer fit;
         const float* leftRect = quad.eyeSrcRect[0];
@@ -713,7 +714,7 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
             projectionQuads.push_back(quad);
             continue;
         }
-        if (quad.synth() && texture != nullptr && texture->hasFrame) MaybeCaptureDepth(quad, *texture);  // P3.5b
+        if (quad.synth() && texture != nullptr && texture->hasFrame) MaybeCaptureDepth(quad, *texture);
         Layer* right = nullptr;
         BorderedLayer rightFit;
         if (stereo) {
@@ -735,7 +736,7 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
             right = &r;
         }
 
-        if (quad.film && !film) {  // P7.2: right below the film
+        if (quad.film && !film) {  // Right below the film
             film = true;
             const bool hasFrame = texture != nullptr && texture->hasFrame;
             const auto* glow = glow_.Frame(quad, /*shown=*/!layer.sphere, hasFrame, error);
@@ -748,7 +749,7 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
         }
         bool cylinder = false;
         const Layer* leftShown = &layer;
-        if (right != nullptr && quad.flattened()) {  // P3.6: one eye's picture for both
+        if (right != nullptr && quad.flattened()) {  // One eye's picture for both
             const Layer* reference = RangeReference(quad) == 0 ? &layer : right;
             if (reference->hasImage) leftShown = right = const_cast<Layer*>(reference);
         }
@@ -782,7 +783,7 @@ XrResult QuadLayers::Update(const std::vector<QuadDesc>& quads, const std::map<i
         layer.stats.texelsPerPixel = TexelsPerPixel(fit.inner.width, layer.stats.footprintPx);
         layer.stats.settingsFlags = SettingsFlags(quad.layerFilter);
     }
-    if (!film) glow_.Release();  // P7.2
+    if (!film) glow_.Release();
 
     std::lock_guard<std::mutex> lock(statsMutex_);
     stats_.clear();

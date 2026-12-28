@@ -7,7 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** Ordering, metadata, conflicts (D15), aspect hints, default 2D and the override seam. */
+/** Ordering, metadata, conflicts, aspect hints, default 2D and the override seam. */
 class FormatDetectorTest {
 
     private fun detect(meta: StreamMetadata? = null, filename: String? = null, streamName: String? = null,
@@ -118,7 +118,7 @@ class FormatDetectorTest {
         assertEquals(StereoLayout.MONO, detect(StreamMetadata(stereoMode = MetaStereoMode.STEREO_MESH)).layout)
     }
 
-    // --- conflicts (D15: metadata before names) ---
+    // --- conflicts (metadata before names) ---
 
     @Test
     fun metadataBeatsFilename() {
@@ -183,7 +183,7 @@ class FormatDetectorTest {
         assertEquals(DetectionConfidence.NONE, detect(size(1920, 1080), filename = "Movie.mkv").confidence)
     }
 
-    // --- override seam (P3.3) ---
+    // --- override seam ---
 
     @Test
     fun overrideWins() {
@@ -203,8 +203,8 @@ class FormatDetectorTest {
 }
 
 /**
- * P3.2b: the bare catalog files have neutral names (`clip02_1920x1080_nometa.mkv`), so a nometa item without metadata and
- * without a token detects as 2D. The old token-carrying names are kept here to show why they were renamed.
+ * Catalog files without metadata have neutral names, so they detect as 2D. The same files with a token in the name do
+ * not.
  */
 class CatalogFilenameTest {
     private fun detect(file: String, w: Int, h: Int) =

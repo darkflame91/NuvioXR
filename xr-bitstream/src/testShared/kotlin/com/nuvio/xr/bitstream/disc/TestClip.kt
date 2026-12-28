@@ -52,7 +52,7 @@ object TestClip {
      */
     fun mpls(
         items: List<Pair<String, Long>>, dependents: Map<Int, String> = emptyMap(), baseIsRight: Boolean = false,
-        /** P4.5h: for every item, its PGS streams and what the 3D table says about them (left out when empty). */
+        /** For every item, its PGS streams and what the 3D table says about them (left out when empty). */
         subtitles: List<Subtitle> = emptyList(), angles: Int = 1
     ): ByteArray {
         val streams = if (subtitles.isEmpty()) ByteArray(0) else streamTable(subtitles)

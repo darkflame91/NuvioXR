@@ -33,20 +33,22 @@ internal class IsoRefusedException(val refusal: IsoRefusal, message: String) : j
 
 /**
  * A title of the disc: its playlist, and the clips of it that the disc has, with the time each is shown. For the film,
- * [titles] is what the title list offers (P4.5f), the film's own entry among them; empty when the disc has nothing else.
- * [chapterStartsMs]: the playlist's chapter marks as times of the title (P4.5g).
+ * [titles] is what the title list offers, the film's own entry among them; empty when the disc has nothing else.
+ * [chapterStartsMs]: the playlist's chapter marks as times of the title.
  */
 internal class IsoTitle(
     val playlist: String, val clips: List<Clip>, val baseIsRight: Boolean = false, val titles: List<IsoTitle> = emptyList(),
     val chapterStartsMs: List<Long> = emptyList()
 ) {
-    /** [dependent]: the clip with the second view of a 3D title, null for 2D. [subtitleOffsets]: [SubtitleOffsetTable] (P4.5h). */
+    /**
+     * [dependent]: the clip with the second view of a 3D title, null for 2D. [subtitleOffsets]: [SubtitleOffsetTable].
+     */
     class Clip(val fileName: String, val durationMs: Long, val dependent: String? = null, val subtitleOffsets: Map<Int, OffsetTimeline.PgOffset>? = null)
 }
 
 /**
- * Finds the main title of a Blu-ray image (P4.5b, notes:ARCHITECTURE-iso I7). Upstream's playlist code picks it,
- * as for a Blu-ray folder. No Android types, so it is unit-tested on the JVM.
+ * Finds the main title of a Blu-ray image. Upstream's playlist code picks it, as for a Blu-ray folder. No Android
+ * types.
  */
 internal object IsoTitleFinder {
     private const val MAX_PLAYLISTS = 2_000
@@ -74,7 +76,7 @@ internal object IsoTitleFinder {
         val playlists = readPlaylists(image, cache, playlistFiles, clipInfo.values) { name, data ->
             stereo[name] = StereoPlaylist.parse(data)
             marks[name] = PlaylistChapters.parse(data)
-            if (stereo[name]?.dependentClips?.isNotEmpty() == true) subtitleOffsets[name] = SubtitleOffsetTable.parse(data) // P4.5h
+            if (stereo[name]?.dependentClips?.isNotEmpty() == true) subtitleOffsets[name] = SubtitleOffsetTable.parse(data)
         }
         // Discs with decoy playlists name clips that are not there; a complete playlist wins over any of those.
         val complete = playlists.filter { list -> list.clipIds.all { it in streams } }

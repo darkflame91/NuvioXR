@@ -11,7 +11,7 @@ import kotlin.math.ceil
 /** The two views of an MVC stream: the base view (VOIdx 0) and the one non-base view (VOIdx 1). */
 data class MvcViews(val baseViewId: Int, val secondViewId: Int)
 
-/** Counters of the MVC rewrite, plus the pictures whose decode may differ from MVC (ARCHITECTURE-bitstream-mvc.md M4). */
+/** Counters of the MVC rewrite, plus the pictures whose decode may differ from MVC. */
 class MvcRewriteStats {
     var accessUnits = 0
     /** Access units before the first one the rewrite can start at (IDR, or a non-IDR anchor access unit). */
@@ -44,15 +44,14 @@ class MvcRewriteStats {
 }
 
 /**
- * Rewrites two-view H.264 MVC (base view + one non-base view, Annex G Stereo High / Multiview High) into one
- * single-view AVC stream at twice the picture rate, decodable by a plain AVC decoder (D5). Each input access unit
- * becomes two output access units: the base view at POC 2P, then the second view at POC 2P + 1, so output frames
- * alternate base / second view. Both views share one DPB and one frame_num sequence: every slice gets the frame_num
- * and POC of the combined stream, an explicit reference list that reproduces the MVC list (incl. the inter-view
- * picture, G.8.2), and explicit MMCO marking that reproduces each view's own marking (G.8.3). Slice data is copied.
- * The output starts at an IDR access unit or at a non-IDR anchor access unit ([canStartAt]), whose base view becomes an
- * IDR picture; the leading pictures after it are dropped.
- * Design and limits: notes:ARCHITECTURE-bitstream-mvc.
+ * Rewrites two-view H.264 MVC (Annex G Stereo High / Multiview High) into one single-view AVC stream at twice the
+ * picture rate, decodable by a plain AVC decoder. Each input access unit becomes two: the base view at POC 2P, then the
+ * second view at POC 2P + 1.
+ *
+ * Both views share one DPB and one frame_num sequence: every slice gets the frame_num and POC of the combined stream,
+ * an explicit reference list that reproduces the MVC list (incl. the inter-view picture, G.8.2), and explicit MMCO
+ * marking that reproduces each view's own (G.8.3). Slice data is copied. The output starts at an IDR or a non-IDR
+ * anchor access unit ([canStartAt]), whose base view becomes an IDR picture; the leading pictures after it are dropped.
  */
 class MvcRewriter(private val options: Options = Options()) {
     data class Options(
@@ -647,7 +646,7 @@ class MvcRewriter(private val options: Options = Options()) {
     }
 
     /**
-     * Counts slices whose decode may differ from MVC (M4): MVC treats the inter-view picture as neither short- nor
+     * Counts slices whose decode may differ from MVC: MVC treats the inter-view picture as neither short- nor
      * long-term with the POC of the current picture (G.8.4); the output has it as a short-term reference at POC - 1,
      * and every other POC distance doubled.
      */

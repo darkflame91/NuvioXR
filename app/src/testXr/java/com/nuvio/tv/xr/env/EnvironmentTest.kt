@@ -13,7 +13,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Test
 
-/** P7.1 (D98): scene list, fixed screen, house lights. */
+/** Scene list, fixed screen, house lights. */
 class EnvironmentTest {
     private val scenes = XrEnvironmentMode.entries.mapNotNull { mode -> EnvironmentSpec.of(mode)?.let { mode to it } }
 

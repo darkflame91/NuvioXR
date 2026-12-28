@@ -1,10 +1,10 @@
 package com.nuvio.xr.runtime.diag
 
 /**
- * Result of one feasibility probe (P0.6): overall status, metrics, individual checks, a timeline of events, and what
- * still needs a person in the headset. Serialized by [ProbeReportJson] (schema `nuvioxr.probe` v1) to
- * `xr-diag/probe-<id>-<runId>.json` + `probe-<id>-latest.json`; `probes-latest.json` indexes the latest of every
- * probe (see [com.nuvio.xr.runtime.XrDiag.writeProbeReport]).
+ * Result of one feasibility probe: overall status, metrics, individual checks, a timeline of events, and what still
+ * needs a person in the headset. Serialized by [ProbeReportJson] (schema `nuvioxr.probe` v1) to
+ * `xr-diag/probe-<id>-<runId>.json` + `probe-<id>-latest.json`; `probes-latest.json` indexes the latest of every probe
+ * (see [com.nuvio.xr.runtime.XrDiag.writeProbeReport]).
  */
 data class ProbeReport(
     /** Probe id, e.g. "a" … "g". */

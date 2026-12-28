@@ -16,8 +16,8 @@ void main() {
 }
 )";
 
-// Mean of one cell of the film. Its smallest level has about 160 x 90 texels, so 3 x 2 linear samples cover a cell; an image
-// without mip levels (PQ3) takes 12 x 6. The sRGB image is decoded by the sampler, so the mean is one of light.
+// Mean of one cell of the film. Its smallest level has about 160 x 90 texels, so 3 x 2 linear samples cover a cell; an
+// image without mip levels takes 12 x 6. The sRGB image is decoded by the sampler, so the mean is one of light.
 constexpr const char* kCaptureFragment = R"(#version 300 es
 precision highp float;
 uniform sampler2D uFilm;

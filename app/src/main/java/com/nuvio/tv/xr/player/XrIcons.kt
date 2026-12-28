@@ -9,8 +9,7 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 
 /**
- * P6.8c (D121): our own drawings for the player's buttons, on the grid (24) and with the line (2, round) of upstream's
- * `ic_player_*`. The other candidates and the preview: notes:previews/controls.
+ * Our own drawings for the player's buttons, on the grid (24) and with the line (2, round) of upstream's `ic_player_*`.
  */
 internal object XrIcons {
     /** Into the theater: a curved screen with an audience. */

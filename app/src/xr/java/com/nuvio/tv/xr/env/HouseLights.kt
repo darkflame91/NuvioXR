@@ -18,8 +18,8 @@ data class HouseLightsTiming(
 )
 
 /**
- * P7.1: the eased `paused` value of a scene: 1 = house lights up (paused, ended, film not started yet), 0 = film.
- * Pure; JVM-tested. A change of mind midway turns around from where the lights are, without a jump. Only when the film
+ * The eased `paused` value of a scene: 1 = house lights up (paused, ended, film not started yet), 0 = film. Pure;
+ * JVM-tested. A change of mind midway turns around from where the lights are, without a jump. Only when the film
  * already runs at the very first step are the lights down at once: entering the theater in the middle of a film shows
  * no light change, while the start of a film (still loading at the first step) dims them.
  */

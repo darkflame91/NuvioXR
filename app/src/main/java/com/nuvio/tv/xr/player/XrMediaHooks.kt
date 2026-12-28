@@ -10,12 +10,10 @@ import androidx.media3.extractor.ExtractorsFactory
 import com.nuvio.tv.BuildConfig
 
 /**
- * NuvioXR hook H25 (notes:UPSTREAM_HOOKS): media pipeline seam for MV-HEVC / MVC stereo (P4.3,
- * notes:ARCHITECTURE-render-mvstereo MV2).
+ * Hook H25: media pipeline seam for MV-HEVC / MVC stereo.
  *
  * The player wraps its final extractors factory with [wrapExtractors]. Outside the xr build, or before the xr code
- * registered [extractorsWrapper] (done at process start by the xr-only `MvStereoHooksInstaller` provider), it returns
- * the factory unchanged, so `full` and `playstore` keep upstream behaviour.
+ * registered [extractorsWrapper] (at process start, `MvStereoHooksInstaller`), it returns the factory unchanged.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 object XrMediaHooks {
@@ -33,7 +31,7 @@ object XrMediaHooks {
         return runCatching { wrapper(factory) }.getOrDefault(factory)
     }
 
-    /** HF17 (hook H42): gives the extractors a data source of the same stream; set once by the xr flavor, null elsewhere. */
+    /** Hook H42: gives the extractors a data source of the same stream; set once by the xr flavor, null elsewhere. */
     @Volatile
     var sourceBinder: ((ExtractorsFactory, androidx.media3.datasource.DataSource.Factory) -> ExtractorsFactory)? = null
         set(value) {
@@ -49,8 +47,8 @@ object XrMediaHooks {
     }
 
     /**
-     * HF8 (hook H28, BL17): set once by the xr flavor; true for a decoded frame the video renderer skips instead of
-     * rendering (the second view of a rewritten MV-HEVC / MVC track while the 2D window shows it). Null elsewhere.
+     * Hook H28: set once by the xr flavor; true for a decoded frame the video renderer skips instead of rendering (the
+     * second view of a rewritten MV-HEVC / MVC track while the 2D window shows it). Null elsewhere.
      */
     @Volatile
     var outputFrameFilter: ((Format, Long) -> Boolean)? = null
@@ -65,7 +63,7 @@ object XrMediaHooks {
         return runCatching { filter(format, presentationTimeUs) }.getOrDefault(false)
     }
 
-    /** HF10 (hook H28): makes the [XrVideoStage] of a new video renderer; set once by the xr flavor, null elsewhere. */
+    /** Hook H28: makes the [XrVideoStage] of a new video renderer; set once by the xr flavor, null elsewhere. */
     @Volatile
     var videoStageFactory: (() -> XrVideoStage)? = null
         set(value) {
@@ -79,7 +77,7 @@ object XrMediaHooks {
     private val iptProfile = Regex("(?i)(dvhe|dvh1)\\.(05|20)\\..*")
 
     /**
-     * HF10 (hook H30): Dolby Vision profiles 5 and 20 keep their RPU NAL units although the xr build strips Dolby Vision
+     * Hook H30: Dolby Vision profiles 5 and 20 keep their RPU NAL units although the xr build strips Dolby Vision
      * otherwise: their picture is IPT-PQ-c2, so without the RPU there are no right colours ([XrVideoStage] uses it).
      */
     @JvmStatic
@@ -87,10 +85,10 @@ object XrMediaHooks {
         BuildConfig.IS_XR_BUILD && codecs != null && iptProfile.matches(codecs.trim())
 
     /**
-     * HF12 (hook H28): the video decoder's configuration in the xr build. The theater shows video through a
-     * SurfaceTexture; by default MediaCodec lets a new frame replace one still waiting in its queue, which loses single
-     * eyes of frame-sequential stereo. `allow-frame-drop` = 0 makes every released frame arrive (Media3 does the same
-     * for its own video sink); it has no effect on a SurfaceView.
+     * Hook H28: the video decoder's configuration in the xr build. The theater shows video through a SurfaceTexture; by
+     * default MediaCodec lets a new frame replace one still waiting in its queue, which loses single eyes of
+     * frame-sequential stereo. `allow-frame-drop` = 0 makes every released frame arrive (Media3 does the same for its
+     * own video sink); it has no effect on a SurfaceView.
      */
     @JvmStatic
     fun configureVideoCodec(mediaFormat: android.media.MediaFormat) {
@@ -99,9 +97,9 @@ object XrMediaHooks {
     }
 
     /**
-     * P5.4 (hook H79): the xr flavor's sound field renderer. Asked for every new player, with the sink's builder (which has
-     * upstream's [AudioProcessor]s already): null leaves it alone; else it has set up the builder, and the returned function
-     * wraps the built sink. Set at process start by the xr flavor, for every xr build (D105).
+     * Hook H79: the xr flavor's sound field renderer. Asked for every new player, with the sink's builder (which has
+     * upstream's [AudioProcessor]s already): null leaves it alone; else it has set up the builder, and the returned
+     * function wraps the built sink. Set at process start by the xr flavor.
      */
     @Volatile
     var audioSinkFactory: ((DefaultAudioSink.Builder, Array<AudioProcessor>) -> ((AudioSink) -> AudioSink)?)? = null
@@ -127,7 +125,7 @@ object XrMediaHooks {
         return if (prepared.first === builder) prepared.second(sink) else sink
     }
 
-    /** HF17 (hook H28): the xr flavor's rules for late frames of frame-sequential 3D; a null answer means upstream's rule. */
+    /** Hook H28: the xr flavor's rules for late frames of frame-sequential 3D; a null answer means upstream's rule. */
     interface LateFrames {
         /** The decoded frame the next calls are about (called again while it waits for its time). Playback thread, like all. */
         fun onOutputFrame(format: Format, presentationTimeUs: Long)

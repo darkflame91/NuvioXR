@@ -43,12 +43,12 @@ object H264AccessUnits {
         t in 13..18 || t == H264NalType.BD_DEPENDENT_DELIMITER
 
     /**
-     * Splits the NAL units of a byte stream into access units. A new access unit starts at the first VCL NAL unit of
-     * a base-view picture (type 1 or 5 with first_mb_in_slice 0, or with no VCL NAL of that kind yet in the access
-     * unit); the run of non-VCL NAL units in front of it (AUD, SEI, parameter sets, prefix NAL units) moves with it,
-     * end of sequence / stream stay with the previous access unit. PPS / SEI / subset SPS between the base view and
-     * a non-base view stay in their access unit (they precede a type 20 NAL unit, not a base-view one), unless an SPS
-     * leads them: that never lies within an access unit. mkvmerge writes a key picture's parameter sets there (BL18).
+     * Splits the NAL units of a byte stream into access units. A new access unit starts at the first VCL NAL unit of a
+     * base-view picture (type 1 or 5 with first_mb_in_slice 0, or with no VCL NAL of that kind yet in the access unit);
+     * the run of non-VCL NAL units in front of it (AUD, SEI, parameter sets, prefix NAL units) moves with it, end of
+     * sequence / stream stay with the previous access unit. PPS / SEI / subset SPS between the base view and a non-base
+     * view stay in their access unit (they precede a type 20 NAL unit, not a base-view one), unless an SPS leads them:
+     * that never lies within an access unit. mkvmerge writes a key picture's parameter sets there.
      */
     fun split(nals: List<ByteArray>): List<List<ByteArray>> {
         val out = ArrayList<List<ByteArray>>()

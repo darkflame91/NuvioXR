@@ -138,7 +138,7 @@ class XrTestLaunchTest {
         assertEquals("SBS_HALF, LR", b.truth)
     }
 
-    // HF19: which window a test launch goes to.
+    // Which window a test launch goes to.
     private val isWindow: (String) -> Boolean = { it.startsWith("window.") }
 
     @Test

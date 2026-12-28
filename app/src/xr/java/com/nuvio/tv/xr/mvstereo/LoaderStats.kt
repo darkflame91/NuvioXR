@@ -1,8 +1,8 @@
 package com.nuvio.tv.xr.mvstereo
 
 /**
- * HF17: what the loader thread of the playing video does, to tell a slow network from slow work of our own and from a
- * file whose tracks lie far apart. Written by the loader thread only; read (as rates over time) by
+ * What the loader thread of the playing video does, to tell a slow network from slow work of our own and from a file
+ * whose tracks lie far apart. Written by the loader thread only; read (as rates over time) by
  * [com.nuvio.tv.xr.theater.TheaterPlaybackMeter].
  */
 internal class LoaderStats {
@@ -24,7 +24,10 @@ internal class LoaderStats {
     @Volatile var rangeBytes = 0L
     @Volatile var rangeNs = 0L
 
-    /** HF23: of [rangeBytes], what the extractor read or skipped over, and what had been fetched before and thrown away unread. */
+    /**
+     * Of [rangeBytes], what the extractor read or skipped over, and what had been fetched before and thrown away
+     * unread.
+     */
     @Volatile var rangeBytesRead = 0L
     @Volatile var rangeBytesAgain = 0L
 

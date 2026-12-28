@@ -3,19 +3,18 @@ package com.nuvio.xr.runtime
 import java.util.Locale
 
 /**
- * Lifecycle of one OpenXR session (P2.1). Pure and JVM-tested; the source of truth for what the native render loop
- * does after each session state change ([onState] returns [Action] bits, executed by `xr_session_runner.cpp`, whose
- * `DefaultLifecycleActions` is the same table and is only used if this callback cannot answer). Also derives a
- * [Phase] for app code and keeps counters and a bounded transition history for diagnostics (soak probe, reports).
+ * Lifecycle of one OpenXR session. Pure; the source of truth for what the native render loop does after each session
+ * state change ([onState] returns [Action] bits, executed by `xr_session_runner.cpp`, whose `DefaultLifecycleActions`
+ * is the same table). Also derives a [Phase] for app code and keeps counters and a bounded transition history for
+ * diagnostics.
  *
- * What the states mean on Meta Quest (device findings: RESEARCH.md, P2.1 journal):
+ * What the states mean on Meta Quest:
  * - IDLE → READY → begin → SYNCHRONIZED → VISIBLE → FOCUSED: start (and every resume).
  * - FOCUSED ↔ VISIBLE: input focus lost/regained (system menu, a system dialog, Guardian), frames still shown.
- * - VISIBLE → SYNCHRONIZED → STOPPING → end → IDLE: the runtime stops the session (headset asleep or taken off, app
- *   sent to the background, tracking lost). Everything is kept; READY follows on wake and the session begins again.
- * - exit requested (back, EXIT_IMMERSIVE, close) → xrRequestExitSession → … STOPPING → end → IDLE → EXITING → teardown.
- * - LOSS_PENDING: the session is being lost; it is destroyed and recreated (bounded), else the loop ends.
- *
+ * - VISIBLE → SYNCHRONIZED → STOPPING → end → IDLE: headset asleep or taken off, app sent to the background, tracking
+ *   lost. Everything is kept; READY follows on wake.
+ * - exit requested → xrRequestExitSession → … STOPPING → end → IDLE → EXITING → teardown.
+ * - LOSS_PENDING: the session is destroyed and recreated (bounded), else the loop ends.
  * Thread-safe: the native render thread calls [onState]; any thread may read.
  */
 class XrSessionLifecycle(private val historySize: Int = 64) {

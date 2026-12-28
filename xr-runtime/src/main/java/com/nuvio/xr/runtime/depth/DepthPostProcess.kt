@@ -5,7 +5,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** P3.5: an 8-bit nearness map (0 far … 255 near), row-major, row 0 = picture top. */
+/** An 8-bit nearness map (0 far … 255 near), row-major, row 0 = picture top. */
 class DepthMap(val width: Int, val height: Int, val bytes: ByteArray) {
     init {
         require(width > 0 && height > 0 && bytes.size >= width * height) { "bad depth map $width x $height" }
@@ -20,7 +20,7 @@ class DepthMap(val width: Int, val height: Int, val bytes: ByteArray) {
         return out
     }
 
-    /** P6.7c: the same map with its depth range scaled by [factor] around the screen plane (0 = flat, 1 = as is). */
+    /** The same map with its depth range scaled by [factor] around the screen plane (0 = flat, 1 = as is). */
     fun weakened(factor: Float): DepthMap {
         val middle = SynthStereo.DEFAULT_CONVERGENCE * 255f
         return DepthMap(width, height, ByteArray(width * height) {
@@ -30,9 +30,8 @@ class DepthMap(val width: Int, val height: Int, val bytes: ByteArray) {
 }
 
 /**
- * P3.5 depth post-processing (notes:ARCHITECTURE-render-zipdepth ZD-3c), pure and JVM-tested: robust
- * normalisation of the model's relative inverse depth, widening of near objects and pre-smoothing (BL53), temporal smoothing with scene-cut reset,
- * 8-bit quantisation. Not thread-safe (one worker owns it).
+ * Depth post-processing, pure: robust normalisation of the model's relative inverse depth, widening of near objects and
+ * pre-smoothing, temporal smoothing with scene-cut reset, 8-bit quantisation. Not thread-safe (one worker owns it).
  */
 class DepthPostProcess(
     private val alpha: Float = DEFAULT_ALPHA,
@@ -41,14 +40,14 @@ class DepthPostProcess(
     private val growX: Int = DEFAULT_GROW_X,
     private val growY: Int = DEFAULT_GROW_Y,
 ) {
-    /** BL53 A/B: true = the smoothing used before (no widening of near objects). A change starts afresh. */
+    /** For comparison: true = plain smoothing, without widening near objects. A change starts afresh. */
     var oldEdges: Boolean = false
         set(value) {
             if (field != value) reset()
             field = value
         }
 
-    /** The moving average; [hasState] false = the next map is taken as it is. The other buffers are reused (BL52). */
+    /** The moving average; [hasState] false = the next map is taken as it is. The other buffers are reused. */
     private var state = FloatArray(0)
     private var stateW = 0
     private var stateH = 0
@@ -63,8 +62,8 @@ class DepthPostProcess(
 
     /**
      * One model output ([raw] = relative inverse depth, larger = nearer, row 0 = top) to the smoothed 8-bit map.
-     * Non-finite values count as the far end. [cut] (P6.7c, [SceneCutDetector]): the input starts a new shot, so the
-     * map is taken as it is; a depth change above the threshold does the same.
+     * Non-finite values count as the far end. [cut] ([SceneCutDetector]): the input starts a new shot, so the map is
+     * taken as it is; a depth change above the threshold does the same.
      */
     fun process(raw: FloatArray, width: Int, height: Int, cut: Boolean = false): DepthMap {
         val n = width * height
@@ -91,13 +90,13 @@ class DepthPostProcess(
 
     companion object {
         const val DEFAULT_ALPHA = 0.35f
-        /** P6.7c: the second net behind [SceneCutDetector]; at 0.25 fast pans restarted the smoothing all the time. */
+        /** The second net behind [SceneCutDetector]; at 0.25 fast pans restarted the smoothing all the time. */
         const val DEFAULT_CUT_THRESHOLD = 0.4f
         /** With 2 the warp's fixed point has one solution even at a full-range edge at 100 % depth; with 1 it has not. */
         const val DEFAULT_BLUR_RADIUS = 2
         /**
-         * BL53: near objects are widened by this many texels, so the soft edge of the map lies on the background and
-         * the object's own rim (hair, shoulders) moves with it instead of being squeezed. Sideways as much as the blur
+         * Near objects are widened by this many texels, so the soft edge of the map lies on the background and the
+         * object's own rim (hair, shoulders) moves with it instead of being squeezed. Sideways as much as the blur
          * reaches; less up and down, where the warp moves nothing.
          */
         const val DEFAULT_GROW_X = 2
@@ -105,7 +104,7 @@ class DepthPostProcess(
         /** The width the radii above belong to. */
         private const val REFERENCE_WIDTH = 384f
 
-        /** BL52: the smoothing for maps [width] texels wide: the radii cover the same part of the picture everywhere. */
+        /** The smoothing for maps [width] texels wide: the radii cover the same part of the picture everywhere. */
         fun forWidth(width: Int): DepthPostProcess {
             val scale = max(1f, width / REFERENCE_WIDTH)
             return DepthPostProcess(blurRadius = (DEFAULT_BLUR_RADIUS * scale).roundToInt(),
@@ -161,7 +160,7 @@ class DepthPostProcess(
             return a[k]
         }
 
-        /** Greatest value within [rx] columns and [ry] rows (BL53: near objects grow); 0 / 0 = copy. */
+        /** Greatest value within [rx] columns and [ry] rows (near objects grow); 0 / 0 = copy. */
         fun growNear(values: FloatArray, width: Int, height: Int, rx: Int, ry: Int): FloatArray =
             values.copyOf().also { growNear(it, width, height, rx, ry, FloatArray(width * height)) }
 
@@ -235,7 +234,7 @@ class DepthPostProcess(
             DepthMap(width, height, ByteArray(width * height) { (values[it].coerceIn(0f, 1f) * 255f + 0.5f).toInt().toByte() })
 
         /**
-         * The no-model fallback (ZD-3): a ground-plane prior, nearer towards the bottom: z(v) = 0.15 + 0.6 · v with
+         * The no-model fallback: a ground-plane prior, nearer towards the bottom: z(v) = 0.15 + 0.6 · v with
          * v = 0 at the top row and 1 at the bottom row.
          */
         fun groundPlanePrior(width: Int = 64, height: Int = 36): DepthMap {

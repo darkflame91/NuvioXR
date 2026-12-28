@@ -4,11 +4,11 @@ import java.io.EOFException
 import java.io.IOException
 
 /*
- * Read-only UDF reader for Blu-ray disc images (P4.5b, notes:ARCHITECTURE-iso I7).
+ * Read-only UDF reader for Blu-ray disc images.
  *
  * Written from ECMA-167 and OSTA UDF 2.60, with libudfread (Copyright (C) 2014-2026 VLC authors and VideoLAN, author
  * Petri Hintukainen, LGPL-2.1-or-later, https://code.videolan.org/videolan/libudfread) as the reference for how real
- * discs are read: anchor fallbacks, choice of descriptor instance and safety limits. See notes:OPEN_SOURCE.
+ * discs are read: anchor fallbacks, choice of descriptor instance and safety limits.
  */
 
 /** Why a disc image cannot be read. */

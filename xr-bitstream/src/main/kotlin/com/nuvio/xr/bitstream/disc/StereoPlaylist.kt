@@ -1,9 +1,8 @@
 package com.nuvio.xr.bitstream.disc
 
 /*
- * What a Blu-ray playlist (.mpls) says about 3D (P4.5d, notes:ARCHITECTURE-iso I7). Field layout from libbluray's
- * mpls_parse.c and extdata_parse.c (Copyright (C) 2009-2010 John Stebbins, LGPL-2.1-or-later), read as a reference; see
- * notes:OPEN_SOURCE.
+ * What a Blu-ray playlist (.mpls) says about 3D. Field layout from libbluray's mpls_parse.c and extdata_parse.c
+ * (Copyright (C) 2009-2010 John Stebbins, LGPL-2.1-or-later), read as a reference.
  */
 
 /** [dependentClips]: the clip id of the second view, by play item. [baseIsRight]: the base view is the right eye. */

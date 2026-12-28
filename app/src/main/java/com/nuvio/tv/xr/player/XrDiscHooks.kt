@@ -24,8 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * NuvioXR hooks H35 to H38, H45, H46, H57, H59 and H60 (notes:UPSTREAM_HOOKS): Blu-ray disc images as a stream (P4.5b,
- * notes:ARCHITECTURE-iso I7).
+ * Hooks H35 to H38, H45, H46, H57, H59 and H60: Blu-ray disc images as a stream.
  *
  * A disc image is presented to the player as what it already plays: a [RemoteLayout.Playlist] of the main title's
  * clips, with addresses that point inside the image. Without [images], that is outside the xr build, every function
@@ -49,13 +48,13 @@ internal object XrDiscHooks {
         /** The titles of the disc [layout] is from, its film named as the current one; null when there is nothing to choose. */
         fun titles(layout: RemoteLayout): DiscProbe?
 
-        /** The first time for the disc of [layout]: what logs its menu type (BL41a), blocking. Null otherwise. */
+        /** The first time for the disc of [layout]: what logs its menu type, blocking. Null otherwise. */
         fun menuLog(layout: RemoteLayout): (() -> Unit)? = null
 
         /** A title's audio and subtitle languages; null when it is no image title. Blocking. */
         fun titleLanguages(title: RemoteLayout.Playlist): Pair<List<String>, List<String>>?
 
-        /** Where a title's chapters start (P4.5g); null when it is no image title. */
+        /** Where a title's chapters start; null when it is no image title. */
         fun chapterStartsMs(title: RemoteLayout.Playlist): List<Long>? = null
 
         /** Adds the addresses inside images to what [upstream] can open. */
@@ -68,7 +67,7 @@ internal object XrDiscHooks {
         fun clipStereo(uri: Uri, sources: DataSource.Factory): ClipStereo
     }
 
-    /** Joins the second view of an MVC clip to its base view (P4.5d). */
+    /** Joins the second view of an MVC clip to its base view. */
     interface ClipStereo {
         /** The clip's payload readers, with one for a second view in the same clip. */
         fun payloadReaders(delegate: TsPayloadReader.Factory): TsPayloadReader.Factory
@@ -129,7 +128,7 @@ internal object XrDiscHooks {
     fun showTitles(controller: PlayerRuntimeController) {
         val images = images ?: return
         val layout = controller.currentStreamBluray ?: return
-        // BL41a: only once the picture runs, so that the start never waits for it.
+        // Only once the picture runs, so that the start never waits for it.
         images.menuLog(layout)?.let { log ->
             controller.scope.launch {
                 controller.uiState.first { it.isPlaying }

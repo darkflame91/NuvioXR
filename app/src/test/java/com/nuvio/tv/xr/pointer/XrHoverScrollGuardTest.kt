@@ -13,7 +13,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-/** P1.4e: hover focus must not scroll lists (XrHoverScrollGuard, hook H21) and has no dwell. */
+/** Hover focus must not scroll lists (XrHoverScrollGuard, hook H21) and has no dwell. */
 @OptIn(ExperimentalFoundationApi::class)
 class XrHoverScrollGuardTest {
 

@@ -1,6 +1,6 @@
-// Pure sizing math for compositor-layer quads (P2.0): swapchain size, mip count and the texel-to-pixel ratio logged
-// per layer. Header-only, no GL/OpenXR calls. The Kotlin twin com.nuvio.xr.runtime.math.LayerMath has the same
-// formulas and is JVM unit-tested (LayerMathTest); change both together.
+// Pure sizing math for compositor-layer quads: swapchain size, mip count and the texel-to-pixel ratio logged per layer.
+// Header-only, no GL/OpenXR calls. The Kotlin twin com.nuvio.xr.runtime.math.LayerMath has the same formulas and is JVM
+// unit-tested (LayerMathTest); change both together.
 #pragma once
 
 #include <algorithm>
@@ -53,9 +53,9 @@ inline LayerSize FitLayerSize(int32_t contentWidth, int32_t contentHeight, float
     return out;
 }
 
-// P3.1 stereo: pixel size of one eye's region (uScale x vScale of the frame) of a contentWidth x contentHeight frame,
-// i.e. the per-eye layer's content size (copied 1:1). Unknown (<= 0) sizes stay 0. Kotlin twin:
-// StereoMath.eyeContentSize (StereoMathTest).
+// Stereo: pixel size of one eye's region (uScale x vScale of the frame) of a contentWidth x contentHeight frame, i.e.
+// the per-eye layer's content size (copied 1:1). Unknown (<= 0) sizes stay 0. Kotlin twin: StereoMath.eyeContentSize
+// (StereoMathTest).
 inline LayerSize EyeContentSize(int32_t contentWidth, int32_t contentHeight, float uScale, float vScale) {
     if (contentWidth <= 0 || contentHeight <= 0) return {};
     LayerSize out;
@@ -64,14 +64,12 @@ inline LayerSize EyeContentSize(int32_t contentWidth, int32_t contentHeight, flo
     return out;
 }
 
-// P2.0a edge anti-aliasing: every layer swapchain gets a transparent (RGBA 0, premultiplied) border of this many texels
-// on each side; the content is copied into the inner rectangle and the quad layer is enlarged by the same amount so the
-// visible content keeps its exact size. The compositor then filters the quad edge (blend by texture alpha) instead of
-// rasterising it hard. The outermost texel of mip level k covers 2^k texels, so a 16 texel border is fully transparent
-// through mip 4 (16:1 minification), and LayerMipLevels ends the chain there. HF12: with 4 texels and a full chain,
-// Quest's compositor sampled a coarse, partly opaque level along the outermost pixels of the layer: a thin broken line
-// around the picture, just outside it, that crawled with every head movement. Costs 32 texels of 1920 (1.7 %).
-// Kotlin twin: LayerMath.EDGE_BORDER_PX.
+// Edge anti-aliasing: every layer swapchain gets a transparent (RGBA 0, premultiplied) border of this many texels on
+// each side, and the quad layer is enlarged by the same amount so the visible content keeps its exact size. The
+// compositor then filters the quad edge instead of rasterising it hard.
+// The outermost texel of mip level k covers 2^k texels, so a 16 texel border is fully transparent through mip 4, and
+// LayerMipLevels ends the chain there. With a smaller border or a longer chain, Quest's compositor shows a thin broken
+// line around the picture that crawls with head movement. Kotlin twin: LayerMath.EDGE_BORDER_PX.
 constexpr int32_t kEdgeBorderPx = 16;
 
 // Number of mip levels (from level 0) whose outermost texel is fully inside a border of borderPx texels.
@@ -82,13 +80,13 @@ inline int32_t TransparentMipLevels(int32_t borderPx) {
 }
 
 // Mip levels of a layer swapchain: the full chain, or with a border only the levels whose outermost texel is fully
-// transparent (HF12), so no level can put picture colour on the layer's rim. Kotlin twin: LayerMath.layerMipLevels.
+// transparent, so no level can put picture colour on the layer's rim. Kotlin twin: LayerMath.layerMipLevels.
 inline int32_t LayerMipLevels(int32_t width, int32_t height, int32_t borderPx) {
     const int32_t full = MipLevels(width, height);
     return borderPx > 0 ? std::min(full, TransparentMipLevels(borderPx)) : full;
 }
 
-// P2.12: the pointer's shapes (SolidShape) fade out by themselves this many texels before the edge, so their layers need no
+// The pointer's shapes (SolidShape) fade out by themselves this many texels before the edge, so their layers need no
 // border: kEdgeBorderPx around a cursor of 16 texels made its layer nine times as large as the cursor.
 constexpr int32_t kSolidShapeRimPx = 2;
 
@@ -120,10 +118,10 @@ inline BorderedLayer FitBorderedLayer(int32_t contentWidth, int32_t contentHeigh
     return out;
 }
 
-// HF17: largest picture of a flat or curved video layer (per eye; since HF22 also of 2D video, where a 3840x2160 layer cost
-// the compositor 8 ms per frame instead of 4 and made it drop frames). Each source picture is copied and mip-mapped once per eye, and at
-// 3840x2160 those two passes alone took about a third of a Quest 2's GPU time at 24 pictures/s; its screen has 1832 eye
-// pixels, and the theater screen usually covers about 1300 of them. Kotlin twin: LayerMath.VIDEO_LAYER_WIDTH / _HEIGHT.
+// Largest picture of a flat or curved video layer (per eye). A 3840x2160 layer costs the Quest 2's compositor 8 ms per
+// frame instead of 4, which makes it drop frames, and its copy and mip passes about a third of the GPU's time; its
+// screen has 1832 eye pixels, of which the theater screen usually covers about 1300. Kotlin twin:
+// LayerMath.VIDEO_LAYER_WIDTH / _HEIGHT.
 constexpr int32_t kVideoLayerWidth = 2560;
 constexpr int32_t kVideoLayerHeight = 1440;
 
@@ -140,7 +138,7 @@ inline LayerSize VideoLayerLimit(int32_t contentWidth, int32_t contentHeight, in
     return out;
 }
 
-// P5.1 VR projections (D88): values of QuadDesc::vrKind. Kotlin twin: VrProjection.nativeValue.
+// VR projections: values of QuadDesc::vrKind. Kotlin twin: VrProjection.nativeValue.
 enum class VrKind : int32_t {
     kNone = 0,
     kErp360 = 1,
@@ -179,9 +177,9 @@ inline LayerSize SphereLayerSize(VrKind kind, int32_t width, int32_t height, flo
     return out;
 }
 
-// BL54: a stereo sphere keeps two of these pictures' swapchains; at most as many texels per eye as 4096x2048 (a
-// 5760x5760 top-bottom video left 34 MB of memory free). Aspect kept; a smaller picture is unchanged, so VR180 up to
-// 5760x2880 and 360 up to 3840x3840 are as before. Kotlin twin: VrProjectionMath.layerSize(stereo = true).
+// A stereo sphere keeps two of these pictures' swapchains; at most as many texels per eye as 4096x2048 (a 5760x5760
+// top-bottom video left 34 MB of memory free). Aspect kept; a smaller picture is unchanged, so VR180 up to 5760x2880
+// and 360 up to 3840x3840 are as before. Kotlin twin: VrProjectionMath.layerSize(stereo = true).
 constexpr int64_t kMaxStereoSpherePixels = 4096 * 2048;
 
 inline LayerSize LimitStereoSphere(LayerSize size) {
@@ -194,8 +192,8 @@ inline LayerSize LimitStereoSphere(LayerSize size) {
     return out;
 }
 
-// Layer picture of a sphere: transparent border columns at the left and right edge of a picture that does not go all the
-// way round (P2.0a edge filtering), none at the poles and none at the +-180 degree seam. scaleX enlarges the layer's
+// Layer picture of a sphere: transparent border columns at the left and right edge of a picture that does not go all
+// the way round (edge filtering), none at the poles and none at the +-180 degree seam. scaleX enlarges the layer's
 // horizontal angle over the border.
 inline BorderedLayer FitSphereLayer(LayerSize size, float coverageRad, int32_t maxWidth, int32_t maxHeight,
                                     int32_t borderPx) {
@@ -208,11 +206,10 @@ inline BorderedLayer FitSphereLayer(LayerSize size, float coverageRad, int32_t m
     return out;
 }
 
-// Layer blending (P2.0a, P2.4). Opaque content without a border: no blend flags. Content alpha below 1 (translucent
-// colour): straight alpha (SOURCE_ALPHA | UNPREMULTIPLIED). A P2.0a edge border or a texture with its own
-// premultiplied alpha (UI panel, QuadDesc::textureAlpha): SOURCE_ALPHA, premultiplied. Texture alpha wins over a
-// translucent colour (the shader multiplies the colour alpha into the premultiplied output).
-// Kotlin twin: LayerMath.layerBlend (LayerMathTest).
+// Layer blending. Opaque content without a border: no blend flags. Content alpha below 1 (translucent colour): straight
+// alpha (SOURCE_ALPHA | UNPREMULTIPLIED). An edge border or a texture with its own premultiplied alpha (UI panel,
+// QuadDesc::textureAlpha): SOURCE_ALPHA, premultiplied. Texture alpha wins over a translucent colour (the shader
+// multiplies the colour alpha into the premultiplied output). Kotlin twin: LayerMath.layerBlend (LayerMathTest).
 constexpr int32_t kLayerBlendOpaque = 0;
 constexpr int32_t kLayerBlendPremultiplied = 1;
 constexpr int32_t kLayerBlendStraight = 2;
@@ -223,10 +220,10 @@ inline int32_t LayerBlendMode(bool textureAlpha, float colorAlpha, int32_t borde
     return borderPx > 0 ? kLayerBlendPremultiplied : kLayerBlendOpaque;
 }
 
-// P2.3 cylinder layer of a curved screen surface: width = arc length, height along the axis, radius > 0, and the
-// P2.0a border scale (BorderedLayer scaleX/scaleY). The layer covers the content arc plus the border:
-// centralAngle = width / radius * scaleX, aspectRatio = width * scaleX / (height * scaleY), so the runtime's height
-// radius * centralAngle / aspectRatio = height * scaleY. Kotlin twin: RigSurface.cylinderLayerFor (ScreenRigTest).
+// Cylinder layer of a curved screen surface: width = arc length, height along the axis, radius > 0, and the border
+// scale (BorderedLayer scaleX/scaleY). The layer covers the content arc plus the border: centralAngle = width / radius
+// * scaleX, aspectRatio = width * scaleX / (height * scaleY), so the runtime's height radius * centralAngle /
+// aspectRatio = height * scaleY. Kotlin twin: RigSurface.cylinderLayerFor (ScreenRigTest).
 struct CylinderLayerParams {
     float radius = 0.0f;
     float centralAngle = 0.0f;
@@ -271,9 +268,9 @@ inline float TexelsPerPixel(int32_t textureWidthPx, float footprintPx) {
     return footprintPx > 0.0f ? static_cast<float>(textureWidthPx) / footprintPx : 0.0f;
 }
 
-// PQ3 picture sharpness (D115); native only (no Kotlin twin), tried out with xr-scripts/sharppreview. The headset's screen has
-// more pixels per degree in its middle than the eye buffer: Quest 2 about 1146 per unit of tangent against 655. The layers are
-// sampled for the screen, so this is what counts for them.
+// Picture sharpness; native only (no Kotlin twin). The headset's screen has more pixels per degree in its middle than
+// the eye buffer: Quest 2 about 1146 per unit of tangent against 655. The layers are sampled for the screen, so this is
+// what counts for them.
 constexpr float kDisplayPerEyePixel = 1.75f;
 
 // Texels per pixel of the headset's screen, for texels that span sizeM metres at distanceM. 0 = unknown.

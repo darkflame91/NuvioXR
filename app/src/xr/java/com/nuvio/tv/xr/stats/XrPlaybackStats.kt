@@ -28,10 +28,12 @@ object XrPlaybackStats {
     /** Frames dropped or skipped by the player since the theater took the video. */
     @Volatile @JvmField var droppedFrames: Int = 0
 
-    /** HF22: pictures that reached the theater but were never shown, since it took the video. */
+    /** Pictures that reached the theater but were never shown, since it took the video. */
     @Volatile @JvmField var lostPictures: Int = 0
 
-    /** HF22: percent of the pictures of the last seconds that stayed on screen too short or too long; [NONE] = not measured. */
+    /**
+     * Percent of the pictures of the last seconds that stayed on screen too short or too long; [NONE] = not measured.
+     */
     @Volatile @JvmField var unevenPct: Float = NONE.toFloat()
 
     /** Stalls (playing, then waiting for data or the decoder) since the theater took the video; seeks do not count. */

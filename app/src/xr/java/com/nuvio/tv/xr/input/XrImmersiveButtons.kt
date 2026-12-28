@@ -4,14 +4,16 @@ import android.view.KeyEvent
 import com.nuvio.tv.xr.pointer.XrStickRepeater
 import com.nuvio.xr.runtime.input.ActiveHand.Hand
 
-/** One hand's buttons for a frame (OpenXR actions, P2.5b): A or X = [primary], stick −1..1 (y up). B and Y: [XrFaceButtons]. */
+/**
+ * One hand's buttons for a frame (OpenXR actions): A or X = [primary], stick −1..1 (y up). B and Y: [XrFaceButtons].
+ */
 data class XrHandButtons(
     val primary: Boolean = false,
     val stickX: Float = 0f,
     val stickY: Float = 0f,
     /** This hand's ray is on the controls panel (`PanelHitMapper.Target.Inside`). */
     val rayOnPanel: Boolean = false,
-    /** False: the controller is gone (OH3), which is not a release. */
+    /** False: the controller is gone, which is not a release. */
     val active: Boolean = true,
 ) {
     companion object {
@@ -19,7 +21,7 @@ data class XrHandButtons(
     }
 }
 
-/** A key event to send to the panel window ([KeyEvent] fields; P2.5b builds the KeyEvent). */
+/** A key event to send to the panel window ([KeyEvent] fields). */
 data class XrKeyOut(
     val action: Int,
     val keyCode: Int,
@@ -30,16 +32,14 @@ data class XrKeyOut(
 )
 
 /**
- * P2.5 immersive button and stick mapping (ARCHITECTURE-input.md §5.9.1, D32, D66). Both hands always act:
- * - A / X: a press whose hand's ray is on the panel belongs to the pointer ([pointerButton]: the gesture presses
- *   there, and the tap layer turns it into a click, long press or focus-select); otherwise DPAD_CENTER DOWN, a DOWN
- *   repeat 1 with FLAG_LONG_PRESS after [longPressTimeoutMs], UP on release (a TV remote's OK).
- * - B / Y are not here: [XrFaceButtons] (P6.6).
- * - Stick: a held D-pad key per hand from [XrStickRepeater] (fed every frame, full scale 1): DOWN repeat 0 when a
- *   direction engages, DOWN repeat n at each repeat, UP on release or direction change.
+ * Immersive button and stick mapping. Both hands always act:
+ * - A / X: a press whose hand's ray is on the panel belongs to the pointer ([pointerButton]); otherwise it is a TV
+ *   remote's OK: DPAD_CENTER DOWN, a DOWN repeat 1 with FLAG_LONG_PRESS after [longPressTimeoutMs], UP on release.
+ * - B / Y are not here: [XrFaceButtons].
+ * - Stick: a held D-pad key per hand from [XrStickRepeater].
  * [cancelAll] ends every held key with FLAG_CANCELED (session unfocused, theater left), a controller that is gone
- * ([XrHandButtons.active]) its own; a button still held then
- * does not press again until released. Pure (JVM-tested); one instance per theater, render thread.
+ * ([XrHandButtons.active]) its own; a button still held then does not press again until released. Pure; one instance
+ * per theater, render thread.
  */
 class XrImmersiveButtons(
     private val longPressTimeoutMs: Long = DEFAULT_LONG_PRESS_MS,
@@ -143,7 +143,7 @@ class XrImmersiveButtons(
         XrKeyOut(KeyEvent.ACTION_UP, keyCode, 0, if (canceled) KeyEvent.FLAG_CANCELED else 0, downAt, timeMs)
 
     companion object {
-        /** Android's default long-press timeout; P2.5b passes `ViewConfiguration.getLongPressTimeout()`. */
+        /** Android's default long-press timeout; the theater passes `ViewConfiguration.getLongPressTimeout()`. */
         const val DEFAULT_LONG_PRESS_MS = 400L
         private const val NONE = Long.MIN_VALUE
     }

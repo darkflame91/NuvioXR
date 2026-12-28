@@ -50,7 +50,7 @@ int main() {
     CHECK(views[1].fov.angleRight > 0.7f && views[1].fov.angleDown < 0.0f);  // none given
     CHECK(Near(HeadOf(views, 2, views[0].pose).position, {0, 0, 0}));
 
-    // OH5: a screen turned 90 degrees to the left (and raised) is straight ahead of the default views aimed at it.
+    // A screen turned 90 degrees to the left (and raised) is straight ahead of the default views aimed at it.
     CHECK(HeadingOf(V{0, 0.5f, -5}) == 0.0f);
     const float yaw = HeadingOf(V{-5, 0.5f, 0});
     CHECK(std::fabs(yaw - 1.5707963f) < 1e-4f);

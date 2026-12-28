@@ -3,26 +3,19 @@ package com.nuvio.xr.runtime
 import kotlin.math.abs
 
 /**
- * Latch decisions of one [XrExternalTexture] (P2.2), pure so the rules are JVM-tested.
+ * Latch decisions of one [XrExternalTexture]. Pure.
  *
  * A SurfaceTexture shows a buffer as soon as `updateTexImage` acquires it, whatever its timestamp. For video the
- * timestamp is the player's release time T (ExoPlayer: the time the frame should be on screen, in sync with audio), so:
+ * timestamp is the player's release time T (when the frame should be on screen), so:
+ * - [Pacing.IMMEDIATE] (panels, any producer without meaningful timestamps): every display frame acquires all queued
+ *   buffers and shows the newest.
+ * - [Pacing.VIDEO]: at most one buffer per display frame, in queue order, shown on the display frame whose predicted
+ *   time D is nearest T; one that is early is **held** until T <= D + period/2, or for [MAX_HOLD_NS]. Timestamps 0 or
+ *   more than 1 s from D are shown at once. If more than [MAX_BACKLOG] buffers are queued the oldest are skipped.
+ * A buffer whose timestamp equals the previous one is a duplicate latch and not shown again.
  *
- * - [Pacing.IMMEDIATE] (panels, any producer without meaningful timestamps; the P0.6 behaviour): every display frame
- *   acquires all queued buffers and shows the newest.
- * - [Pacing.VIDEO] (default for video): at most one buffer per display frame, in queue order, shown on the display
- *   frame whose predicted display time D is nearest T: a buffer acquired with T > D + period/2 is **held** (the layer
- *   keeps showing the previous frame; no new buffer is acquired meanwhile, they stay queued) and released for display
- *   on the first frame with T <= D + period/2, or after [MAX_HOLD_NS]. Timestamps 0 or more than 1 s from D are not
- *   on the display clock: shown at once. If more than [MAX_BACKLOG] buffers are queued the oldest are skipped to catch
- *   up (counted).
- *
- * In both modes a buffer whose timestamp equals the previous one is a duplicate latch (the producer signalled a frame
- * that `updateTexImage` did not deliver, or the same buffer twice): not shown again, so no extra copy pass.
- *
- * Draining (P2.6c, M2): while the session runs no frames (not running: IDLE, STOPPING, READY before begin) the render
- * thread still acquires every queued buffer and drops it ([onDrained]), so a producer (MediaCodec, mpv) never blocks on
- * a full queue. The held frame is dropped with them; the next frame loop latches the next new buffer.
+ * While the session runs no frames the render thread still acquires every queued buffer and drops it ([onDrained]), so
+ * a producer never blocks on a full queue.
  */
 class LatchPacer(@Volatile var pacing: Pacing = Pacing.IMMEDIATE) {
 
@@ -70,7 +63,7 @@ class LatchPacer(@Volatile var pacing: Pacing = Pacing.IMMEDIATE) {
         return n
     }
 
-    /** P4.3: a buffer was acquired ([EyePairSequencer]) or dropped outside [onAcquired]; it counts as seen. */
+    /** A buffer was acquired ([EyePairSequencer]) or dropped outside [onAcquired]; it counts as seen. */
     fun onSeen(timestampNs: Long) {
         lastTimestampNs = timestampNs
     }

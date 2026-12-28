@@ -25,16 +25,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * P2.13 (D124): which player a film opens in. The first one ever in the theater, later ones in the player that was last chosen.
- *
- * - Only a switch on purpose changes the choice: the corner button and "Watch in VR" ([PlayerHandoff.Effect.Chosen], for the
- *   theater once it shows). Leaving the film (exit button, B/Y: P2.14), its end, the headset going home and a theater that
- *   fails do not.
- * - Hook H81 ([begin]) asks for the theater when the player's screen opens, before the film's start. The start then runs as
- *   usual, up to where the player is built: there it waits for the theater (H82, [PlayerSessionBroker.awaitTheater]).
- * - Asked once per player screen, so a theater that fails or is left stays gone for that film. After a crash in the theater
- *   films open in the window until the app's process ends or the viewer chooses the theater ([XrTheaterCrash]).
- *
+ * Which player a film opens in: the first one ever in the theater, later ones in the player that was last chosen.
+ * - Only a switch on purpose changes the choice ([PlayerHandoff.Effect.Chosen]). Leaving the film, its end, the headset
+ *   going home and a theater that fails do not.
+ * - Hook H81 ([begin]) asks for the theater when the player's screen opens; the start then waits for it where the
+ *   player is built (H82, [PlayerSessionBroker.awaitTheater]).
+ * - Asked once per player screen, so a theater that fails or is left stays gone for that film. After a crash in the
+ *   theater films open in the window ([XrTheaterCrash]).
  * Main thread, except the store.
  */
 object XrStartMode {
@@ -108,7 +105,7 @@ object XrStartMode {
     }
 }
 
-/** The choice of the active profile, in its `xr_view` store (local only, D16, D75) beside the view settings. */
+/** The choice of the active profile, in its `xr_view` store (local only) beside the view settings. */
 class XrStartModeStore internal constructor(
     private val storeFor: (profileId: Int) -> DataStore<Preferences>,
     private val profileId: () -> Int,

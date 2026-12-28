@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- NuvioXR, release only (P6.7a): the diagnostics and probe activities are not part of a release APK. Debug builds
-     keep them (declared in src/xr, exported by src/xrDebug). Their sources stay in src/xr. -->
+<!-- Release only: the diagnostics and probe activities are not part of a release APK. Debug builds keep them (declared
+     in src/xr, exported by src/xrDebug). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 

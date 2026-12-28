@@ -5,8 +5,8 @@ import com.nuvio.xr.runtime.math.ScreenRig
 import com.nuvio.xr.runtime.math.UvRect
 
 /**
- * P2.11: where the film plays while upstream's recommendation page covers the player: the small 16:9 window at the top
- * right (top left in a right-to-left language, where upstream's page is mirrored), at the place
+ * Where the film plays while upstream's recommendation page covers the player: the small 16:9 window at the top right
+ * (top left in a right-to-left language, where upstream's page is mirrored), at the place
  * [XrPlayerControlsSlot.PanelContent] leaves for it. Pure; JVM-tested.
  */
 internal object TheaterFilmWindow {

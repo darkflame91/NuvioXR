@@ -1,5 +1,5 @@
-// P7.3: everything that moves in the camp scene and when. Pure code (no GL, no clock): Step() gets the time, state() is
-// what the scene draws. Same seed and same steps = same night. Host test: xr-runtime/src/test/cpp/camp/run.sh.
+// Everything that moves in the camp scene and when. Pure code (no GL, no clock): Step() gets the time, state() is what
+// the scene draws. Same seed and same steps = same night. Host test: xr-runtime/src/test/cpp/camp/run.sh.
 #pragma once
 
 #include <cstdint>

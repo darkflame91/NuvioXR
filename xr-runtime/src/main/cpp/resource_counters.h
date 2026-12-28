@@ -1,7 +1,7 @@
-// Process-wide counts of the GL and OpenXR objects the runtime creates (P2.1 leak diagnostics). Incremented where an
-// object is created, decremented where it is destroyed; a steady scene must show constant values over time
-// (XrImmersiveSession.resourceCounts(), soak probe s). Counts cover every session in the process, so an old session
-// that is still tearing down on its render thread shows up until its teardown completes.
+// Process-wide counts of the GL and OpenXR objects the runtime creates (leak diagnostics). Incremented where an object
+// is created, decremented where it is destroyed; a steady scene must show constant values over time
+// (XrImmersiveSession.resourceCounts()). Counts cover every session in the process, so an old session that is still
+// tearing down on its render thread shows up until its teardown completes.
 #pragma once
 
 #include <atomic>

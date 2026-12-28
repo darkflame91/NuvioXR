@@ -13,8 +13,8 @@ import com.nuvio.xr.runtime.math.VrProjection
 import java.util.Locale
 
 /**
- * HF20: the stats overlay's "FX" entries: the processing that changes the picture or sound now. A setting that does
- * nothing on this picture gives no entry. 2D to 3D has its own line ([DeviceStats.depth]). Pure; JVM-tested.
+ * The stats overlay's "FX" entries: the processing that changes the picture or sound now. A setting that does nothing
+ * on this picture gives no entry. 2D to 3D has its own line ([DeviceStats.depth]). Pure; JVM-tested.
  */
 internal object ActiveEffects {
     /** What the theater does with the picture and sound now, beyond its view settings. A cost <= 0 or NaN = unknown. */

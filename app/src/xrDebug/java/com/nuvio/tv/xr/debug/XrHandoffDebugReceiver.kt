@@ -29,48 +29,25 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * Debug builds only (P2.6b device check): drives the VR ↔ window handoff the way the VR/window toggle does, so an
- * unattended run can switch without a person in the headset:
- * `adb shell am broadcast -n com.nuvio.xr.debug/com.nuvio.tv.xr.debug.XrHandoffDebugReceiver --es to vr|window`.
- *
- * P3.1: `--es stereo <layout> [--ez swap true]` forces the theater's frame-packed layout ([TheaterStereoOverride]):
- * `<layout>` = a catalog name (`SBS_HALF`, `SBS_FULL`, `TB_HALF`, `TB_FULL`, `MONO`) or a token (`hsbs`, `fsbs`, `htb`,
- * `ftb`, `mono`); `swap` = RL / BT order; `auto` clears the override. Applies at once to a running theater and to later
- * ones; can be combined with `to`. Runs on the main thread, like the toggle.
- *
- * P3.3b (HMD menu, same code paths as its buttons): `--es menu open|close|toggle` = the HMD button / BACK
- * ([XrHmdMenu]); `--es view "<key>=<value>[,…]"` = the menu rows and actions on the live theater
- * ([XrViewMenuActions.runCommands]: `size|distance|curve|tilt|height|subdepth=+|-|<number>`,
- * `stereo=+|-|auto|mono|hsbs|…`, `swap=on|off|toggle`, `recenter`, `reset`, `default`, `factory`; separate commands with `,`, which the parser accepts with `;`; use `,` because `adb shell` splits on `;`). Logged as `[view] debug …`.
- *
- * HF11 (subtitles, same events as the player's subtitle menu, so an unattended run needs no addon account): `--es sub
- * <url> [--es subLang en]` = pick that file as an addon subtitle; `--ei subTrack <index>` = embedded track (-1 = off);
- * `--ez subMenu true|false` = open / close the subtitle menu; `--ez subStyled true|false` = a subtitle background
- * colour (forces upstream's styled renderer) / back to the colour before it. `--es playUrl <url>` = play in the window that
- * is already open, in the 2D player (`--ez asChosen true`: as the app starts any film, P2.13). Use it with the app started from its launcher icon (`launcher.AppIconDefault`), like a user: Quest
- * then stops that window behind the theater, which it does not do for one opened by `XrTestLaunchActivity`.
- *
- * `--es depthcheck RUNS` (BL52 b) = compares the processor's and the graphics chip's EdgePad ([DepthRuntimeCheck]).
- * `--es depth "threads=1..4,nice=0..19,cpus=0xf0,spin=0|1,duty=10..100,hz=1..30,early=0|1,oldedges=0|1"` (BL52) = how the
- * 2D to 3D worker runs ([DepthTuning]), at once and until the app ends; `default` = everything back.
- *
- * `--es cpuLevel sustained_low|sustained_high|boost|off|auto` = the CPU level asked for while 2D to 3D runs
- * ([DepthPerfOverride]; `off` = never raise it, `auto` = normal). Set it before switching 2D to 3D on for `off`.
- *
- * `--es missing "cylinder,passthrough,…"|none` (OH4) = the next theater believes this headset lacks these functions; names
- * in [XrMissing]. Send it before entering the theater; it lasts until the app's process ends.
- *
- * `--es startMode window|theater|none|show` (P2.13) = sets, forgets or logs the player films open in. `--es to` never changes it;
- * the corner button and "Watch in VR" do.
- *
- * `--es mem dump` = the graphics buffers this process holds, by size ([XrMemoryDump], BL33).
- *
- * HF16 (test like the user, who holds a controller): `--es laser on|away|hand|off` = a synthetic right controller pointing at
- * the screen / past it / a bare hand pointing at the screen (OH3) / none ([TheaterPointerOverride]). Every unattended theater run that judges the picture should
- * also run with `on`. P2.11: `--es aim <u>,<v>` = where on the panel it points (0..1 from the top left); `--es press
- * trigger|a|b|left|right|up|down` = a short press, through the theater's own input path. P5.2: `--es headYaw <deg>` = the
- * theater takes the head as turned by that much (+ = left, 0 = real) when it places the VR panel. `--es state …`, `--es nextUrl …`:
- * [XrPlayerStateDebug].
+ * Debug builds only: drives the theater from adb (`adb shell am broadcast -n
+ * com.nuvio.xr.debug/com.nuvio.tv.xr.debug.XrHandoffDebugReceiver …`) through the same code paths as the controller.
+ * Runs on the main thread.
+ * - `--es to vr|window`: the VR/window toggle. `--es startMode window|theater|none|show`: the player films open in.
+ * - `--es stereo <layout>|auto [--ez swap true]`: forces the frame-packed layout ([TheaterStereoOverride]); a catalog
+ *   name (`SBS_HALF`, …) or a token (`hsbs`, `fsbs`, `htb`, `ftb`, `mono`).
+ * - `--es menu open|close|toggle`; `--es view "<key>=<value>[,…]"`: the menu's rows and actions
+ *   ([XrViewMenuActions.runCommands]). Separate them with `,`: `adb shell` splits on `;`.
+ * - `--es sub <url> [--es subLang en]`, `--ei subTrack <index>` (-1 = off), `--ez subMenu true|false`, `--ez subStyled
+ *   true|false`: subtitles, with the same events as the player's menu.
+ * - `--es playUrl <url> [--ez asChosen true]`: plays in the window that is already open. Start the app from its
+ *   launcher icon first: Quest stops that window behind the theater, but not one opened by `XrTestLaunchActivity`.
+ * - `--es depthcheck RUNS`: [DepthRuntimeCheck]. `--es depth "threads=…,nice=…,…"|default`: [DepthTuning]. `--es
+ *   cpuLevel sustained_low|sustained_high|boost|off|auto`: [DepthPerfOverride]; set it before switching 2D to 3D on.
+ * - `--es missing "cylinder,passthrough,…"|none`: the next theater believes this headset lacks these ([XrMissing]).
+ * - `--es mem dump`: [XrMemoryDump]. `--es state …`, `--es nextUrl …`: [XrPlayerStateDebug].
+ * - `--es laser on|away|hand|off`: a synthetic right controller ([TheaterPointerOverride]); `--es aim <u>,<v>`: where
+ *   on the panel it points (0..1 from the top left); `--es press trigger|a|b|left|right|up|down`: a short press.
+ * - `--es headYaw <deg>`: the head counts as turned by that much (+ = left, 0 = real) when the VR panel is placed.
  */
 class XrHandoffDebugReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -109,7 +86,7 @@ class XrHandoffDebugReceiver : BroadcastReceiver() {
                 XrViewMenuActions.runCommands(settings, value).forEach { Log.i("NuvioXR", "[view] debug $it") }
             }
         }
-        intent.getStringExtra("depth")?.let { value ->  // BL52: `threads=3,nice=9,...` or `default`, see DepthTuning
+        intent.getStringExtra("depth")?.let { value ->  // `threads=3,nice=9,...` or `default`, see DepthTuning
             val tuning = DepthTuning.parse(value)
             if (tuning == null) Log.w("NuvioXR", "[depth3d] debug tuning: not understood '$value'")
             else {
@@ -117,7 +94,7 @@ class XrHandoffDebugReceiver : BroadcastReceiver() {
                 Log.i("NuvioXR", "[depth3d] debug tuning: $tuning")
             }
         }
-        intent.getStringExtra("depthcheck")?.let { DepthRuntimeCheck.start(context.applicationContext, it) }  // BL52 b
+        intent.getStringExtra("depthcheck")?.let { DepthRuntimeCheck.start(context.applicationContext, it) }
         intent.getStringExtra("laser")?.let { value ->
             TheaterPointerOverride.mode = when (value.trim().lowercase()) {
                 "on" -> TheaterPointerOverride.Mode.ON_SCREEN
@@ -127,18 +104,18 @@ class XrHandoffDebugReceiver : BroadcastReceiver() {
             }
             Log.i("NuvioXR", "handoff debug laser=${TheaterPointerOverride.mode}")
         }
-        intent.getStringExtra("missing")?.let { value ->  // OH4
+        intent.getStringExtra("missing")?.let { value ->
             val names = XrMissing.parse(value)
             if (names != null) XrMissing.current = names
             Log.i("NuvioXR", "[missing] debug '$value' ${if (names == null) "not understood, still" else "from the next theater on:"} ${XrMissing.current}")
         }
         if (intent.getStringExtra("mem") != null) XrMemoryDump.log()
-        intent.getStringExtra("state")?.let(XrPlayerStateDebug::set)  // P2.11
+        intent.getStringExtra("state")?.let(XrPlayerStateDebug::set)
         intent.getStringExtra("aim")?.split(',')?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.size == 2 }?.let { (u, v) ->
             TheaterPointerOverride.aimU = u
             TheaterPointerOverride.aimV = v
         }
-        intent.getStringExtra("headYaw")?.trim()?.toFloatOrNull()?.takeIf { it.isFinite() }?.let {  // P5.2
+        intent.getStringExtra("headYaw")?.trim()?.toFloatOrNull()?.takeIf { it.isFinite() }?.let {
             TheaterPointerOverride.headYawDeg = it
             Log.i("NuvioXR", "handoff debug headYaw=$it")
         }

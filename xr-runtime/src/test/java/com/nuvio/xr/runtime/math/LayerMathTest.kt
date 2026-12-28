@@ -126,7 +126,7 @@ class LayerMathTest {
 
     @Test
     fun `probe b geometry gives the analysed texel ratios`() {
-        // JOURNAL 2026-12-12 analysis: 2.4 m quad at 2.5 m ≈ 630 eye px on Quest 2 → 1080p ≈ 3.0, 4K ≈ 6.1.
+        // 2.4 m quad at 2.5 m ≈ 630 eye px on Quest 2 → 1080p ≈ 3.0, 4K ≈ 6.1.
         val ppt = 630f / (2.4f / 2.5f)
         val footprint = LayerMath.footprintPx(2.4f, 2.5f, ppt)
         assertEquals(630f, footprint, 1e-2f)
@@ -150,7 +150,7 @@ class LayerMathTest {
 
     @Test
     fun `layer blend mode matches layer_math_h`() {
-        // Transcribes LayerBlendMode in layer_math.h (P2.0a border, P2.4 texture alpha).
+        // Transcribes LayerBlendMode in layer_math.h (edge border, texture alpha).
         assertEquals(LayerMath.LayerBlend.OPAQUE, LayerMath.layerBlend(false, 1f, 0))
         assertEquals(LayerMath.LayerBlend.PREMULTIPLIED, LayerMath.layerBlend(false, 1f, LayerMath.EDGE_BORDER_PX))
         assertEquals(LayerMath.LayerBlend.STRAIGHT, LayerMath.layerBlend(false, 0.5f, 0))

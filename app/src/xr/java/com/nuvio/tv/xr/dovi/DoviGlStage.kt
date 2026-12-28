@@ -19,9 +19,9 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * HF10: the GL side of [DoviVideoStage] on its own thread. [input] receives the decoder's pictures; each one is drawn with
- * its RPU ([putRpu], keyed by the release time, which is also the picture's SurfaceTexture timestamp) to the output surface,
- * at that surface's own buffer size and with the same presentation time.
+ * The GL side of [DoviVideoStage] on its own thread. [input] receives the decoder's pictures; each one is drawn with
+ * its RPU ([putRpu], keyed by the release time, which is also the picture's SurfaceTexture timestamp) to the output
+ * surface, at that surface's own buffer size and with the same presentation time.
  */
 class DoviGlStage private constructor(private val thread: HandlerThread, private val handler: Handler) {
     lateinit var input: Surface
@@ -66,8 +66,8 @@ class DoviGlStage private constructor(private val thread: HandlerThread, private
             XrLog.w(COMPONENT, "no EGL surface for the output", "egl" to "0x%x".format(EGL14.eglGetError()))
             return@run
         }
-        // D128: after every connect. The theater's queue forgets the setting once another producer (the decoder, before the stage
-        // is on) was connected to it; then waiting pictures were replaced, and in 3D many reached one eye only.
+        // After every connect. The theater's queue forgets the setting once another producer (the decoder, before the
+        // stage is on) was connected to it; then waiting pictures were replaced, and in 3D many reached one eye only.
         if (output === theaterSurface && !XrRuntime.keepQueuedFrames(output)) {
             XrLog.w(COMPONENT, "the theater may lose pictures: no dequeue timeout")
         }
@@ -149,7 +149,7 @@ class DoviGlStage private constructor(private val thread: HandlerThread, private
         shader.draw(r, texName, matrix, size[0], size[1])
         val sample = drawn + 1 == FIRST_SAMPLE || (drawn + 1) % STATS_EVERY == 0L
         val report = drawn == 0L || sample
-        // BL32: not for the first picture. Reading pixels waits for the GPU (over 100 ms while the theater starts), and the
+        // Not for the first picture. Reading pixels waits for the GPU (over 100 ms while the theater starts), and the
         // decoder waits with it.
         val pixels = if (sample) samplePixels() else null
         val error = GLES30.glGetError()
@@ -170,7 +170,7 @@ class DoviGlStage private constructor(private val thread: HandlerThread, private
         }
     }
 
-    /** Eight pixels across the drawn picture at 40 % of its height, as hex RGB: colour evidence for a log without a screenshot. */
+    /** Eight pixels across the drawn picture at 40 % of its height, as hex RGB, for the log. */
     private fun samplePixels(): String = (0 until 8).joinToString(" ") { i ->
         pixel.clear()
         GLES30.glReadPixels(size[0] * (2 * i + 1) / 16, size[1] * 2 / 5, 1, 1, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pixel)
@@ -201,7 +201,7 @@ class DoviGlStage private constructor(private val thread: HandlerThread, private
         @Volatile var drawMs = Float.NaN
             private set
 
-        /** D128: the theater's surface, an app-owned queue whose waiting pictures must not be replaced; null outside it. */
+        /** The theater's surface, an app-owned queue whose waiting pictures must not be replaced; null outside it. */
         @Volatile var theaterSurface: Surface? = null
 
         /** Null when the GPU or driver cannot do it (logged). */

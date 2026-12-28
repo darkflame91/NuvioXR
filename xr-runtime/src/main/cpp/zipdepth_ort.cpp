@@ -1,10 +1,10 @@
-// P3.5b ZipDepth inference (notes:ARCHITECTURE-render-zipdepth ZD-3b) through the ONNX Runtime C API.
+// ZipDepth inference through the ONNX Runtime C API.
 //
-// No link-time dependency: libonnxruntime.so (1.28.2, shipped by the app's sherpa-onnx AAR for Audio Sync) is
-// dlopen()ed and the API table taken from OrtGetApiBase(). The header (onnxruntime_c_api.h, MIT) is downloaded at build
-// time with a SHA-256 pin (xr-runtime/build.gradle.kts, ortHeaders). The model is a static-shape ONNX
-// (1x3xHxW RGB in [0, 1] -> 1x1xHxW relative inverse depth) read from the APK assets.
-// Threading: one engine is owned by one Kotlin worker thread (create, run and destroy on it); nothing here is shared.
+// No link-time dependency: libonnxruntime.so (shipped by the app's sherpa-onnx AAR for Audio Sync) is dlopen()ed and
+// the API table taken from OrtGetApiBase(). The header (onnxruntime_c_api.h, MIT) is downloaded at build time with a
+// SHA-256 pin (xr-runtime/build.gradle.kts, ortHeaders). The model is a static-shape ONNX (1x3xHxW RGB in [0, 1] ->
+// 1x1xHxW relative inverse depth) read from the APK assets. One engine is owned by one Kotlin worker thread (create,
+// run and destroy on it); nothing here is shared.
 #include <android/asset_manager.h>
 #include <android/asset_manager_jni.h>
 #include <dlfcn.h>
@@ -114,8 +114,8 @@ std::string Name(const OrtApi* api, OrtSession* session, bool input) {
     return result;
 }
 
-// BL52, for measuring: limits the calling thread to the CPUs in mask (threads it creates later inherit that); 0 = all
-// again. The kernel only grants CPUs that this app may use.
+// For measuring: limits the calling thread to the CPUs in mask (threads it creates later inherit that); 0 = all again.
+// The kernel only grants CPUs that this app may use.
 void SetCpus(uint64_t mask) {
     static thread_local bool limited = false;
     if (mask == 0 && !limited) return;

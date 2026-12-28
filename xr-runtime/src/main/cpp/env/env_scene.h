@@ -1,15 +1,13 @@
-// P7.1 surroundings: the interface between the framework (EnvRenderer: projection layer, loading, fade, freeing) and one
-// scene (MeshScene for the baked theaters, CampScene, ...). No OpenXR or Android types here on purpose: the same scene
-// code is compiled on the Mac by xr-scripts/envpreview (desktop OpenGL 4.1, offscreen) to judge looks without a headset.
-//
+// Surroundings: the interface between the framework (XrEnvironment: projection layer, loading, fade, freeing) and one
+// scene (MeshScene for the baked theaters, CampScene, ...). No OpenXR or Android types here on purpose:
+// xr-scripts/envpreview compiles the same scene code for the desktop.
 // Scene space: metres, right-handed, +Y up, -Z towards the screen, origin = the seated viewer's eyes (between them),
 // yaw = the viewer's forward direction at the last recenter. The framework puts recenter into EnvViews; a scene never
 // sees it. The floor is at a negative y chosen by the scene.
-//
 // Threads: Load runs on a worker with its own GL context that SHARES objects with the render context. Textures, buffers
 // and programs are shared; vertex arrays and framebuffers are NOT, so create those in Prepare. Everything else runs on
-// the render thread. Load may take seconds; nothing on the render thread may block (no file reads, no glGet*, no
-// glReadPixels, no shader compiles in Update/Draw).
+// the render thread, where nothing may block (no file reads, no glGet*, no glReadPixels, no shader compiles in
+// Update/Draw).
 #pragma once
 
 #include <cstddef>
@@ -35,7 +33,7 @@ struct EnvScreen {
 struct EnvFrame {
     double timeS = 0;            // seconds since the scene was shown (monotonic, also while paused)
     float dtS = 0;               // since the previous frame, clamped to 0..0.1
-    float paused = 0;            // eased: 0 = film playing .. 1 = paused/ended (TheaterHouseLights on the Kotlin side)
+    float paused = 0;            // eased: 0 = film playing .. 1 = paused/ended (HouseLights on the Kotlin side)
     float screenLight[3] = {0, 0, 0};  // linear mean colour of the picture, 0..1 (SDR white = 1), smoothed; 0 if unknown
     EnvScreen screen;            // the film
 };

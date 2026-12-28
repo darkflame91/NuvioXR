@@ -34,7 +34,7 @@ internal data class AmbisonicLayout(val channelCount: Int, val components: List<
     }
 }
 
-/** P5.4: says that an audio track is a sound field. Travels from the extractor to the audio sink in [Format.metadata]. */
+/** Says that an audio track is a sound field. Travels from the extractor to the audio sink in [Format.metadata]. */
 @UnstableApi
 internal data class AmbisonicTag(val layout: AmbisonicLayout, val source: String) : Metadata.Entry {
 

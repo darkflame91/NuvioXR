@@ -7,7 +7,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.Test
 
-/** P6.7c scene cuts, on drawn pictures: a scene is a grid of flat coloured blocks, [shift]ed to pan. */
+/** Scene cuts, on drawn pictures: a scene is a grid of flat coloured blocks, [shift]ed to pan. */
 class SceneCutTest {
     private val width = 384
     private val height = 224
@@ -66,7 +66,7 @@ class SceneCutTest {
         assertEquals(listOf(false, false, true, false, true), cuts(a, a, b, b, a))
     }
 
-    /** BL52: the widescreen model's captures are larger; the answers stay the same. */
+    /** The widescreen model's captures are larger; the answers stay the same. */
     @Test
     fun largerPicturesGiveTheSameAnswers() {
         val shots = listOf(picture(1), picture(1, shift = 20), picture(2, COOL), picture(2, COOL, gain = 0.5f), picture(1, noise = 12))

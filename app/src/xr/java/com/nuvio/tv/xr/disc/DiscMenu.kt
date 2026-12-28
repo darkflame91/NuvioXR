@@ -5,8 +5,8 @@ import com.nuvio.xr.bitstream.disc.UdfEntry
 import com.nuvio.xr.bitstream.disc.UdfImage
 
 /*
- * Which kind of menu a disc has (BL41a, notes:research-disc-menus DM9), for the log only. index.bdmv layout from
- * libbluray's index_parse.c (LGPL-2.1-or-later), read as a reference.
+ * Which kind of menu a disc has, for the log only. index.bdmv layout from libbluray's index_parse.c
+ * (LGPL-2.1-or-later), read as a reference.
  */
 
 /** What index.bdmv says: what First Play, the Top Menu and each title run on. */

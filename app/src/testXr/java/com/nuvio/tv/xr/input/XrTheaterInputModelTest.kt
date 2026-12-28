@@ -99,7 +99,7 @@ class XrTheaterInputModelTest {
     }
 
     @Test
-    fun `D103 A on the panel is OK while only the skip button shows, the trigger still points`() {
+    fun `A on the panel is OK while only the skip button shows, the trigger still points`() {
         val m = XrTheaterInputModel(pressSlopPx = 30f)
         val skip = scene.copy(primaryIsOk = true)
         m.step(frame(right = hand()), true, skip, 0)
@@ -190,7 +190,7 @@ class XrTheaterInputModelTest {
         assertEquals(listOf(Action.UP), m.step(frame(right = hand(aim = low(5f))), true, bar, 33 * ms).actions())
     }
 
-    /** P6.8c: such a press closes an open menu, so one that began on the menu must never count. */
+    /** Such a press closes an open menu, so one that began on the menu must never count. */
     @Test
     fun `a slider dragged off the panel is no press beside it`() {
         val m = XrTheaterInputModel(pressSlopPx = 5f)
@@ -246,7 +246,7 @@ class XrTheaterInputModelTest {
         assertTrue(!m.step(frame(right = hand(aim = away, trigger = 1f)), true, scene, 11 * ms).offPanelTap)
     }
 
-    /** OH3: a hand leaves the cameras' sight, or a controller is put down, in the middle of a press. */
+    /** A hand leaves the cameras' sight, or a controller is put down, in the middle of a press. */
     @Test
     fun `a hand that is gone cancels its press, and holds nothing on its return`() {
         val m = XrTheaterInputModel(pressSlopPx = 30f)

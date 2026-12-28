@@ -5,9 +5,9 @@ import kotlin.math.max
 import kotlin.math.tan
 
 /**
- * P2.5 (ARCHITECTURE-input.md §5.9.1): maps a ray hit on a panel surface ([com.nuvio.xr.runtime.math.RigSurface.intersect],
- * u left→right, v top→bottom, unbounded off the surface) to panel pixels. The panel texture is mapped linearly along
- * the surface (also along a cylinder's arc), so pixels are u × width, v × height. Pure (JVM-tested).
+ * Maps a ray hit on a panel surface ([com.nuvio.xr.runtime.math.RigSurface.intersect], u left→right, v top→bottom,
+ * unbounded off the surface) to panel pixels. The panel texture is mapped linearly along the surface (also along a
+ * cylinder's arc), so pixels are u × width, v × height. Pure (JVM-tested).
  */
 object PanelHitMapper {
 

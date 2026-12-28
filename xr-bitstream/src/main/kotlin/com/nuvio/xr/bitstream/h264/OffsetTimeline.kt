@@ -1,7 +1,7 @@
 package com.nuvio.xr.bitstream.h264
 
 /**
- * The subtitle depth values of one stream by picture time (P4.5h). The loader thread adds access units as they arrive
+ * The subtitle depth values of one stream by picture time. The loader thread adds access units as they arrive
  * ([onAccessUnit], in decoding order), the display side asks for the picture that shows ([offsetAt]).
  *
  * The values are in display order from the group's first picture. That picture's time is the earliest of the group's

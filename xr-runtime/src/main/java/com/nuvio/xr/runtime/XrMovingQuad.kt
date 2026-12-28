@@ -3,8 +3,8 @@ package com.nuvio.xr.runtime
 import com.nuvio.xr.runtime.input.PointerLook
 
 /**
- * P2.12: a small SOLID layer that moves every frame (the pointer's beam or cursor) without making objects: [quad] says what
- * it is, [show] only where and how. Render thread, except [remove].
+ * A small SOLID layer that moves every frame (the pointer's beam or cursor) without making objects: [quad] says what it
+ * is, [show] only where and how. Render thread, except [remove].
  */
 class XrMovingQuad(private val session: XrImmersiveSession, private val quad: XrQuad) {
     private val params = quad.nativeParams()

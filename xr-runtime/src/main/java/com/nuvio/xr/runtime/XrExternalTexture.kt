@@ -13,23 +13,16 @@ import java.util.concurrent.atomic.AtomicInteger
  * into: MediaCodec/ExoPlayer video, mpv, or a VirtualDisplay hosting a UI panel. Created with
  * [XrImmersiveSession.createExternalTexture]; show it with an [XrQuad] of [XrQuad.Content.EXTERNAL_TEXTURE].
  *
- * Frame flow: the producer queues a buffer → [onFrameAvailable] fires on the shared "NuvioXR-tex" thread → at the
- * start of a render-thread frame the buffer is latched (`updateTexImage`) and, when [pacing] says it is due, released
- * for display (one copy pass on the layer path) and reported as a [Latch] in [XrImmersiveSession.FrameListener].
- * [pacing] (P2.2, [LatchPacer]): IMMEDIATE (default; panels) acquires every queued buffer and shows the newest
- * ([Latch.framesConsumed] > 1 means buffers were never shown); VIDEO acquires one buffer per display frame and shows it
- * on the display frame nearest its timestamp (the player's release time), so every decoded frame is shown once and
- * at the right time. Duplicate latches (same timestamp again) are never shown twice.
+ * Frame flow: the producer queues a buffer → [onFrameAvailable] → at the start of a render-thread frame the buffer is
+ * latched and, when [pacing] ([LatchPacer]) says it is due, released for display and reported as a [Latch] in
+ * [XrImmersiveSession.FrameListener]. While the session runs no frames, queued buffers are drained instead ([drain]),
+ * so the producer never stalls.
  *
- * While the session runs no frames (not running: headset asleep, app in the background, READY before begin) the render
- * thread drains queued buffers instead ([drain], P2.6c): acquired and dropped, so the producer never stalls on a full
- * queue; nothing is shown and no layer is submitted.
+ * Colour: [videoColor] (set by the player glue) or, if unset, the buffer's dataspace (API 33+) selects the shader's
+ * transfer / tone mapping / YUV handling ([effectiveColor]).
  *
- * Colour (P2.2): [videoColor] (set by the player glue, e.g. from Media3 `Format.colorInfo`) or, if unset, the
- * buffer's dataspace (API 33+) selects the shader's transfer / tone mapping / YUV handling ([effectiveColor]).
- *
- * Released on the render thread when the session ends: producers must detach (e.g. `player.clearVideoSurface`)
- * before the session closes.
+ * Released on the render thread when the session ends: producers must detach (e.g. `player.clearVideoSurface`) before
+ * the session closes.
  */
 class XrExternalTexture internal constructor(val id: Int, glName: Int, width: Int, height: Int) {
 
@@ -71,7 +64,7 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
     /** Buffers dropped by [drain] (session not running). */
     val drainedBuffers: Long get() = pacer.drained
 
-    /** Latch pacing (P2.2), any thread; see the class comment. */
+    /** Latch pacing, any thread; see the class comment. */
     var pacing: LatchPacer.Pacing
         get() = pacer.pacing
         set(value) {
@@ -86,8 +79,8 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
     val isVideoSource: Boolean get() = pacer.pacing == LatchPacer.Pacing.VIDEO || videoColor != null
 
     /**
-     * Colour description of the producer's frames (P2.2), any thread; null = use the buffer dataspace (API 33+), else
-     * SDR BT.709. Takes effect on the next render frame (a paused frame is re-copied).
+     * Colour description of the producer's frames, any thread; null = use the buffer dataspace (API 33+), else SDR
+     * BT.709. Takes effect on the next render frame (a paused frame is re-copied).
      */
     @Volatile var videoColor: XrVideoColor? = null
         set(value) {
@@ -107,37 +100,37 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
     @Volatile internal var colorDirty = true
 
     /**
-     * P4.3 (ARCHITECTURE-render-mvstereo.md MV3/MV4): eye tags of frame-sequential stereo video (MV-HEVC / MVC
-     * rewritten to alternating eye frames), written by the player glue right before each frame is released.
+     * Eye tags of frame-sequential stereo video (MV-HEVC / MVC rewritten to alternating eye frames), written by the
+     * player glue right before each frame is released.
      */
     val eyeTags = EyeTagRing()
 
     /**
-     * P4.3, any thread: true while the quad showing this texture is `StereoPacking.FRAME_SEQUENTIAL`. Tagged buffers
-     * are then latched as left / right pairs (both eyes updated in the same display frame); false: right-tagged buffers
-     * are dropped, so a mono (or frame-packed) quad shows the left view only. Untagged buffers are not affected.
+     * Any thread: true while the quad showing this texture is `StereoPacking.FRAME_SEQUENTIAL`. Tagged buffers are then
+     * latched as left / right pairs (both eyes updated in the same display frame); false: right-tagged buffers are
+     * dropped, so a mono (or frame-packed) quad shows the left view only. Untagged buffers are not affected.
      */
     @Volatile var stereoFrames: Boolean = false
 
-    /** P4.3: right-tagged buffers dropped in mono. */
+    /** Right-tagged buffers dropped in mono. */
     @Volatile var rightEyeDropped: Long = 0
         private set
     private var heldEye = EyeTagRing.NONE
 
-    /** HF12: which source picture each eye shows per display frame (evidence for [latchStats]). */
+    /** Which source picture each eye shows per display frame (for [latchStats]). */
     private val eyeTrace = EyePairTrace()
     private val port = PairPort()
     private val pairs = EyePairSequencer(port)
     private var pairing = false
 
-    /** HF22: pictures per second of the playing video (one per eye pair), 0 = unknown, and its playback speed. Any thread. */
+    /** Pictures per second of the playing video (one per eye pair), 0 = unknown, and its playback speed. Any thread. */
     @Volatile var pictureFps: Float = 0f
     @Volatile var pictureSpeed: Float = 1f
     private val cadence = PictureCadence()
 
-    /** HF22, any thread: video pictures that reached the theater but were never shown. */
+    /** Any thread: video pictures that reached the theater but were never shown. */
     val lostPictures: Long get() = pairs.lost + pacer.skipped
-    /** HF22: picture changes judged by [PictureCadence], and those that came too early or too late. */
+    /** Picture changes judged by [PictureCadence], and those that came too early or too late. */
     val pictureChanges: Long get() = cadence.pictures
     val unevenPictures: Long get() = cadence.uneven
 
@@ -188,7 +181,7 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
         if (released) return null
         val latch = latchFrame(displayNs, periodNs, flushEye, apply)
         if (stereoFrames && eyeTags.hasTags) eyeTrace.endFrame()
-        // RV11: the late eye of a picture already on screen is not a picture change.
+        // The late eye of a picture already on screen is not a picture change.
         if (latch != null && isVideoSource && !(pairing && pairs.completedOnly)) cadence.onPicture(displayNs, periodNs, pictureFps * pictureSpeed)
         return latch
     }
@@ -249,10 +242,10 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
         }
     }
 
-    /** P4.3: the eye of the base view, which leads every pair; set from the stream's metadata (MV3). Any thread. */
+    /** The eye of the base view, which leads every pair; set from the stream's metadata. Any thread. */
     @Volatile var pairLeadEye: Int = EyeTagRing.LEFT
 
-    /** HF12: [EyePairSequencer]'s view of this texture; the per-frame arguments are set before each step. */
+    /** [EyePairSequencer]'s view of this texture; the per-frame arguments are set before each step. */
     private inner class PairPort : EyePairSequencer.Port {
         var apply: (transform: FloatArray, timestampNs: Long, eye: Int) -> Unit = { _, _, _ -> }
         var flushEye: () -> Unit = {}

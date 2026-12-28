@@ -1,6 +1,6 @@
 package com.nuvio.xr.runtime.depth
 
-/** P3.5b ZD-3b buffer conversion, pure (JVM-tested in DepthPacerTest). */
+/** Buffer conversion for the depth models, pure. */
 object DepthTensor {
     private val UNIT = FloatArray(256) { it / 255f }
 
@@ -19,7 +19,7 @@ object DepthTensor {
         }
     }
 
-    /** BL52 b: the same for the graphics chip's model: NHWC, i.e. R, G, B of one pixel after the other. */
+    /** The same for the graphics chip's model: NHWC, i.e. R, G, B of one pixel after the other. */
     fun rgbaToInterleavedRgb(rgba: ByteArray, width: Int, height: Int, out: FloatArray) {
         require(width > 0 && height > 0 && rgba.size >= width * height * 4 && out.size >= width * height * 3) { "bad tensor buffers" }
         var o = 0
@@ -31,8 +31,8 @@ object DepthTensor {
     }
 
     /**
-     * BL52 b: a map packed as (rows / 2) x (width / 2) x 4 (the 2x2 block's upper left, upper right, lower left, lower
-     * right) to rows.
+     * A map packed as (rows / 2) x (width / 2) x 4 (the 2x2 block's upper left, upper right, lower left, lower right)
+     * to rows.
      */
     fun unpack2x2(packed: FloatArray, width: Int, height: Int, out: FloatArray) {
         require(width % 2 == 0 && height % 2 == 0 && packed.size >= width * height && out.size >= width * height) { "bad map buffers" }

@@ -30,20 +30,20 @@ import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
 
 /**
- * The VR ↔ window player handoff of NuvioXR (task P2.6a; ARCHITECTURE-handoff.md §2.1, D7, D68, D69). Executes the effects of
- * the pure [PlayerHandoff] machine: starts / closes the immersive theater, brings the 2D window back, runs the 2D
- * player's held lifecycle bodies (hook H4) and, from P2.6b, moves the video output ([video]).
+ * The VR ↔ window player handoff. Executes the effects of the pure [PlayerHandoff] machine: starts / closes the
+ * immersive theater, brings the 2D window back, runs the 2D player's held lifecycle bodies (hook H4) and moves the
+ * video output ([video]).
  *
- * Inputs: hook H4 ([lifecycleGate]), the controls seam ([XrPlayerControlsLink]: H20 attach/detach, the VR/window
- * toggle), the immersive activity (theater sessions: [onImmersiveCreated], [onImmersiveLifecycle], [onImmersiveReady])
- * and, while a handoff is active, upstream's player session tracker and the session player's `uiState` (D69).
+ * Inputs: [lifecycleGate] (H4), [XrPlayerControlsLink] (attach/detach, the VR/window toggle), the immersive activity
+ * ([onImmersiveCreated], [onImmersiveLifecycle], [onImmersiveReady]) and, during a handoff, upstream's player session
+ * tracker and the session player's `uiState`.
  *
  * Outside xr every entry point is a no-op and [lifecycleGate] runs the body at once. Main thread only.
  */
 object PlayerSessionBroker {
     private const val TAG = "NuvioXR"
 
-    /** P2.6b: moves the session player's video output onto the theater screen and back (set by the theater). */
+    /** Moves the session player's video output onto the theater screen and back (set by the theater). */
     interface ImmersiveVideo {
         fun attach(viewModel: PlayerViewModel)
         fun detach(viewModel: PlayerViewModel)
@@ -61,23 +61,24 @@ object PlayerSessionBroker {
     )
     private var returnWatch: Job? = null
 
-    /** The activity whose window showed the player when the handoff started (HF14). */
+    /** The activity whose window showed the player when the handoff started. */
     private var window: WeakReference<Activity>? = null
 
-    /** Set by the theater (P2.6b) while it can show video; null in P2.6a (the screen stays the placeholder). */
+    /** Set by the theater while it can show video. */
     var video: ImmersiveVideo? = null
 
     /** Current handoff state (diagnostics, theater). */
     val state: PlayerHandoff.State get() = machine.state
 
-    /** P6.7b: see [PlayerHandoff.theaterExpected]. */
+    /** See [PlayerHandoff.theaterExpected]. */
     val theaterExpected: Boolean get() = machine.theaterExpected
 
     private val theaterComing = MutableStateFlow(false)
 
     /**
-     * Hook H82, before an ExoPlayer is built: waits while the theater is coming up (P2.13), so that the film's first picture and
-     * sound are the theater's. Returns at once when no theater is coming, also when it failed or the viewer went back.
+     * Hook H82, before an ExoPlayer is built: waits while the theater is coming up, so that the film's first picture
+     * and sound are the theater's. Returns at once when no theater is coming, also when it failed or the viewer went
+     * back.
      */
     suspend fun awaitTheater() {
         if (!theaterComing.value) return
@@ -93,19 +94,19 @@ object PlayerSessionBroker {
      */
     val playerInFront: Boolean get() = machine.playerInFront
 
-    /** P2.14: see [PlayerHandoff.filmLeft]. */
+    /** See [PlayerHandoff.filmLeft]. */
     val filmLeft: Boolean get() = machine.filmLeft
 
-    /** P2.14: when a film was last left from the theater (`uptimeMillis`, as key events); null: never. */
+    /** When a film was last left from the theater (`uptimeMillis`, as key events); null: never. */
     var filmLeftAtMs: Long? = null
         private set
 
     // --- hook H4 ---
 
     /**
-     * Hook H4 (two lines wrapping the `when (event)` of `PlayerScreen`'s lifecycle observer). Outside xr, and in xr while
-     * no handoff is active, runs [body] at once. During a handoff the player's START/RESUME/PAUSE/STOP bodies run only
-     * when the merged foreground lifecycle (window or theater) crosses their level (D68).
+     * Hook H4 (two lines wrapping the `when (event)` of `PlayerScreen`'s lifecycle observer). Outside xr, and in xr
+     * while no handoff is active, runs [body] at once. During a handoff the player's START/RESUME/PAUSE/STOP bodies run
+     * only when the merged foreground lifecycle (window or theater) crosses their level.
      */
     fun lifecycleGate(viewModel: PlayerViewModel, event: Lifecycle.Event, body: () -> Unit) {
         if (!XrFeaturePolicy.isXr) {
@@ -127,8 +128,8 @@ object PlayerSessionBroker {
     }
 
     /**
-     * VR/window toggle in the 2D window. Returns false when refused (already entering / immersive); a request made while
-     * leaving is queued and counts as accepted (BL39). [byViewer]: a switch on purpose, which [XrStartMode] remembers.
+     * VR/window toggle in the 2D window. Returns false when refused (already entering / immersive); a request made
+     * while leaving is queued and counts as accepted. [byViewer]: a switch on purpose, which [XrStartMode] remembers.
      */
     fun requestImmersive(context: Context, byViewer: Boolean = false): Boolean {
         if (!XrFeaturePolicy.isXr) return false
@@ -271,10 +272,10 @@ object PlayerSessionBroker {
     }
 
     /**
-     * Brings the 2D window back to front. HF14: the launcher icon opens an icon alias activity (`launcher.AppIcon*`,
-     * a `MainActivity` subclass), so starting `MainActivity` put a second window with a fresh Home on top of the player.
-     * The player's own activity is started again (singleTop: it gets a new intent, no new instance) when it is its
-     * task's root; Android ignores singleTop for any other activity of the task, so then the task is moved to front.
+     * Brings the 2D window back to front. The launcher icon opens an icon alias (`launcher.AppIcon*`, a `MainActivity`
+     * subclass), so starting `MainActivity` would put a second window on top of the player. The player's own activity
+     * is started again (singleTop: a new intent, no new instance) when it is its task's root; Android ignores singleTop
+     * for any other activity of the task, so then the task is moved to front.
      */
     private fun showWindow() {
         val context = appContext ?: return
@@ -349,7 +350,7 @@ object PlayerSessionBroker {
         main.postDelayed(r, delayMs)
     }
 
-    /** Device-check evidence: position and play state at each handoff edge (ARCHITECTURE-handoff.md §2.1 "Fallback"). */
+    /** Logs position and play state at each handoff edge. */
     private fun snapshot(label: String, vm: PlayerViewModel?) {
         val exo = vm?.exoPlayer
         val s = vm?.uiState?.value
@@ -362,7 +363,7 @@ object PlayerSessionBroker {
     }
 
     /**
-     * D69: while ENTERING / IMMERSIVE, watch upstream's player session (open → closed = the player was exited) and the
+     * While ENTERING / IMMERSIVE, watch upstream's player session (open → closed = the player was exited) and the
      * session player's state ([PlayerHandoff.needsWindow] turning true). Only changes count, not the first value.
      */
     private fun updateMonitor() {

@@ -46,17 +46,16 @@ import java.io.File
 import java.util.concurrent.Executors
 
 /**
- * Probe (f): what a Meta Quest (or any headset) delivers to a normal 2D panel app (P0.6f; input for P1.2 tap layer,
- * hook H5 and P1.3 key mapping). Logs every KeyEvent and MotionEvent the window receives (and the back callback, and
- * input device changes), shows the last ~20 (moves collapsed) plus a step-by-step checklist of controller/hand inputs
- * to try; each event is tagged with the current step. All events are passed on (Compose keeps working), except that
- * Back does not close the screen: use "Save & exit".
+ * Probe (f): what a headset delivers to a normal 2D panel app. Logs every KeyEvent and MotionEvent the window receives
+ * (and the back callback, and input device changes) and shows the last ~20 plus a step-by-step checklist of
+ * controller/hand inputs to try; each event is tagged with the current step. All events are passed on, except that Back
+ * does not close the screen: use "Save & exit".
  *
- * On "Save", on "Save & exit", in onStop, and when started again with `--es action save` (automation) it writes the
- * detail file `xr-diag/probe-f-<runId>.detail.json`, then the `nuvioxr.probe` summary `probe-f-<runId>.json`
- * (+ `probe-f-latest.json`, `probes-latest.json`) through XrDiag.writeProbeReport. adb (debug builds; exported only in xrDebug):
- * `adb shell am start -n com.nuvio.xr.debug/com.nuvio.tv.xr.probe.input.XrInputProbeActivity --es runId ID`,
- * or `xr-scripts/device.sh probe f`. Extra `probe` is accepted and ignored.
+ * On "Save", "Save & exit", in onStop, and when started again with `--es action save` it writes
+ * `xr-diag/probe-f-<runId>.detail.json` and the summary `probe-f-<runId>.json` (XrDiag.writeProbeReport).
+ *
+ * adb (debug builds only): `adb shell am start -n com.nuvio.xr.debug/com.nuvio.tv.xr.probe.input.XrInputProbeActivity
+ * --es runId ID`.
  */
 class XrInputProbeActivity : ComponentActivity() {
 

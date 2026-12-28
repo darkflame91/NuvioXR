@@ -5,31 +5,15 @@ import com.nuvio.tv.xr.player.XrMediaHooks
 import com.nuvio.xr.runtime.XrLog
 
 /**
- * HF17 (hook H28): what the player does with late frames of frame-sequential 3D on the theater screen.
- *
- * ExoPlayer drops every frame more than 30 ms late by itself, and shows one of them each 100 ms so the picture moves at
- * all. With the eyes in alternating frames that leaves single eyes, which the theater cannot pair, so a short hiccup of the
- * decoder (a scene cut, a burst of data) became a visible freeze. Here
- * - a picture up to [TOLERANCE_US] late is still shown: it is late by a few display frames, and the next ones catch up;
- * - later ones are shown too as long as the delay shrinks: the film runs a little faster for a moment instead of standing
- *   still. If it does not shrink, showing them may be what costs the time, and pictures are dropped until the film is back
- *   in step (one each 100 ms is shown; beyond 500 ms ExoPlayer itself goes on at the next key frame);
- * - whether a picture is shown or dropped is decided once, at its first eye, and holds for the other eye.
- *
- * ExoPlayer also shows no frame while it is paused, except one after a seek. The eyes are half a source picture apart, so
- * about half of all pauses fell between them, and the theater had one eye's picture for both. So ([releaseTime])
- * - while paused, the second eye of the picture whose first eye was released follows at once;
- * - a second eye whose first eye was never released (a seek to between the two, or a new surface) is left out: the next
- *   picture is shown instead, with both eyes.
- *
- * BL18, the same after a seek and at the end:
- * - The first eye after a seek is shown before playback starts, its partner was often asked about only after that and then
- *   waited for the sound to start (up to 0.26 s). It now follows at once too.
- * - A seek between the eyes loses the second one: the screen is told to forget the first ([LatePairs.seekListener]).
- * - A seek to the end lies behind the last picture. ExoPlayer shows only the very last frame then, a second eye. Now the
- *   last picture's first eye is shown as well.
- * - A last frame without its other eye is left out as long as the picture before it was shown with both.
- *
+ * Hook H28: what the player does with late frames of frame-sequential 3D on the theater screen. ExoPlayer decides per
+ * frame, which leaves single eyes that the theater cannot pair. Here both eyes share one decision, made at the first.
+ * - Late: a picture up to [TOLERANCE_US] late is shown, and later ones as long as the delay shrinks. If it does not
+ *   shrink, pictures are dropped until the film is back in step.
+ * - Paused or after a seek: the second eye of a picture whose first eye was released follows at once; one whose first
+ *   eye was never released is left out ([releaseTime]).
+ * - A seek between the eyes: the screen is told to forget the first ([LatePairs.seekListener]).
+ * - At the end: the last picture's first eye is shown as well, and a last frame without its other eye is left out if
+ *   the picture before it was shown with both.
  * Pure; playback thread only.
  */
 internal class LatePairPolicy {

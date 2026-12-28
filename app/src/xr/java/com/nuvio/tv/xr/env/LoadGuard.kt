@@ -3,10 +3,9 @@ package com.nuvio.tv.xr.env
 import kotlin.math.abs
 
 /**
- * P7.1 (review M2): the film comes first. Watches the display times of the frames while a scene or the back-glow is on
- * and says what to give up when the headset misses too many. One step at a time, each judged on a fresh window; never
- * back up by itself. Pure; JVM-tested. Render thread, except
- * [settle] and [onPlayer].
+ * The film comes first. Watches the display times of the frames while a scene or the back-glow is on and says what to
+ * give up when the headset misses too many. One step at a time, each judged on a fresh window; never back up by itself.
+ * Pure. Render thread, except [settle] and [onPlayer].
  */
 class LoadGuard {
     enum class Step { GLOW_OFF, LIGHTER_SCENE, SCENE_OFF }

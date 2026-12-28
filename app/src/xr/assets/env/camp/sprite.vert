@@ -57,7 +57,7 @@ void main() {
         shape = 2.0;
     }
     if (kind <= 2) {
-        // `size` was the radius of the light; from here on it is the half width of the quad: 3 standard deviations.
+        // `size` is the radius of the light; from here on it is the half width of the quad: 3 standard deviations.
         vec3 toLight = p - ENV_EYE;
         float away = length(toLight);
         float least = narrowest(toLight, (ENV_VIEW_PROJ * vec4(p, 1.0)).w) * away;

@@ -117,8 +117,8 @@ internal fun finalFailure(message: String): IOException = DataSourceException(
 )
 
 /**
- * Opens `nuvioiso://<disc>/<path on the disc>` (P4.5b, hook H37) and leaves every other address to [upstream], through
- * which it also reads the image. A refused disc fails here with its reason, without retries.
+ * Opens `nuvioiso://<disc>/<path on the disc>` (hook H37) and leaves every other address to [upstream], through which
+ * it also reads the image. A refused disc fails here with its reason, without retries.
  */
 @UnstableApi
 internal class IsoFileDataSource(

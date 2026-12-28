@@ -4,12 +4,12 @@ import android.util.Log
 
 /**
  * Structured logging for NuvioXR. Every line uses logcat tag [TAG] (`NuvioXR`, shared with the native code) and the
- * form `[component] message key=value ...`, so `adb logcat -s NuvioXR` shows the whole XR story in order.
- * Every line also goes to the rolling file `xr-diag/nuvioxr.log` once [XrDiag] is initialized (debug lines only in
- * debuggable builds). Native code logs to logcat only (same tag).
+ * form `[component] message key=value ...`, so `adb logcat -s NuvioXR` shows the whole XR story in order. Every line
+ * also goes to the rolling file `xr-diag/nuvioxr.log` once [XrDiag] is initialized (debug lines only in debuggable
+ * builds). Native code logs to logcat only (same tag).
  *
- * P6.7b: exception messages can hold addresses, host names and file names, so outside verbose (debug) builds a
- * throwable is written as its classes and stack frames only. Callers must not put a message into [fields] either.
+ * Exception messages can hold addresses, host names and file names, so outside verbose (debug) builds a throwable is
+ * written as its classes and stack frames only. Callers must not put a message into [fields] either.
  */
 object XrLog {
     const val TAG = "NuvioXR"

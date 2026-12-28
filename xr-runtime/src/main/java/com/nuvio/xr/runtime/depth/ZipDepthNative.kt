@@ -3,12 +3,12 @@ package com.nuvio.xr.runtime.depth
 import android.content.res.AssetManager
 
 /**
- * P3.5b JNI of `zipdepth_ort.cpp` (ZipDepth through the ONNX Runtime C API, ARCHITECTURE-render-zipdepth.md ZD-3b).
- * Lives in libnuvio_xr.so (loaded by XrRuntime before any session). One handle per worker thread.
+ * JNI of `zipdepth_ort.cpp` (ZipDepth through the ONNX Runtime C API). Lives in libnuvio_xr.so (loaded by XrRuntime
+ * before any session). One handle per worker thread.
  */
 internal object ZipDepthNative {
     /**
-     * Reads [assetPath] from the APK and creates the session; 0 on failure (logged natively). BL52: [cpuMask] limits the
+     * Reads [assetPath] from the APK and creates the session; 0 on failure (logged natively). [cpuMask] limits the
      * calling thread and the pool it creates to those CPUs (0 = all), [spin] = the pool waits actively.
      */
     @JvmStatic external fun nativeCreate(assets: AssetManager, assetPath: String, threads: Int, xnnpack: Boolean, cpuMask: Long, spin: Boolean): Long

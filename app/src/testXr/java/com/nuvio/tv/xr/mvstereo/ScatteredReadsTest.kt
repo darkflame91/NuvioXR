@@ -17,7 +17,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-/** HF17: jumps between the tracks of an MP4 are answered from short ranges; the bytes stay the ones of the file. */
+/** Jumps between the tracks of an MP4 are answered from short ranges; the bytes stay the ones of the file. */
 class ScatteredReadsTest {
     private val file = Random(3).nextBytes(12 shl 20)
 
@@ -190,7 +190,7 @@ class ScatteredReadsTest {
         assertEquals(2, failing.fetches)
     }
 
-    /** RV10: one failed range is tried again later; three in a row end it for good. */
+    /** One failed range is tried again later; three in a row end it for good. */
     @Test
     fun aFailedRangeIsRetriedAfterMoreVideoButNotForEver() {
         var asked = 0

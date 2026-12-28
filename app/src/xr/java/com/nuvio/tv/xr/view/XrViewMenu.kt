@@ -58,19 +58,17 @@ import com.nuvio.xr.runtime.depth.DepthRuntime
 import com.nuvio.xr.runtime.math.VrProjection
 import kotlinx.coroutines.delay
 
-/** The stereo row's value is wider than the other rows': its type names are long and its label short (HF13). */
+/** The stereo row's value is wider than the other rows': its type names are long and its label short. */
 private val STEREO_VALUE_WIDTH = 190.dp
 
 /**
- * P3.3b: the HMD view-settings menu (R8; ARCHITECTURE.md §9 "Menu (P3.3b)"; D75, D76). Composed by
- * [com.nuvio.tv.xr.player.XrPlayerControlsSlot.PanelContent] on the immersive controls panel (the theater passes it),
- * under the 2D player's theme; shown while [XrHmdMenu.isOpen] (the HMD button, hook H7a).
+ * The view-settings menu, composed by [com.nuvio.tv.xr.player.XrPlayerControlsSlot.PanelContent] on the immersive
+ * controls panel (the theater passes it), under the 2D player's theme; shown while [XrHmdMenu.isOpen].
  *
- * Looks like upstream's player panels: upstream's own [PlayerOverlayScaffold] (scrim, fade), title in
- * `headlineMedium`, white text, bordered step cards with the focus ring. Left column = surroundings and screen rig (profile defaults);
- * right column = 3D of this title (stereo mode, swap eyes) and the actions. All buttons are TV Material
- * cards: the VR pointer clicks them through the tap layer (semantics OnClick), the sticks move D-pad focus, and B/Y
- * closes the menu in the theater's back chain (`XrTheater.onBack`). Every change goes through [XrViewMenuActions].
+ * Looks like upstream's player panels ([PlayerOverlayScaffold]). Left column = surroundings and screen rig (profile
+ * defaults); right column = 3D of this title and the actions. All buttons are TV Material cards: the VR pointer clicks
+ * them through the tap layer (semantics OnClick), the sticks move D-pad focus, and B/Y closes the menu in the theater's
+ * back chain (`XrTheater.onBack`). Every change goes through [XrViewMenuActions].
  */
 @Composable
 fun XrViewMenu(settings: TheaterViewSettings) {
@@ -79,10 +77,10 @@ fun XrViewMenu(settings: TheaterViewSettings) {
     val defaults = state.defaults
     val rows = XrViewMenuModel.titleRows(state)
     val firstFocus = remember { FocusRequester() }
-    // P5.1: VR video surrounds the viewer; focus starts on the projection instead. P5.3: rows for a flat screen are gone.
+    // VR video surrounds the viewer; focus starts on the projection instead. Rows for a flat screen are gone.
     val flat = XrViewMenuModel.flatScreen(state)
     var menuFocused by remember { mutableStateOf(false) }
-    // BL52 b: a failure comes a moment after the choice, while the menu is open.
+    // A failure comes a moment after the choice, while the menu is open.
     val context = LocalContext.current
     val gpuAvailable = remember { DepthGpu.available(context) }
     val gpuFailed by produceState(DepthGpu.failed, open) {
@@ -97,13 +95,13 @@ fun XrViewMenu(settings: TheaterViewSettings) {
         delay(120)
         runCatching { firstFocus.requestFocus() }
     }
-    // P5.3: the focused row may be one that VR video leaves out (the detection arrived while the menu was open).
-    LaunchedEffect(flat, state.effective.real3d) {  // P7.8: real 3D changes a row too
+    // The focused row may be one that VR video leaves out (the detection arrived while the menu was open).
+    LaunchedEffect(flat, state.effective.real3d) {  // Real 3D changes a row too
         if (!open) return@LaunchedEffect
         delay(120)
         if (!menuFocused) runCatching { firstFocus.requestFocus() }
     }
-    // P4.5h: the row that goes off may have the focus, and a lost focus would leave the sticks without a target.
+    // The row that goes off may have the focus, and a lost focus would leave the sticks without a target.
     var depthRowFocused by remember { mutableStateOf(false) }
     LaunchedEffect(state.discSubtitleDepth) {
         if (open && state.discSubtitleDepth && depthRowFocused) runCatching { firstFocus.requestFocus() }
@@ -119,7 +117,7 @@ fun XrViewMenu(settings: TheaterViewSettings) {
             modifier = Modifier.align(Alignment.BottomStart).onFocusChanged { menuFocused = it.hasFocus },
             verticalArrangement = Arrangement.Bottom,
         ) {
-            Row(  // P6.8c: the button for hands without BACK
+            Row(  // The button for hands without BACK
                 modifier = Modifier.padding(bottom = NuvioTheme.spacing.xs),
                 horizontalArrangement = Arrangement.spacedBy(24.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -135,7 +133,7 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                 Column(modifier = Modifier.width(410.dp)) {
                     SectionHeader(stringResource(R.string.xr_view_section_screen))
                     if (flat) {
-                        // P7.1: first, because a scene decides whether the rows below do anything.
+                        // First, because a scene decides whether the rows below do anything.
                         val environment = XrViewMenuModel.environmentRow(state)
                         StepRow(
                             label = stringResource(R.string.xr_view_environment),
@@ -156,8 +154,8 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                         )
                     }
                     XrViewMenuModel.controls(state).forEach { control ->
-                        val byDisc = XrViewMenuModel.setByDisc(control, state)  // P4.5h
-                        val byScene = XrViewMenuModel.setByScene(control, state)  // P7.1
+                        val byDisc = XrViewMenuModel.setByDisc(control, state)
+                        val byScene = XrViewMenuModel.setByScene(control, state)
                         StepRow(
                             label = stringResource(control.labelRes()),
                             value = if (byDisc || byScene) NOT_USED
@@ -179,7 +177,7 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                             },
                         )
                     }
-                    if (flat) {  // PQ3 (D115); VR video is not scaled down
+                    if (flat) {  // VR video is not scaled down
                         StepRow(
                             label = stringResource(R.string.xr_view_sharpness),
                             value = if (defaults.sharpness == PictureSharpness.MIN) stringResource(R.string.subtitle_off)
@@ -192,7 +190,7 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                             onInc = { XrViewMenuActions.stepSharpness(settings, up = true) },
                         )
                     }
-                    // HF20: under the screen rows because this column has room for one more row above the video.
+                    // Under the screen rows because this column has room for one more row above the video.
                     StepRow(
                         label = stringResource(R.string.xr_view_device_stats),
                         value = stringResource(if (defaults.deviceStats) R.string.subtitle_on else R.string.subtitle_off),
@@ -219,7 +217,7 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                         onInc = { XrViewMenuActions.stepProjection(settings, up = true) },
                         firstFocus = if (flat) null else firstFocus,
                     )
-                    // P5.3: the fisheye's lens angle, under the projection it belongs to.
+                    // The fisheye's lens angle, under the projection it belongs to.
                     XrViewMenuModel.lensRow(state)?.let { lens ->
                         StepRow(
                             label = stringResource(R.string.xr_view_lens_angle),
@@ -255,8 +253,8 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                         onDec = { XrViewMenuActions.toggleSwap(settings) },
                         onInc = { XrViewMenuActions.toggleSwap(settings) },
                     )
-                    if (flat) {  // P5.3: nothing of this applies to VR video
-                        // P3.5, BL52: off or the depth model (all titles); applied live, only while the title plays as 2D.
+                    if (flat) {  // Nothing of this applies to VR video
+                        // Off or the depth model (all titles); applied live, only while the title plays as 2D.
                         StepRow(
                             label = stringResource(R.string.xr_view_depth3d),
                             value = stringResource(when {
@@ -272,7 +270,7 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                             onDec = { XrViewMenuActions.stepDepth3d(settings, up = false) },
                             onInc = { XrViewMenuActions.stepDepth3d(settings, up = true) },
                         )
-                        // BL52 b: where that model runs (all titles); live as well.
+                        // Where that model runs (all titles); live as well.
                         if (gpuAvailable) {
                             val onGpu = defaults.depth3dRuntime == DepthRuntime.GPU
                             StepRow(
@@ -293,7 +291,7 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                                 onInc = { XrViewMenuActions.toggleDepthRuntime(settings) },
                             )
                         }
-                        // P3.6 (D108): one row for the film's own 3D and for 2D to 3D, each with its own value (all titles).
+                        // One row for the film's own 3D and for 2D to 3D, each with its own value (all titles).
                         val strength = XrViewMenuModel.depthStrengthRow(state)
                         StepRow(
                             label = stringResource(R.string.xr_view_depth_strength),
@@ -306,7 +304,7 @@ fun XrViewMenu(settings: TheaterViewSettings) {
                             onDec = { XrViewMenuActions.stepDepthStrength(settings, up = false) },
                             onInc = { XrViewMenuActions.stepDepthStrength(settings, up = true) },
                         )
-                        // P7.2: light behind the screen (all titles).
+                        // Light behind the screen (all titles).
                         val glowAllowed = XrViewMenuModel.glowAllowed(state)
                         StepRow(
                             label = stringResource(R.string.xr_view_glow),
@@ -356,7 +354,7 @@ fun XrViewMenu(settings: TheaterViewSettings) {
 /** Value of a row that does not apply now: the disc or the surroundings set it, or the glow is not used here. */
 private const val NOT_USED = "–"
 
-/** P5.1: the projection's name; "Auto" goes above what Auto shows, as in the stereo row. */
+/** The projection's name; "Auto" goes above what Auto shows, as in the stereo row. */
 @Composable
 private fun projectionLabel(mode: XrProjectionMode, shown: VrProjection?): String {
     val text = stringResource(
@@ -375,14 +373,14 @@ private fun projectionLabel(mode: XrProjectionMode, shown: VrProjection?): Strin
     return if (mode == XrProjectionMode.AUTO) stringResource(R.string.xr_view_stereo_auto, text) else text
 }
 
-private fun XrDepthModel.labelRes(): Int = when (this) {  // BL52
+private fun XrDepthModel.labelRes(): Int = when (this) {
     XrDepthModel.EDGEPAD -> R.string.xr_view_depth3d_edgepad
     XrDepthModel.EDGEPAD_INT8 -> R.string.xr_view_depth3d_edgepad_int8
     XrDepthModel.FP32 -> R.string.xr_view_depth3d_zipdepth
     XrDepthModel.INT8 -> R.string.xr_view_depth3d_zipdepth_int8
 }
 
-private fun XrGlowMode.labelRes(): Int = when (this) {  // P7.2
+private fun XrGlowMode.labelRes(): Int = when (this) {
     XrGlowMode.OFF -> R.string.subtitle_off
     XrGlowMode.NEUTRAL -> R.string.xr_view_glow_neutral
     XrGlowMode.PICTURE -> R.string.xr_view_glow_picture
@@ -410,7 +408,7 @@ private fun XrViewControl.labelRes(): Int = when (this) {
 private fun sourceNote(fromTitle: Boolean): String =
     stringResource(if (fromTitle) R.string.xr_view_from_title else R.string.xr_view_from_default)
 
-/** HF13: the mode's name; "Auto" goes on its own line above what Auto renders, so long names are never cut. */
+/** The mode's name; "Auto" goes on its own line above what Auto renders, so long names are never cut. */
 @Composable
 private fun stereoLabel(mode: XrStereoMode, rendered: XrRenderedType): String {
     val text = when (rendered) {

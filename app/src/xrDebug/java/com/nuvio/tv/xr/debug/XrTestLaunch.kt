@@ -13,7 +13,7 @@ import com.nuvio.tv.xr.DebugLaunchRequests
 import com.nuvio.tv.xr.DebugPlayerLaunch
 import com.nuvio.tv.xr.player.XrStartMode
 
-/** Log tag shared by all NuvioXR debug code (`device.sh logcat` filters on it). */
+/** Log tag shared by all NuvioXR debug code. */
 internal const val XR_TAG = "NuvioXR"
 
 /** Intent extra names accepted by [XrTestLaunchActivity]. */
@@ -36,7 +36,7 @@ enum class XrLaunchEngine { EXO, MPV, AUTO }
 data class XrLaunchRequest(
     val url: String,
     val title: String,
-    /** Null: as the app starts any film, in the player last chosen (P2.13). */
+    /** Null: as the app starts any film, in the player last chosen. */
     val mode: XrLaunchMode? = null,
     val engine: XrLaunchEngine? = null,
     val layout: String? = null,
@@ -158,7 +158,7 @@ fun XrLaunchRequest.toPlan(launchStartedAtMs: Long): XrLaunchPlan {
     return XrLaunchPlan(route, playerEngine, notes)
 }
 
-/** P2.13: an explicit mode holds for this film only and does not change the stored choice. */
+/** An explicit mode holds for this film only and does not change the stored choice. */
 val XrLaunchRequest.startMode: XrStartMode.Mode?
     get() = when (mode) {
         XrLaunchMode.TWO_D -> XrStartMode.Mode.WINDOW
@@ -170,19 +170,19 @@ val XrLaunchRequest.startMode: XrStartMode.Mode?
 data class XrAppTask(val taskId: Int, val baseActivity: String?, val topActivity: String?)
 
 /**
- * HF19: the window activity (`MainActivity` or a launcher icon's `launcher.AppIcon*`) the app already runs, or null.
- * The caller's own task comes first (the Test Library lies on the window the user opened it from), then the most recent;
- * in a task its root, so that everything above it can be cleared.
+ * The window activity (`MainActivity` or a launcher icon's `launcher.AppIcon*`) the app already runs, or null. The
+ * caller's own task comes first (the Test Library lies on the window the user opened it from), then the most recent; in
+ * a task its root, so that everything above it can be cleared.
  */
 fun pickRunningWindow(tasks: List<XrAppTask>, callerTaskId: Int?, isWindow: (String) -> Boolean): String? =
     tasks.sortedByDescending { it.taskId == callerTaskId }
         .firstNotNullOfOrNull { task -> listOfNotNull(task.baseActivity, task.topActivity).firstOrNull(isWindow) }
 
 /**
- * HF19: the intent that leaves exactly one app window in front. A running window gets it as a new intent, with
- * everything above it (the Test Library, a second window) cleared; starting `MainActivity` instead put a fresh Home on
- * top while the hidden icon window played. With no window, the launcher's own intent starts one, so that the icon later
- * returns to it rather than adding another.
+ * The intent that leaves exactly one app window in front. A running window gets it as a new intent, with everything
+ * above it (the Test Library, a second window) cleared; starting `MainActivity` instead put a fresh Home on top while
+ * the hidden icon window played. With no window, the launcher's own intent starts one, so that the icon later returns
+ * to it rather than adding another.
  */
 private fun windowIntent(context: Context): Intent {
     val tasks = context.getSystemService(ActivityManager::class.java).appTasks.mapNotNull { it.taskInfo }.map {

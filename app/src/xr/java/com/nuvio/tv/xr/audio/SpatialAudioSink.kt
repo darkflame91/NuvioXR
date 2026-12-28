@@ -13,8 +13,8 @@ import com.nuvio.xr.runtime.XrLog
 import java.nio.ByteBuffer
 
 /**
- * P5.4 (D105, hook H79; on in every xr build): the player's audio sink with a [SpatialAudioProcessor] in front of upstream's processors. Everything
- * but a track tagged as ambisonic passes through untouched, with the processor inactive and the default buffer.
+ * Hook H79: the player's audio sink with a [SpatialAudioProcessor] in front of upstream's processors. Everything but a
+ * track tagged as ambisonic passes through untouched, with the processor inactive and the default buffer.
  *
  * For a sound field the buffer is short ([BUFFER_S]): what is in it was turned for a head that has moved since.
  */

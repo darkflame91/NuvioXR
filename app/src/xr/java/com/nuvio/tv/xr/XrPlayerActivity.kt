@@ -33,20 +33,16 @@ import com.nuvio.xr.runtime.XrSessionLifecycle
 import com.nuvio.xr.runtime.XrSessionState
 
 /**
- * Immersive (OpenXR) activity of NuvioXR. Declared in src/xr/AndroidManifest.xml with the immersive categories for
- * Meta Quest / Khronos and the Android XR full-space start mode; runs in its own task so MainActivity (the 2D panel)
- * stays alive behind it.
+ * Immersive (OpenXR) activity. Runs in its own task so that MainActivity (the 2D panel) stays alive behind it. Release
+ * builds start VR only for the app's own request ([XrLaunchGate]).
  *
- * Release builds start VR only for the app's own request ([XrLaunchGate], P6.7b).
- * Today: hosts the session from :xr-runtime (black frames) and finishes when the session ends. In debug builds an
- * extra `probe=<a..e|s>` (P0.6, P2.1 soak; see [XrProbes]) runs a probe in the session and leaves when it is done, and
- * `render` / `foveation` / `multiview` / `environment` extras set the render-core options ([XrProbes.applySessionOptions]).
+ * [XrPlayerControlsLink.ACTION_ENTER_THEATER] shows the theater ([XrTheater]); its lifecycle is reported to
+ * [PlayerSessionBroker], and the session player's video goes to its screen ([com.nuvio.tv.xr.theater.TheaterVideo]).
  * Headset sleep, background and focus loss pause and resume the same session (XrSessionLifecycle); onDestroy never
- * waits for the render thread (P2.1: XrImmersiveSession.close is asynchronous).
- * P2.4: `-a com.nuvio.xr.action.ENTER_THEATER` ([XrPlayerControlsLink.ACTION_ENTER_THEATER], sent by the VR/window
- * toggle of the 2D player) shows the theater ([XrTheater]: screen-rig screen + the player controls panel). P2.6a:
- * theater sessions report their lifecycle to [PlayerSessionBroker] (handoff state, H4 lifecycle gate); P2.6b: the
- * session player's video is shown on the screen ([com.nuvio.tv.xr.theater.TheaterVideo], ARCHITECTURE-handoff.md §2.1, §2.1b, §2.2).
+ * waits for the render thread (XrImmersiveSession.close is asynchronous).
+ *
+ * Debug builds: an extra `probe=<a..e|s>` runs a probe in the session and leaves when it is done ([XrProbes]);
+ * `render`, `foveation`, `multiview` and `environment` extras set the render options ([XrProbes.applySessionOptions]).
  */
 class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
 
@@ -54,7 +50,7 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
     private var probe: ImmersiveProbe? = null
     private var theater: XrTheater? = null
 
-    /** P2.6a: this activity hosts (or was started for) a theater, so its lifecycle is reported to the broker. */
+    /** This activity hosts (or was started for) a theater, so its lifecycle is reported to the broker. */
     private var theaterSession = false
     private var probeStarted = false
     private val createdNs = System.nanoTime()
@@ -84,7 +80,7 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
             finish()  // exit request while not running: nothing to do
             return
         }
-        if (refuseStrayLaunch(intent)) return  // P6.7b
+        if (refuseStrayLaunch(intent)) return
         if (intent?.action == XrPlayerControlsLink.ACTION_ENTER_THEATER && XrProbes.immersiveRequest(intent) == null) {
             // Before the session starts: a failed start finishes and reports ON_DESTROY (ENTER_FAILED).
             theaterSession = true
@@ -93,7 +89,7 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                // P2.5b: in the theater a system BACK is the player's BACK (de-duplicated against the B/Y action).
+                // In the theater a system BACK is the player's BACK (de-duplicated against the B/Y action).
                 theater?.let {
                     XrLog.i(COMPONENT, "back pressed; theater handles it")
                     it.onSystemBack()
@@ -105,9 +101,8 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
         })
 
         val newSession = XrImmersiveSession(this)
-        // Debug builds: P2.0 A/B switch `--es render projection` (P0.6 projection-layer path) and the P2.1 options
-        // (`--es foveation high`, `--ez multiview false`, `--es environment passthrough`) and the P2.0a quad-edge switch
-        // `--ez edgeAa false`.
+        // Debug builds: `--es render projection`, `--es foveation high`, `--ez multiview false`, `--es environment
+        // passthrough` and `--ez edgeAa false`.
         val options = XrProbes.applySessionOptions(intent, newSession)
         XrLog.i(COMPONENT, "render path", "path" to newSession.renderPath, "options" to options)
         if (!newSession.start(this)) {
@@ -138,13 +133,12 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
     }
 
     /**
-     * `adb shell am start -n <appId>/com.nuvio.tv.xr.XrPlayerActivity -a com.nuvio.xr.action.EXIT_IMMERSIVE` ends
-     * the session cleanly (singleTask delivers it here); used by tests and, later, by the 2D handoff.
+     * `adb shell am start -n <appId>/com.nuvio.tv.xr.XrPlayerActivity -a com.nuvio.xr.action.EXIT_IMMERSIVE` ends the
+     * session cleanly (singleTask delivers it here); the handoff sends it too.
      *
      * A probe request (`--es probe <a..e>`) that arrives while the activity is already running starts that probe in the
-     * current session (at once if the session is visible, else on the next VISIBLE state, with the usual start
-     * timeout). If a probe is already loaded, the request is ignored with a warning: a probe ends by leaving immersive
-     * mode, so launch again after it finished (`device.sh probe` force-stops the app before every run).
+     * current session (at once if the session is visible, else on the next VISIBLE state). If a probe is already
+     * loaded, the request is ignored with a warning.
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -153,7 +147,7 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
             session?.requestExit() ?: finish()
             return
         }
-        if (theater == null && probe == null && refuseStrayLaunch(intent)) return  // P6.7b: a running theater stays
+        if (theater == null && probe == null && refuseStrayLaunch(intent)) return  // A running theater stays
         if (intent.action == XrPlayerControlsLink.ACTION_ENTER_THEATER) {
             val current = session
             if (current != null && probe == null && theater == null) {
@@ -188,9 +182,9 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
     }
 
     /**
-     * P6.7b: outside debug builds only the app's own VR request may start VR. Anything else (the system bringing this
-     * activity back after the process died; other apps cannot start it at all) finishes here and brings the app's window
-     * to the front.
+     * Outside debug builds only the app's own VR request may start VR. Anything else (the system bringing this activity
+     * back after the process died; other apps cannot start it at all) finishes here and brings the app's window to the
+     * front.
      */
     private fun refuseStrayLaunch(intent: Intent?): Boolean {
         val stray = XrLaunchGate.isStrayLaunch(
@@ -237,7 +231,8 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
         super.onStop()
     }
 
-    // --- P2.1 lifecycle news (main thread). The session handles all of it itself; logged and forwarded to probes. ---
+    // --- Session lifecycle news (main thread). The session handles all of it itself; logged and forwarded to probes.
+    // ---
 
     override fun onPhaseChanged(phase: XrSessionLifecycle.Phase) {
         XrLog.i(COMPONENT, "session phase", "phase" to phase)
@@ -248,10 +243,10 @@ class XrPlayerActivity : ComponentActivity(), XrImmersiveSession.Listener {
     override fun onEnvironmentChanged(requested: XrEnvironment, effective: XrEnvironment, xrResultCode: Int) {
         XrLog.i(COMPONENT, "environment", "requested" to requested, "effective" to effective, "result" to xrResultCode)
         probe?.onLifecycleEvent("environment", "requested=$requested effective=$effective result=$xrResultCode")
-        if (requested == XrEnvironment.PASSTHROUGH && effective == XrEnvironment.BLACK) theater?.onPassthroughUnavailable()  // P7.1
+        if (requested == XrEnvironment.PASSTHROUGH && effective == XrEnvironment.BLACK) theater?.onPassthroughUnavailable()
     }
 
-    override fun onSceneChanged(name: String, status: XrImmersiveSession.SceneStatus, gpuBytes: Long) {  // P7.1
+    override fun onSceneChanged(name: String, status: XrImmersiveSession.SceneStatus, gpuBytes: Long) {
         theater?.onSceneChanged(name, status)
     }
 

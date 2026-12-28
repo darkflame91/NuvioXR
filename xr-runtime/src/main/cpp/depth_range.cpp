@@ -592,7 +592,7 @@ void DepthRangeRenderer::Target(const GLuint* textures, int count, int32_t w, in
     glDrawBuffers(count, kBuffers);
     glViewport(0, 0, w, h);
     // Every pass covers its target, so the old contents need not be loaded. A clear says so on every driver (after an
-    // invalidate, ANGLE on the Mac dropped the draw).
+    // invalidate, ANGLE on macOS drops the draw).
     if (count > 0) glClear(GL_COLOR_BUFFER_BIT);
 }
 
@@ -618,8 +618,8 @@ void DepthRangeRenderer::Capture(int eye, bool external, GLuint texture, const f
     glDisable(GL_BLEND);
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_DEPTH_TEST);
-    // Two texels per linear sample and axis. At most two samples: the matching looks at averages of 2 x 2 output pixels, so
-    // with 4K the gaps between them change nothing (offline: depthpreview), and 16 samples cost over 1 ms.
+    // Two texels per linear sample and axis. At most two samples: the matching looks at averages of 2 x 2 output
+    // pixels, so with 4K the gaps between them change nothing, and 16 samples cost over 1 ms.
     const float texels = std::max(srcWidth / static_cast<float>(width_), srcHeight / static_cast<float>(height_));
     const float steps = std::clamp(std::ceil(texels / 2.0f - 0.01f), 1.0f, 2.0f);
     const float pixel[4] = {steps, 1.0f / width_, 1.0f / height_, 0.0f};

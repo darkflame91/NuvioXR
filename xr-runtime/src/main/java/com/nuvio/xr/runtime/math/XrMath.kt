@@ -6,9 +6,9 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /*
- * Pose and ray math for the immersive UI (P0.6d; grows into the P2.3 screen rig / P2.5 input). Conventions match
- * the native renderer (xr-runtime/src/main/cpp/xr_math.h) and OpenXR: right-handed, +Y up, -Z forward, meters.
- * A quad lies in its local XY plane, centred on its pose, and faces +Z.
+ * Pose and ray math for the immersive UI. Conventions match the native renderer (xr-runtime/src/main/cpp/xr_math.h) and
+ * OpenXR: right-handed, +Y up, -Z forward, meters. A quad lies in its local XY plane, centred on its pose, and faces
+ * +Z.
  */
 
 data class Vec3(val x: Float, val y: Float, val z: Float) {

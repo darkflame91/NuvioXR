@@ -1,8 +1,8 @@
 // Adapted from ISO Player (https://github.com/qualiaware/iso-player, GPL-3.0), commit ffa53b6,
-// app/src/main/java/cc/qualia/depthplay/DoviGl.kt.
-// Changes for NuvioXR (HF10): package and names; only the RPU path with SDR BT.709 output is kept (no HDR10 mode, Display P3
-// or PQ output, frame packing or gain); constants folded; the tone numbers are a pure function ([tone]) with tests; the
-// RPU maths is baked into a colour table once per RPU and looked up per pixel (4K stereo filled the GPU otherwise).
+// app/src/main/java/cc/qualia/depthplay/DoviGl.kt. Changes for NuvioXR: package and names; only the RPU path with SDR
+// BT.709 output is kept (no HDR10 mode, Display P3 or PQ output, frame packing or gain); constants folded; the tone
+// numbers are a pure function ([tone]) with tests; the RPU maths is baked into a colour table once per RPU and looked
+// up per pixel (4K stereo filled the GPU otherwise).
 package com.nuvio.tv.xr.dovi
 
 import android.opengl.GLES11Ext

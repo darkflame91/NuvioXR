@@ -6,17 +6,16 @@ import androidx.media3.common.Format
 import com.nuvio.xr.runtime.color.XrVideoColor
 
 /**
- * Media3 → xr-runtime colour description (P2.2). The probes set it on their texture from the format of each rendered
- * frame (`VideoFrameMetadataListener`); the P2.6 player handoff does the same for the app's player
- * (`XrExternalTexture.videoColor = Media3VideoColor.from(format)`). Unset fields keep the SDR defaults (BT.709 limited),
- * matching Media3's own assumption for streams without colour info; HDR transfers default to BT.2020.
+ * Media3 → xr-runtime colour description, from the format of a rendered frame (`VideoFrameMetadataListener`), for
+ * `XrExternalTexture.videoColor`. Unset fields keep the SDR defaults (BT.709 limited), matching Media3's own assumption
+ * for streams without colour info; HDR transfers default to BT.2020.
  */
 object Media3VideoColor {
-    /** HF10: frames the player side already converted to SDR BT.709 (Dolby Vision profiles 5 and 20). */
+    /** Frames the player side already converted to SDR BT.709 (Dolby Vision profiles 5 and 20). */
     val CONVERTED_SDR = XrVideoColor(source = XrVideoColor.Source.PLAYER)
 
     /**
-     * The colour of a frame that goes to the theater; null = the decoder's dataspace decides, never the film before (D126).
+     * The colour of a frame that goes to the theater; null = the decoder's dataspace decides, never the film before.
      * [converted]: the Dolby Vision stage draws it, whatever [format] says.
      */
     fun ofFrame(format: Format, converted: Boolean): XrVideoColor? = if (converted) CONVERTED_SDR else from(format)

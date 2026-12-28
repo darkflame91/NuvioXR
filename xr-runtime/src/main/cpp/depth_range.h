@@ -1,21 +1,14 @@
-// P3.6 (D108, D123) "3D depth strength": flattens the depth of a film with its own two views, or spreads its layers. Above 1 the
-// film's layers also come nearer as a whole (Kotlin DepthRange.frameShiftM); that is in their poses, not here.
+// "3D depth strength": flattens the depth of a film with its own two views, or spreads its layers. Above 1 the layers
+// also come nearer as a whole (Kotlin DepthRange.frameShiftM); that is in their poses, not here.
 //
-// One eye's picture stays exactly as it is (the reference). The other one is warped sideways so that every point gets the
-// parallax of com.nuvio.xr.runtime.math.DepthRange.map. For that the parallax of the CURRENT picture pair is measured on the
-// GPU, right before the copy that shows it, so depth never lags behind the picture:
-//   1. Capture: a 480 px wide picture per eye; local contrast and gradients of it (robust against small brightness
-//      differences between the views).
-//   2. Volume: at 240 px, the difference between the views for 32 shifts of one pixel (-6.7 % to +6.2 % of the width).
-//   3. Aggregate: smoothed along the picture's own edges, then over coarser and coarser levels: flat areas follow their
-//      surroundings.
-//   4. Pick: the best shift for both views (sub-pixel) and how clearly it wins; doubtful or half-hidden points take the
-//      value of the background next to them.
-//   5. Refine to 480 px along the edges of the picture; steady over time.
-//   6. Shift: the wanted parallax minus the present one, turned round (for each output point its source), nearest objects first.
-// Where nothing matches the shift goes to 0: the original picture.
+// One eye's picture stays exactly as it is (the reference). The other one is warped sideways so that every point gets
+// the parallax of com.nuvio.xr.runtime.math.DepthRange.map. The present parallax is measured on the GPU for the CURRENT
+// picture pair, right before the copy that shows it, so depth never lags behind the picture. Steps: capture a small
+// picture per eye, compare them at 32 shifts, smooth that along the picture's edges, pick the best shift for both views
+// (doubtful or half-hidden points take the background's), refine, and turn it into a shift per output point. Where
+// nothing matches the shift goes to 0: the original picture.
 //
-// Render thread only. No OpenXR and no Android here, so xr-scripts/depthpreview runs the same code on the Mac.
+// Render thread only. No OpenXR and no Android here, so it also compiles for the desktop.
 #pragma once
 
 #include <GLES3/gl3.h>

@@ -31,12 +31,11 @@ import com.nuvio.xr.runtime.math.Vec3
 import kotlin.math.abs
 
 /**
- * Probe e (PROBE-ONLY): hybrid switch MainActivity (2D panel) ↔ XrPlayerActivity (immersive) with one ExoPlayer
- * kept in this process-level holder across the switches. Sequence: immersive (initial) → 2D → immersive → 2D, holding
- * each for [HOLD_MS] once its first frame is shown. In immersive the player renders into an external texture; in 2D
- * into a small probe-only TextureView added on top of MainActivity's content at runtime (no upstream file changes; the
- * real 2D surface is the PlayerScreen's, P2.6 / hook H4). Logs every activity lifecycle event of the process, the
- * time to first frame after each swap, and whether the player kept playing (same instance, position continuity).
+ * Probe e: hybrid switch MainActivity (2D panel) ↔ XrPlayerActivity (immersive) with one ExoPlayer kept in this
+ * process-level holder across the switches. Sequence: immersive → 2D → immersive → 2D, holding each for [HOLD_MS] once
+ * its first frame is shown. In 2D the player renders into a small probe-only TextureView added on top of MainActivity's
+ * content. Logs every activity lifecycle event of the process, the time to first frame after each swap, and whether the
+ * player kept playing.
  */
 object HybridSwitchProbe {
 

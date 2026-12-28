@@ -25,10 +25,10 @@ import com.nuvio.tv.ui.screens.player.presentExoCues
 import com.nuvio.tv.ui.screens.player.subtitleBottomPlacement
 
 /**
- * HF15 (ARCHITECTURE-render-subtitles.md SU-4): which native cues the theater shows, from two sources that need no 2D
- * window: the player's own text output ([onEmbedded]) and the addon sidecar's cue list ([sidecar]). Pure state, no
- * views. While a sidecar is active upstream swallows the player's cues, so the player's last list is stale and is
- * dropped; after it the next list from the player counts.
+ * Which native cues the theater shows, from two sources that need no 2D window: the player's own text output
+ * ([onEmbedded]) and the addon sidecar's cue list ([sidecar]). Pure state, no views. While a sidecar is active upstream
+ * swallows the player's cues, so the player's last list is stale and is dropped; after it the next list from the player
+ * counts.
  */
 internal class TheaterCueSource {
     private var embedded: List<Cue> = emptyList()
@@ -125,8 +125,8 @@ internal class TheaterCueFeed {
 }
 
 /**
- * HF15: the theater's own Media3 `SubtitleView`, laid out and drawn by the subtitle panel. Same caption style as
- * upstream's `applySubtitleStyleIfNeeded`, text sized like a 1080p TV (HF6).
+ * The theater's own Media3 `SubtitleView`, laid out and drawn by the subtitle panel. Same caption style as upstream's
+ * `applySubtitleStyleIfNeeded`, text sized like a 1080p TV.
  */
 @OptIn(UnstableApi::class)
 internal class TheaterCueView(context: Context) : FrameLayout(context) {

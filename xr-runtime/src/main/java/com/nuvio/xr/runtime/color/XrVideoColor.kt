@@ -1,9 +1,9 @@
 package com.nuvio.xr.runtime.color
 
 /**
- * Colour description of the frames in an external texture (P2.2): transfer, primaries (which also select the Y'CbCr
- * matrix), range, bit depth and the HDR10 static metadata. xr-runtime stays player-agnostic: the player glue maps its
- * own format into this (Media3: `app/src/xr/.../video/Media3VideoColor`, from `Format.colorInfo`) and sets
+ * Colour description of the frames in an external texture: transfer, primaries (which also select the Y'CbCr matrix),
+ * range, bit depth and the HDR10 static metadata. xr-runtime stays player-agnostic: the player glue maps its own format
+ * into this (Media3: `app/src/xr/.../video/Media3VideoColor`, from `Format.colorInfo`) and sets
  * [com.nuvio.xr.runtime.XrExternalTexture.videoColor]. Without it, the buffer's Android dataspace is used where the
  * platform exposes it (API 33+, [fromDataSpace]); without both, SDR BT.709 limited.
  */

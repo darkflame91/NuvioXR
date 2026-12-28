@@ -28,7 +28,7 @@ internal fun interface RangeTransport {
 }
 
 /**
- * Where the image is, shared by all readers of a disc (HF18). An addon's address looks the debrid link up again on every
+ * Where the image is, shared by all readers of a disc. An addon's address looks the debrid link up again on every
  * request and may refuse or answer with a notice video when asked too often. So the address it redirected to is kept
  * and asked directly until that one stops working.
  */

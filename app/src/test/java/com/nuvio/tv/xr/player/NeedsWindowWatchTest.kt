@@ -38,7 +38,7 @@ class NeedsWindowWatchTest {
     }
 
     @Test
-    fun `BL62 B just after the end waits for the next-episode card`() = runTest {
+    fun `B just after the end waits for the next-episode card`() = runTest {
         start()
         needs.value = true
         watch.onExit()  // before the watch has even seen it
@@ -51,7 +51,7 @@ class NeedsWindowWatchTest {
     }
 
     @Test
-    fun `BL62 Exit just after the end is done when the next-episode card shows`() = runTest {
+    fun `Exit just after the end is done when the next-episode card shows`() = runTest {
         start()
         needs.value = true
         watch.onExit(button = true)
@@ -69,7 +69,7 @@ class NeedsWindowWatchTest {
     }
 
     @Test
-    fun `BL62 Exit just after the end leaves once when nothing follows`() = runTest {
+    fun `Exit just after the end leaves once when nothing follows`() = runTest {
         start()
         needs.value = true
         pass(100)
@@ -82,7 +82,7 @@ class NeedsWindowWatchTest {
     }
 
     @Test
-    fun `BL62 B just after the end leaves once when nothing follows`() = runTest {
+    fun `B just after the end leaves once when nothing follows`() = runTest {
         start()
         needs.value = true
         pass(100)

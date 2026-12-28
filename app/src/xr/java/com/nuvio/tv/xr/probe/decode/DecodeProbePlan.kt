@@ -1,15 +1,14 @@
 package com.nuvio.tv.xr.probe.decode
 
 /**
- * What probe (g) decodes. Pure: unit-tested.
+ * What probe (g) decodes. Pure.
  *
- * Paths are relative to the local test media server (`xr-scripts/device.sh serve` + `connect`, reached from the headset
- * as `http://127.0.0.1:8765/`). Most are catalog items (`xr-scripts/catalog.json`); `probe/...` are realistic-bitrate
- * files made from real content for this probe (see notes:TESTING section 3). A missing file is reported as skipped.
+ * Paths are relative to the local test media server (reached from the headset as `http://127.0.0.1:8765/`). `probe/...`
+ * are files with a realistic bitrate, made from real content. A missing file is reported as skipped.
  *
- * [doubleRate] items simulate the output of the MV-HEVC / MVC rewrite (ARCHITECTURE-bitstream.md): one single-layer stream with
- * both views, i.e. twice the frames per second at about twice the bitrate. The probe decodes them unpaced (how fast
- * can the hardware go) and paced at 2x the nominal frame rate (does a player keep up without drops).
+ * [doubleRate] items simulate the output of the MV-HEVC / MVC rewrite: one single-layer stream with both views, i.e.
+ * twice the frames per second at about twice the bitrate. They are decoded unpaced (how fast can the hardware go) and
+ * paced at 2x the nominal frame rate (does a player keep up without drops).
  */
 data class DecodeItem(
     val id: String,

@@ -42,7 +42,7 @@ class MvHevcRewriteStats {
     var ilpMixedSlices = 0
     /** Pictures where a POC distance pair could scale a motion vector differently once POCs are doubled (see [MvScaling]). */
     var scalingRiskPictures = 0
-    /** BL15: pictures the two views (and the copy) declare together when above HEVC's 16, which caps the output; else 0. */
+    /** Pictures the two views (and the copy) declare together when above HEVC's 16, which caps the output; else 0. */
     var dpbDeclaredOver16 = 0
 
     override fun toString(): String =
@@ -52,47 +52,30 @@ class MvHevcRewriteStats {
 }
 
 /**
- * MV-HEVC (two views, H.265 Annex G) -> single-layer HEVC at twice the output picture rate, without decoding (D5).
- * Every access unit with picture order count P becomes, all with nuh_layer_id 0: the base view at POC 4P; a copy of
- * the base picture at POC 4P + 1 ([HevcCopyPicture], pic_output_flag 0, only when the second view uses inter-layer
- * prediction); the second view at POC 4P + 2. Output order alternates base / second view. Slice data is copied
- * unchanged; what is rewritten:
+ * MV-HEVC (two views, H.265 Annex G) -> single-layer HEVC at twice the output picture rate, without decoding. Every
+ * access unit with picture order count P becomes: the base view at POC 4P; a copy of the base picture at POC 4P + 1
+ * ([HevcCopyPicture], not output, only when the second view uses inter-layer prediction); the second view at POC 4P +
+ * 2. Slice data is copied unchanged.
+ * - **Parameter sets:** the base VPS / SPS for the doubled rate and the DPB of both layers; every PPS mapped to the
+ *   base SPS with lists_modification_present_flag 1; the copy PPS.
+ * - **Slice headers:** new POC LSB and an explicit short-term RPS that also keeps the other view's pictures. The second
+ *   view references the copy as a **long-term** picture, because MV-HEVC marks the inter-layer picture so (F.8.1),
+ *   which changes motion vector prediction; the base picture itself must stay short-term for the next base picture.
+ *   List modification reproduces the MV-HEVC lists (F.8.3.4).
+ * - **NAL types:** second-view IRAP pictures become TRAIL_R; RASL / RADL follow the base picture; TSA / STSA become
+ *   TRAIL.
+ * - **Dolby Vision RPU** (NAL type 62): kept at the end of both output pictures (each view's own one, else the base
+ *   view's).
+ * - **Other NAL units:** of the second layer dropped; base-layer AUD, SEI (without timing and nesting messages) and EOS
+ *   / EOB kept.
+ * With [Options.interLayerCopies] = false the base picture itself is the (short-term) inter-layer reference, at POC 2P
+ * / 2P + 1: cheaper to decode, but not exact.
  *
- * - **Parameter sets:** the base VPS / SPS (two more POC LSB bits, DPB sizes of both layers summed plus the copy,
- *   reorder doubled, no latency limit, level raised for the double rate, VUI / VPS timing at twice the rate, HRD and the
- *   multi-layer extensions removed, no SPS RPS sets, long_term_ref_pics_present_flag 1); every PPS with
- *   nuh_layer_id 0, its SPS id mapped to the base SPS, lists_modification_present_flag 1, no extra slice header bits,
- *   no slice header extension; the copy PPS ([HevcCopyPicture.PPS_ID]).
- * - **Slice headers:** POC LSB 4L / 4L + 2; an explicit short-term RPS that also keeps the other view's reference
- *   pictures (as unused by the current picture). The second view references the copy as a **long-term** picture:
- *   MV-HEVC marks the inter-layer reference picture "used for long-term reference" while the second view is decoded
- *   (F.8.1), which changes motion vector prediction (no POC scaling; long- and short-term candidates do not mix),
- *   but the base picture must stay short-term for the next base picture, so it cannot itself be marked long-term in
- *   a single-layer stream. Reference list modification makes every second-view list hold the same pictures in the
- *   same order as the MV-HEVC lists (F.8.3.4: the inter-layer picture follows RefPicSetStCurrBefore in list 0 and ends
- *   list 1).
- * - **NAL types:** second-view IRAP pictures become TRAIL_R (they reference the base picture); a second-view (and
- *   copy) picture is a RASL / RADL picture when its base picture is one, else a trailing picture; TSA / STSA become
- *   TRAIL (their sub-layer switching constraints no longer hold); a base sub-layer non-reference picture used for
- *   inter-layer prediction becomes the reference type.
- * - **Dolby Vision RPU** (NAL type 62, HF10): kept at the end of both output pictures (each view's own one, else the
- *   base view's), so the player can undo the IPT-PQ-c2 colour of profile 20 for each eye.
- * - **Other NAL units:** base-layer AUD, SEI (without buffering period, picture timing, decoding unit, active
- *   parameter set and scalable nesting messages), EOS / EOB are kept; NAL units of the second layer other than its
- *   slices are dropped (its parameter sets are merged into the output sets).
+ * Known inexactness, counted in [stats]: the copy has no motion field ([MvHevcRewriteStats.ilpCollocatedSlices]), and
+ * scaled POC distances can round a motion vector differently ([MvHevcRewriteStats.scalingRiskPictures]).
  *
- * With [Options.interLayerCopies] = false the base picture itself is the (short-term) inter-layer reference, at POC
- * 2P / 2P + 1: cheaper to decode, but not exact (see [MvHevcRewriteStats.ilpMixedSlices]).
- *
- * Known inexactness, counted in [stats] (ARCHITECTURE-bitstream.md B4): the copy has no motion field, so a second
- * view whose TMVP collocated picture is the inter-layer reference (motion inter-layer prediction) decodes differently
- * ([MvHevcRewriteStats.ilpCollocatedSlices]); scaled POC distances can round a scaled motion vector differently
- * ([MvScaling], [MvHevcRewriteStats.scalingRiskPictures]).
- *
- * Unsupported streams ([ParseResult.Unsupported], callers play the base view in 2D): more than two layers or other
- * scalability types, a second view without its own picture in every access unit, slice-data-relevant SPS fields that
- * differ between the views, long-term reference pictures, POC resets, POC LSBs over 14 bits, field coding, an output
- * RPS beyond the DPB size. After the first non-Ok result the rewriter returns that result for every later call.
+ * What cannot be rewritten gives [ParseResult.Unsupported] (callers play the base view in 2D); after the first non-Ok
+ * result the rewriter returns that result for every later call.
  */
 class MvHevcRewriter(private val options: Options = Options()) {
     data class Options(
@@ -163,7 +146,7 @@ class MvHevcRewriter(private val options: Options = Options()) {
     /** The current output parameter sets (null before the first access unit). */
     val outputSets: OutputSets? get() = out
 
-    /** Parameter sets whose data did not end cleanly (HF10, for logs); empty for a normal stream. */
+    /** Parameter sets whose data did not end cleanly (for logs); empty for a normal stream. */
     val parameterSetNotes: List<String>
         get() = sets.vps.values.mapNotNull { v -> v.tailNote?.let { "VPS ${v.vpsId}: $it" } } +
             sets.sps.values.mapNotNull { s -> s.tailNote?.let { "SPS ${s.spsId}: $it" } } +
@@ -190,9 +173,9 @@ class MvHevcRewriter(private val options: Options = Options()) {
 
     /**
      * Rewrites one MV-HEVC access unit (all its NAL units, both layers, decode order, without start codes or length
-     * prefixes) into two or three output access units (D79): the base-view picture (preceded by the output parameter sets when
-     * they are new or changed, or when the input carried parameter sets in band), the non-output copy picture when one
-     * is made, and the second-view picture.
+     * prefixes) into two or three output access units: the base-view picture (preceded by the output parameter sets
+     * when they are new or changed, or when the input carried parameter sets in band), the non-output copy picture when
+     * one is made, and the second-view picture.
      */
     fun rewrite(accessUnit: List<ByteArray>): ParseResult<List<List<ByteArray>>> = guarded { rewriteAu(accessUnit) }
 
@@ -573,9 +556,9 @@ class MvHevcRewriter(private val options: Options = Options()) {
         val ols = ext.outputLayerSets.firstOrNull { it.layerIds == listOf(0, layerE) && it.maxVpsDecPicBufferingMinus1.isNotEmpty() }
         val dpb = ArrayList<Int>()
         val reorder = ArrayList<Int>()
-        // HF22 (D91): no latency limit. It counts decoded pictures, and the copies count too although they are never output:
-        // doubled for two views, it made the Quest 2's decoder put out one picture of each group of 7 or 8 before its turn.
-        // The reorder count, which only output pictures enter, keeps the order by itself.
+        // No latency limit. It counts decoded pictures, and the copies count too although they are never output:
+        // doubled for two views, it made the Quest 2's decoder put out one picture of each group of 7 or 8 before its
+        // turn. The reorder count, which only output pictures enter, keeps the order by itself.
         val latency = List(maxSub + 1) { 0L }
         for (i in 0..maxSub) {
             val j = minOf(i, (ols?.maxVpsDecPicBufferingMinus1?.size ?: 0) - 1)
@@ -584,7 +567,7 @@ class MvHevcRewriter(private val options: Options = Options()) {
             val dE = (olsDpb?.getOrNull(1) ?: spsE.maxDecPicBufferingMinus1.getOrNull(i) ?: (dB - 1)) + 1
             val r = (if (j >= 0) ols?.maxVpsNumReorderPics?.getOrNull(j) else null) ?: spsB.maxNumReorderPics[i]
             val declared = dB + dE + (if (options.interLayerCopies) 1 else 0)
-            // BL15: files often declare more than they use, so the stream is still rewritten; only recorded.
+            // Files often declare more than they use, so the stream is still rewritten; only recorded.
             if (declared > 16) stats.dpbDeclaredOver16 = maxOf(stats.dpbDeclaredOver16, declared)
             val d = minOf(16, declared)
             dpb += d - 1

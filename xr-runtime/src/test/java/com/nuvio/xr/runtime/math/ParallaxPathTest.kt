@@ -7,9 +7,9 @@ import kotlin.test.assertTrue
 import org.junit.Test
 
 /**
- * P3.6: nothing between the file and the eye scales, swaps or shifts the parallax of a film. A point with a known place in each
- * eye's picture goes the whole way: packed frame -> source region -> the eye's layer (copied 1:1) -> screen surface with the
- * eye's own pose -> rays from both eyes, whose crossing must lie where plain geometry puts it.
+ * Nothing between the file and the eye scales, swaps or shifts the parallax of a film. A point with a known place in
+ * each eye's picture goes the whole way: packed frame -> source region -> the eye's layer (copied 1:1) -> screen
+ * surface with the eye's own pose -> rays from both eyes, whose crossing must lie where plain geometry puts it.
  */
 class ParallaxPathTest {
     private val eyes = 0.063f

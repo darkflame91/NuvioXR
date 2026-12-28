@@ -20,8 +20,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * HF23: what a film with dozens of tracks far apart costs, with the real `Mp4Extractor` and a made-up file, server and
- * clock: how much is downloaded against what the film needs, and whether the buffer stays full.
+ * What a film with dozens of tracks far apart costs, with the real `Mp4Extractor` and a made-up file, server and clock:
+ * how much is downloaded against what the film needs, and whether the buffer stays full.
  */
 class ScatteredMp4Test {
     private companion object {
@@ -203,9 +203,9 @@ class ScatteredMp4Test {
     }
 
     @Test fun everyTrackInOnePiece() = check("52 tracks apart", film(180, order = apart))
-    /** More tracks than pieces fit in the memory: each piece was thrown away before its track came round again (4.7 times the film). */
+    /** More tracks than pieces fit in the memory: no piece may be thrown away before its track comes round again. */
     @Test fun moreTracksThanPiecesInMemory() = check("42 audio apart", film(180, 42, 0, apart))
-    /** Each short stretch of the other tracks has video around it, which was fetched with it (11.7 times the film). */
+    /** Each short stretch of the other tracks has video around it, which must not be fetched with it. */
     @Test fun otherTracksBetweenTheVideoButLate() = check("20 s late", film(180, order = shifted(1000, 20_000)))
     @Test fun otherTracksALittleLate() = check("42 audio 3 s late", film(180, 42, 0, shifted(1000, 3000)))
     @Test fun otherTracksEarly() = check("20 s early", film(180, order = shifted(1000, -20_000)))

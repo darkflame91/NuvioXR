@@ -211,10 +211,10 @@ class BitReader(private val data: ByteArray, startBit: Int = 0, bitLength: Int =
     }
 
     /**
-     * [readRbspTrailingBits] for HEVC parameter sets (HF10): data after a complete parse is skipped, as decoders do, and
-     * described in the result (null when the end was clean). The user's 4K DV MV-HEVC MP4 has a parameter set with one
-     * more 0x80 byte after its rbsp_trailing_bits(); being strict there cost the whole 3D picture. A wrong parse is still
-     * caught later: slice headers must end in byte_alignment(), and the views' SPS fields are compared.
+     * [readRbspTrailingBits] for HEVC parameter sets: data after a complete parse is skipped, as decoders do, and
+     * described in the result (null when the end was clean). Real files have parameter sets with one more 0x80 byte
+     * after rbsp_trailing_bits(). A wrong parse is still caught later: slice headers must end in byte_alignment(), and
+     * the views' SPS fields are compared.
      */
     fun skipRbspTrailingBits(): String? = try {
         readRbspTrailingBits()

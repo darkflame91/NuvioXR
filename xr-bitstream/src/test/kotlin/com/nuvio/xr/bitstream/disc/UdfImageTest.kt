@@ -356,7 +356,7 @@ class UdfImageTest {
         while (done < out.size) done += read(out, done, out.size - done).also { check(it > 0) { "ended at $done" } }
     }
 
-    /** Not a test: lists the image at XR_ISO_READ and the requests that took, to try a disc on the Mac. */
+    /** Not a test: lists the image at XR_ISO_READ and the requests that took, to try a disc on a computer. */
     @Test
     fun `read an image on request`() {
         val source = java.io.RandomAccessFile(System.getenv("XR_ISO_READ") ?: return, "r")
@@ -382,7 +382,7 @@ class UdfImageTest {
     }
 
     /**
-     * Not a test: packs a folder into a disc image for device runs and for macOS to mount (XR_ISO_SRC, XR_ISO_OUT).
+     * Not a test: packs a folder into a disc image to try on a headset or to mount (XR_ISO_SRC, XR_ISO_OUT).
      * XR_ISO_3D: clips 1 and 2, 3 and 4 and so on are the views of a 3D disc, and lie interleaved.
      */
     @Test

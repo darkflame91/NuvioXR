@@ -7,7 +7,7 @@ import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 
-/** BL52 b: a crash of the graphics driver happens once, not at every start. */
+/** A crash of the graphics driver happens once, not at every start. */
 class DepthGpuAttemptTest {
     @get:Rule val folder = TemporaryFolder()
     private val marker get() = File(folder.root, "new/attempt")

@@ -12,12 +12,13 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * P5.1 (D88, ARCHITECTURE-render.md §3.10): how one eye's picture covers the sphere around the viewer. Combines with any
- * [StereoLayout]: the layout picks the eye's part of the frame, the projection says what that part shows.
+ * How one eye's picture covers the sphere around the viewer. Combines with any [StereoLayout]: the layout picks the
+ * eye's part of the frame, the projection says what that part shows.
  *
- * - The picture's centre is straight ahead; [coverageDeg] is the horizontal angle of the equirectangular picture handed to
- *   the compositor (always 180° high). Outside it is black.
- * - [ERP_360] / [ERP_180] are copied as they are; the others are redrawn as an equirectangular picture by the copy pass.
+ * - The picture's centre is straight ahead; [coverageDeg] is the horizontal angle of the equirectangular picture handed
+ *   to the compositor (always 180° high). Outside it is black.
+ * - [ERP_360] / [ERP_180] are copied as they are; the others are redrawn as an equirectangular picture by the copy
+ *   pass.
  * - [nativeValue] is `VrKind` in `layer_math.h` and `uProj.x` in `projection_glsl.inc`.
  */
 enum class VrProjection(val nativeValue: Int, val coverageDeg: Float, val fisheyeFovDeg: Float = 0f) {
@@ -79,18 +80,21 @@ object VrProjectionMath {
      */
     const val MAX_PX_PER_DEG = 6144f / 360f
 
-    /** BL54: most texels per eye of a stereo sphere picture. Native twin: `kMaxStereoSpherePixels`. */
+    /** Most texels per eye of a stereo sphere picture. Native twin: `kMaxStereoSpherePixels`. */
     const val MAX_STEREO_PIXELS = 4096L * 2048L
 
-    /** BL54: decoded pictures above this many pixels may exhaust the headset's memory (a little over 5760 x 2880; 4096 x 4096 is about the same). */
+    /**
+     * Decoded pictures above this many pixels may exhaust the headset's memory (a little over 5760 x 2880; 4096 x 4096
+     * is about the same).
+     */
     private const val VERY_LARGE_PIXELS = 5760L * 2944L
 
-    /** BL54: whether a VR video of this decoded size is so large that playback may stop. */
+    /** Whether a VR video of this decoded size is so large that playback may stop. */
     fun veryLarge(width: Int, height: Int): Boolean = width.toLong() * height > VERY_LARGE_PIXELS
 
     /**
      * Size of the equirectangular layer picture for one eye's [width] × [height] source; [stereo]: one layer per eye,
-     * capped at [MAX_STEREO_PIXELS] (BL54). Native twins: `SphereLayerSize`, `LimitStereoSphere`.
+     * capped at [MAX_STEREO_PIXELS]. Native twins: `SphereLayerSize`, `LimitStereoSphere`.
      */
     fun layerSize(projection: VrProjection, width: Int, height: Int, stereo: Boolean = false): LayerMath.Size {
         if (width <= 0 || height <= 0) return LayerMath.Size(0, 0)

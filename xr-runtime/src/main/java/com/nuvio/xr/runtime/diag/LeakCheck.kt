@@ -1,14 +1,13 @@
 package com.nuvio.xr.runtime.diag
 
 /**
- * Leak verdicts for a long run (P2.1 soak probe `s`): one time series per metric (process memory, threads, file
- * descriptors, GL and OpenXR object counts from `XrImmersiveSession.resourceCounts()`), each judged with
- * [ResourceTrend.evaluate] against a [Limit]. Metrics without a limit are kept (for the report's series) but not
- * judged. Pure and JVM-tested; thread-safe.
+ * Leak verdicts for a long run (soak probe `s`): one time series per metric (process memory, threads, file descriptors,
+ * GL and OpenXR object counts from `XrImmersiveSession.resourceCounts()`), each judged with [ResourceTrend.evaluate]
+ * against a [Limit]. Metrics without a limit are kept but not judged. Pure; thread-safe.
  *
- * Default limits are for a static scene after warm-up: the native object counts must not change at all, threads and
- * fds may wobble by a few (binder/pool threads, log rotation), memory may move by a few MB of noise but must not
- * trend upwards (growth over the run and least-squares slope per hour, the latter only once the run is long enough).
+ * Default limits are for a static scene after warm-up: the native object counts must not change at all, threads and fds
+ * may wobble by a few (binder/pool threads, log rotation), memory may move by a few MB of noise but must not trend
+ * upwards.
  */
 class LeakCheck(private val limits: Map<String, Limit> = DEFAULT_LIMITS) {
 

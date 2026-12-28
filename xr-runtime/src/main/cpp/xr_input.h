@@ -1,6 +1,6 @@
 // Controller and hand input through OpenXR actions: per hand the aim pose (ray origin + direction, -Z forward), the
-// trigger value (OH3: or the pinch) and, on controllers that have them, A/X, B/Y and the thumbstick. Which devices are
-// bound and to what: com.nuvio.xr.runtime.input.InteractionProfiles. Mapping to keys and pointer events is done in Kotlin (ARCHITECTURE-input §5.9).
+// trigger value (or the pinch) and, on controllers that have them, A/X, B/Y and the thumbstick. Which devices are bound
+// and to what: com.nuvio.xr.runtime.input.InteractionProfiles. Mapping to keys and pointer events is done in Kotlin.
 #pragma once
 
 #include <string>
@@ -19,7 +19,7 @@ struct HandState {
     bool secondary = false;  // B (right) / Y (left) click
     float stickX = 0.0f;     // thumbstick -1..1, +x right
     float stickY = 0.0f;     // thumbstick -1..1, +y up
-    bool byHand = false;     // OH3: XR_EXT_hand_interaction, trigger = the raw pinch value
+    bool byHand = false;     // XR_EXT_hand_interaction, trigger = the raw pinch value
 };
 
 class ControllerInput {
@@ -37,8 +37,8 @@ public:
     void Sync(XrSession session, XrSpace baseSpace, XrTime displayTime, HandState out[kHands]);
     // Current interaction profile path of a hand ("" if none), e.g. /interaction_profiles/oculus/touch_controller.
     std::string CurrentProfile(XrInstance instance, XrSession session, int hand) const;
-    // P2.1 session recreation: destroys the session-scoped aim spaces only; the next Init(new session) re-attaches the
-    // same (instance-level) action set.
+    // Session recreation: destroys the session-scoped aim spaces only; the next Init(new session) re-attaches the same
+    // (instance-level) action set.
     void DestroySessionObjects();
     // Everything, including the action set (before the instance is destroyed).
     void Destroy();
@@ -52,9 +52,9 @@ private:
     XrActionSet actionSet_ = XR_NULL_HANDLE;
     XrAction aimAction_ = XR_NULL_HANDLE;
     XrAction triggerAction_ = XR_NULL_HANDLE;
-    XrAction primaryAction_ = XR_NULL_HANDLE;    // P2.5b: A / X
-    XrAction secondaryAction_ = XR_NULL_HANDLE;  // P2.5b: B / Y
-    XrAction stickAction_ = XR_NULL_HANDLE;      // P2.5b: thumbstick (vector2f)
+    XrAction primaryAction_ = XR_NULL_HANDLE;    // A / X
+    XrAction secondaryAction_ = XR_NULL_HANDLE;  // B / Y
+    XrAction stickAction_ = XR_NULL_HANDLE;      // Thumbstick (vector2f)
     XrPath handPaths_[kHands] = {XR_NULL_PATH, XR_NULL_PATH};
     XrPath profiles_[kHands] = {XR_NULL_PATH, XR_NULL_PATH};  // the device of each hand at the last Sync
     XrPath handProfile_ = XR_NULL_PATH;                       // hand_interaction_ext

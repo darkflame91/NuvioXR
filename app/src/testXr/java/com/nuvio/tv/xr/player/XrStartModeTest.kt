@@ -17,7 +17,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
-/** P2.13 (D124): the player a film opens in, and what changes it. */
+/** The player a film opens in, and what changes it. */
 class XrStartModeTest {
     private val m = PlayerHandoff()
     private val film = Any()

@@ -23,11 +23,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * NuvioXR hook H10 (notes:UPSTREAM_HOOKS): lets the debug-only `XrTestLaunchActivity`
- * (xrDebug source set) open `Screen.Player` with an arbitrary URL inside MainActivity's normal flow.
+ * NuvioXR hook H10: lets the debug-only `XrTestLaunchActivity` (xrDebug source set) open `Screen.Player` with an
+ * arbitrary URL inside MainActivity's normal flow.
  *
- * Inert unless something calls [DebugLaunchRequests.submit]; only the xrDebug source set does. The request
- * travels in-process (never through the exported MainActivity intent), so release builds expose nothing new.
+ * Inert unless something calls [DebugLaunchRequests.submit]; only the xrDebug source set does. The request travels
+ * in-process (never through the exported MainActivity intent), so release builds expose nothing new.
  */
 data class DebugPlayerLaunch(
     /** A fully built `Screen.Player` route. */
@@ -36,7 +36,7 @@ data class DebugPlayerLaunch(
     val engine: InternalPlayerEngine? = null,
     /** Class name of the window activity that should open it, or null for any (several windows can be composed). */
     val window: String? = null,
-    /** Opens the film in this player, without changing the stored choice; null: as any other film (P2.13). */
+    /** Opens the film in this player, without changing the stored choice; null: as any other film. */
     val startMode: XrStartMode.Mode? = null
 )
 
@@ -53,7 +53,7 @@ object DebugLaunchRequests {
 
     /**
      * Applies the engine (if any), then publishes the request so the player reads the new setting. While the theater is
-     * up it goes back to the window first (BL38).
+     * up it goes back to the window first.
      */
     fun submit(context: Context, request: DebugPlayerLaunch) {
         val appContext = context.applicationContext
@@ -71,9 +71,9 @@ object DebugLaunchRequests {
     }
 
     /**
-     * BL38: the request replaces a player entry with a new one (hook H10). Behind the theater, Compose then re-creates the
-     * old entry's content with the new entry's ViewModelStoreOwner and the NavHost's saveable state holder throws "Key …
-     * was used multiple times". Only this debug path navigates from player to player.
+     * The request replaces a player entry with a new one (hook H10). Behind the theater, Compose then re-creates the
+     * old entry's content with the new entry's ViewModelStoreOwner and the NavHost's saveable state holder throws "Key
+     * … was used multiple times". Only this debug path navigates from player to player.
      */
     private suspend fun leaveTheater() = withContext(Dispatchers.Main) {
         if (PlayerSessionBroker.state == PlayerHandoff.State.WINDOW) return@withContext

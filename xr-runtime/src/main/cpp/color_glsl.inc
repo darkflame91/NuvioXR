@@ -1,15 +1,14 @@
-// P2.2 colour pipeline: GLSL ES 3.00 fragment code included by the external-texture shaders (quad_renderer.cpp).
+// Colour pipeline: GLSL ES 3.00 fragment code included by the external-texture shaders (quad_renderer.cpp).
 //
-// TWIN: com.nuvio.xr.runtime.color.ColorMath (Kotlin) implements the same functions with the same constants and is
-// what the JVM tests check against BT.2100 / ST 2084 / BT.2390 reference values. ColorGlslParityTest reads this file
-// and fails if any `const` below differs from ColorMath.GLSL_CONSTANTS or if a function listed there is missing here.
-// Change both files together.
+// TWIN: com.nuvio.xr.runtime.color.ColorMath (Kotlin) implements the same functions with the same constants.
+// ColorGlslParityTest reads this file and fails if they differ. Change both files together.
 //
-// Uniform layout (filled from ColorMath.uniforms, 24 floats, see ExternalTexture::color in quad_renderer.h):
-//   uColorMode = (transfer 0 SDR / 1 PQ / 2 HLG, tone map 0 off / 1 clip / 2 bt2390 / 3 hable,
-//                 gamut 0 clamp / 1 soft / 2 hard, YUV sampling 0 implicit / 1 GL_EXT_YUV_target)
+// Uniforms (from ColorMath.uniforms, 24 floats, see ExternalTexture::color in quad_renderer.h):
+//   uColorMode = (transfer 0 SDR / 1 PQ / 2 HLG, tone map 0 off / 1 clip / 2 bt2390 / 3 hable, gamut 0 clamp / 1 soft /
+//   2 hard, YUV sampling 0 implicit / 1 GL_EXT_YUV_target)
 //   uTone0 = (source peak nits, target peak nits, source peak PQ, target peak PQ)
-//   uTone1 = (BT.2390 knee start KS, Hable 1 / f(exposure * white), convert BT.2020 -> BT.709 (1/0; also picks the HLG OOTF luma), video source flag (native side only; not read by the shader))
+//   uTone1 = (BT.2390 knee start KS, Hable 1 / f(exposure * white), convert BT.2020 -> BT.709 (1/0; also picks the HLG
+//   OOTF luma), video source flag (native side only))
 //   uYuvOffset, uYuvMatrix: Y'CbCr (normalized codes) -> non-linear R'G'B' (only with GL_EXT_YUV_target)
 R"GLSL(
 const highp float PQ_M1 = 0.1593017578125;

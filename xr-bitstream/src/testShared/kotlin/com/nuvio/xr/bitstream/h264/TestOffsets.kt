@@ -2,7 +2,7 @@ package com.nuvio.xr.bitstream.h264
 
 import com.nuvio.xr.bitstream.Rbsp
 
-/** Builds the SEI with a 3D Blu-ray's subtitle depth values (P4.5h). */
+/** Builds the SEI with a 3D Blu-ray's subtitle depth values. */
 object TestOffsets {
     const val NONE = 0x80
     private val UUID = "17ee8c60f84d11d98cd60800200c9a66".chunked(2).map { it.toInt(16).toByte() }.toByteArray()

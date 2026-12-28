@@ -17,25 +17,24 @@ import java.io.EOFException
 import java.nio.ByteBuffer
 
 /**
- * P4.3 (ARCHITECTURE-render-mvstereo.md MV2, MV3, MV6): the video [TrackOutput] between an extractor and its sample
- * queue. MV-HEVC (`video/mv-hevc`, Media3 `Mp4Extractor`) and H.264 MVC (`video/avc` whose first sample carries NAL
- * type 20 or 15, e.g. MakeMKV MKV) access units are rewritten by `:xr-bitstream` into single-layer samples (base view,
- * [copy picture,] second view) for a stock decoder; every other track passes straight through.
+ * The video [TrackOutput] between an extractor and its sample queue. MV-HEVC (`video/mv-hevc`) and H.264 MVC
+ * (`video/avc` whose first sample carries NAL type 20 or 15, e.g. MakeMKV MKV) access units are rewritten by
+ * `:xr-bitstream` into single-layer samples (base view, [copy picture,] second view) for a stock decoder; every other
+ * track passes straight through.
  *
- * Rewritten samples carry the eye in their time's parity ([MvStereoTiming]) and the format carries [MvStereoInfo]. On
- * an Unsupported / Malformed result, an encrypted or multi-part sample, the track falls back to the original format and
- * bytes (2D base view). A stream that was in 3D before gets more chances (BL18): at the next key picture
- * ([restartAfterFailure]) and after the next seek. For MVC the second view's NAL units are left out then (P4.4: Quest 2's
- * AVC decoder fails on them). Loader thread only (like every [TrackOutput]).
+ * Rewritten samples carry the eye in their time's parity ([MvStereoTiming]) and the format carries [MvStereoInfo]. What
+ * cannot be rewritten falls back to the original format and bytes (2D base view); a stream that was in 3D before gets
+ * more chances at the next key picture ([restartAfterFailure]) and after the next seek. For MVC the second view's NAL
+ * units are left out then (Quest 2's AVC decoder fails on them). Loader thread only.
  */
 @UnstableApi
 internal class MvStereoTrackOutput(
     private val downstream: TrackOutput,
     private val trackId: Int,
     private val loader: LoaderStats = LoaderStats(),
-    /** P4.5h: collects the subtitle depth values of an MVC stream; knows the playlist's table for a disc. */
+    /** Collects the subtitle depth values of an MVC stream; knows the playlist's table for a disc. */
     private val offsets: OffsetTimeline = OffsetTimeline(),
-    /** BL28: known once the container's sample entry was read, so asked late. */
+    /** Known once the container's sample entry was read, so asked late. */
     private val eyeViewsReversed: () -> Boolean = { false },
 ) : TrackOutput {
 
@@ -88,7 +87,7 @@ internal class MvStereoTrackOutput(
     override fun durationUs(durationUs: Long) = downstream.durationUs(durationUs)
 
     override fun format(sourceFormat: Format) {
-        val format = com.nuvio.tv.xr.dovi.DoviFormats.normalise(sourceFormat)  // HF10: DV without a DV decoder
+        val format = com.nuvio.tv.xr.dovi.DoviFormats.normalise(sourceFormat)  // DV without a DV decoder
         val previous = inputFormat
         inputFormat = format
         when (mode) {
@@ -181,7 +180,7 @@ internal class MvStereoTrackOutput(
 
     private var offsetsFailed = false
 
-    /** P4.5h: the subtitle depth values are optional, so reading them must never stop playback. */
+    /** The subtitle depth values are optional, so reading them must never stop playback. */
     private fun readOffsets(au: Access) {
         runCatching { offsets.onAccessUnit(au.nals, au.timeUs) }.onFailure {
             if (!offsetsFailed) XrLog.w(COMPONENT, "subtitle depth values unreadable", throwable = it)
@@ -191,13 +190,13 @@ internal class MvStereoTrackOutput(
 
     /**
      * MVC access units from MKV blocks. mkvmerge (not MVC-aware) ends a frame at the SEI in front of the second view,
-     * so a block holds the previous picture's second view (SEI, type 20 slices) and then this picture's base view
-     * (MakeMKV-style blocks hold whole access units). NAL units in front of the first base-view slice up to the last
-     * type 20 one complete the carried access unit; an access unit is passed on once it has type 20 slices after its
-     * base view, or when the next base view starts. A second view with no carried base view (after a seek) is dropped.
+     * so a block holds the previous picture's second view and then this picture's base view (MakeMKV blocks hold whole
+     * access units). NAL units in front of the first base-view slice up to the last type 20 one complete the carried
+     * access unit; one is passed on once it has type 20 slices after its base view, or when the next base view starts.
+     * A second view with no carried base view (after a seek) is dropped.
      *
-     * BL18: in front of a key picture mkvmerge gathers the parameter sets at the start of the block, before the previous
-     * picture's second view: they are the key picture's. An SPS never lies within an access unit, so it tells.
+     * In front of a key picture mkvmerge puts its parameter sets before the previous picture's second view. An SPS
+     * never lies within an access unit, so it tells.
      */
     private fun reframeMvc(nals: List<ByteArray>, timeUs: Long, flags: Int): List<Access> {
         val out = ArrayList<Access>(2)
@@ -247,9 +246,9 @@ internal class MvStereoTrackOutput(
     }
 
     /**
-     * BL18: a damaged access unit in a stream that was in 3D before. The rewrite starts again at the next key picture
-     * (the last picture stands until then), up to [MAX_RESTARTS] times. False: give up, 2D. Something the rewriter
-     * doesn't support right at a start is a property of the stream, not damage.
+     * A damaged access unit in a stream that was in 3D before. The rewrite starts again at the next key picture (the
+     * last picture stands until then), up to [MAX_RESTARTS] times. False: give up, 2D. Something the rewriter doesn't
+     * support right at a start is a property of the stream, not damage.
      */
     private fun restartAfterFailure(result: ParseResult<*>): Boolean {
         if (!worked || failures >= MAX_RESTARTS || (sinceStart == 0 && result !is ParseResult.Malformed)) return false
@@ -329,7 +328,7 @@ internal class MvStereoTrackOutput(
             downstream.format(if (c == MvCodec.MVC) subtitleOffsets.addTo(rewritten) else rewritten)
             XrLog.i(COMPONENT, "rewritten format", "codec" to c, "track" to trackId, "baseIsLeft" to baseIsLeft,
                 "views" to (hevc?.views ?: mvc?.views), "level" to outputLevel(c), "fps" to fps,
-                // HF5: decoder load (MV-HEVC decodes base + copy + second view per access unit); Quest 2's
+                // Decoder load (MV-HEVC decodes base + copy + second view per access unit); Quest 2's
                 // c2.qti.hevc.decoder reports 64 fps at 4096x2304, so 4K MV-HEVC may drop frames.
                 "size" to "${format.width}x${format.height}",
                 "dpbDeclaredOver16" to hevc?.stats?.dpbDeclaredOver16,
@@ -342,7 +341,7 @@ internal class MvStereoTrackOutput(
             val time = if (last && index > 0) secondTime else baseTime
             var sampleFlags = if (index == 0) flags and C.BUFFER_FLAG_LAST_SAMPLE.inv() else nonKey
             if (last) sampleFlags = sampleFlags or (flags and C.BUFFER_FLAG_LAST_SAMPLE)
-            // BL18: a sample queue drops everything before its first key frame, so this one must say that it is one.
+            // A sample queue drops everything before its first key frame, so this one must say that it is one.
             if (index == 0 && c == MvCodec.MVC && atStart) sampleFlags = sampleFlags or C.BUFFER_FLAG_KEY_FRAME
             writeDownstream(au, time, sampleFlags)
             outputSamples++
@@ -489,7 +488,7 @@ internal class MvStereoTrackOutput(
             return format.buildUpon().setInitializationData(kept).build()
         }
 
-        /** The parameter sets in hex, for the log of a stream the parser stumbles over (HF10). */
+        /** The parameter sets in hex, for the log of a stream the parser stumbles over. */
         fun describeSets(format: Format?): String = format?.let(::initNals).orEmpty().joinToString(" | ") { nal ->
             nal.take(MAX_SET_BYTES).joinToString("") { "%02x".format(it.toInt() and 0xFF) } + if (nal.size > MAX_SET_BYTES) "+${nal.size - MAX_SET_BYTES}" else ""
         }

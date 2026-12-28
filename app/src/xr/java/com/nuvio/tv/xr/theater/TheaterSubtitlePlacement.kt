@@ -6,10 +6,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/**
- * P2.7 pure placement math for the theater subtitle layer (ARCHITECTURE-render-subtitles.md SU-3). JVM-tested in
- * `TheaterSubtitlePlacementTest`.
- */
+/** Pure placement math for the theater subtitle layer. */
 internal object TheaterSubtitlePlacement {
 
     /** Uniform scale and offset that fit a source of `srcW × srcH` centred into `dstW × dstH` (aspect kept). */
@@ -51,15 +48,15 @@ internal object TheaterSubtitlePlacement {
     }
 
     /**
-     * A 1080p TV shows the 2D UI at 320 dpi, i.e. 540 dp of height; the 2D window (and the panel) is far taller
-     * in dp (about 1536), so text sized in sp came out ~2.8x too small relative to the picture (HF6).
+     * A 1080p TV shows the 2D UI at 320 dpi, i.e. 540 dp of height; the 2D window (and the panel) is far taller in dp
+     * (about 1536), so text sized in sp came out ~2.8x too small relative to the picture.
      */
     const val TV_REFERENCE_HEIGHT_DP = 540f
 
     /**
-     * Pixel size of native subtitle text so it covers the same fraction of the frame height as on a 1080p TV:
-     * `baseSp * sizePercent / 100` sp on a [TV_REFERENCE_HEIGHT_DP] dp tall screen. [frameHeightPx] is the height of
-     * the view the text is drawn in. The user's size setting stays a relative multiplier.
+     * Pixel size of native subtitle text so it covers the same fraction of the frame height as on a 1080p TV: `baseSp *
+     * sizePercent / 100` sp on a [TV_REFERENCE_HEIGHT_DP] dp tall screen. [frameHeightPx] is the height of the view the
+     * text is drawn in. The size setting stays a relative multiplier.
      */
     fun tvTextSizePx(baseSp: Float, sizePercent: Int, frameHeightPx: Int): Float {
         if (frameHeightPx <= 0) return 0f

@@ -4,12 +4,11 @@ import com.nuvio.tv.xr.detect.StereoLayout
 import kotlin.math.roundToLong
 
 /**
- * HF9: a file whose video track already alternates left and right frames at twice the film rate (for example
- * "(3D) Film.mp4", AVC at 47.952 fps, no NAL 20, no layout in the name) has no MVC to rewrite, so the theater
- * played it as flat mono and each eye frame flickered across both eyes. When the name only says "3D" and the rate is
- * twice a film rate, the theater pairs those frames per display frame like a rewritten MVC track: the eye is the
- * parity of the frame's index at the track rate (presentation time x rate), the first frame being the left eye.
- * Pure helpers plus one flag set by `TheaterStereoDetection` (main thread) and read by `TheaterVideo`.
+ * A file whose video track already alternates left and right frames at twice the film rate (e.g. "(3D) Film.mp4", AVC
+ * at 47.952 fps, no NAL 20, no layout in the name) has no MVC to rewrite; as flat mono each eye's frame would flicker
+ * across both eyes. When the name only says "3D" and the rate is twice a film rate, the theater pairs those frames like
+ * a rewritten MVC track: the eye is the parity of the frame's index at the track rate, the first frame being the left
+ * eye. Pure helpers plus one flag set by `TheaterStereoDetection` (main thread) and read by `TheaterVideo`.
  */
 object NativeFrameSequential {
     @Volatile var active: Boolean = false

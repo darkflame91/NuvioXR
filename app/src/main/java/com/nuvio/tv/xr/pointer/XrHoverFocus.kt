@@ -3,35 +3,25 @@ package com.nuvio.tv.xr.pointer
 import kotlin.math.abs
 
 /*
- * NuvioXR hover → focus rules (task P1.4a, notes:ARCHITECTURE §5). Pure and Android-free so they are
- * unit-tested on the JVM; XrPointerInput.kt feeds them from hover/touch/key events and Compose semantics.
+ * Hover → focus rules. Pure and Android-free; XrPointerInput.kt feeds them from hover/touch/key events and Compose
+ * semantics.
  *
- * Problem they solve (device report 2026-12-13 session 2, issue H1): nearly every list in the app scrolls
- * the focused item to a pivot position (NuvioScrollDefaults.smoothScrollSpec, the modern home's row spec),
- * so focusing the item under a still pointer scrolls another item under it; laser jitter then focused that
- * one too (lists crept), and the same jitter pulled focus back after every stick/D-pad move.
- * Since P1.4e a hover focus no longer scrolls at all (XrHoverScrollGuard); these rules still cover content
- * that moves for other reasons (stick scrolls, card expansion, data reloads, a tap's focus scroll).
+ * Content can move under a still pointer (stick scrolls, card expansion, data reloads, a tap's focus scroll), and a
+ * laser jitters: without rules, focus would jump to whatever slides under the pointer and be pulled back after every
+ * D-pad move. That a hover focus itself scrolls nothing is [XrHoverScrollGuard]'s part.
  */
 
 /**
- * Decides when a hovering pointer may move focus. Three rules:
- *
- * 1. **Intentional movement after a focus change.** After hover or a tap moved focus, the next hover focus
- *    needs the pointer to move [slopPx] from where it was at that moment, as long as the content under it
- *    stayed put (`anchorContentMoved` false). Once the content moved (the newly focused item scrolled, a
- *    screen changed), it needs [intentPx] instead, so a still-but-jittering pointer can't chase the scroll.
- *    The "content moved" flag is sticky until the next anchor.
- * 2. **Keys and scrolls win.** After any key input (D-pad, back, …) hover focus is suppressed until the
- *    pointer is [intentPx] away from where it was at the key; if the pointer position was unknown, the first
- *    hover after the key becomes the anchor. A stick/wheel scroll ([onScroll], P1.4d) anchors the same way at
- *    the scroll event's position.
- * 3. **Dwell.** The pointer has to stay over the same target for [dwellMs] (hover events or the adapter's
- *    timer, see [dwellDeadlineMs]) before focus moves. Production uses [DWELL_MS] = 0 (P1.4e): focus follows
- *    the pointer at once; rule 1's slop already stops jitter on a border between two targets from flickering.
- *
- * Moving [intentPx] away from an anchor releases it for good (until the next one). Partly visible targets
- * are filtered out by the adapter before they get here ([isFullyVisible]).
+ * Decides when a hovering pointer may move focus.
+ * 1. **Intentional movement after a focus change.** After hover or a tap moved focus, the next hover focus needs the
+ *    pointer to move [slopPx] from there, or [intentPx] once the content under it moved (`anchorContentMoved`, sticky
+ *    until the next anchor).
+ * 2. **Keys and scrolls win.** After any key, hover focus is suppressed until the pointer is [intentPx] away from where
+ *    it was; if that was unknown, the first hover after the key becomes the anchor. A stick/wheel scroll ([onScroll])
+ *    anchors the same way.
+ * 3. **Dwell.** The pointer has to stay over the same target for [dwellMs] before focus moves. Production uses
+ *    [DWELL_MS] = 0: rule 1's slop already stops flicker on a border between two targets.
+ * Moving [intentPx] away from an anchor releases it. The adapter filters out partly visible targets ([isFullyVisible]).
  */
 class XrHoverFocusPolicy(
     private val slopPx: Float,
@@ -46,7 +36,7 @@ class XrHoverFocusPolicy(
     private var anchorPending = false
     private var contentMoved = false
     private var movedPastSlop = false
-    /** P1.4c: the current key anchor arms tap-selects-focus (only read while [isKeyAnchored]). */
+    /** The current key anchor arms tap-selects-focus (only read while [isKeyAnchored]). */
     private var keySelectsFocus = false
 
     private var candidateKey: Any? = null
@@ -124,10 +114,10 @@ class XrHoverFocusPolicy(
     fun onGestureStart() = clearCandidate()
 
     /**
-     * Any key input: hover must not take focus back until the pointer clearly moves.
-     * [selectsFocus] (P1.4c, see [XrFocusSelect.keyArmsFocusSelect]): whether this key arms "a tap near the
-     * anchor selects the focused node" ([tapSelectsFocus]); true for focus navigation, false for other keys,
-     * null keeps what the active key anchor had (a select key leaves focus where it is).
+     * Any key input: hover must not take focus back until the pointer clearly moves. [selectsFocus] (see
+     * [XrFocusSelect.keyArmsFocusSelect]): whether this key arms "a tap near the anchor selects the focused node"
+     * ([tapSelectsFocus]); true for focus navigation, false for other keys, null keeps what the active key anchor had
+     * (a select key leaves focus where it is).
      */
     fun onKey(selectsFocus: Boolean? = false) {
         val armed = selectsFocus ?: (keySelectsFocus && isKeyAnchored())
@@ -142,11 +132,11 @@ class XrHoverFocusPolicy(
     }
 
     /**
-     * P1.4d: a stick or wheel scroll event with the pointer at ([x], [y]) (scroll events carry the pointer
-     * position). The content under the pointer is moving, so hover must not focus there (a focus would
-     * bring-into-view and pull the list back): anchor like a key at ([x], [y]), so hover stays off until the
-     * pointer moves [intentPx] from where the last scroll event saw it. A scroll never arms tap-selects-focus
-     * and disarms it (the focused node may have scrolled away; the next tap aims with the pointer).
+     * A stick or wheel scroll event with the pointer at ([x], [y]) (scroll events carry the pointer position). The
+     * content under the pointer is moving, so hover must not focus there (a focus would bring-into-view and pull the
+     * list back): anchor like a key at ([x], [y]), so hover stays off until the pointer moves [intentPx] from where the
+     * last scroll event saw it. A scroll never arms tap-selects-focus and disarms it (the focused node may have
+     * scrolled away; the next tap aims with the pointer).
      */
     fun onScroll(x: Float, y: Float) {
         pointerX = x
@@ -166,10 +156,10 @@ class XrHoverFocusPolicy(
     fun isKeyAnchored(): Boolean = anchorPending || anchorKind == AnchorKind.KEY
 
     /**
-     * P1.4c: whether a tap (touch DOWN) at ([x], [y]) should select the focused node instead of the node under
-     * the pointer: the active key anchor came from focus navigation ([onKey] with `selectsFocus`) and ([x], [y])
-     * is less than [intentPx] from it (hover events may not have reported the latest move). With the pointer
-     * position unknown at the key (anchor still pending), any tap counts.
+     * Whether a tap (touch DOWN) at ([x], [y]) should select the focused node instead of the node under the pointer:
+     * the active key anchor came from focus navigation ([onKey] with `selectsFocus`) and ([x], [y]) is less than
+     * [intentPx] from it (hover events may not have reported the latest move). With the pointer position unknown at the
+     * key (anchor still pending), any tap counts.
      */
     fun tapSelectsFocus(x: Float, y: Float): Boolean {
         if (!keySelectsFocus || !isKeyAnchored()) return false
@@ -221,9 +211,8 @@ class XrHoverFocusPolicy(
         const val INTENT_DP = 48f
 
         /**
-         * Dwell (ms) over one target before hover focuses it. 0 since P1.4e (user: the 150 ms delay was noticeable).
-         * The dwell only hid flicker caused by focus scrolling content under the pointer; hover focus no longer
-         * scrolls (XrHoverScrollGuard), and border jitter is stopped by the slop of rule 1, so no delay is needed.
+         * Dwell (ms) over one target before hover focuses it. 0: a delay is noticeable, hover focus does not scroll
+         * (XrHoverScrollGuard), and border jitter is stopped by the slop of rule 1.
          */
         const val DWELL_MS = 0L
 

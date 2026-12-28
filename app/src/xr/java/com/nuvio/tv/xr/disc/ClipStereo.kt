@@ -32,10 +32,10 @@ import java.io.ByteArrayOutputStream
 import java.io.EOFException
 
 /**
- * 3D for Blu-ray clips (P4.5d, BL19, hook H38, notes:ARCHITECTURE-iso I7): gives the clip's H.264 access units both
- * views and passes them to [MvStereoTrackOutput], which turns them into the frames of both eyes. The second view comes
- * from its own clip on the disc ([separate]), from a second PID of the same clip, or is in the stream already. Every
- * other clip is passed through from its first picture on. One per extractor; loader thread only.
+ * 3D for Blu-ray clips (hook H38): gives the clip's H.264 access units both views and passes them to
+ * [MvStereoTrackOutput], which turns them into the frames of both eyes. The second view comes from its own clip on the
+ * disc ([separate]), from a second PID of the same clip, or is in the stream already. Every other clip is passed
+ * through from its first picture on. One per extractor; loader thread only.
  */
 @UnstableApi
 internal class ClipStereo(private val separate: SeparateView?) : XrDiscHooks.ClipStereo {
@@ -317,7 +317,7 @@ internal class ClipStereo(private val separate: SeparateView?) : XrDiscHooks.Cli
 internal class SeparateView private constructor(
     val name: String,
     val baseIsRight: Boolean,
-    /** P4.5h, see [StereoClip.subtitleOffsets]. */
+    /** See [StereoClip.subtitleOffsets]. */
     val subtitleOffsets: Map<Int, OffsetTimeline.PgOffset>?,
     private val reader: DependentViewReader,
     private val baseLength: Long,

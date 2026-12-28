@@ -6,7 +6,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.Test
 
-/** HF15: the theater's cues come from the player and the sidecar list, never from the 2D window. */
+/** The theater's cues come from the player and the sidecar list, never from the 2D window. */
 class TheaterCuesTest {
     private fun cue(text: String) = Cue.Builder().setText(text).build()
     private val a = listOf(cue("a"))

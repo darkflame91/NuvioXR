@@ -18,7 +18,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
-/** P5.1: the projection choice: resolution with detection and stereo, storage, menu. */
+/** The projection choice: resolution with detection and stereo, storage, menu. */
 class XrProjectionSettingsTest {
     private val d = XrViewSettings(screenWidthM = 6.42f, distanceM = 5f, curvature = 0.3f, tiltDeg = -5f, heightM = 0.3f, depth3d = true)
     private val sbs = StereoLayout(StereoPacking.SBS_FULL)

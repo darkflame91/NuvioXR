@@ -20,7 +20,7 @@ import com.nuvio.tv.xr.detect.StereoLayout.TB_HALF
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** Token table: positive and negative cases (ARCHITECTURE.md §6 step 2, D73). */
+/** Token table: positive and negative cases. */
 class NameTokensTest {
 
     private fun detect(name: String, w: Int? = null, h: Int? = null) =

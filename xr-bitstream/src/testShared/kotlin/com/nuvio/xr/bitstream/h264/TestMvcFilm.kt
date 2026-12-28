@@ -4,8 +4,8 @@ import com.nuvio.xr.bitstream.BitWriter
 import com.nuvio.xr.bitstream.SyntaxWriter
 
 /**
- * A small made-up MVC film (BL18): groups of four pictures, an I picture first, then (but for the first group, which
- * starts with an IDR picture) one leading picture, then trailing ones. Every group has other PPSs, and a slice header read
+ * A small made-up MVC film: groups of four pictures, an I picture first, then (but for the first group, which starts
+ * with an IDR picture) one leading picture, then trailing ones. Every group has other PPSs, and a slice header read
  * with the PPS of the group before or after is malformed. The slice data is not decodable.
  */
 object TestMvcFilm {

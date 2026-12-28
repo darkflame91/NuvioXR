@@ -37,28 +37,19 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * The session player's video on the theater screen (P2.6b; ARCHITECTURE-handoff.md §2.2, D70). Implements the broker's
- * [PlayerSessionBroker.ImmersiveVideo]: [attach] moves the player's output onto the theater's video texture, [detach]
- * moves it back to the 2D `PlayerView`. Only public player API and upstream's own surface callbacks are used (no hook).
- *
- * - ExoPlayer: `setVideoSurface(texture)` (this also unregisters PlayerView's SurfaceView callback); a frame-metadata
- *   listener (upstream sets none) feeds [RefreshRateMatcher] and the texture's colour info; `onVideoSizeChanged`
- *   letterboxes the picture into the screen ([onAspect]). Detach clears the listener and the texture surface, then
- *   re-binds PlayerView's own surface view (ExoPlayer attaches when the window's surface is created).
- * - A new ExoPlayer instance while attached (source switch, retry, fallback, engine failover) is picked up on the
- *   player's next `uiState` change.
- * - The output is re-asserted whenever something else takes it while attached (P2.6c, M1): the window can stay RESUMED
- *   behind the theater and recompose, and upstream's PlayerView of a new instance then binds its own surface view.
- *   Detected by ExoPlayer's `onSurfaceSizeChanged` (and `onRenderedFirstFrame` off the texture); [TheaterOutputGuard].
- * - mpv (dragons, D4; best effort): once the window's surface is gone, upstream's `surfaceCreated` / `surfaceChanged` /
- *   `surfaceDestroyed` of the mpv view are called with a holder of the texture surface. On failure the screen stays the
- *   placeholder (audio plays) and a warning is logged.
- * - Stereo detection (P3.2b, [detection]): re-run on every `uiState` emission (new instance, new stream) and on
- *   ExoPlayer's `onVideoInputFormatChanged` (track switch); it only acts when its inputs changed.
- * - Gap evidence: first frame on the texture after [attach], and first frame on the 2D surface after [detach].
- *
- * The texture is created with the theater (before the session shows) so it is ready when the broker attaches.
- * Main thread only; the frame-metadata listener runs on the playback thread.
+ * The session player's video on the theater screen. Implements the broker's [PlayerSessionBroker.ImmersiveVideo]:
+ * [attach] moves the player's output onto the theater's video texture, [detach] moves it back to the 2D `PlayerView`.
+ * Only public player API and upstream's own surface callbacks are used (no hook).
+ * - A frame-metadata listener feeds [RefreshRateMatcher] and the texture's colour info; `onVideoSizeChanged`
+ *   letterboxes the picture into the screen ([onAspect]).
+ * - A new ExoPlayer instance while attached (source switch, retry, fallback) is picked up on the player's next
+ *   `uiState` change.
+ * - The output is re-asserted whenever something else takes it while attached ([TheaterOutputGuard]).
+ * - mpv is best effort: upstream's surface callbacks of the mpv view are called with a holder of the texture surface.
+ *   On failure the screen stays the placeholder (audio plays).
+ * - Stereo detection ([detection]) re-runs on every `uiState` emission and video format change.
+ * The texture is created with the theater (before the session shows) so it is ready when the broker attaches. Main
+ * thread only; the frame-metadata listener runs on the playback thread.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 class TheaterVideo(
@@ -74,11 +65,11 @@ class TheaterVideo(
     private var closed = false
     private var texture: XrExternalTexture? = null
     private var viewModel: PlayerViewModel? = null
-    /** The attached player (HF15: the theater's subtitles follow it). */
+    /** The attached player (the theater's subtitles follow it). */
     val sessionViewModel: PlayerViewModel? get() = viewModel
     private var watch: Job? = null
     private var exo: ExoPlayer? = null
-    /** HF17: measures how playback keeps up, and what the viewer is told when it does not. */
+    /** Measures how playback keeps up, and what the viewer is told when it does not. */
     private var meter: TheaterPlaybackMeter? = null
     private val notice = TheaterNotice(context, session)
     private var mpv: NuvioMpvSurfaceView? = null
@@ -92,14 +83,16 @@ class TheaterVideo(
 
     private var mvFrames = 0L
 
-    /** HF12: numbers the source pictures so the texture only shows left and right frames of the same one together. */
+    /** Numbers the source pictures so the texture only shows left and right frames of the same one together. */
     private val eyePairs = EyePairTagger()
 
-    /** HF22: frames released with an earlier time than the one before (not a seek): the decoder put them out in a wrong order. */
+    /**
+     * Frames released with an earlier time than the one before (not a seek): the decoder put them out in a wrong order.
+     */
     @Volatile private var backwards = 0L
     @Volatile private var lastReleasedUs = Long.MIN_VALUE
 
-    /** P4.5h: the disc's subtitle depth values of the clip on the screen, and when its last picture was due. */
+    /** The disc's subtitle depth values of the clip on the screen, and when its last picture was due. */
     @Volatile var subtitleOffsets: com.nuvio.xr.bitstream.h264.OffsetTimeline? = null
         private set
     @Volatile private var lastReleaseNs = 0L
@@ -107,7 +100,7 @@ class TheaterVideo(
     /** The time of the picture that shows now. */
     fun shownTimeUs(): Long = SubtitleDepth.shownTimeUs(lastReleasedUs, lastReleaseNs, System.nanoTime())
 
-    /** P2.7: libass's own frame-metadata listener (one slot per player), forwarded while attached and restored. */
+    /** Libass's own frame-metadata listener (one slot per player), forwarded while attached and restored. */
     @Volatile private var assFrameListener: VideoFrameMetadataListener? = null
 
     private val metadata = VideoFrameMetadataListener { presentationTimeUs, releaseTimeNs, format, mediaFormat ->
@@ -118,8 +111,8 @@ class TheaterVideo(
         lastReleasedUs = presentationTimeUs
         lastReleaseNs = releaseTimeNs
         subtitleOffsets = com.nuvio.tv.xr.mvstereo.MvSubtitleOffsets.from(format)
-        // P4.3: a rewritten MV-HEVC / MVC track alternates eye frames; tag each by its time's parity (MV3) and match
-        // the display to the input rate, not the doubled one.
+        // A rewritten MV-HEVC / MVC track alternates eye frames; tag each by its time's parity and match the display to
+        // the input rate, not the doubled one.
         val mv = com.nuvio.tv.xr.mvstereo.MvStereoInfo.from(format)
         if (mv != null) {
             val pairFps = mv.inputFrameRate.takeIf { it > 0f } ?: format.frameRate.takeIf { it > 0f }?.div(2f)
@@ -128,7 +121,7 @@ class TheaterVideo(
             tagEye(presentationTimeUs, releaseTimeNs, com.nuvio.tv.xr.mvstereo.MvBaseOnly.tagFor(eye, baseEye),
                 com.nuvio.tv.xr.mvstereo.MvBaseOnly.tagFor(baseEye, baseEye), pairFps, mv.codec.toString())
         } else if (com.nuvio.tv.xr.mvstereo.NativeFrameSequential.active && format.frameRate > 0f) {
-            // HF9: the file itself alternates eye frames; tag by frame-index parity, display at the film rate.
+            // The file itself alternates eye frames; tag by frame-index parity, display at the film rate.
             tagEye(presentationTimeUs, releaseTimeNs,
                 com.nuvio.tv.xr.mvstereo.NativeFrameSequential.eyeOf(presentationTimeUs, format.frameRate),
                 EyeTagRing.LEFT, format.frameRate / 2f, "native")
@@ -137,7 +130,7 @@ class TheaterVideo(
             texture?.pictureFps = format.frameRate.coerceAtLeast(0f)
         }
         val tex = texture ?: return@VideoFrameMetadataListener
-        // HF10: the Dolby Vision stage already drew SDR; the format still says PQ.
+        // The Dolby Vision stage already drew SDR; the format still says PQ.
         val color = Media3VideoColor.ofFrame(format, com.nuvio.tv.xr.dovi.DoviVideoStage.converting)
         if (color != tex.videoColor) tex.videoColor = color
     }
@@ -149,7 +142,7 @@ class TheaterVideo(
         tex.pairLeadEye = leadEye
         tex.pictureFps = pairFps ?: 0f
         tex.eyeTags.put(releaseTimeNs, eye, eyePairs.pairOf(presentationTimeUs, eye, leadEye, pairFps ?: 0f))
-        // Eye pairing evidence for device checks (MV7); the counters are written by the render thread.
+        // Eye pairing counters for the log; written by the render thread.
         if (++mvFrames % MV_STATS_EVERY == 0L) {
             XrLog.i(COMPONENT, "mvstereo eye stats", "eyeFrames" to mvFrames, "codec" to source, "latch" to tex.latchStats())
         }
@@ -163,12 +156,12 @@ class TheaterVideo(
             noticeUnsupported3d(format)
         }
 
-        // BL27: the libass listener can change with the tracks, not only with the player.
+        // The libass listener can change with the tracks, not only with the player.
         override fun onTracksChanged(eventTime: AnalyticsListener.EventTime, tracks: androidx.media3.common.Tracks) {
             exo?.let { assFrameListener = XrAssLink.handler(it)?.let(XrAssLink::frameListener) }
         }
 
-        // HF17: the next film starts in 3D again.
+        // The next film starts in 3D again.
         override fun onMediaItemTransition(eventTime: AnalyticsListener.EventTime, mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
             if (!com.nuvio.tv.xr.mvstereo.MvBaseOnly.active) return
             com.nuvio.tv.xr.mvstereo.MvBaseOnly.active = false
@@ -190,7 +183,7 @@ class TheaterVideo(
             }
         }
 
-        // M1: any output change shows up here; only our setVideoSurface(texture) reports LENGTH_UNSET x LENGTH_UNSET.
+        // Any output change shows up here; only our setVideoSurface(texture) reports LENGTH_UNSET x LENGTH_UNSET.
         override fun onSurfaceSizeChanged(eventTime: AnalyticsListener.EventTime, width: Int, height: Int) {
             if (exo == null) return
             // Upstream's clearVideoSurface() before release() reports a surface change of an instance that is gone.
@@ -278,17 +271,17 @@ class TheaterVideo(
 
     private fun bindExo(player: ExoPlayer, tex: XrExternalTexture) {
         exo = player
-        com.nuvio.tv.xr.mvstereo.MvStereoWindowFilter.theaterBound = true  // HF8: both views go to the theater
+        com.nuvio.tv.xr.mvstereo.MvStereoWindowFilter.theaterBound = true  // Both views go to the theater
         outputGuard.reset()
         assFrameListener = XrAssLink.handler(player)?.let(XrAssLink::frameListener)
         runCatching {
-            tex.surfaceTexture.setDefaultBufferSize(GL_W, GL_H)  // HF10: only used by GL producers (DoviGlStage)
+            tex.surfaceTexture.setDefaultBufferSize(GL_W, GL_H)  // Only used by GL producers (DoviGlStage)
             if (!XrRuntime.keepQueuedFrames(tex.surface)) XrLog.w(COMPONENT, "handoff video: no dequeue timeout on the theater's queue")
-            com.nuvio.tv.xr.dovi.DoviGlStage.theaterSurface = tex.surface  // D128
+            com.nuvio.tv.xr.dovi.DoviGlStage.theaterSurface = tex.surface
             player.setVideoFrameMetadataListener(metadata)
-            com.nuvio.tv.xr.mvstereo.LatePairs.seekListener = tex.eyeTags::breakPair  // BL18
+            com.nuvio.tv.xr.mvstereo.LatePairs.seekListener = tex.eyeTags::breakPair
             player.addAnalyticsListener(analytics)
-            // BL32: 3D layout, size, then surface. Otherwise the first display frame can get a 2D layer of the full 4K size
+            // 3D layout, size, then surface. Otherwise the first display frame can get a 2D layer of the full 4K size
             // (135 MB) that is thrown away at once, and the decoder drops pictures while it is made.
             detection.refresh()
             applySize(player.videoSize)
@@ -298,7 +291,7 @@ class TheaterVideo(
                 tex.pictureSpeed = player.playbackParameters.speed
                 PictureTotals(tex.pictureChanges, tex.unevenPictures, tex.lostPictures, backwards)
             }, onOverload = ::playBaseViewOnly) {
-                notice.showStreamSlow()  // HF23
+                notice.showStreamSlow()
             }
         }.onFailure { XrLog.w(COMPONENT, "handoff video: ExoPlayer attach failed", throwable = it) }
         XrLog.i(COMPONENT, "handoff video: ExoPlayer on the theater", "player" to System.identityHashCode(player),
@@ -322,7 +315,7 @@ class TheaterVideo(
         main.postDelayed(retrySuppressed, outputGuard.windowMs)
     }
 
-    /** M1: puts the texture back as the output of the current instance (also unregisters the other view's callback). */
+    /** Puts the texture back as the output of the current instance (also unregisters the other view's callback). */
     private fun reassertTexture() {
         val player = exo ?: return
         val tex = texture ?: return
@@ -331,7 +324,7 @@ class TheaterVideo(
         viewModel?.let(PlayerSessionBroker::keepPaused)
         runCatching { player.setVideoSurface(tex.surface) }
             .onFailure { XrLog.w(COMPONENT, "handoff video: re-assert failed", throwable = it) }
-        if (!XrRuntime.keepQueuedFrames(tex.surface)) XrLog.w(COMPONENT, "handoff video: no dequeue timeout on the theater's queue")  // D128
+        if (!XrRuntime.keepQueuedFrames(tex.surface)) XrLog.w(COMPONENT, "handoff video: no dequeue timeout on the theater's queue")
         XrLog.i(COMPONENT, "handoff video: ExoPlayer back on the theater", "player" to System.identityHashCode(player),
             "reasserts" to outputGuard.reasserts, "suppressed" to outputGuard.suppressed)
     }
@@ -346,7 +339,7 @@ class TheaterVideo(
         meter = null
         notice.clear()
         com.nuvio.tv.xr.mvstereo.MvBaseOnly.active = false
-        com.nuvio.tv.xr.mvstereo.MvStereoWindowFilter.theaterBound = false  // HF8: the 2D window shows the base view
+        com.nuvio.tv.xr.mvstereo.MvStereoWindowFilter.theaterBound = false  // The 2D window shows the base view
         main.removeCallbacks(reassert)
         main.removeCallbacks(retrySuppressed)
         if (restoreWindow) viewModel?.let(PlayerSessionBroker::keepPaused)
@@ -356,7 +349,7 @@ class TheaterVideo(
             player.removeAnalyticsListener(analytics)
             if (tex != null) player.clearVideoSurface(tex.surface)
         }.onFailure { XrLog.w(COMPONENT, "handoff video: ExoPlayer detach failed", throwable = it) }
-        // P2.7: give libass its listener back (the slot was ours), so 2D keeps frame-accurate subtitle timing.
+        // Give libass its listener back (the slot was ours), so 2D keeps frame-accurate subtitle timing.
         assFrameListener?.let { l -> runCatching { player.setVideoFrameMetadataListener(l) } }
         assFrameListener = null
         if (!restoreWindow) return
@@ -377,7 +370,7 @@ class TheaterVideo(
 
     private var noticed3d: Pair<Any?, Unsupported3d>? = null
 
-    /** P4.4: a recognised 3D film whose second view cannot be used plays in 2D; say why, once per film. */
+    /** A recognised 3D film whose second view cannot be used plays in 2D; say why, once per film. */
     private fun noticeUnsupported3d(format: Format?) {
         if (exo == null || format == null || com.nuvio.tv.xr.mvstereo.MvStereoInfo.from(format) != null) return
         val why = Unsupported3d.of(com.nuvio.tv.xr.mvstereo.MvFallback.reason(format)) ?: return
@@ -388,7 +381,7 @@ class TheaterVideo(
         notice.showUnsupported3d(why)
     }
 
-    /** HF17: the decoder has been too slow for this film's 3D picture: smooth 2D until the film is opened again. */
+    /** The decoder has been too slow for this film's 3D picture: smooth 2D until the film is opened again. */
     private fun playBaseViewOnly() {
         val mv = com.nuvio.tv.xr.mvstereo.MvStereoInfo.from(exo?.videoFormat)
         if (mv?.codec != com.nuvio.tv.xr.mvstereo.MvCodec.MV_HEVC || com.nuvio.tv.xr.mvstereo.MvBaseOnly.active) return
@@ -400,7 +393,7 @@ class TheaterVideo(
 
     private var noticedLarge: Any? = null
 
-    /** BL54: a very large VR video may exhaust the headset's memory; say so, once per film. */
+    /** A very large VR video may exhaust the headset's memory; say so, once per film. */
     fun noticeVeryLargeVr(width: Int, height: Int) {
         val uri = exo?.currentMediaItem?.localConfiguration?.uri ?: return
         if (uri == noticedLarge || !com.nuvio.xr.runtime.math.VrProjectionMath.veryLarge(width, height)) return
@@ -415,7 +408,7 @@ class TheaterVideo(
     /** [TheaterNotice.setShift]. */
     fun setNoticeShift(eyeShiftM: Float) = notice.setShift(eyeShiftM)
 
-    /** P5.2: [TheaterNotice.vrRig]. */
+    /** [TheaterNotice.vrRig]. */
     fun setVrNoticeRig(rig: () -> com.nuvio.xr.runtime.math.ScreenRig?) { notice.vrRig = rig }
 
     private fun applySize(size: VideoSize) {
@@ -488,7 +481,7 @@ class TheaterVideo(
         override fun unlockCanvasAndPost(canvas: Canvas) = Unit
     }
 
-    /** Logs the first frame on the 2D surface after a detach (gap evidence); removes itself, at the latest after 10 s. */
+    /** Logs the first frame on the 2D surface after a detach; removes itself, at the latest after 10 s. */
     private object WindowFirstFrame {
         fun watch(player: ExoPlayer) {
             val detachedAt = SystemClock.elapsedRealtime()

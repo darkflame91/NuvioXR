@@ -16,7 +16,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** P6.8c (D120): the player's button row in xr. */
+/** The player's button row in xr. */
 class XrControlBarTest {
 
     /**

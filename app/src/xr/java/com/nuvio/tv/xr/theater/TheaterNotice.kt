@@ -22,16 +22,15 @@ import com.nuvio.xr.runtime.math.ScreenRig
 import com.nuvio.xr.runtime.math.UvRect
 
 /**
- * HF17: a short message at the top of the theater screen, for things the viewer must know while the film plays (3D
- * switched off, stream too slow). Shows for [SHOW_MS] and leaves nothing behind; takes neither focus nor pointer. Main
- * thread.
+ * A short message at the top of the theater screen, for things the viewer must know while the film plays (3D switched
+ * off, stream too slow). Shows for [SHOW_MS] and leaves nothing behind; takes neither focus nor pointer. Main thread.
  */
 internal class TheaterNotice(private val context: Context, private val session: XrImmersiveSession) {
     private val main = Handler(Looper.getMainLooper())
     private var rig: ScreenRig? = null
     private var texture: XrExternalTexture? = null
 
-    /** P5.2: in front of VR video a notice shows where the viewer looks when it appears; null = [setRig]'s place. */
+    /** In front of VR video a notice shows where the viewer looks when it appears; null = [setRig]'s place. */
     var vrRig: () -> ScreenRig? = { null }
     private var ownRig: ScreenRig? = null
     private var shiftM = 0f
@@ -43,7 +42,7 @@ internal class TheaterNotice(private val context: Context, private val session: 
         push()
     }
 
-    /** P3.6 (D123), D107: the notice lies over the film, so it comes as near as the film ([XrQuad.eyeShiftM]). */
+    /** The notice lies over the film, so it comes as near as the film ([XrQuad.eyeShiftM]). */
     fun setShift(eyeShiftM: Float) {
         if (shiftM == eyeShiftM) return
         shiftM = eyeShiftM
@@ -52,11 +51,13 @@ internal class TheaterNotice(private val context: Context, private val session: 
 
     fun show(@StringRes message: Int) = show(context.getString(message))
 
-    /** Playback keeps stopping for data; HF23: with the file as the reason if our own range requests took much of the time. */
+    /**
+     * Playback keeps stopping for data; with the file as the reason if our own range requests took much of the time.
+     */
     fun showStreamSlow() =
         show(if (LoaderStats.current?.scattered == true) R.string.xr_notice_stream_scattered else R.string.xr_notice_stream_slow)
 
-    /** P4.4: the notice about 3D that cannot be shown, with its reason. */
+    /** The notice about 3D that cannot be shown, with its reason. */
     fun showUnsupported3d(why: Unsupported3d) =
         show(context.getString(R.string.xr_notice_3d_unsupported, context.getString(why.text)))
 

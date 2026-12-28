@@ -66,32 +66,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
 /**
- * The immersive theater of [com.nuvio.tv.xr.XrPlayerActivity] (P2.4; ARCHITECTURE.md §4, ARCHITECTURE-render.md §3.9):
- * a screen-rig screen and, raised [ScreenRig.CONTROLS_RAISE_M] in front of it over the whole screen rect, the controls
- * panel: upstream's player controls ([XrPlayerControlsSlot.PanelContent], fed by [XrPlayerControlsLink]) in a
- * transparent VirtualDisplay + Presentation ([XrPanel]) shown as a compositor layer with texture alpha.
- *
- * - Screen: the session player's video ([TheaterVideo], P2.6b; registered with [PlayerSessionBroker] before the theater
- *   reports ready), letterboxed into the screen by the video's aspect; the dark grey "no frame" placeholder until the
- *   first frame (and for mpv when its attach fails). Frame-packed 3D (P3.1): [stereoLayout] gives each eye its half of
- *   the frame and letterboxes by the per-eye aspect ([StereoMath]); MONO is the 2D screen as before.
- * - View settings (P3.3a, [viewSettings], ARCHITECTURE.md §9): the profile defaults + per-title override + detection
- *   ([TheaterStereoDetection], P3.2b) + the debug [TheaterStereoOverride] resolve to the rig and [stereoLayout],
- *   applied live ([applyView]); until the store answers, the default rig and AUTO (today's behaviour).
- * - Panel size: the screen's aspect at the 2D window's height in dp ([PanelLayout]), so the controls sit where they
- *   sit in 2D.
- * - Dirty redraw ([PanelRedraw]): the layer is copied only when Compose queues a frame (D37); it is submitted only
- *   after its first frame and while the controls show (plus the fade-out); the VirtualDisplay is detached while the
- *   session runs no frames.
- * - Input (P2.5b, [XrTheaterInput]): the controllers' rays hit [panelSurface] (flat when the runtime draws it flat),
- *   map to [panelLayout] pixels and go through the panel window's tap layer ([XrPointerInput.installOnWindow]) as
- *   in the 2D window; sticks and A/X off the panel are D-pad keys; B/Y closes what is open or leaves the film ([onBack]).
- *   Input stays on while the controls are hidden (hover / a tap shows or toggles them as in 2D).
- * - HMD menu (P3.3b, [XrViewMenu]): passed to the panel content; the HMD button opens it ([XrHmdMenu]); BACK closes it
- *   first ([onBack]); leaving the theater closes it.
- *
- * Main thread only. The rig starts at [ScreenRigSettings.DEFAULT] and follows [viewSettings] (P3.3b: the former
- * `settings` constructor parameter was dropped; nothing passed it since P3.3a).
+ * The immersive theater of [com.nuvio.tv.xr.XrPlayerActivity]: a screen and, raised [ScreenRig.CONTROLS_RAISE_M] in
+ * front of it, the controls panel: upstream's player controls ([XrPlayerControlsSlot.PanelContent]) in a transparent
+ * VirtualDisplay + Presentation ([XrPanel]) shown as a compositor layer with texture alpha.
+ * - Screen: the session player's video ([TheaterVideo]), letterboxed by its aspect (3D: by one eye's); a dark grey
+ *   placeholder until the first frame.
+ * - View settings ([viewSettings]): profile defaults, per-title override, detection and the debug
+ *   [TheaterStereoOverride] resolve to the rig and [stereoLayout], applied live ([applyView]).
+ * - Panel redraw ([PanelRedraw]): the layer is copied only when Compose queues a frame, and submitted only while the
+ *   controls show; the VirtualDisplay is detached while the session runs no frames.
+ * - Input ([XrTheaterInput]): rays go through the panel window's tap layer ([XrPointerInput.installOnWindow]) as in the
+ *   2D window; sticks and A/X off the panel are D-pad keys; B/Y closes what is open or leaves the film ([onBack]). It
+ *   stays on while the controls are hidden.
+ * Main thread only.
  */
 class XrTheater(
     private val activity: ComponentActivity,
@@ -111,23 +98,23 @@ class XrTheater(
     /** Whether the panel composition should exist: only while the session shows frames (VISIBLE / FOCUSED). */
     private var contentActive = false
 
-    /** P2.5b: the last phase allows input (FOCUSED, or not reported yet; frames also carry `focused`). */
+    /** The last phase allows input (FOCUSED, or not reported yet; frames also carry `focused`). */
     private var phaseFocused = true
     private var panelLayerVisible = false
     private val input = XrTheaterInput(session, onBack = { onBack() }, accent = theaterAccent(activity))
 
-    /** HF15: subtitles follow the player whose video is on the screen. */
+    /** Subtitles follow the player whose video is on the screen. */
     private fun shownPlayer() = video.sessionViewModel ?: XrPlayerControlsLink.current?.viewModel
 
-    /** P2.7: the subtitle layer on the screen (ARCHITECTURE-render-subtitles.md). */
+    /** The subtitle layer on the screen. */
     private val subtitles = TheaterSubtitles(activity, session, discOffsets = { video.subtitleOffsets }, shownTimeUs = { video.shownTimeUs() },
-        onDiscDepth = { viewSettings.onDiscSubtitleDepth(it) }) { shownPlayer() }  // P4.5h
+        onDiscDepth = { viewSettings.onDiscSubtitleDepth(it) }) { shownPlayer() }
 
-    /** HF20: device stats in the corner of the screen; does nothing while the view setting is off. */
+    /** Device stats in the corner of the screen; does nothing while the view setting is off. */
     private val stats = TheaterStatsOverlay(activity, session, depth = { depthEstimator?.stats() },
         effects = { activeEffects() }) { shownPlayer() }
 
-    /** P7.1 (D98): black, passthrough or a scene around the screen; [scene] = that scene's fixed screen. */
+    /** Black, passthrough or a scene around the screen; [scene] = that scene's fixed screen. */
     private val environment = TheaterEnvironment(session, onTooSlow = { step, mode ->
         when (step) {
             LoadGuard.Step.GLOW_OFF -> viewSettings.onGlowTooSlow()
@@ -137,7 +124,7 @@ class XrTheater(
     }) { shownPlayer()?.exoPlayer }
     private var scene: EnvironmentSpec? = null
 
-    /** P3.3a: effective view settings; the P3.3b menu reaches it through [TheaterViewSettings.current]. */
+    /** Effective view settings; the menu reaches it through [TheaterViewSettings.current]. */
     private val viewSettings = TheaterViewSettings(
         repository,
         CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
@@ -150,16 +137,16 @@ class XrTheater(
 
     /** Screen content: video texture id (NO_TEXTURE until ready), content aspect and pixel size. */
     private var videoTextureId = NO_TEXTURE
-    /** P4.3: the video texture, for its frame-sequential eye pairing ([XrExternalTexture.stereoFrames]). */
+    /** The video texture, for its frame-sequential eye pairing ([XrExternalTexture.stereoFrames]). */
     private var videoTexture: XrExternalTexture? = null
     private var videoAspect = 0f
     private var videoWidthPx = 1920
     private var videoHeightPx = 1080
 
-    /** P3.2b: format detection of the playing stream; its result goes to [stereoLayout]. */
+    /** Format detection of the playing stream; its result goes to [stereoLayout]. */
     private val detection = TheaterStereoDetection(onTitle = { viewSettings.onTitle(it) }) { d -> viewSettings.onDetected(d.layout, d.format, d.projection, d.frameAspect) }
 
-    /** P2.6b: the video output; its texture is requested now so it is ready when the broker attaches (item 4). */
+    /** The video output; its texture is requested now so it is ready when the broker attaches. */
     private val video = TheaterVideo(
         activity,
         session,
@@ -178,9 +165,8 @@ class XrTheater(
     )
 
     /**
-     * P3.1 entry point: frame-packed layout of the screen (MONO = 2D, the default). Set by [applyView] from the
-     * resolved view settings (P3.3a; detection, title override, profile default); the debug [TheaterStereoOverride]
-     * also wins here while set. Applied at once (main thread).
+     * Frame-packed layout of the screen (MONO = 2D, the default). Set by [applyView] from the resolved view settings;
+     * the debug [TheaterStereoOverride] also wins here while set. Applied at once (main thread).
      */
     var stereoLayout: StereoLayout = StereoLayout.MONO
         set(value) {
@@ -194,7 +180,7 @@ class XrTheater(
     /** The panel's content has said for the first time whether it shows something: controls brought along from the 2D window. */
     private var controlsReported = false
 
-    /** P2.11: the film is in the small window of the recommendation page. */
+    /** The film is in the small window of the recommendation page. */
     private var filmInWindow = false
 
     private fun setFilmInWindow(value: Boolean) {
@@ -204,25 +190,25 @@ class XrTheater(
         updateScreenQuad()
     }
 
-    /** P5.1: VR video around the viewer; null = the flat screen. The rig is then [com.nuvio.tv.xr.view.XrVrPanel]'s. */
+    /** VR video around the viewer; null = the flat screen. The rig is then [com.nuvio.tv.xr.view.XrVrPanel]'s. */
     private var projection: com.nuvio.xr.runtime.math.VrProjection? = null
     /** VR video on the flat screen, because the headset has no layer for it; its frame's shape is not that of a film. */
     private var flatVr: com.nuvio.xr.runtime.math.VrProjection? = null
 
-    /** P3.5: the view setting `depth3d` (2D to 3D from estimated depth); applied only while the screen is MONO. */
+    /** The view setting `depth3d` (2D to 3D from estimated depth); applied only while the screen is MONO. */
     private var depth3d = false
-    /** P3.5c: the depth model and the parallax scale (1 = comfort-limited) from the view settings. */
+    /** The depth model and the parallax scale (1 = comfort-limited) from the view settings. */
     private var depth3dModel = XrDepthModel.FP32
-    private var depth3dRuntime = DepthRuntime.CPU  // BL52 b
+    private var depth3dRuntime = DepthRuntime.CPU
     private var depth3dStrength = 1f
-    /** P7.2: the light behind the screen. */
+    /** The light behind the screen. */
     private var glow: XrQuad.Glow? = null
-    /** P7.8: [FilmPosition]'s shift, for the log. */
+    /** [FilmPosition]'s shift, for the log. */
     private var loggedFilmShiftM = 0f
-    /** P3.6: the depth strength of films with their own 3D ([DepthStrength]), and the range that came of it (for the log). */
+    /** The depth strength of films with their own 3D ([DepthStrength]), and the range that came of it (for the log). */
     private var filmDepthStrength = 0
-    private var sharpness = PictureSharpness.MIN  // PQ3
-    /** PQ3: a paused film whose two eyes come one after the other; the video texture holds only one of them. */
+    private var sharpness = PictureSharpness.MIN
+    /** A paused film whose two eyes come one after the other; the video texture holds only one of them. */
     private var pairAgainMs = 1L
     private val showPairAgain = Runnable {
         val player = shownPlayer()?.exoPlayer ?: return@Runnable
@@ -250,22 +236,22 @@ class XrTheater(
         player.setSeekParameters(before)
     }
     private var loggedDepthRange: DepthRange? = null
-    /** P3.6 (D123): how far each eye's picture of the controls panel moves inwards, with the frame of a deeper film. */
+    /** How far each eye's picture of the controls panel moves inwards, with the frame of a deeper film. */
     private var panelShiftM = 0f
-    /** P3.5: the texture that currently carries a depth map (null = none set). */
+    /** The texture that currently carries a depth map (null = none set). */
     private var depthTexture: XrExternalTexture? = null
-    /** P3.5b: depth worker for [depthTexture] (null while off); the stats overlay reads it from its own thread. */
+    /** Depth worker for [depthTexture] (null while off); the stats overlay reads it from its own thread. */
     @Volatile private var depthEstimator: DepthEstimator? = null
     /** Counts the workers: what an earlier one still reports is old. */
     private var depthWorker = 0
-    /** BL52 b: the current worker has loaded its model for the graphics chip. */
+    /** The current worker has loaded its model for the graphics chip. */
     private var depthGpuRuns = false
     /** What the screen shows of it; null at strength -10. */
     private var depthSynth: SynthStereo? = null
     /** The CPU level while [depthEstimator] runs on the processor. */
     private val depthPerf = DepthPerf(activity, session) { shownPlayer()?.exoPlayer?.isPlaying == true }
 
-    /** The panel (null until its texture is ready); P2.5 injects pointer events here. */
+    /** The panel (null until its texture is ready). */
     var panel: XrPanel? = null
         private set
 
@@ -273,14 +259,17 @@ class XrTheater(
     var panelLayout: PanelLayout? = null
         private set
 
-    /** Where the panel sits (raised over the whole screen; P5.2: [vrPlacer] with VR video); P2.5 hit-tests against it. */
+    /**
+     * Where the panel sits (raised over the whole screen; [vrPlacer] with VR video); the pointer is hit-tested against
+     * it.
+     */
     val panelSurface get() = if (vrPanel) vrPlacer.place.surface else rig.surface(UvRect.FULL, ScreenRig.CONTROLS_RAISE_M)
 
-    /** P5.2 (D90): VR video plays: the controls are a bar, and the panel is placed where the viewer looks. */
+    /** VR video plays: the controls are a bar, and the panel is placed where the viewer looks. */
     private var vrPanel by mutableStateOf(false)
     private val vrPlacer = VrPanelPlacer()
     private var vrHitTop = XrPlayerControlsSlot.NO_HIT
-    /** D103: only the skip button shows: A / X is its OK wherever the ray points. */
+    /** Only the skip button shows: A / X is its OK wherever the ray points. */
     private var okSkips = false
     private val vrBar = XrPlayerControlsSlot.VrBar(
         onHitTop = {
@@ -311,14 +300,14 @@ class XrTheater(
 
     private val recheck = Runnable { updatePanelLayer() }
     private val exit: () -> Unit = {
-        // M1: the 2D tree shares PlayerScreen's FocusRequesters with the panel tree, and the panel is only released in
+        // The 2D tree shares PlayerScreen's FocusRequesters with the panel tree, and the panel is only released in
         // onDestroy (after MainActivity resumed). Dispose the panel composition first so 2D focus requests cannot
         // land on it. Posted: this runs inside a click of the panel's own tree.
         main.post {
             if (XrPlayerControlsLink.exitHandler === exit) XrPlayerControlsLink.exitHandler = null
             XrHmdMenu.close(showControls = false)
             setContentActive(false)
-            input.endInput()  // P6.6: cancel, and no BACK while leaving
+            input.endInput()  // Cancel, and no BACK while leaving
             session.requestExit()
         }
     }
@@ -344,20 +333,20 @@ class XrTheater(
         subtitles.start(layout)
         subtitles.setActive(contentActive)
         stats.setRig(rig)
-        video.setRig(rig)  // HF17: its notices
+        video.setRig(rig)  // Its notices
         video.setVrNoticeRig {
             if (vrPanel) VrPanelPlace.rig(input.headPose?.let(VrPanelPlace::headingDeg) ?: vrPlacer.place.yawDeg) else null
         }
         stats.setActive(contentActive)
         updateScreenQuad()
-        // P2.6b: register the video output first; the broker enters IMMERSIVE and attaches the player to it.
+        // Register the video output first; the broker enters IMMERSIVE and attaches the player to it.
         PlayerSessionBroker.video = video
         PlayerSessionBroker.onImmersiveReady()
     }
 
     private val stereoListener: () -> Unit = { viewSettings.refresh(); updateScreenQuad() }
 
-    /** P3.3a: applies resolved view settings live (rig: screen, panel layer and hit surface; stereo layout). */
+    /** Applies resolved view settings live (rig: screen, panel layer and hit surface; stereo layout). */
     private fun applyView(view: XrEffectiveView) {
         if (closed) return
         environment.setMode(view.environment)
@@ -368,7 +357,7 @@ class XrTheater(
         stats.setRig(rig)
         video.setRig(rig)
         stats.setEnabled(view.deviceStats)
-        subtitles.setUserDepth(view.subtitleDepthM, view.rig.distanceM)  // BL21
+        subtitles.setUserDepth(view.subtitleDepthM, view.rig.distanceM)
         val depthChanged = view.depth3d != depth3d || view.depth3dStrength != depth3dStrength
         depth3d = view.depth3d
         depth3dStrength = view.depth3dStrength
@@ -377,18 +366,18 @@ class XrTheater(
             depth3dRuntime = view.depth3dRuntime
             // A worker that has ended with a failure is replaced, so that another model still has a chance.
             if (depthEstimator?.setModel(TheaterDepth3d.modelSpec(depth3dModel, depth3dRuntime)) == false) startDepthEstimator()
-            environment.settle()  // P7.1: loading a model is a load spike
+            environment.settle()  // Loading a model is a load spike
         }
         val projectionChanged = view.projection != projection || view.flatVr != flatVr
         projection = view.projection
         flatVr = view.flatVr
         stereoLayout = view.stereo
-        val glowChanged = view.glow != glow  // P7.2
+        val glowChanged = view.glow != glow
         glow = view.glow
         environment.setGlow(glow != null)
-        val strengthChanged = view.filmDepthStrength != filmDepthStrength  // P3.6
+        val strengthChanged = view.filmDepthStrength != filmDepthStrength
         filmDepthStrength = view.filmDepthStrength
-        val sharpnessChanged = view.sharpness != sharpness  // PQ3
+        val sharpnessChanged = view.sharpness != sharpness
         sharpness = view.sharpness
         if ((depthChanged || projectionChanged || sceneChanged || glowChanged || strengthChanged || sharpnessChanged) && !rigChanged) updateScreenQuad()
         if (sharpnessChanged && videoTexture?.stereoFrames == true) {
@@ -400,7 +389,7 @@ class XrTheater(
             updatePanelLayer()
             updateInputTarget()
         }
-        if (projection != null && (rigChanged || !vrPanel)) {  // P5.2: VR video starts, or recenter
+        if (projection != null && (rigChanged || !vrPanel)) {  // VR video starts, or recenter
             vrPanel = true
             vrPlacer.placeAt(input.headPose, fallbackYawDeg = rig.settings.yawDeg)
             onVrPanelPlaced("view")
@@ -412,14 +401,14 @@ class XrTheater(
     }
 
     /**
-     * The screen layer: the video letterboxed into the rig's screen (whole screen until the aspect is known). Stereo
-     * (P3.1): letterboxed by one eye's display aspect; the quad carries the layout, so each eye gets its own region.
+     * The screen layer: the video letterboxed into the rig's screen (whole screen until the aspect is known). Stereo:
+     * letterboxed by one eye's display aspect; the quad carries the layout, so each eye gets its own region.
      */
     private fun updateScreenQuad() {
         if (!started || closed) return
-        com.nuvio.tv.xr.audio.SpatialScene.yawDeg = rig.settings.yawDeg  // P5.4: the sound field turns with the picture
+        com.nuvio.tv.xr.audio.SpatialScene.yawDeg = rig.settings.yawDeg  // The sound field turns with the picture
         val stereo = TheaterStereoOverride.layout ?: stereoLayout
-        // P4.3: pair tagged eye frames only on a frame-sequential screen (otherwise the left view plays in 2D).
+        // Pair tagged eye frames only on a frame-sequential screen (otherwise the left view plays in 2D).
         videoTexture?.stereoFrames = stereo.packing == StereoPacking.FRAME_SEQUENTIAL
         val aspect = flatVr?.eyeAspect?.takeIf { videoAspect > 0f }
             ?: StereoMath.eyeAspect(videoAspect, stereo.packing, videoWidthPx, videoHeightPx)
@@ -430,21 +419,21 @@ class XrTheater(
                 "forced" to (TheaterStereoOverride.layout != null), "video" to "${videoWidthPx}x$videoHeightPx",
                 "eyeAspect" to aspect)
         }
-        // P3.5: 2D to 3D only for MONO screens with the toggle on; the depth map lives on the video texture.
+        // 2D to 3D only for MONO screens with the toggle on; the depth map lives on the video texture.
         val synth = TheaterDepth3d.synthFor(depth3d, stereo, rig.settings, depth3dStrength)
-        // P3.6: at strength -10 there is no synthesis, but the model stays loaded for the next step.
+        // At strength -10 there is no synthesis, but the model stays loaded for the next step.
         updateDepthMap(if (TheaterDepth3d.synthFor(depth3d, stereo, rig.settings) != null) videoTexture else null)
         depthSynth = synth
         updateDepthPerf()
-        // P2.11: on the recommendation page the film plays in upstream's small window, above the page (VR video stays put).
+        // On the recommendation page the film plays in upstream's small window, above the page (VR video stays put).
         val window = panelLayout?.takeIf { filmInWindow && projection == null }
             ?.let {
                 TheaterFilmWindow.rect(it.widthDp, it.heightDp, aspect,
                     rightToLeft = activity.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL)
             }
         val surface = if (window != null) rig.surface(window, ScreenRig.CONTROLS_RAISE_M) else rig.surface(rect)
-        // P7.8: a deep 3D film comes nearer on a wide screen. P3.6 (D123): with more depth its frame comes nearer too, and
-        // with it all that lies over the film.
+        // A deep 3D film comes nearer on a wide screen. With more depth its frame comes nearer too, and with it all
+        // that lies over the film.
         val filmWidthM = rect.width * rig.settings.widthM
         val shifts = DepthStrength.overlayShifts(stereo.stereo && projection == null, filmInWindow, filmDepthStrength,
             filmWidthM, surface.width, rig.settings.distanceM)
@@ -462,16 +451,16 @@ class XrTheater(
             loggedFilmShiftM = filmShiftM
             XrLog.i(COMPONENT, "film position", "widthM" to filmWidthM, "eyeShiftMm" to filmShiftM * 1_000f)
         }
-        input.filmShiftM = filmShiftM  // P2.12: the cursor over the film
-        // P2.7: subtitles over the whole screen rect, libass positioned on the displayed (eye) video rect.
+        input.filmShiftM = filmShiftM  // The cursor over the film
+        // Subtitles over the whole screen rect, libass positioned on the displayed (eye) video rect.
         if (projection == null) {
             subtitles.setGeometry(rig.surface(UvRect.FULL, TheaterSubtitles.SUBTITLE_SURFACE_RAISE_M), rect, stereo.packing,
                 aspect, videoWidthPx, videoHeightPx, filmShiftM)
-        } else {  // P5.1: no video rect to follow in front of VR video; the whole panel, as for a 16:9 film
+        } else {  // No video rect to follow in front of VR video; the whole panel, as for a 16:9 film
             subtitles.setGeometry(rig.surface(UvRect.FULL, TheaterSubtitles.SUBTITLE_SURFACE_RAISE_M), UvRect.FULL,
                 StereoPacking.MONO, rig.settings.aspect, SUBTITLE_VR_W, SUBTITLE_VR_H)
         }
-        if (projection != null && videoAspect > 0f) video.noticeVeryLargeVr(videoWidthPx, videoHeightPx)  // BL54
+        if (projection != null && videoAspect > 0f) video.noticeVeryLargeVr(videoWidthPx, videoHeightPx)
         subtitles.setDepthRange(depthRange)
         if (depthRange != loggedDepthRange) {
             loggedDepthRange = depthRange
@@ -479,20 +468,20 @@ class XrTheater(
                 "farShare" to depthRange?.farShare, "nearLimit" to depthRange?.nearLimit,
                 "frameShiftMm" to frameShiftM * 1_000f)
         }
-        environment.setFilm(rig.settings.yawDeg, rect.takeIf { videoAspect > 0f }, covers = window == null)  // P7.1
+        environment.setFilm(rig.settings.yawDeg, rect.takeIf { videoAspect > 0f }, covers = window == null)
         session.setQuad(
-            // BL32: hidden until the film's size is known, so no layer is made for a guessed size.
+            // Hidden until the film's size is known, so no layer is made for a guessed size.
             XrQuad(SCREEN_QUAD, Pose.IDENTITY, 1f, 1f, XrQuad.Content.EXTERNAL_TEXTURE, videoTextureId,
                 zOrder = if (window != null) TheaterQuad.FILM_WINDOW_Z else SCREEN_Z, visible = videoAspect > 0f,
                 contentWidthPx = videoWidthPx, contentHeightPx = videoHeightPx, stereo = stereo,
-                film = true, glow = glow.takeIf { window == null },  // P7.2; no room for it around the small window
+                film = true, glow = glow.takeIf { window == null },  // no room for it around the small window
                 eyeShiftM = filmShiftM, depthRange = depthRange, sharpen = PictureSharpness.amount(sharpness), synthStereo = synth, vrProjection = projection, vrYawDeg = rig.settings.yawDeg,
                 layerFilter = if (projection == null) XrQuad.LayerFilter.SUPER_SAMPLING else XrQuad.LayerFilter.NONE)
                 .onSurface(surface),
         )
     }
 
-    /** HF20: the processing that is on for the picture and sound now, as [updateScreenQuad] gave it to the screen. */
+    /** The processing that is on for the picture and sound now, as [updateScreenQuad] gave it to the screen. */
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun activeEffects(): List<StatText> {
         val range = loggedDepthRange != null
@@ -525,12 +514,12 @@ class XrTheater(
         }
     }
 
-    /** BL52: a depth model was loaded: the asked one, or after a failure another one. */
+    /** A depth model was loaded: the asked one, or after a failure another one. */
     private fun onDepthRunning(running: DepthModelSpec, failed: DepthModelSpec?) {
         if (closed) return
         depthGpuRuns = running.runtime == DepthRuntime.GPU
         if (failed != null) viewSettings.updateDefaults { TheaterDepth3d.afterFailedLoad(it, running, failed) }
-        updateDepthPerf()  // BL52 b: the graphics chip may have failed
+        updateDepthPerf()  // the graphics chip may have failed
     }
 
     /** The load of the depth model: the CPU level, or the graphics chip shared with the film and the room. */
@@ -542,8 +531,8 @@ class XrTheater(
     }
 
     /**
-     * P3.5: sets the depth map on [target] (removing it from a previous texture), or removes it (null). P3.5b: the
-     * prior first, then ZipDepth estimates from [DepthEstimator] (background thread) while the target is set.
+     * Sets the depth map on [target] (removing it from a previous texture), or removes it (null). The prior first, then
+     * ZipDepth estimates from [DepthEstimator] (background thread) while the target is set.
      */
     private fun updateDepthMap(target: XrExternalTexture?) {
         val current = depthTexture
@@ -553,7 +542,7 @@ class XrTheater(
         if (current != null) session.setTextureDepth(current, null)
         if (target != null) {
             session.setTextureDepth(target, TheaterDepth3d.fallbackMap)
-            environment.settle()  // P7.1
+            environment.settle()
         }
         depthTexture = target
         startDepthEstimator()
@@ -577,7 +566,7 @@ class XrTheater(
             return
         }
         panel = p
-        // P2.5b: the 2D tap layer on the panel window (it never gets window focus; it hosts the player controls).
+        // The 2D tap layer on the panel window (it never gets window focus; it hosts the player controls).
         val tapLayer = p.presentation.window?.let { XrPointerInput.installOnWindow(it, activityWindow = true, assumeWindowFocus = true) }
         XrLog.i(COMPONENT, "panel input", "tapLayer" to tapLayer)
         tex.onFrameAvailable = {
@@ -627,12 +616,12 @@ class XrTheater(
         updatePanelLayer()
     }
 
-    /** Main thread, P7.1: the runtime could not give passthrough. */
+    /** Main thread: the runtime could not give passthrough. */
     fun onPassthroughUnavailable() {
         if (!closed) viewSettings.onEnvironmentFailed(XrEnvironmentMode.PASSTHROUGH)
     }
 
-    /** Main thread, P7.1. */
+    /** Main thread. */
     fun onSceneChanged(folder: String, status: XrImmersiveSession.SceneStatus) {
         if (closed) return
         if (status == XrImmersiveSession.SceneStatus.READY) environment.onSceneReady(folder)
@@ -646,21 +635,21 @@ class XrTheater(
     }
 
     /**
-     * B/Y (or system BACK): closes what is open, else leaves the film as the exit button does (P2.14, D125); without a
-     * player, back to the window. The broker sees that the player has left and closes the theater (D69). [click]: the Back or
-     * Close button on the panel.
+     * B/Y (or system BACK): closes what is open, else leaves the film as the exit button does; without a player, back
+     * to the window. The broker sees that the player has left and closes the theater. [click]: the Back or Close button
+     * on the panel.
      */
     private fun onBack(click: Boolean = false) {
         if (closed) return
         XrPlayerControlsLink.onViewerAct()
-        if (XrHmdMenu.close()) return  // P3.3b: the menu first (D67 chain)
+        if (XrHmdMenu.close()) return  // The menu first
         if (!XrPlayerControlsLink.onBack(click)) {
             XrLog.i(COMPONENT, "back without a player: leaving the theater")
             XrPlayerControlsLink.leaveWithoutChoice()
         }
     }
 
-    /** P2.5b: hands [input] the panel and where it is, or null while it must not get input. */
+    /** Hands [input] the panel and where it is, or null while it must not get input. */
     private fun updateInputTarget() {
         val p = panel
         val layout = panelLayout
@@ -674,7 +663,7 @@ class XrTheater(
                 hitTop = vrHitTop, offPanelTaps = true, primaryIsOk = okSkips), VrPanelPlace.DISTANCE_M, offPanelToggles = true)
         } else {
             XrTheaterInput.Target(p, XrTheaterInputModel.Scene(surface, layout.widthPx, layout.heightPx, panelLayerVisible,
-                offPanelTaps = true, primaryIsOk = okSkips))  // P6.8c: a press beside the screen closes a menu
+                offPanelTaps = true, primaryIsOk = okSkips))  // A press beside the screen closes a menu
         })
     }
 
@@ -746,7 +735,7 @@ class XrTheater(
         session.setQuad(
             XrQuad(PANEL_QUAD, Pose.IDENTITY, 1f, 1f, XrQuad.Content.EXTERNAL_TEXTURE, tex.id, zOrder = PANEL_Z,
                 visible = visible, contentWidthPx = layout.widthPx, contentHeightPx = layout.heightPx,
-                eyeShiftM = panelShiftM,  // P3.6
+                eyeShiftM = panelShiftM,
                 layerFilter = XrQuad.LayerFilter.SUPER_SAMPLING, textureAlpha = true).onSurface(panelSurface),
         )
         redraw.nextChangeAtMs(now)?.let { main.postAtTime(recheck, it) }
@@ -764,13 +753,13 @@ class XrTheater(
         XrHmdMenu.close(showControls = false)
         viewSettings.close()
         input.close()
-        com.nuvio.tv.xr.audio.SpatialScene.leave()  // P5.4
+        com.nuvio.tv.xr.audio.SpatialScene.leave()
         environment.close()
-        // P2.6b: the video goes back to the 2D view (if the broker has not done it) before its texture is released.
+        // The video goes back to the 2D view (if the broker has not done it) before its texture is released.
         video.close()
         if (PlayerSessionBroker.video === video) PlayerSessionBroker.video = null
         contentActive = false
-        depthEstimator?.stop()  // P3.5b; the texture (and its depth map) is released with the video below
+        depthEstimator?.stop()  // the texture (and its depth map) is released with the video below
         depthEstimator = null
         depthPerf.setEstimating(false)
         subtitles.close()
@@ -790,7 +779,7 @@ class XrTheater(
 
     private companion object {
         const val COMPONENT = "theater"
-        const val PAIR_AGAIN_MS = 300L  // PQ3
+        const val PAIR_AGAIN_MS = 300L
         val SCREEN_QUAD = TheaterQuad.SCREEN.id
         val PANEL_QUAD = TheaterQuad.CONTROLS.id
         val SCREEN_Z = TheaterQuad.SCREEN.z

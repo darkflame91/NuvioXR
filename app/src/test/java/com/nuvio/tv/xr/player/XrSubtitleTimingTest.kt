@@ -9,7 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** D103: the subtitle delay strip and the line sync of the theater. */
+/** The subtitle delay strip and the line sync of the theater. */
 class XrSubtitleTimingTest {
     private val playing = PlayerUiState(showLoadingOverlay = false, isBuffering = false, showControls = false)
     private val strip = playing.copy(showSubtitleDelayOverlay = true)

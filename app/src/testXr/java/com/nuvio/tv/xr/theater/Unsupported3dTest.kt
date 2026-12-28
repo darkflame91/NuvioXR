@@ -6,7 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-/** P4.4: the reason named to the viewer; P2.11: the film's window on the recommendation page. */
+/** The reason named to the viewer; the film's window on the recommendation page. */
 class Unsupported3dTest {
     private fun why(reason: String) = Unsupported3d.of(ParseResult.Unsupported(reason).toString())
 

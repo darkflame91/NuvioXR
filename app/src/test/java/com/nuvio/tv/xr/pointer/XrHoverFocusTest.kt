@@ -233,7 +233,7 @@ class XrHoverVisibilityTest {
     }
 }
 
-/** P1.4c queries on the key anchor: [XrHoverFocusPolicy.isKeyAnchored] and [XrHoverFocusPolicy.tapSelectsFocus]. */
+/** Queries on the key anchor: [XrHoverFocusPolicy.isKeyAnchored] and [XrHoverFocusPolicy.tapSelectsFocus]. */
 class XrHoverFocusKeyAnchorTest {
 
     private fun policy() = XrHoverFocusPolicy(slopPx = 10f, intentPx = 50f, dwellMs = 150L)
@@ -356,7 +356,7 @@ class XrHoverFocusKeyAnchorTest {
     }
 }
 
-/** P1.4d: stick / wheel scrolling and hover focus. */
+/** Stick / wheel scrolling and hover focus. */
 class XrHoverScrollTest {
 
     private fun policy() = XrHoverFocusPolicy(slopPx = 10f, intentPx = 50f, dwellMs = 150L)
@@ -419,7 +419,7 @@ class XrHoverScrollTest {
     fun `a scroll disarms focus-select and never arms it`() {
         val p = policy()
         p.hover(100f, 100f, 0L, null)
-        p.onKey(selectsFocus = true) // real D-pad navigation (P1.4c)
+        p.onKey(selectsFocus = true) // real D-pad navigation
         assertTrue(p.tapSelectsFocus(100f, 100f))
         p.onScroll(100f, 100f)
         assertTrue(p.isKeyAnchored()) // hover still suppressed

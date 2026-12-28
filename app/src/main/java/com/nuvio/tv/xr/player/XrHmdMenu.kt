@@ -6,14 +6,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /**
- * P3.3b: open / closed state of the HMD view-settings menu on the immersive controls panel (R8; ARCHITECTURE.md §4,
- * §9 "Menu (P3.3b)"; D76). XR-owned; lives in src/main because the HMD button ([XrPlayerControlsSlot.ExtraButtons],
- * hook H7a) compiles in every flavor. The menu itself is src/xr (`XrViewMenu`), passed to
- * [XrPlayerControlsSlot.PanelContent] by the theater, so nothing here references view settings.
+ * Open / closed state of the view-settings menu on the immersive controls panel. In src/main because its button
+ * ([XrPlayerControlsSlot.ExtraButtons], hook H7a) compiles in every flavor; the menu itself is src/xr (`XrViewMenu`),
+ * passed to [XrPlayerControlsSlot.PanelContent] by the theater.
  *
- * While open, the panel shows the menu instead of the controls ([XrPlayerControlsLink.controlsShowing] is true, so
- * theater keys reach it), and theater BACK (B/Y, system BACK) closes it before the player's back chain runs.
- * Snapshot state; main thread.
+ * While open, the panel shows the menu instead of the controls, and theater BACK closes it before the player's back
+ * chain runs. Snapshot state; main thread.
  */
 object XrHmdMenu {
     var isOpen: Boolean by mutableStateOf(false)

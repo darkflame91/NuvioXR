@@ -1,8 +1,9 @@
 package com.nuvio.xr.runtime.color
 
 /**
- * How HDR video is turned into SDR for the headset (P2.2; session-wide, [com.nuvio.xr.runtime.XrImmersiveSession.toneMapping]).
- * SDR sources are never touched by these settings (except [yuv] = [YuvSampling.YUV_TARGET], a debug override).
+ * How HDR video is turned into SDR for the headset (session-wide,
+ * [com.nuvio.xr.runtime.XrImmersiveSession.toneMapping]). SDR sources are never touched by these settings (except [yuv]
+ * = [YuvSampling.YUV_TARGET], a debug override).
  *
  * The output is display-relative: [targetPeakNits] of the HDR signal lands on display white (sRGB 1.0, whatever the
  * panel's absolute brightness). The default 203 nits is the BT.2408 HDR reference ("graphics") white, i.e. the level
@@ -18,7 +19,7 @@ data class XrToneMapping(
 ) {
     /** Tone curve, applied to max(R, G, B) in nits (hue and saturation kept). */
     enum class Operator(val code: Int) {
-        /** No HDR handling: the PQ/HLG code values are shown as if SDR (washed out; the pre-P2.2 behaviour, A/B only). */
+        /** No HDR handling: the PQ/HLG code values are shown as if SDR (washed out; for comparison only). */
         OFF(0),
         /** Linearize, then clip at the target peak (hue-preserving), no roll-off. */
         CLIP(1),
@@ -79,9 +80,8 @@ data class XrToneMapping(
 }
 
 /**
- * Source colour space declared to the compositor with `XR_FB_color_space` (P2.2 A/B switch). [DEFAULT] makes no call
- * (the runtime's default, unchanged behaviour). Our output is BT.709 / sRGB, so [REC709] is the "correct" declaration;
- * whether the Quest runtime's default already treats layers as Rec.709 is a headset check (TESTING.md).
+ * Source colour space declared to the compositor with `XR_FB_color_space`. [DEFAULT] makes no call (the runtime's
+ * default). Our output is BT.709 / sRGB, so [REC709] is the formally correct declaration.
  */
 enum class XrColorSpace(val nativeValue: Int) {
     DEFAULT(-1), UNMANAGED(0), REC2020(1), REC709(2), RIFT_CV1(3), RIFT_S(4), QUEST(5), P3(6), ADOBE_RGB(7);

@@ -16,26 +16,25 @@ import com.nuvio.xr.runtime.math.StereoPacking
 import com.nuvio.xr.runtime.math.VrProjection
 
 /**
- * P3.2b: runs [FormatDetector] on the stream the theater shows and hands the mapped layout to [onLayout]
- * (`XrTheater.stereoLayout`; the debug [TheaterStereoOverride] still wins there). ARCHITECTURE.md §6 "Wiring (P3.2b)".
+ * Runs [FormatDetector] on the stream the theater shows and hands the mapped layout to [onLayout] (the debug
+ * [TheaterStereoOverride] still wins there).
  *
  * Inputs, read on the main thread whenever [refresh] runs: the video `Format` (ExoPlayer's `onVideoInputFormatChanged`,
- * else `exoPlayer.videoFormat`; mpv has none, so its decoded size), and the names of the attached [PlayerViewModel]
- * (`currentFilename`, `currentStreamName`, `currentStreamDescription`, `title`). [refresh] is cheap and idempotent: it
+ * else `exoPlayer.videoFormat`) and the names of the attached [PlayerViewModel]. [refresh] is cheap and idempotent: it
  * re-detects only when the [DetectionInput] differs from the last run, so [TheaterVideo] calls it on every player
- * `uiState` emission (new instance, new stream) and on every video format change (track switch). Nothing runs before
- * the first video format is known. Each distinct result is logged once, tag `[detect]`.
+ * `uiState` emission and video format change. Nothing runs before the first video format is known. Each distinct result
+ * is logged once, tag `[detect]`.
  *
- * P3.3a: every [refresh] also reports the stream's [XrTitleKey] to [onTitle] (meta id, video id, filename / URL), so
- * the view settings load that title's override; [detach] reports null.
+ * Every [refresh] also reports the stream's [XrTitleKey] to [onTitle], so the view settings load that title's override;
+ * [detach] reports null.
  */
 class TheaterStereoDetection(
     private val onTitle: (String?) -> Unit = {},
     private val onLayout: (Detected) -> Unit,
 ) {
     /**
-     * [layout]: mapped runtime layout; [format]: detected stream layout (HF5: the menu names MV-HEVC / MVC); P5.1
-     * [projection]: null = flat; [frameAspect]: width / height of the frame, 0 = unknown.
+     * [layout]: mapped runtime layout; [format]: detected stream layout (the menu names MV-HEVC / MVC); [projection]:
+     * null = flat; [frameAspect]: width / height of the frame, 0 = unknown.
      */
     data class Detected(
         val layout: StereoLayout,
@@ -65,7 +64,7 @@ class TheaterStereoDetection(
         onTitle(null)
     }
 
-    /** HF17: detects again although the stream is the same ([com.nuvio.tv.xr.mvstereo.MvBaseOnly] changed). */
+    /** Detects again although the stream is the same ([com.nuvio.tv.xr.mvstereo.MvBaseOnly] changed). */
     fun recheck() {
         lastInput = null
         refresh()
@@ -101,12 +100,12 @@ class TheaterStereoDetection(
         val result = runCatching { FormatDetector.detect(input) }
             .onFailure { XrLog.w(COMPONENT, "detection failed; staying 2D", throwable = it) }
             .getOrNull() ?: return
-        // P4.3: MV-HEVC / MVC play in stereo only when the track was rewritten (else the base view in 2D).
+        // MV-HEVC / MVC play in stereo only when the track was rewritten (else the base view in 2D).
         val currentFormat = if (exo != null) format ?: exo.videoFormat else null
         val rewritten = com.nuvio.tv.xr.mvstereo.MvStereoInfo.from(currentFormat) != null
-        val isMv = rewritten && !com.nuvio.tv.xr.mvstereo.MvBaseOnly.active  // HF17: 2D after sustained overload
+        val isMv = rewritten && !com.nuvio.tv.xr.mvstereo.MvBaseOnly.active  // 2D after sustained overload
         val nativeFs = !rewritten && com.nuvio.tv.xr.mvstereo.NativeFrameSequential.qualifies(result.layout, result.hints, currentFormat?.frameRate ?: -1f)
-        com.nuvio.tv.xr.mvstereo.NativeFrameSequential.active = nativeFs  // HF9
+        com.nuvio.tv.xr.mvstereo.NativeFrameSequential.active = nativeFs
         val mapped = if (nativeFs) StereoLayout(StereoPacking.FRAME_SEQUENTIAL) else StereoLayoutMapping.toRuntime(result, frameSequential = isMv)
         if (result != lastResult) {
             lastResult = result
@@ -116,7 +115,7 @@ class TheaterStereoDetection(
                 "mapped" to "${mapped.packing}${if (mapped.swapEyes) "+swap" else ""}",
                 "video" to "${input.metadata?.width}x${input.metadata?.height}",
                 "stereoMode" to input.metadata?.stereoMode, "title" to titleKey?.let { XrLogHash.of(it, 6) },
-                // P6.7b: the file's name is private; debug builds only.
+                // The file's name is private; debug builds only.
                 "file" to if (XrDiag.verbose) input.names.firstOrNull()?.text else "hidden",
                 "hints" to result.hints.takeIf { it.isNotEmpty() }, "conflicts" to result.conflicts.takeIf { it.isNotEmpty() })
         }

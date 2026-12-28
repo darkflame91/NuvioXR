@@ -3,9 +3,9 @@ package com.nuvio.xr.bitstream.disc
 import java.util.TreeMap
 
 /**
- * What a [UdfFileStream] reads past on its way through an interleaved file (P4.5d, notes:ARCHITECTURE-iso I7). On a
- * 3D disc those bytes are the other view, which [DependentViewReader] then takes from here instead of asking for them
- * again. Only a shortcut: whoever finds nothing here makes its own request. Keyed by image offset, bounded by [maxBytes].
+ * What a [UdfFileStream] reads past on its way through an interleaved file. On a 3D disc those bytes are the other
+ * view, which [DependentViewReader] then takes from here instead of asking for them again. Only a shortcut: whoever
+ * finds nothing here makes its own request. Keyed by image offset, bounded by [maxBytes].
  */
 class SkippedData(private val maxBytes: Int = 24 shl 20) {
     private val chunks = TreeMap<Long, ByteArray>()

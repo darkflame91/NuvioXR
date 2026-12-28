@@ -26,13 +26,9 @@ import kotlinx.coroutines.delay
 import kotlin.math.abs
 
 /**
- * Probe b (PROBE-ONLY): a plain Media3 ExoPlayer renders into an external texture (SurfaceTexture →
- * GL_TEXTURE_EXTERNAL_OES) drawn on a quad. Per item: time to first frame, decoder counters, frames shown per second,
- * buffers never shown, A/V offset estimate. Items: `url` extra, else 1080p H.264 and 4K HEVC from the test server.
- * P2.2: the texture uses VIDEO latch pacing (`--es latch immediate` for A/B) and gets each frame's Media3 colour info
- * (HDR10 / HLG are tone mapped per the session's `toneMap*` extras); the report adds the colour, latch counters and
- * the YUV-conversion diagnostic per item.
- * The app's own player integration is P2.6.
+ * Probe b: a plain Media3 ExoPlayer renders into an external texture drawn on a quad. Per item: time to first frame,
+ * decoder counters, frames shown per second, buffers never shown, A/V offset estimate. Items: `url` extra, else 1080p
+ * H.264 and 4K HEVC from the test server. `--es latch immediate` switches off the latch pacing.
  */
 class ExoTextureProbe(host: ProbeHost) : BaseImmersiveProbe(host, "b", "ExoPlayer → SurfaceTexture → quad") {
 
@@ -58,7 +54,7 @@ class ExoTextureProbe(host: ProbeHost) : BaseImmersiveProbe(host, "b", "ExoPlaye
         recorder.event("item", url)
         val startNs = System.nanoTime()
         val stats = VideoLatchStats(startNs)
-        val refreshMatcher = com.nuvio.xr.runtime.RefreshRateMatcher(session) // P2.9
+        val refreshMatcher = com.nuvio.xr.runtime.RefreshRateMatcher(session)
         val exo = ProbePlayers.create(host.activity, recorder, "item$index")
         player = exo
         texture.videoColor = null
@@ -123,7 +119,7 @@ class ExoTextureProbe(host: ProbeHost) : BaseImmersiveProbe(host, "b", "ExoPlaye
             "layers" to layers,
             "layerCopies" to copies,
             "framesLatched" to latched,
-            // P2.2: colour handling and latch pacing (counters for this item's measuring window).
+            // Colour handling and latch pacing (counters for this item's measuring window).
             "color" to color.describe(),
             "toneMapping" to if (color.isHdr) session.toneMapping.describe() else "n/a (SDR)",
             "latch" to latchAfter + mapOf("framesShownInWindow" to shown, "duplicatesInWindow" to duplicates,
@@ -170,7 +166,7 @@ class ExoTextureProbe(host: ProbeHost) : BaseImmersiveProbe(host, "b", "ExoPlaye
             QUAD_ID, Pose(Vec3(0f, 0f, -2.5f)), width, width / aspect, XrQuad.Content.EXTERNAL_TEXTURE, texture.id,
             contentWidthPx = widthPx, contentHeightPx = heightPx, layerFilter = contentFilter,
         )
-        // P2.3 screen-rig extras: the video fills a screen of its own aspect placed by the rig.
+        // Screen-rig extras: the video fills a screen of its own aspect placed by the rig.
         val rig = host.request.screenRig ?: return quad
         return quad.onSurface(ScreenRig(rig.copy(aspect = aspect)).screen)
     }
@@ -188,7 +184,7 @@ class ExoTextureProbe(host: ProbeHost) : BaseImmersiveProbe(host, "b", "ExoPlaye
     }
 }
 
-/** Plain Media3 ExoPlayer for the probes, with logging into the probe's recorder (PROBE-ONLY). */
+/** Plain Media3 ExoPlayer for the probes, with logging into the probe's recorder. */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal object ProbePlayers {
 

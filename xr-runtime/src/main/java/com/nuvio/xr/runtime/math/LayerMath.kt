@@ -5,7 +5,7 @@ import kotlin.math.min
 import kotlin.math.tan
 
 /**
- * Sizing math of the compositor-layer path (P2.0). Twin of the native `layer_math.h` (same formulas, used by
+ * Sizing math of the compositor-layer path. Twin of the native `layer_math.h` (same formulas, used by
  * `quad_layers.cpp`); this copy is what the JVM tests check, so change both together.
  */
 object LayerMath {
@@ -50,11 +50,10 @@ object LayerMath {
     }
 
     /**
-     * P2.0a edge anti-aliasing: transparent (RGBA 0, premultiplied) border in texels on each side of a layer swapchain.
-     * The content goes into the inner rectangle and the quad layer grows by the same amount, so the compositor filters
-     * the quad edge. 16 texels keep the outermost texel fully transparent through mip 4 (16:1 minification), where
-     * [layerMipLevels] ends the chain. HF12: with 4 texels and a full chain the compositor drew a thin broken line
-     * around the picture (a coarse, partly opaque level on the layer's rim). Costs 32 texels of 1920 (1.7 %).
+     * Edge anti-aliasing: transparent (RGBA 0, premultiplied) border in texels on each side of a layer swapchain. The
+     * content goes into the inner rectangle and the quad layer grows by the same amount, so the compositor filters the
+     * quad edge. 16 texels keep the outermost texel fully transparent through mip 4, where [layerMipLevels] ends the
+     * chain; with less, the compositor draws a thin broken line around the picture.
      */
     const val EDGE_BORDER_PX = 16
 
@@ -65,7 +64,7 @@ object LayerMath {
         return levels
     }
 
-    /** Mip levels of a layer swapchain: with a border only those whose outermost texel is fully transparent (HF12). */
+    /** Mip levels of a layer swapchain: with a border only those whose outermost texel is fully transparent. */
     fun layerMipLevels(width: Int, height: Int, borderPx: Int): Int {
         val full = mipLevels(width, height)
         return if (borderPx > 0) min(full, transparentMipLevels(borderPx)) else full
@@ -100,7 +99,10 @@ object LayerMath {
         )
     }
 
-    /** HF17, HF22: largest picture (per eye) of flat and curved video layers (see `kVideoLayerWidth` in layer_math.h for the reasons). */
+    /**
+     * Largest picture (per eye) of flat and curved video layers (see `kVideoLayerWidth` in layer_math.h for the
+     * reasons).
+     */
     const val VIDEO_LAYER_WIDTH = 2560
     const val VIDEO_LAYER_HEIGHT = 1440
 
@@ -131,13 +133,13 @@ object LayerMath {
     fun texelsPerPixel(textureWidthPx: Int, footprintPx: Float): Float =
         if (footprintPx > 0f) textureWidthPx / footprintPx else 0f
 
-    /** How a compositor layer blends (P2.0a, P2.4); twin of `LayerBlendMode` in `layer_math.h`. */
+    /** How a compositor layer blends; twin of `LayerBlendMode` in `layer_math.h`. */
     enum class LayerBlend { OPAQUE, PREMULTIPLIED, STRAIGHT }
 
     /**
      * Twin of `LayerBlendMode` (layer_math.h): a texture with its own premultiplied alpha (UI panel,
      * [com.nuvio.xr.runtime.XrQuad.textureAlpha]) → PREMULTIPLIED; colour alpha < 1 → STRAIGHT; else an edge border →
-     * PREMULTIPLIED (P2.0a), none → OPAQUE.
+     * PREMULTIPLIED, none → OPAQUE.
      */
     fun layerBlend(textureAlpha: Boolean, colorAlpha: Float, borderPx: Int): LayerBlend = when {
         textureAlpha -> LayerBlend.PREMULTIPLIED

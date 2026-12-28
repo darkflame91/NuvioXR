@@ -25,9 +25,9 @@ interface ImageReader {
 
 /**
  * Block cache over a [RangeOpener] for the parts of a disc image that are small and scattered: volume structures,
- * directories, playlists and clip information (P4.5b, notes:ARCHITECTURE-iso I7). It exists to keep the number of
- * requests low: a miss reads the [missBlocks] blocks around it, and [prefetch] reads known ranges with as few requests as
- * possible. Memory is bounded by [maxBlocks]. Thread-safe; [readCached] never waits for the network.
+ * directories, playlists and clip information. It exists to keep the number of requests low: a miss reads the
+ * [missBlocks] blocks around it, and [prefetch] reads known ranges with as few requests as possible. Memory is bounded
+ * by [maxBlocks]. Thread-safe; [readCached] never waits for the network.
  */
 class BlockCache(
     private val opener: RangeOpener,
@@ -87,8 +87,8 @@ class BlockCache(
 
     /**
      * Runs [action] with reads on this thread allowed [requests] requests; a read that needs more throws [IOException].
-     * For work that is only worth that much, such as something to log (BL41a). An inner limit replaces the outer one
-     * while it runs.
+     * For work that is only worth that much, such as something to log. An inner limit replaces the outer one while it
+     * runs.
      */
     fun <T> limited(requests: Int, action: () -> T): T {
         val outer = allowance.get()

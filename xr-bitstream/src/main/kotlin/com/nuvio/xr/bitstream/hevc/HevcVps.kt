@@ -57,7 +57,7 @@ data class HevcVps(
     fun toRbsp(): ByteArray = SyntaxWriter().also { syntax(it, this) }.writer.toByteArray()
 
     /** The same VPS without the multi-layer extension (vps_extension_flag = 0). */
-    /** What followed the parsed syntax instead of a clean end (HF10, diagnostics only), or null. */
+    /** What followed the parsed syntax instead of a clean end (diagnostics only), or null. */
     var tailNote: String? = null
         internal set
 
@@ -228,7 +228,7 @@ data class VpsExtension(
     /** vps_extension2_flag (only known when vps_vui() is absent). */
     val extension2Flag: Boolean?,
 ) {
-    /** What followed the parsed syntax instead of a clean end (HF10, diagnostics only), or null. */
+    /** What followed the parsed syntax instead of a clean end (diagnostics only), or null. */
     var tailNote: String? = null
         internal set
 
@@ -461,7 +461,8 @@ data class VpsExtension(
             var tail: String? = null
             if (!vuiPresent) {
                 ext2 = r.readFlag()
-                // End check: only extension data (when vps_extension2_flag) may follow, then rbsp_trailing_bits() (noted, HF10).
+                // End check: only extension data (when vps_extension2_flag) may follow, then rbsp_trailing_bits()
+                // (noted).
                 if (ext2) { while (r.moreRbspData()) r.readBit() }
                 val save = r.position
                 tail = r.skipRbspTrailingBits()

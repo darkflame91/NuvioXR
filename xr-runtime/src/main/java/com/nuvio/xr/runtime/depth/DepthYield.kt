@@ -1,11 +1,11 @@
 package com.nuvio.xr.runtime.depth
 
 /**
- * BL52 b: a depth model on the graphics chip shares it with the film and the room, so it gives way first when the headset
- * misses frames: [share] of its normal pace, one step at a time, and back up step by step once nothing is missed. A pace
- * that fails again right after going back to it is not tried any more: make a new instance for another film or room. The
- * room's own guard (`LoadGuard` in the app) counts only while the model cannot give more, and what that one leaves out
- * (a seek, buffering, a loading room or model) is left out here too: [settle]. Pure (JVM-tested); render thread, [share]
+ * A depth model on the graphics chip shares it with the film and the room, so it gives way first when the headset
+ * misses frames: [share] of its normal pace, one step at a time, and back up step by step once nothing is missed. A
+ * pace that fails again right after going back to it is not tried any more: make a new instance for another film or
+ * room. The room's own guard (`LoadGuard` in the app) counts only while the model cannot give more, and what that one
+ * leaves out (a seek, buffering, a loading room or model) is left out here too: [settle]. Pure; render thread, [share]
  * and [settle] any thread.
  */
 class DepthYield {

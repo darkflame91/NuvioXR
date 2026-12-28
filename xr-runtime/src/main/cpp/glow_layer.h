@@ -1,6 +1,6 @@
-// P7.2 back-glow (D99): one compositor layer below the film for both eyes, and the film's mean colour for the surroundings.
-// QuadLayers calls OnFilmImage inside the film's copy pass and Frame once per display frame. All GL objects and the swapchain exist
-// only while a glow shows (also while it fades out) or a scene asks for the colour. Render thread only.
+// Back-glow: one compositor layer below the film for both eyes, and the film's mean colour for the surroundings.
+// QuadLayers calls OnFilmImage inside the film's copy pass and Frame once per display frame. All GL objects and the
+// swapchain exist only while a glow shows (also while it fades out) or a scene asks for the colour. Render thread only.
 #pragma once
 
 #include <vector>

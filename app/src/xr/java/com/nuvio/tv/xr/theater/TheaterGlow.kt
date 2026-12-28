@@ -3,7 +3,7 @@ package com.nuvio.tv.xr.theater
 import com.nuvio.tv.xr.view.XrEnvironmentMode
 import com.nuvio.xr.runtime.XrQuad
 
-/** P7.2 (D99): the back-glow setting. [NEUTRAL]: steady dim white; [PICTURE]: follows the colours at the picture's edges. */
+/** The back-glow setting. [NEUTRAL]: steady dim white; [PICTURE]: follows the colours at the picture's edges. */
 enum class XrGlowMode {
     OFF,
     NEUTRAL,
@@ -15,7 +15,7 @@ enum class XrGlowMode {
 }
 
 /**
- * P7.2 (D99): when the film glows and how bright. The light itself is made natively (glow_layer.h), which also does every fade, so
+ * When the film glows and how bright. The light itself is made natively (glow_layer.h), which also does every fade, so
  * the theater only says what is wanted. Pure; JVM-tested.
  */
 object TheaterGlow {

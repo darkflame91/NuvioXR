@@ -1,22 +1,16 @@
 package com.nuvio.tv.xr.pointer
 
 /**
- * NuvioXR "trigger hold = long OK press" (task P1.4f, notes:ARCHITECTURE §5). Pure and Android-free so the
- * rules are unit-tested on the JVM; the adapter is XrTapLayer.onLongPressTimeout in XrPointerInput.kt.
+ * "Trigger hold = long OK press". Pure and Android-free; the adapter is XrTapLayer.onLongPressTimeout in
+ * XrPointerInput.kt.
  *
- * Problem (device report 2026-12-18 session 2b, finding L1): upstream opens most long-press menus from the
- * *key* path only: `LongPressKeyTracker` in an `onPreviewKeyEvent` of a focused card or button reacts to a held
- * DPAD_CENTER/ENTER (repeat > 0, FLAG_LONG_PRESS or held past the long-press timeout). Their semantics still
- * expose an OnLongClick action, but it returns false (TV Material `tvClickable` with `onLongClick = null`,
- * `LightweightCard`'s `onLongClick { false }`), so the tap layer's touch long click did nothing there.
+ * Upstream opens most long-press menus from the *key* path only (`LongPressKeyTracker` reacts to a held
+ * DPAD_CENTER/ENTER); the OnLongClick semantics action exists but returns false.
  *
- * Rule: a touch long press first runs the OnLongClick action as before ([XrPointerHitTest.resolveLongClick]).
- * If it reports handled, that is all (items with a real touch long click act once). Otherwise the enabled
- * clickable under the pointer is focused and gets a held DPAD_CENTER (DOWN, DOWN repeat 1 with FLAG_LONG_PRESS,
- * UP when the trigger is released), so upstream's key long-press handlers decide what a hold does, as on a TV.
- * The touch gesture is consumed: its release never clicks as well. A clickable without any long-press handling
- * then clicks when the key goes up (TV Material and `LightweightCard` click on the select key's UP), which is
- * what a long OK press does on a TV.
+ * So a touch long press first runs OnLongClick ([XrPointerHitTest.resolveLongClick]); if that reports handled, that is
+ * all. Otherwise the clickable under the pointer is focused and gets a held DPAD_CENTER (DOWN, DOWN repeat 1 with
+ * FLAG_LONG_PRESS, UP when the trigger is released). The touch gesture is consumed. A clickable without long-press
+ * handling then clicks on the key's UP, as on a TV.
  */
 object XrKeyLongPress {
 

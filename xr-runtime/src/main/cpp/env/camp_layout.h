@@ -1,4 +1,4 @@
-// P7.3 "Camp projector" surroundings: where everything stands. Pure numbers and small functions, shared by the model
+// "Camp projector" surroundings: where everything stands. Pure numbers and small functions, shared by the model
 // (camp_model), the random events (camp_director), the scene (camp_scene) and their host tests. Scene space of
 // env_scene.h: metres, origin = the seated eye, -Z towards the screen. Azimuth: degrees to the right of -Z.
 #pragma once

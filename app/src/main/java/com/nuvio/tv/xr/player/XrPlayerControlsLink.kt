@@ -25,28 +25,20 @@ import com.nuvio.tv.ui.screens.player.cancelStreamFallback
 import com.nuvio.tv.xr.XrFeaturePolicy
 
 /**
- * The seam between the 2D player and the immersive controls panel (task P2.4; ARCHITECTURE.md §4, D17, D64).
- *
- * Writers (all in the 2D `PlayerScreen`, no-ops outside xr):
- * - [attach] / [detach]: the live [PlayerViewModel] while `PlayerScreen` is composed (from hook H20,
- *   [com.nuvio.tv.xr.pointer.XrPlayerPointerBridge.Bind]).
- * - [Publish] (hook H7b): wraps upstream's `PlayerControlsOverlay(...)` call. It composes the controls in place as
- *   before and hands the very same composable lambda, plus the composition locals of that spot (theme, fonts, the
- *   back-stack ViewModel store), to the panel. The lambda reads `uiState` through its `State` delegate and the
- *   timeline through the ViewModel, so the panel stays live even when the 2D composition is paused (MainActivity
- *   stopped behind the immersive activity).
- *
- * Reader: the immersive panel ([current], [XrPlayerControlsSlot.PanelContent]); it never touches upstream code.
- *
- * P2.6a: [attach] / [detach] also report to [PlayerSessionBroker], which runs the handoff; [requestImmersive] /
- * [requestWindow] delegate to it (ARCHITECTURE-handoff.md §2.1). The panel side keeps reading [current] unchanged.
+ * The seam between the 2D player and the immersive controls panel; no-ops outside xr.
+ * - [attach] / [detach] (hook H20): the live [PlayerViewModel] while `PlayerScreen` is composed; also reported to
+ *   [PlayerSessionBroker], which runs the handoff.
+ * - [Publish] (hook H7b) wraps upstream's `PlayerControlsOverlay(...)` call. It composes the controls in place and
+ *   hands the same lambda, with the composition locals of that spot, to the panel. The lambda reads live state, so the
+ *   panel works even while the 2D composition is paused (MainActivity stopped behind the immersive activity).
+ * - The panel reads [current] ([XrPlayerControlsSlot.PanelContent]) and never touches upstream code.
  */
 object XrPlayerControlsLink {
     private const val TAG = "NuvioXR"
 
     /** The immersive activity (src/xr); named here because src/main cannot reference the xr source set. */
     const val IMMERSIVE_ACTIVITY = "com.nuvio.tv.xr.XrPlayerActivity"
-    /** Opens the immersive theater (P2.4: controls panel over a placeholder screen; P2.6: the player handoff). */
+    /** Opens the immersive theater. */
     const val ACTION_ENTER_THEATER = "com.nuvio.xr.action.ENTER_THEATER"
     /** Makes a running immersive activity end its session and finish (`XrPlayerActivity.ACTION_EXIT_IMMERSIVE`). */
     const val ACTION_EXIT_IMMERSIVE = "com.nuvio.xr.action.EXIT_IMMERSIVE"
@@ -101,8 +93,8 @@ object XrPlayerControlsLink {
     }
 
     /**
-     * HF14: another player attached after [viewModel]. An older `PlayerScreen` can still be composed (its window is
-     * stopped, or it is leaving) and recompose; it must not take the theater's controls and subtitles back.
+     * Another player attached after [viewModel]. An older `PlayerScreen` can still be composed (its window is stopped,
+     * or it is leaving) and recompose; it must not take the theater's controls and subtitles back.
      */
     private fun isStale(viewModel: PlayerViewModel): Boolean =
         current?.viewModel.let { it != null && it !== viewModel }
@@ -121,9 +113,9 @@ object XrPlayerControlsLink {
     }
 
     /**
-     * HF4, P2.11: upstream overlays that `PlayerScreen` composes beside the controls (menus, pause, side panels,
-     * loading, error, recommendation page), published by hook H27 like H7b publishes the controls; the panel composes them over the controls
-     * ([XrPlayerControlsSlot.PanelContent]). Each takes its own `visible` and fades itself. Main thread.
+     * Upstream overlays that `PlayerScreen` composes beside the controls (menus, pause, side panels, loading, error,
+     * recommendation page), published by hook H27 like H7b publishes the controls; the panel composes them over the
+     * controls ([XrPlayerControlsSlot.PanelContent]). Each takes its own `visible` and fades itself. Main thread.
      */
     val overlays = mutableStateMapOf<String, @Composable () -> Unit>()
     private var overlayOwner: PlayerViewModel? = null
@@ -146,7 +138,7 @@ object XrPlayerControlsLink {
         }
     }
 
-    /** P2.11: dialogs open inside the panel ([XrPlayerControlsSlot.DialogOrPanel]), newest last. Main thread. */
+    /** Dialogs open inside the panel ([XrPlayerControlsSlot.DialogOrPanel]), newest last. Main thread. */
     private val panelDialogs = mutableStateListOf<() -> Unit>()
 
     internal fun panelDialogOpened(dismiss: () -> Unit) { panelDialogs += dismiss }
@@ -165,10 +157,10 @@ object XrPlayerControlsLink {
 
     private var exited: (() -> Boolean)? by mutableStateOf(null)
 
-    /** RV7: upstream's `returnToDetailsFromEndPrompt` of the composed 2D `PlayerScreen` (hook H22). */
+    /** Upstream's `returnToDetailsFromEndPrompt` of the composed 2D `PlayerScreen` (hook H22). */
     private var endPromptExit: (() -> Unit)? = null
 
-    /** P2.12: upstream's `exitPlayer` of the composed 2D `PlayerScreen` (hook H22). */
+    /** Upstream's `exitPlayer` of the composed 2D `PlayerScreen` (hook H22). */
     private var playerExit: (() -> Unit)? = null
 
     /** The player whose end-of-episode question was already refused: upstream's lambda must not navigate twice. */
@@ -179,11 +171,11 @@ object XrPlayerControlsLink {
 
     /**
      * Hook H22 (one line before upstream's `BackHandler {` in `PlayerScreen`): publishes the player's own back logic
-     * (close panel / overlay / dialog, hide controls, ... exit) for the immersive theater's B/Y (P2.5b). Needed
-     * because `MainActivity` is stopped while the immersive activity is in front, so its lifecycle-aware
-     * `BackHandler` is disabled. P2.11: also publishes whether the player has left ([playerExited]): the session count
-     * alone stays above zero while an older player waits in the back stack. RV7: also publishes the end-of-episode
-     * question's "no" ([returnFromEndPrompt]). P2.12: also publishes the plain exit ([exitPlayer]). No-op outside xr.
+     * for the theater's B/Y, because `MainActivity` is stopped while the immersive activity is in front and its
+     * `BackHandler` is disabled.
+     * Also publishes whether the player has left ([playerExited]; the session count alone stays above zero while an
+     * older player waits in the back stack), the end-of-episode question's "no" ([returnFromEndPrompt]) and the plain
+     * exit ([exitPlayer]). No-op outside xr.
      */
     @Composable
     fun PublishBack(
@@ -234,8 +226,8 @@ object XrPlayerControlsLink {
     }
 
     /**
-     * P2.14 (D125): what is open closes first; with nothing open BACK leaves the film as the exit button does. A loading page
-     * (first start, source change, next episode), the error page and "no" to the end-of-episode question leave it too.
+     * What is open closes first; with nothing open BACK leaves the film as the exit button does. A loading page (first
+     * start, source change, next episode), the error page and "no" to the end-of-episode question leave it too.
      */
     internal fun backStep(
         s: PlayerUiState, r: PostPlayRecommendationUiState, skipShown: Boolean = false, dialogOpen: Boolean = false,
@@ -249,7 +241,7 @@ object XrPlayerControlsLink {
     ): BackStep = when {
         left -> BackStep.LEFT
         dialogOpen -> BackStep.DIALOG
-        // D103: BACK dismisses the skip button first, as in 2D.
+        // BACK dismisses the skip button first, as in 2D.
         XrSkipPrompt.ownsKeys(s, skipShown) -> BackStep.DISMISS_SKIP
         exitRoute(s, r, left = false).let { it == ExitRoute.ERROR || it == ExitRoute.END_PROMPT || it == ExitRoute.BY_ITSELF } ->
             BackStep.LEAVE
@@ -258,7 +250,7 @@ object XrPlayerControlsLink {
         backLeavesPlayer(s, r) -> BackStep.LEAVE
         // The composed handler asks its own, possibly stale "the skip button shows" before it gets to this prompt.
         XrPlayerPrompts.cardMode(s, r) is PostPlayMode.StillWatching -> BackStep.END_STILL_WATCHING
-        // P6.8c: while the recommendation is fetched, upstream's back leaves the player before it looks at what is open.
+        // While the recommendation is fetched, upstream's back leaves the player before it looks at what is open.
         r.isLoadingRecommendation && !r.isVisible && XrMenuExit.dismissEvent(s) != null -> BackStep.DISMISS_MENU
         r.isLoadingRecommendation && !r.isVisible && controlsVisible(s, r) -> BackStep.HIDE_CONTROLS
         else -> BackStep.UPSTREAM
@@ -274,9 +266,9 @@ object XrPlayerControlsLink {
     fun onViewerAct() = backTarget.onAct(SystemClock.uptimeMillis())
 
     /**
-     * Theater BACK (B/Y), one [backStep]. Returns false when no player is composed (nothing to go back in; the caller closes
-     * the theater instead, [leaveWithoutChoice]). [click]: a button on the panel did it; it was aimed at, so what went away
-     * just before does not matter (BL62). Main thread.
+     * Theater BACK (B/Y), one [backStep]. Returns false when no player is composed (nothing to go back in; the caller
+     * closes the theater instead, [leaveWithoutChoice]). [click]: a button on the panel did it; it was aimed at, so
+     * what went away just before does not matter. Main thread.
      */
     fun onBack(click: Boolean = false): Boolean {
         val vm = current?.viewModel
@@ -325,14 +317,14 @@ object XrPlayerControlsLink {
     }
 
     /**
-     * P2.12, the panel's exit button, and BACK with nothing open (P2.14): stops the video and goes to the screen that leaving
-     * the 2D player leads to. It closes nothing first. Upstream's own exits save the progress and navigate; the broker then
-     * sees that the player has left and closes the theater (D69). They read the state live, so an episode switch in VR counts.
-     * Never changes the stored start mode (D124). Main thread.
+     * The panel's exit button, and BACK with nothing open: stops the video and goes to the screen that leaving the 2D
+     * player leads to. It closes nothing first. Upstream's own exits save the progress and navigate; the broker then
+     * sees that the player has left and closes the theater. They read the state live, so an episode switch in VR
+     * counts. Never changes the stored start mode. Main thread.
      */
     fun exitPlayer() = leaveFilm(button = true)
 
-    /** [exitPlayer]; [button] false: B/Y or BACK, which a card that shows after all takes over (BL62). */
+    /** [exitPlayer]; [button] false: B/Y or BACK, which a card that shows after all takes over. */
     private fun leaveFilm(button: Boolean) {
         val vm = current?.viewModel
         val route = if (vm == null) null else exitRoute(
@@ -354,7 +346,7 @@ object XrPlayerControlsLink {
 
     /** Whether [exitPlayer] ends the search for a source. [canLeave] false: the player can't exit and plays on in the window. */
     internal fun stopsSourceSearch(route: ExitRoute?, canLeave: Boolean): Boolean = canLeave && when (route) {
-        // BY_ITSELF may still stay, for the next episode (BL62); at a natural end no source is starting.
+        // BY_ITSELF may still stay, for the next episode; at a natural end no source is starting.
         null, ExitRoute.NONE, ExitRoute.BY_ITSELF -> false
         ExitRoute.PLAYER, ExitRoute.ERROR, ExitRoute.END_PROMPT -> true
     }
@@ -392,9 +384,9 @@ object XrPlayerControlsLink {
         !r.isVisible && !r.isLoadingRecommendation && XrPlayerPrompts.endPromptEpisode(s) != null
 
     /**
-     * True when upstream's `handleBackPress` would reach its final `exitPlayer()`: no error, post-play, overlay,
-     * panel, dialog or controls to close first (state-backed branches only; check at every upstream merge). The loading
-     * page covers the controls, so there `showControls` is nothing to close (P6.8c: Back took two presses).
+     * True when upstream's `handleBackPress` would reach its final `exitPlayer()`: no error, post-play, overlay, panel,
+     * dialog or controls to close first (state-backed branches only; check at every upstream merge). The loading page
+     * covers the controls, so there `showControls` is nothing to close (Back took two presses).
      */
     fun backLeavesPlayer(s: PlayerUiState, r: PostPlayRecommendationUiState = PostPlayRecommendationUiState()): Boolean =
         !r.isVisible && s.error == null && !s.playbackEnded && s.postPlayMode == null &&
@@ -405,8 +397,9 @@ object XrPlayerControlsLink {
             !s.showEpisodesPanel
 
     /**
-     * Theater keys: whether [keyCode] goes to the panel now: the controls, the P3.3b HMD menu ([XrHmdMenu]) or an overlay
-     * are showing, or the next-episode card or the skip button takes OK. Otherwise the key only shows the controls.
+     * Theater keys: whether [keyCode] goes to the panel now: the controls, the view-settings menu ([XrHmdMenu]) or an
+     * overlay are showing, or the next-episode card or the skip button takes OK. Otherwise the key only shows the
+     * controls.
      */
     fun panelTakesKey(keyCode: Int): Boolean {
         if (XrHmdMenu.isOpen) return true
@@ -418,7 +411,7 @@ object XrPlayerControlsLink {
         controlsVisible(s, r) || overlayVisible(s, r) ||
             (keyCode == KeyEvent.KEYCODE_DPAD_CENTER && (XrPlayerPrompts.cardTakesSelect(s, r) || XrSkipPrompt.ownsKeys(s, skipShown)))
 
-    /** P6.8c: a click beside what is open closes it ([XrMenuExit.closesOutside]); 2D window and theater, main thread. */
+    /** A click beside what is open closes it ([XrMenuExit.closesOutside]); 2D window and theater, main thread. */
     fun menuClosesOutside(): Boolean {
         val vm = current?.viewModel
         if (vm == null) return XrHmdMenu.isOpen || panelDialogs.isNotEmpty()
@@ -426,22 +419,22 @@ object XrPlayerControlsLink {
             panelDialogs.isNotEmpty())
     }
 
-    /** P6.8c: upstream's style panel shows, on top of nothing else: its empty parts are the menu too. */
+    /** Upstream's style panel shows, on top of nothing else: its empty parts are the menu too. */
     fun stylePanelOpen(): Boolean =
         !XrHmdMenu.isOpen && panelDialogs.isEmpty() && current?.viewModel?.uiState?.value?.showSubtitleStylePanel == true
 
-    /** P6.8c: one press of BACK where [menuClosesOutside] (there it never leaves the player). Main thread. */
+    /** One press of BACK where [menuClosesOutside] (there it never leaves the player). Main thread. */
     fun closeTop() {
         if (!XrHmdMenu.close()) onBack(click = true)
     }
 
-    /** P6.8c: a dialog is open inside the panel ([XrPlayerControlsSlot.DialogOrPanel]). */
+    /** A dialog is open inside the panel ([XrPlayerControlsSlot.DialogOrPanel]). */
     internal val panelDialogOpen: Boolean get() = panelDialogs.isNotEmpty()
 
     /**
-     * The trigger was pressed beside the panel (P5.2, VR video: beside the bar, or while nothing shows). It closes an open
-     * menu (P6.8c). With [toggleControls] (VR video) it is otherwise a tap on the bare 2D player: shows or hides the
-     * controls; prompts and pages are left alone. Main thread.
+     * The trigger was pressed beside the panel (VR video: beside the bar, or while nothing shows). It closes an open
+     * menu. With [toggleControls] (VR video) it is otherwise a tap on the bare 2D player: shows or hides the controls;
+     * prompts and pages are left alone. Main thread.
      */
     fun onTapOffPanel(toggleControls: Boolean = true) {
         onViewerAct()
@@ -456,7 +449,7 @@ object XrPlayerControlsLink {
         com.nuvio.tv.xr.pointer.XrPlayerPointerBridge.onBackgroundTap()
     }
 
-    /** Theater keys: show the controls (or restart their hide timer) as pointer activity does (P1.3 bridge). */
+    /** Theater keys: show the controls (or restart their hide timer) as pointer activity does. */
     fun showControls() {
         XrSkipPrompt.onControlsByKey()
         com.nuvio.tv.xr.pointer.XrPlayerPointerBridge.onKeyActivity()
@@ -473,8 +466,7 @@ object XrPlayerControlsLink {
 
     /**
      * Mirrors upstream's `playerControlsVisible` in `PlayerScreen`: the panel follows the same show/hide as the 2D
-     * controls; also off under the end-of-episode question, which covers them. Check at every upstream merge
-     * (UPSTREAM_HOOKS "Upstream inputs reused in place").
+     * controls; also off under the end-of-episode question, which covers them. Check at every upstream merge.
      */
     fun controlsVisible(s: PlayerUiState, r: PostPlayRecommendationUiState = PostPlayRecommendationUiState()): Boolean =
         !r.isVisible && XrPlayerPrompts.endPromptEpisode(s) == null && s.showControls && s.error == null &&
@@ -490,16 +482,13 @@ object XrPlayerControlsLink {
             !(s.showSpeedDialog || s.showDiscTitlesDialog) &&
             s.postPlayMode !is PostPlayMode.StillWatching
 
-    /**
-     * VR/window toggle in the 2D window: starts the handoff ([PlayerSessionBroker], ARCHITECTURE-handoff.md §2.1). Until P2.6b
-     * the theater screen stays the placeholder (the video keeps its 2D surface) but playback no longer pauses (H4).
-     */
+    /** VR/window toggle in the 2D window: starts the handoff ([PlayerSessionBroker]). */
     fun requestImmersive(context: Context) {
         PlayerSessionBroker.requestImmersive(context, byViewer = true)
     }
 
     /**
-     * VR/window toggle on the panel: back to the window through the broker, and films open there from now on (D124). If the
+     * VR/window toggle on the panel: back to the window through the broker, and films open there from now on. If the
      * broker has no handoff to leave, the theater is closed directly so the toggle always works.
      */
     fun requestWindow() = leaveTheater(byViewer = true)

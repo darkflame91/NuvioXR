@@ -4,10 +4,9 @@ import com.nuvio.xr.runtime.math.QuadHit
 import kotlin.math.abs
 
 /**
- * Turns per-frame (ray hit on a UI panel, trigger value) samples into pointer events in panel pixels: trigger press
- * on the panel → DOWN, movement while pressed → MOVE (clamped to the panel, so a drag can leave the edge), release
- * → UP. Without the trigger: HOVER_MOVE / HOVER_EXIT. Pure logic (JVM-tested); the Android adapter turns events into
- * MotionEvents for the panel's view tree. Seed of the P2.5 immersive input (curved panels map the hit first).
+ * Turns per-frame (ray hit on a UI panel, trigger value) samples into pointer events in panel pixels: trigger press on
+ * the panel → DOWN, movement while pressed → MOVE (clamped to the panel, so a drag can leave the edge), release → UP.
+ * Without the trigger: HOVER_MOVE / HOVER_EXIT. Pure logic. Used by the probes; the theater uses [RayPointerGesture].
  */
 class PanelPointer(
     val widthPx: Int,
@@ -16,7 +15,7 @@ class PanelPointer(
     private val releaseThreshold: Float = 0.35f,
     private val moveSlopPx: Float = 0.5f,
 ) {
-    /** CANCEL is never produced here; P2.5's [RayPointerGesture] uses it to end a press without a click. */
+    /** CANCEL is never produced here; [RayPointerGesture] uses it to end a press without a click. */
     enum class Action { DOWN, MOVE, UP, CANCEL, HOVER_MOVE, HOVER_EXIT }
 
     data class Event(val action: Action, val x: Float, val y: Float, val timeNs: Long)

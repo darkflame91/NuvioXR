@@ -21,8 +21,9 @@ import com.nuvio.tv.ui.theme.NuvioTheme
 /**
  * NuvioXR hooks H71, H72 and H78: who maintains the VR build, and that support goes to the Nuvio team only.
  *
- * H71 (`SupportersContributorsScreen`, notes:UPSTREAM_HOOKS): one line above upstream's list of contributors. It stands above the list, not in it: a line that takes no focus would stay scrolled away
- * when the D-pad goes back up to the first card. Outside the xr build there is no line and no space for it.
+ * H71 (`SupportersContributorsScreen`): one line above upstream's list of contributors. It stands above the list, not
+ * in it: a line that takes no focus would stay scrolled away when the D-pad goes back up to the first card. Outside the
+ * xr build there is no line and no space for it.
  */
 internal object XrMaintainer {
     const val TEXT = "The XR port is maintained by darkflame91."

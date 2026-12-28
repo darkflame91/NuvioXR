@@ -1,7 +1,7 @@
 package com.nuvio.xr.runtime.depth
 
 /**
- * BL52: what the depth worker did in the last seconds, for the device stats overlay. Written by the worker, read by the
+ * What the depth worker did in the last seconds, for the device stats overlay. Written by the worker, read by the
  * overlay's thread. Pure (the caller gives the time, any monotonic milliseconds); JVM-tested.
  */
 class DepthLiveStats {
@@ -26,7 +26,7 @@ class DepthLiveStats {
         val mapsPerSecond: Float,
         val inferMs: Float,
         val totalMs: Float,
-        /** BL52 b: where the model runs. */
+        /** Where the model runs. */
         val runtime: DepthRuntime = DepthRuntime.CPU,
         /** The graphics chip was chosen but failed, so the processor does the work. */
         val gpuFailed: Boolean = false,

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Horizon OS on Android 12L (API 32) and later: Quest 2 and Pro since v51, Quest 3 and 3S always. A missing model only
-         means Meta's compatibility mode (D130). See values/strings_xr.xml. -->
+    <!-- Horizon OS on Android 12L (API 32) and later: Quest 2 and Pro since v51, Quest 3 and 3S always. A missing model
+         only means Meta's compatibility mode. See values/strings_xr.xml. -->
     <string name="xr_supported_devices" translatable="false">quest2|questpro|quest3|quest3s</string>
 </resources>

@@ -8,9 +8,9 @@ import android.opengl.EGLExt
 import android.opengl.EGLSurface
 
 /**
- * BL52 b: the GL context the depth model runs in, current on the calling thread until [close]. Its own, not shared with
- * the renderer's, and of low priority: the headset's compositor and our own frames go first, and the model gets what
- * they leave over. LiteRT takes the context that is current when the model is compiled.
+ * The GL context the depth model runs in, current on the calling thread until [close]. Its own, not shared with the
+ * renderer's, and of low priority: the headset's compositor and our own frames go first, and the model gets what they
+ * leave over. LiteRT takes the context that is current when the model is compiled.
  */
 internal class DepthGpuContext private constructor(
     private val display: EGLDisplay,

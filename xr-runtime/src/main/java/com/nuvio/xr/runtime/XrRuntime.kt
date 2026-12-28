@@ -56,12 +56,11 @@ object XrRuntime {
     val isNativeLoaded: Boolean get() = nativeState == true
 
     /**
-     * HF10, HF17: makes the producer of [surface] (a SurfaceTexture of this app) wait up to a second for a free buffer while
-     * its frames still wait to be shown. By default it does not wait, with two bad effects:
+     * Makes the producer of [surface] (a SurfaceTexture of this app) wait up to a second for a free buffer while its
+     * frames still wait to be shown. By default it does not wait, with two bad effects:
      * - a GL producer replaces the waiting frame, which loses single eyes of frame-sequential stereo;
-     * - a decoder (MediaCodec on the Quest 2: "ACodec: dequeueBuffer failed: WOULD_BLOCK") gives the buffer up. Each time it
-     *   goes on with one buffer less, until it delivers a few pictures per second or none; only a flush ends that. It took
-     *   no more than some late pictures released at once, or a few slow display frames when the theater opens.
+     * - a decoder (MediaCodec on the Quest 2: "ACodec: dequeueBuffer failed: WOULD_BLOCK") gives the buffer up and goes
+     *   on with one less each time, until it delivers a few pictures per second or none; only a flush ends that.
      * Set it before the producer connects. False when the device cannot do it.
      */
     fun keepQueuedFrames(surface: android.view.Surface): Boolean =

@@ -1,7 +1,7 @@
 // Adapted from ISO Player (https://github.com/qualiaware/iso-player, GPL-3.0), commit ffa53b6,
-// app/src/main/java/cc/qualia/depthplay/DoviRpu.kt.
-// Changes for NuvioXR (HF10): package; the RPU profile, base layer range and signal colour space are kept, and [isIpt]
-// tells whether the picture needs the RPU at all; [describe] for logs; the RPU bytes may carry a start-code tail.
+// app/src/main/java/cc/qualia/depthplay/DoviRpu.kt. Changes for NuvioXR: package; the RPU profile, base layer range and
+// signal colour space are kept, and [isIpt] tells whether the picture needs the RPU at all; [describe] for logs; the
+// RPU bytes may carry a start-code tail.
 package com.nuvio.xr.bitstream.dovi
 
 /**

@@ -6,9 +6,9 @@ import com.nuvio.xr.runtime.math.Ray
 import com.nuvio.xr.runtime.math.Vec3
 
 /**
- * One hand's controller state for a frame: aim pose (in the session's app space), trigger value and (P2.5b, controllers
- * with buttons only; false / 0 elsewhere) A or X = [primary], B or Y = [secondary], thumbstick −1..1 (+y up).
- * [byHand] (OH3): no controller, a pinching hand; its [trigger] went through [Pinch].
+ * One hand's controller state for a frame: aim pose (in the session's app space), trigger value and (controllers with
+ * buttons only; false / 0 elsewhere) A or X = [primary], B or Y = [secondary], thumbstick −1..1 (+y up). [byHand]: no
+ * controller, a pinching hand; its [trigger] went through [Pinch].
  */
 data class HandInput(
     val active: Boolean,
@@ -33,8 +33,8 @@ data class HandInput(
 }
 
 /**
- * Both hands' state for a frame, plus (P2.5b) the [head] pose in the app space (as located for the previous rendered
- * frame; null until known), used to turn the laser towards the eyes, and [eyeDistanceM] between the eyes (0 = unknown).
+ * Both hands' state for a frame, plus the [head] pose in the app space (as located for the previous rendered frame;
+ * null until known), used to turn the laser towards the eyes, and [eyeDistanceM] between the eyes (0 = unknown).
  */
 data class ControllerFrame(val left: HandInput, val right: HandInput, val head: Pose? = null, val eyeDistanceM: Float = 0f) {
     val hands: List<HandInput> get() = listOf(left, right)

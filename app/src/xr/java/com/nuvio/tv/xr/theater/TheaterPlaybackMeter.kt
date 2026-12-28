@@ -16,20 +16,19 @@ import com.nuvio.tv.xr.stats.RecentDrops
 import com.nuvio.tv.xr.stats.XrPlaybackStats
 import com.nuvio.xr.runtime.XrLog
 
-/** HF22: what became of the pictures that reached the theater; running totals. */
+/** What became of the pictures that reached the theater; running totals. */
 internal data class PictureTotals(val changes: Long, val uneven: Long, val lost: Long, val backwards: Long)
 
 /**
- * HF17: how the player keeps up while the theater shows its video: once per second into [XrPlaybackStats] (the stats
- * overlay), once per [LOG_EVERY_MS] as one log line that tells the possible causes of a stutter apart:
- * - `film` against `wall`: does playback run at normal speed at all; `rebuffers` and `buffered`: is it waiting for data;
- * - `loader`: `au/s` read from the file against the film's, the share of time the loader was `busy` (near 100 % = it never
- *   caught up), `rewriteMs` of our own work per picture, new requests (`reopens`) and short ones (`ranges`);
+ * How the player keeps up while the theater shows its video: once per second into [XrPlaybackStats], once per
+ * [LOG_EVERY_MS] as one log line that tells the possible causes of a stutter apart:
+ * - `film` against `wall`: does playback run at normal speed; `rebuffers` and `buffered`: is it waiting for data;
+ * - `loader`: `au/s` read against the film's, the share of time it was `busy`, `rewriteMs` of our own work per picture,
+ *   new requests (`reopens`) and short ones (`ranges`);
  * - `net`: the throughput while data was coming in, against the video's own `Mbps`;
  * - `decoder`: pictures per second against what the film needs, and frames dropped;
- * - `shown` (HF22): what the viewer sees of them. All other values can be perfect while pictures are `lost` (never shown),
- *   `uneven` (on screen for too few or too many display frames) or `backwards` (put out before an earlier one).
- *
+ * - `shown`: what the viewer sees: `lost` (never shown), `uneven` (on screen for too few or too many display frames),
+ *   `backwards` (put out before an earlier one).
  * Main thread only.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -61,7 +60,7 @@ internal class TheaterPlaybackMeter(
         val atMs: Long, val positionMs: Long, val rendered: Int, val output: Int, val dropped: Int, val stalledMs: Long, val loader: LoaderStats?,
         val accessUnits: Long, val videoBytes: Long, val readNs: Long, val rewriteNs: Long, val reopens: Int,
         val ranges: Int, val rangeBytes: Long, val rangeNs: Long, val shown: PictureTotals,
-        val rangeRead: Long, val rangeAgain: Long,  // HF23
+        val rangeRead: Long, val rangeAgain: Long,
     )
 
     private val recentChanges = RecentDrops()
@@ -200,7 +199,7 @@ internal class TheaterPlaybackMeter(
                 aus * 1000.0 / wall, mbps((b.videoBytes - a.videoBytes) * 8000.0 / wall), (b.readNs - a.readNs) / 10_000 / wall,
                 if (aus > 0) (b.rewriteNs - a.rewriteNs) / 1e6 / aus else 0.0, b.reopens - a.reopens, b.ranges - a.ranges,
                 (b.rangeBytes - a.rangeBytes) / 1024, (b.rangeNs - a.rangeNs) / 1_000_000,
-                (b.rangeRead - a.rangeRead) / 1024, (b.rangeAgain - a.rangeAgain) / 1024),  // HF23: of the ranges, bytes used and fetched twice
+                (b.rangeRead - a.rangeRead) / 1024, (b.rangeAgain - a.rangeAgain) / 1024),  // Of the ranges, bytes used and fetched twice
             "decoder" to "%.1f/%.1f fps".format((b.output - a.output).coerceAtLeast(0) * 1000f / wall, XrPlaybackStats.neededFps),
             "dropped" to (b.dropped - a.dropped), "latePairs" to LatePairs.droppedPairs,
             "shown" to "changes=%d uneven=%d lost=%d backwards=%d".format(b.shown.changes - a.shown.changes, b.shown.uneven - a.shown.uneven,
@@ -230,7 +229,7 @@ internal class TheaterPlaybackMeter(
     }
 }
 
-/** HF17: when a stream stops for data so often that the viewer should know why. True once per film. Pure; times in ms. */
+/** When a stream stops for data so often that the viewer should know why. True once per film. Pure; times in ms. */
 internal class StallWatch {
     private val at = ArrayDeque<Long>()
     private var told = false

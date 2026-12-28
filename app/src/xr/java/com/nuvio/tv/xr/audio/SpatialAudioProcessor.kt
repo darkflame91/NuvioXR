@@ -9,9 +9,9 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * P5.4: turns a sound field into head-tracked stereo ([BinauralRenderer]). Inactive, so not in the audio path at all,
- * unless [nextLayout] names one for the format being configured. First in the chain: upstream's gain and night mode then
- * work on the two ears, and the speed change comes after the turn. Playback thread only.
+ * Turns a sound field into head-tracked stereo ([BinauralRenderer]). Inactive, so not in the audio path at all, unless
+ * [nextLayout] names one for the format being configured. First in the chain: upstream's gain and night mode then work
+ * on the two ears, and the speed change comes after the turn. Playback thread only.
  */
 @UnstableApi
 internal class SpatialAudioProcessor(

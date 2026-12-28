@@ -16,8 +16,8 @@ import com.nuvio.tv.ui.screens.player.HardwareFirstVideoRenderer
 import java.nio.ByteBuffer
 
 /**
- * NuvioXR hook H28 (notes:UPSTREAM_HOOKS): upstream's video renderer with what the xr build adds to it. Only the
- * xr build creates one ([add]); `full` and `playstore` keep upstream's class.
+ * NuvioXR hook H28: upstream's video renderer with what the xr build adds to it. Only the xr build creates one ([add]);
+ * `full` and `playstore` keep upstream's class.
  *
  * - The second view of frame-sequential stereo is skipped in the 2D window ([XrMediaHooks.skipsOutputFrame]).
  * - An optional picture stage between decoder and surface ([XrVideoStage], Dolby Vision to SDR).

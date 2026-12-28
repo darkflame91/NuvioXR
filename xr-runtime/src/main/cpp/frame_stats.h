@@ -15,7 +15,7 @@ struct FrameSample {
     int64_t cpuNs = 0;          // xrWaitFrame return -> xrEndFrame return (app CPU work for the frame)
     int64_t waitNs = 0;         // time blocked in xrWaitFrame
     int64_t layers = 0;         // composition layers submitted
-    int64_t flags = 0;          // FrameSample::kFlag* bits (P2.1)
+    int64_t flags = 0;          // FrameSample::kFlag* bits
 
     static constexpr int64_t kFlagShouldRender = 1;  // XrFrameState.shouldRender
     static constexpr int64_t kFlagFocused = 2;       // session FOCUSED during the frame

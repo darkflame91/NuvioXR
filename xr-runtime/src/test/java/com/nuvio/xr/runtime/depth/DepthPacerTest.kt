@@ -63,7 +63,7 @@ class DepthPacerTest {
         assertTrue(out.all { it in 0f..1f })
     }
 
-    /** BL52: the time a picture takes to arrive is part of the pause, not added to it. */
+    /** The time a picture takes to arrive is part of the pause, not added to it. */
     @Test
     fun anEarlyRequestShortensTheWaitNotThePause() {
         val pacer = DepthPacer()
@@ -86,7 +86,7 @@ class DepthPacerTest {
         assertEquals(DepthPacer.Mode.DEGRADED, modeAt(700f, 512, 288))
     }
 
-    /** BL52 b: the graphics chip's model takes R, G, B side by side. */
+    /** The graphics chip's model takes R, G, B side by side. */
     @Test
     fun rgbaBecomesInterleavedRgb() {
         val rgba = byteArrayOf(-1, 0, 0, 9, 0, -1, 0, 9, /* second row */ 0, 0, -1, 9, 51, 102, -103, 9)
@@ -95,7 +95,7 @@ class DepthPacerTest {
         assertEquals(listOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0.2f, 0.4f, 0.6f), out.toList())
     }
 
-    /** BL52 b: it gives each 2x2 block as four values. */
+    /** It gives each 2x2 block as four values. */
     @Test
     fun packedMapsAreUnpacked() {
         val width = 4
@@ -110,7 +110,7 @@ class DepthPacerTest {
         assertEquals(map.toList(), FloatArray(width * rows).also { DepthTensor.unpack2x2(packed, width, rows, it) }.toList())
     }
 
-    /** BL52 b: with half of the duty the pause makes the inferences half as frequent. */
+    /** With half of the duty the pause makes the inferences half as frequent. */
     @Test
     fun aSmallerShareMakesTheRateLower() {
         val pacer = DepthPacer(maxHz = 15f, duty = 0.5f)

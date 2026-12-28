@@ -21,13 +21,13 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 /**
- * P3.3a: [XrViewSettings] / [XrTitleOverride] <-> the per-profile `xr_view` Preferences store (ARCHITECTURE.md §9).
- * Pure (DataStore Preferences only); JVM-tested.
- *
- * - Defaults: flat keys; the rig ones are [ScreenRigSettings]' `rig.*` names. Missing keys keep the defaults, unknown
- *   enum names too, and the result is clamped (read-time), so old or hand-edited stores never reach the rig unclamped.
- * - Title overrides: one JSON string `title.overrides` = `{ "<XrTitleKey>": { "s": "<XrStereoMode>", "w": <swap>, "p": "<XrProjectionMode>", "t": <ms> } }`,
- *   (a former "f", the film's position, is ignored and goes with the next write), at most [MAX_TITLE_OVERRIDES] entries; the least recently set ones are dropped first.
+ * [XrViewSettings] / [XrTitleOverride] <-> the per-profile `xr_view` Preferences store. Pure (DataStore Preferences
+ * only).
+ * - Defaults: flat keys; the rig ones are [ScreenRigSettings]' `rig.*` names. Missing keys and unknown enum names keep
+ *   the defaults, and the result is clamped, so old or hand-edited stores never reach the rig unclamped.
+ * - Title overrides: one JSON string `title.overrides` = `{ "<XrTitleKey>": { "s": "<XrStereoMode>", "w": <swap>, "p":
+ *   "<XrProjectionMode>", "t": <ms> } }`, at most [MAX_TITLE_OVERRIDES] entries; the least recently set ones are
+ *   dropped first. A former "f" is ignored.
  */
 object XrViewSettingsCodec {
     const val VERSION = 1
@@ -42,21 +42,21 @@ object XrViewSettingsCodec {
     val KEY_STEREO_MODE = stringPreferencesKey("view.stereoMode")
     val KEY_SWAP_EYES = booleanPreferencesKey("view.swapEyes")
     /**
-     * BL21. Not the former `view.subtitleDepthM`: that was written with every other setting (2 cm, or what was tried on a
-     * slider that did nothing) before anything was drawn with it, so it says nothing about what the user wants.
+     * Not `view.subtitleDepthM`: older versions wrote that key with every other setting while it had no effect, so its
+     * value says nothing about what the viewer wants.
      */
     val KEY_SUBTITLE_DEPTH = floatPreferencesKey("view.subtitleForwardM")
     val KEY_ENVIRONMENT = stringPreferencesKey("view.environment")
-    val KEY_DEPTH3D = booleanPreferencesKey("view.depth3d")  // P3.5
-    val KEY_DEPTH3D_MODEL = stringPreferencesKey("view.depth3dModel")  // P3.5c
-    val KEY_DEPTH3D_RUNTIME = stringPreferencesKey("view.depth3dRuntime")  // BL52 b
-    val KEY_DEPTH3D_STRENGTH = intPreferencesKey("view.depth3dStrength")  // P3.6
-    /** P3.5c, percent; read once as [KEY_DEPTH3D_STRENGTH], then removed. */
+    val KEY_DEPTH3D = booleanPreferencesKey("view.depth3d")
+    val KEY_DEPTH3D_MODEL = stringPreferencesKey("view.depth3dModel")
+    val KEY_DEPTH3D_RUNTIME = stringPreferencesKey("view.depth3dRuntime")
+    val KEY_DEPTH3D_STRENGTH = intPreferencesKey("view.depth3dStrength")
+    /** Percent, from older versions; read once as [KEY_DEPTH3D_STRENGTH], then removed. */
     val KEY_DEPTH3D_STRENGTH_PCT = intPreferencesKey("view.depth3dStrengthPct")
-    val KEY_FILM_DEPTH_STRENGTH = intPreferencesKey("view.filmDepthStrength")  // P3.6
-    val KEY_SHARPNESS = intPreferencesKey("view.sharpness")  // PQ3
-    val KEY_DEVICE_STATS = booleanPreferencesKey("view.deviceStats")  // HF20
-    val KEY_GLOW = stringPreferencesKey("view.glow")  // P7.2
+    val KEY_FILM_DEPTH_STRENGTH = intPreferencesKey("view.filmDepthStrength")
+    val KEY_SHARPNESS = intPreferencesKey("view.sharpness")
+    val KEY_DEVICE_STATS = booleanPreferencesKey("view.deviceStats")
+    val KEY_GLOW = stringPreferencesKey("view.glow")
     val KEY_GLOW_BRIGHTNESS = intPreferencesKey("view.glowBrightnessPct")
     val KEY_TITLE_OVERRIDES = stringPreferencesKey("title.overrides")
 
@@ -130,7 +130,7 @@ object XrViewSettingsCodec {
                 put(k, buildJsonObject {
                     v.override.stereoMode?.let { put("s", it.name) }
                     v.override.swapEyes?.let { put("w", it) }
-                    v.override.projection?.let { put("p", it.name) }  // P5.1; absent in older stores
+                    v.override.projection?.let { put("p", it.name) }  // absent in older stores
                     put("t", v.setAtMs)
                 })
             }

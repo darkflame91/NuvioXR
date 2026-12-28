@@ -129,7 +129,7 @@ class TheaterViewSettingsTest {
         assertFalse(controller(FakeRepo(), applied).recenter(), "no head pose")
     }
 
-    // --- P3.3b ---
+    // --- the depth and distance settings ---
 
     @Test
     fun rapidStepsAreCoalescedIntoOneWrite() = runTest {
@@ -254,7 +254,6 @@ class TheaterViewSettingsTest {
         c.close()
     }
 
-    /** P7.1 */
     @Test
     fun surroundingsSwitchLiveAreStoredAndFallBackToBlack() = runTest {
         val repo = FakeRepo(XrViewSettings(distanceM = 4f, environment = XrEnvironmentMode.TEST_ROOM))
@@ -279,7 +278,7 @@ class TheaterViewSettingsTest {
         c.close()
     }
 
-    /** Review M2: giving something up changes what is shown, never what is stored. */
+    /** Giving something up changes what is shown, never what is stored. */
     @Test
     fun tooSlowSwitchesOffButKeepsTheChoice() = runTest {
         val wanted = XrViewSettings(environment = XrEnvironmentMode.HOME_THEATER, glow = XrGlowMode.NEUTRAL)
@@ -304,7 +303,7 @@ class TheaterViewSettingsTest {
         c.close()
     }
 
-    /** PQ3: one value for all titles, at work on every flat screen; VR video is left alone. */
+    /** One value for all titles, at work on every flat screen; VR video is left alone. */
     @Test
     fun sharpnessIsForAllTitlesButNotForVrVideo() = runTest {
         val repo = FakeRepo()
@@ -323,7 +322,7 @@ class TheaterViewSettingsTest {
         c.close()
     }
 
-    /** P3.6: two values, each for all titles; the menu's row changes the one for the 3D on the screen. */
+    /** Two values, each for all titles; the menu's row changes the one for the 3D on the screen. */
     @Test
     fun depthStrengthOfTheFilmAndOf2dTo3dAreTwoValues() = runTest {
         val repo = FakeRepo()

@@ -29,7 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * NuvioXR hook H66 (`LicensesAttributionsScreen`, notes:UPSTREAM_HOOKS): the open-source work and models of the VR
+ * NuvioXR hook H66 (`LicensesAttributionsScreen`): the open-source work and models of the VR
  * build, shown as the last section of the screen. The text is `xr-licenses/NOTICE-NUVIOXR.md`, the same file as in the
  * source repository (`app/xr.gradle` packs it into the xr assets). Outside the xr build nothing is composed.
  */

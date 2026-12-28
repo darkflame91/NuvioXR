@@ -1,10 +1,10 @@
 package com.nuvio.xr.runtime.input
 
 /**
- * P2.5 (ARCHITECTURE-input.md §5.9.1, D32 "either controller alone"): which hand drives the pointer. Initially the
- * right hand if tracked, else the left. A press (trigger, A or X) on the other hand makes it active, unless a pointer
- * press is in progress ([update]'s `locked`). If the active hand stays untracked for [lostSwitchNs] while the other is
- * tracked, the other becomes active. Pure (JVM-tested).
+ * Which hand drives the pointer (either controller works alone). Initially the right hand if tracked, else the left. A
+ * press (trigger, A or X) on the other hand makes it active, unless a pointer press is in progress ([update]'s
+ * `locked`). If the active hand stays untracked for [lostSwitchNs] while the other is tracked, the other becomes
+ * active. Pure.
  */
 class ActiveHand(private val lostSwitchNs: Long = 500_000_000L) {
     enum class Hand { LEFT, RIGHT }

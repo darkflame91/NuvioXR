@@ -4,8 +4,7 @@ import com.nuvio.xr.bitstream.BitWriter
 import com.nuvio.xr.bitstream.Rbsp
 
 /**
- * Writes a Dolby Vision RPU NAL unit (one mapping, polynomial pieces) for tests and for the synthetic IPT clip
- * (xr-scripts/make_dv_ipt.py uses the same layout). Coefficients are real numbers.
+ * Writes a Dolby Vision RPU NAL unit (one mapping, polynomial pieces) for tests. Coefficients are real numbers.
  */
 object TestRpu {
     val IPT_YCC = intArrayOf(8192, 799, 1681, 8192, -933, 1091, 8192, 267, -5545)

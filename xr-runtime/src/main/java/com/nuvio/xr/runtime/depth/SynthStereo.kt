@@ -5,10 +5,9 @@ import kotlin.math.min
 import kotlin.math.tan
 
 /**
- * P3.5 2D to 3D (notes:ARCHITECTURE-render-zipdepth ZD-4). [halfShift] = P / 2 in eye-image widths (P = the
- * total parallax range over nearness 0 … 1), [convergence] = the nearness c that lies on the screen plane. Screen
- * parallax of nearness z: p(z) = P · (c − z) (positive = behind the screen); the left eye shows x − p/2, the right
- * x + p/2 (native QuadDesc::synthShift / synthConvergence).
+ * 2D to 3D. [halfShift] = P / 2 in eye-image widths (P = the total parallax range over nearness 0 … 1), [convergence] =
+ * the nearness c that lies on the screen plane. Screen parallax of nearness z: p(z) = P · (c − z) (positive = behind
+ * the screen); the left eye shows x − p/2, the right x + p/2 (native QuadDesc::synthShift / synthConvergence).
  */
 data class SynthStereo(val halfShift: Float, val convergence: Float = DEFAULT_CONVERGENCE) {
     /** Screen parallax (fraction of the width) of a point with nearness [z]: P · (c − z). */
@@ -18,8 +17,8 @@ data class SynthStereo(val halfShift: Float, val convergence: Float = DEFAULT_CO
     fun eyeShift(z: Float, eye: Int): Float = if (eye == 0) -parallax(z) / 2f else parallax(z) / 2f
 
     /**
-     * P3.5c depth strength: the parallax scaled by [factor] (1 = the comfort-limited default). Applied after the
-     * [forScreen] caps on purpose, so a factor above 1 may exceed them (the user's experiment, D84).
+     * Depth strength: the parallax scaled by [factor] (1 = the comfort-limited default). Applied after the [forScreen]
+     * caps on purpose, so a factor above 1 may exceed them.
      */
     fun scaled(factor: Float): SynthStereo =
         if (!factor.isFinite() || factor <= 0f || factor == 1f) this else copy(halfShift = halfShift * factor)

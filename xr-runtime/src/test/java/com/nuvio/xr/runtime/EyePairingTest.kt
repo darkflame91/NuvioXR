@@ -122,7 +122,7 @@ class EyePairingTest {
         val all = stream(400, 72.0)
         assertEquals(0L to 0L, lost(all))
         assertEquals(1L to 1L, lost(all.filterIndexed { i, _ -> i != 101 }))
-        // HF22: the decoder puts out both eyes of one picture two pictures apart: neither can be matched.
+        // The decoder puts out both eyes of one picture two pictures apart: neither can be matched.
         val moved = all.toMutableList().apply { add(205, removeAt(201)) }
         assertEquals(1L to 2L, lost(moved.mapIndexed { i, f -> Frame(f.ptsNs, all[i].releaseNs, all[i].arrivalNs, f.eye) }))
     }
@@ -154,7 +154,7 @@ class EyePairingTest {
             }
             val rest = s.shown.drop(1).map { it.first }
             assertEquals(if (eye == left) listOf(right, left, right) else listOf(left, right), rest)
-            // RV11: completing the picture that both eyes already show is not a new picture.
+            // Completing the picture that both eyes already show is not a new picture.
             assertEquals(if (eye == left) 1 else 0, completions)
         }
     }
@@ -184,7 +184,7 @@ class EyePairingTest {
         val base = START + 5_000_000_000L
         fun lead(at: Long) = Frame(90_000_000_000L, base + at, 0, left) to at
         fun partner(at: Long) = Frame(90_020_854_000L, base + 20_854_000L, 0, right) to at
-        // The partner 0.26 s late, as when it waited for the sound to start (BL18).
+        // The partner 0.26 s late, as when it waited for the sound to start.
         val late = afterAPicture(listOf(lead(0), partner(260_000_000L)))
         assertEquals(listOf(left, right), late.map { it.first })
         assertTrue(late.all { it.second in 260_000_000L..275_000_000L }, "$late")

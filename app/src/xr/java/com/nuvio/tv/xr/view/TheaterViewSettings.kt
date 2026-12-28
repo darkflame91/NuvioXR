@@ -22,18 +22,14 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * P3.3a: the theater's live view settings (ARCHITECTURE.md §9 "View settings (P3.3a)"). Combines the profile defaults
- * and the per-title override from [repository] with the detected layout ([onDetected]) and the debug override
- * ([debugLayout]) through [XrViewResolver], and calls [apply] with every changed [XrEffectiveView].
+ * The theater's live view settings. Combines the profile defaults and the per-title override from [repository] with the
+ * detected layout ([onDetected]) and the debug override ([debugLayout]) through [XrViewResolver], and calls [apply]
+ * with every changed [XrEffectiveView].
  *
- * The P3.3b menu calls [updateDefaults], [setTitleStereoMode], [setTitleSwapEyes], [resetTitleOverride] and [recenter]
- * on [current] and reads [state]. Changes apply at once (local state first, then the store write), so a slider drag
- * does not wait for DataStore; store emissions are ignored while own writes are pending or in flight.
- *
- * P3.3b fixes: rapid changes (menu steps) are coalesced into at most one write per [writeDelayMs] per kind (defaults,
- * title); [close] and a title change flush the pending write at once. Writes run in [writeScope] (the theater passes
- * the app-lifetime [appWriteScope]) under `NonCancellable`, so they survive the theater closing. Store read errors
- * (DataStore `IOException`) are logged and the last values kept, never thrown into the theater.
+ * Changes apply at once (local state first, then the store write), so a slider drag does not wait for DataStore; store
+ * emissions are ignored while own writes are pending or in flight. Rapid changes are coalesced into at most one write
+ * per [writeDelayMs] per kind; [close] and a title change flush the pending write at once. Writes run in [writeScope]
+ * under `NonCancellable`, so they survive the theater closing. Store read errors are logged and the last values kept.
  *
  * Main thread only ([scope] and [writeScope] must run on it; the theater passes `Dispatchers.Main.immediate`).
  */
@@ -54,18 +50,18 @@ class TheaterViewSettings(
         val titleKey: String? = null,
         val titleOverride: XrTitleOverride = XrTitleOverride.NONE,
         val detected: StereoLayout? = null,
-        /** HF5: the detected stream layout behind [detected] (MV_HEVC / MVC name the menu's Auto label), null = unknown. */
+        /** The detected stream layout behind [detected] (MV_HEVC / MVC name the menu's Auto label), null = unknown. */
         val detectedFormat: com.nuvio.tv.xr.detect.StereoLayout? = null,
-        /** P5.1: the detected VR projection (null = flat) and the frame's width / height (0 = unknown). */
+        /** The detected VR projection (null = flat) and the frame's width / height (0 = unknown). */
         val detectedProjection: VrProjection? = null,
         val frameAspect: Float = 0f,
         val recenterYawDeg: Float = 0f,
-        /** P4.5h: the disc sets the depth of the subtitles that show now; the user's setting waits. */
+        /** The disc sets the depth of the subtitles that show now; the menu's setting waits. */
         val discSubtitleDepth: Boolean = false,
-        /** P7.1: the surroundings this APK has, in menu order, and those that could not be shown when last chosen. */
+        /** The surroundings this APK has, in menu order, and those that could not be shown when last chosen. */
         val environments: List<XrEnvironmentMode> = listOf(XrEnvironmentMode.BLACK, XrEnvironmentMode.PASSTHROUGH),
         val failedEnvironments: Map<XrEnvironmentMode, EnvironmentProblem> = emptyMap(),
-        /** P7.1: the glow was switched off because the headset could not keep up; until the user chooses it again. */
+        /** The glow was switched off because the headset could not keep up; until it is chosen again. */
         val glowTooSlow: Boolean = false,
         val effective: XrEffectiveView = XrViewResolver.resolve(XrViewSettings.DEFAULT),
     )
@@ -85,7 +81,7 @@ class TheaterViewSettings(
     private var pendingTitle: Pair<String, XrTitleOverride>? = null
     private var pendingTitleJob: Job? = null
 
-    /** Starts reading the store and applies the defaults once (today's behaviour until the store answers). */
+    /** Starts reading the store and applies the defaults once. */
     fun start() {
         if (closed) return
         scope.launch {
@@ -98,7 +94,7 @@ class TheaterViewSettings(
 
     // --- theater inputs ---
 
-    /** P3.2b detection result (MONO when undetermined). */
+    /** Detection result (MONO when undetermined). */
     fun onDetected(
         layout: StereoLayout,
         format: com.nuvio.tv.xr.detect.StereoLayout? = null,
@@ -123,15 +119,15 @@ class TheaterViewSettings(
         }
     }
 
-    /** P4.5h: whether the disc's own subtitle depth is used now. */
+    /** Whether the disc's own subtitle depth is used now. */
     fun onDiscSubtitleDepth(inUse: Boolean) {
         if (inUse != _state.value.discSubtitleDepth) update { it.copy(discSubtitleDepth = inUse) }
     }
 
-    /** P7.1: the surroundings this APK can show ([com.nuvio.tv.xr.env.EnvironmentCatalog]). */
+    /** The surroundings this APK can show ([com.nuvio.tv.xr.env.EnvironmentCatalog]). */
     fun onEnvironments(offered: List<XrEnvironmentMode>) = update { it.copy(environments = offered) }
 
-    /** P7.1: [mode] could not be shown (no passthrough, a scene that did not load): black until it is chosen again. */
+    /** [mode] could not be shown (no passthrough, a scene that did not load): black until it is chosen again. */
     fun onEnvironmentFailed(mode: XrEnvironmentMode, problem: EnvironmentProblem = EnvironmentProblem.FAILED) =
         update { it.copy(failedEnvironments = it.failedEnvironments + (mode to problem)) }
 
@@ -140,7 +136,7 @@ class TheaterViewSettings(
     /** Re-resolves (the debug override changed). */
     fun refresh() = resolveAndApply()
 
-    // --- menu API (P3.3b) ---
+    // --- menu API ---
 
     /** Changes the profile defaults (clamped), applied at once and stored. */
     fun updateDefaults(transform: (XrViewSettings) -> XrViewSettings) {
@@ -157,7 +153,7 @@ class TheaterViewSettings(
         if (pendingDefaultsJob == null) pendingDefaultsJob = scope.launch { delay(writeDelayMs); pendingDefaultsJob = null; flushDefaults() }
     }
 
-    /** P7.1: the surroundings of all titles of this profile; choosing one that failed tries it again. */
+    /** The surroundings of all titles of this profile; choosing one that failed tries it again. */
     fun setEnvironment(mode: XrEnvironmentMode) {
         if (closed || mode == _state.value.defaults.environment) return
         update { it.copy(failedEnvironments = it.failedEnvironments - mode, defaults = it.defaults.copy(environment = mode)) }
@@ -170,16 +166,16 @@ class TheaterViewSettings(
     /** This title's swap eyes; null = follow the profile default. */
     fun setTitleSwapEyes(swap: Boolean?) = updateTitle { it.copy(swapEyes = swap) }
 
-    /** P5.1: this title's projection; null = automatic. */
+    /** This title's projection; null = automatic. */
     fun setTitleProjection(mode: XrProjectionMode?) = updateTitle { it.copy(projection = mode) }
 
     /** Forgets this title's override. */
     fun resetTitleOverride() = updateTitle { XrTitleOverride.NONE }
 
     /**
-     * "Use for all titles" (P3.3b, D75): this title's stereo mode / swap eyes become the profile defaults and the title
-     * override is cleared, so the title keeps its look and every title without its own choice gets it too. P5.1: the
-     * projection stays with the title ([XrProjectionMode]).
+     * "Use for all titles": this title's stereo mode / swap eyes become the profile defaults and the title override is
+     * cleared, so the title keeps its look and every title without its own choice gets it too. The projection stays
+     * with the title ([XrProjectionMode]).
      */
     fun saveTitleAsDefaults() {
         if (closed) return
@@ -293,7 +289,10 @@ class TheaterViewSettings(
         /** App-lifetime scope for the store writes, so they survive the theater (main thread; DataStore does its own IO). */
         val appWriteScope: CoroutineScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
 
-        /** The live theater's settings (set by `XrTheater.start`, cleared on close); the P3.3b menu's entry point. Main thread. */
+        /**
+         * The live theater's settings (set by `XrTheater.start`, cleared on close); the menu's entry point. Main
+         * thread.
+         */
         var current: TheaterViewSettings? = null
     }
 }

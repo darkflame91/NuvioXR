@@ -1,9 +1,8 @@
 package com.nuvio.xr.runtime.depth
 
 /**
- * BL52: switches to measure what makes the depth faster on a headset (ARCHITECTURE-render-zipdepth.md ZD-7). Only the
- * xrDebug receiver sets [current] (`--es depth "threads=3,nice=9"`), so release builds always run the defaults below.
- * A null field = the default. [parse] is pure (JVM-tested).
+ * Switches to measure what makes the depth faster on a headset. Only the xrDebug receiver sets [current] (`--es depth
+ * "threads=3,nice=9"`), so release builds always run the defaults below. A null field = the default. [parse] is pure.
  */
 data class DepthTuning(
     /** Threads of the inference, the worker itself included. */
@@ -21,20 +20,20 @@ data class DepthTuning(
     val maxHz: Float? = null,
     /** The next picture is asked for early, so that it is there when the pause ends ([DepthPacer.delayMs]). */
     val early: Boolean? = null,
-    /** BL53 A/B: the smoothing before near objects were widened. */
+    /** For comparison: plain smoothing, without widening near objects. */
     val oldEdges: Boolean = false,
-    /** BL52 b, graphics chip: false = the renderer's priority instead of the lower one ([DepthGpuContext]). */
+    /** Graphics chip: false = the renderer's priority instead of the lower one ([DepthGpuContext]). */
     val gpuLow: Boolean? = null,
-    /** BL52 b, graphics chip: true = 32-bit numbers instead of 16. */
+    /** Graphics chip: true = 32-bit numbers instead of 16. */
     val gpuFp32: Boolean? = null,
-    /** BL52 b: as if the depth had given way to this part of its pace ([DepthYield.share]). */
+    /** As if the depth had given way to this part of its pace ([DepthYield.share]). */
     val share: Float? = null,
 ) {
     /** The part that needs a new inference session. */
     val session: List<Any?> get() = listOf(threads, nice, cpuMask, spin, gpuLow, gpuFp32)
 
     companion object {
-        /** The cores left free for the decoder, audio and the compositor (Quest 2: 3 big cores for apps, D84). */
+        /** The cores left free for the decoder, audio and the compositor (Quest 2: 3 big cores for apps). */
         const val DEFAULT_THREADS = 2
         const val DEFAULT_NICE = 10  // Process.THREAD_PRIORITY_BACKGROUND
 

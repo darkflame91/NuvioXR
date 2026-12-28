@@ -4,10 +4,10 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 
 /**
- * Minimal MPEG-2 transport stream reader for the CLI harness (ISO/IEC 13818-1: 188-byte packets, or 192-byte Blu-ray /
- * AVCHD M2TS packets with a 4-byte timestamp prefix): PAT / PMT, and the PES packets of the H.264 base video stream
- * (stream_type 0x1B) and of the MVC dependent view stream (stream_type 0x20, Blu-ray PID 0x1012). Not for the app
- * (P4.3 uses the existing Blu-ray readers).
+ * Minimal MPEG-2 transport stream reader for the command line tool (ISO/IEC 13818-1: 188-byte packets, or 192-byte
+ * Blu-ray / AVCHD M2TS packets with a 4-byte timestamp prefix): PAT / PMT, and the PES packets of the H.264 base video
+ * stream (stream_type 0x1B) and of the MVC dependent view stream (stream_type 0x20, Blu-ray PID 0x1012). Not used by
+ * the app.
  */
 internal object MpegTs {
     class Pes(val pts: Long?, val dts: Long?, val payload: ByteArray) {

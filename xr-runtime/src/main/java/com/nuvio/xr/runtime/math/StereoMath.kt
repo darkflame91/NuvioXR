@@ -4,10 +4,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * P3.1 frame-packed stereo, render side (ARCHITECTURE-render-stereo.md §3.11). Vocabulary of the test-media catalog
- * (TESTING-media.md §5.1): [MONO], [SBS_HALF], [SBS_FULL], [TB_HALF], [TB_FULL]. MV-HEVC / MVC (Phase 4) and VR
- * projections (Phase 5) are not frame-packed layouts and are not covered here.
- *
+ * Frame-packed stereo, render side.
  * - SBS: left eye in the left half, right eye in the right half (LR); TB: left eye in the top half (TB / OU order).
  * - HALF: each eye is squeezed to half the width (SBS) or height (TB) and is shown stretched back to the frame's aspect
  *   (HSBS 1920x1080 → 16:9 per eye). FULL: each eye keeps its own pixels (FSBS 3840x1080 → 1920x1080 = 16:9 per eye,
@@ -17,9 +14,9 @@ enum class StereoPacking {
     MONO, SBS_HALF, SBS_FULL, TB_HALF, TB_FULL,
 
     /**
-     * P4.3 (ARCHITECTURE-render-mvstereo.md MV4): MV-HEVC / MVC rewritten to alternating eye frames. Each eye gets the
-     * whole frame of its own tagged pictures ([com.nuvio.xr.runtime.XrExternalTexture.stereoFrames]); eye aspect =
-     * frame aspect. `swapEyes` swaps the tagged eyes.
+     * MV-HEVC / MVC rewritten to alternating eye frames. Each eye gets the whole frame of its own tagged pictures
+     * ([com.nuvio.xr.runtime.XrExternalTexture.stereoFrames]); eye aspect = frame aspect. `swapEyes` swaps the tagged
+     * eyes.
      */
     FRAME_SEQUENTIAL;
 
@@ -49,7 +46,7 @@ enum class StereoPacking {
 
 /**
  * Render-side stereo layout of the screen: [packing] plus [swapEyes] (RL for SBS, BT for TB: the right eye's picture is
- * in the left / top half). Detection (P3.2) has its own result types; P3.2b maps them to this.
+ * in the left / top half). Detection has its own result types, which the app maps to this.
  */
 data class StereoLayout(val packing: StereoPacking = StereoPacking.MONO, val swapEyes: Boolean = false) {
     val stereo: Boolean get() = packing != StereoPacking.MONO

@@ -1,10 +1,9 @@
 package com.nuvio.tv.xr.input
 
 /**
- * P2.5b: the theater gets BACK from two sources, the OpenXR B/Y action (always) and possibly a system KEYCODE_BACK to
- * the immersive activity for the same Y press (the Quest 2D window gets Y as KEYCODE_BACK, probe f; whether an
- * immersive activity does too is a device check). A BACK from one source within [windowMs] of an accepted BACK from
- * the other is the same press and is dropped; repeated presses on one source always count. Pure (JVM-tested), main thread.
+ * The theater gets BACK from two sources: the OpenXR B/Y action, and a system KEYCODE_BACK that the headset may send
+ * for the same Y press. A BACK from one source within [windowMs] of an accepted BACK from the other is the same press
+ * and is dropped; repeated presses on one source always count. Pure, main thread.
  */
 class XrBackDedup(private val windowMs: Long = DEFAULT_WINDOW_MS) {
     enum class Source { XR_ACTION, SYSTEM_KEY }

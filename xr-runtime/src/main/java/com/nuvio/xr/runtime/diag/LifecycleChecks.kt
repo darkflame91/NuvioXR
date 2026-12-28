@@ -4,9 +4,9 @@ import com.nuvio.xr.runtime.XrSessionLifecycle
 import com.nuvio.xr.runtime.XrSessionLifecycle.Phase
 
 /**
- * Report checks from a session's lifecycle record (P2.1 soak probe `s`): did the session survive what happened to it
- * during the run (headset sleep/wake or app background, focus loss through the Meta menu, recenter, session loss)?
- * Things that did not happen are SKIPPED, so a run without a person still passes. Pure, JVM-tested.
+ * Report checks from a session's lifecycle record (soak probe `s`): did the session survive what happened to it during
+ * the run (headset sleep/wake or app background, focus loss through the Meta menu, recenter, session loss)? Things that
+ * did not happen are SKIPPED, so a run without a person still passes. Pure.
  */
 object LifecycleChecks {
 

@@ -6,17 +6,18 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * P6.7c (D102): scene cuts on the model's input pictures, so the depth smoothing restarts on a new shot. Compares each
- * captured picture with the previous one, which is 1/7 to 1/3 s older (a moving shot differs a lot). A cut needs all of:
+ * Scene cuts on the model's input pictures, so the depth smoothing restarts on a new shot. Compares each captured
+ * picture with the previous one, which is 1/7 to 1/3 s older (a moving shot differs a lot). A cut needs all of:
  * - **structure**: the luma cells, each picture normalised by its own mean and spread (so a flash or a fade, which only
  *   changes brightness and contrast, stays low), differ by more than [MIN_STRUCTURE];
  * - **content**: the luma histogram or the chroma histogram moved ([MIN_HISTOGRAM]; a pan keeps them nearly the same);
- * - **a jump**: the structure difference is [JUMP] times that of the previous pair (a fast pan stays high all the time).
- * Luma is square-rooted first, so dark scenes keep their detail. Black bars are left out of the structure test.
- * One sample every second pixel in both directions, no allocation per call. Not thread-safe (one worker owns it).
+ * - **a jump**: the structure difference is [JUMP] times that of the previous pair (a fast pan stays high all the
+ *   time). Luma is square-rooted first, so dark scenes keep their detail. Black bars are left out of the structure
+ *   test. One sample every second pixel in both directions, no allocation per call. Not thread-safe (one worker owns
+ *   it).
  */
 class SceneCutDetector(private val width: Int, private val height: Int) {
-    /** BL52: the thresholds were tuned at [TUNED_WIDTH]; a wider picture is sampled at the same places of the scene. */
+    /** The thresholds were tuned at [TUNED_WIDTH]; a wider picture is sampled at the same places of the scene. */
     private val step = max(1f, width / TUNED_WIDTH)
     private val columns = (width / step).toInt() / CELL_PX
     private val rows = (height / step).toInt() / CELL_PX
@@ -153,7 +154,7 @@ class SceneCutDetector(private val width: Int, private val height: Int) {
     }
 
     companion object {
-        /** Tuned offline (D102) on film and synthetic clips sampled at 3.5 and 6 Hz. */
+        /** Tuned offline on film and synthetic clips sampled at 3.5 and 6 Hz. */
         const val MIN_STRUCTURE = 0.85f
         const val MIN_HISTOGRAM = 0.8f
         const val CHROMA_WEIGHT = 3f

@@ -1,7 +1,7 @@
-// P7.2 back-glow (D99): the parts without GL or OpenXR calls. Where the glow layer goes, what is taken from the small
-// picture (black bars, cuts, smoothing) and the light it throws on the wall. Tested by xr-runtime/src/test/cpp/
-// glow_math_test.cpp (run by GlowMathTest on any machine with a C++ compiler).
-// Rows follow GL: row 0 is the bottom of the picture.
+// Back-glow: the parts without GL or OpenXR calls. Where the glow layer goes, what is taken from the small picture
+// (black bars, cuts, smoothing) and the light it throws on the wall. Tested by
+// xr-runtime/src/test/cpp/glow_math_test.cpp (run by GlowMathTest on any machine with a C++ compiler). Rows follow GL:
+// row 0 is the bottom of the picture.
 #pragma once
 
 #include <algorithm>
@@ -13,7 +13,7 @@
 
 namespace nuvioxr {
 
-// QuadDesc::glowMode. Kotlin twin: XrGlow.Mode.
+// QuadDesc::glowMode. Kotlin twin: XrQuad.Glow.Mode.
 enum class GlowMode : int32_t { kOff = 0, kNeutral = 1, kPicture = 2 };
 
 // The picture read back from the GPU: enough rows to tell letterbox bars (12.8 % for 2.39:1) from picture.

@@ -1,11 +1,11 @@
 // NuvioXR bitstream library: pure Kotlin/JVM bit I/O and HEVC (incl. MV-HEVC) parameter-set and slice-header parsing,
-// the base of the MV-HEVC / MVC rewriters (notes:ARCHITECTURE-bitstream). No Android dependencies, so the unit
-// tests run on the plain JVM. Only the xr flavor depends on it (app/xr.gradle: xrImplementation project(":xr-bitstream")).
+// the base of the MV-HEVC / MVC rewriters. No Android dependencies, so the unit tests run on the plain JVM. Only the xr
+// flavor depends on it (app/xr.gradle: xrImplementation project(":xr-bitstream")).
 plugins {
     // No version here: the Kotlin Gradle plugin is already on the build classpath through the root build
     // (alias(libs.plugins.kotlin.android) apply false), and a plugin on the classpath must be requested without one.
     id("org.jetbrains.kotlin.jvm")
-    // CLI harness `xr-bitstream` (P4.1: rewrite an elementary stream file on the Mac): ./gradlew :xr-bitstream:installDist,
+    // Command line tool `xr-bitstream` (rewrites an elementary stream file): ./gradlew :xr-bitstream:installDist,
     // then xr-bitstream/build/install/xr-bitstream/bin/xr-bitstream. Core Gradle plugin, no new dependency.
     application
 }
@@ -29,8 +29,8 @@ kotlin {
 // Test helpers that the app's xr unit tests use too (app/xr.gradle).
 sourceSets.test { kotlin.srcDir("src/testShared/kotlin") }
 
-// Tests that need test media only the developer's machine has are not in the repository: they live in the git-ignored
-// xr-local/ folder and are built and run when it is there.
+// Tests that need large test media are not in the repository: they live in the git-ignored xr-local/ folder and are
+// built and run when it is there.
 val localTests = rootProject.file("xr-local/xr-bitstream/test/kotlin")
 if (localTests.isDirectory) sourceSets.test { kotlin.srcDir(localTests) }
 

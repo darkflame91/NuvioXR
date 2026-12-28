@@ -4,10 +4,10 @@ import androidx.media3.common.Format
 import androidx.media3.common.util.UnstableApi
 
 /**
- * HF17: MV-HEVC with its base view only, for a film whose 3D picture the decoder cannot keep up with. The rewritten stream
- * has three pictures per film picture (base, its copy, second view); the last two are thrown away before the decoder,
- * which leaves a third of the work. Base pictures never refer to the others, so this can start at any picture (checked
- * bit-exactly with FFmpeg); going back to 3D waits for the next key frame.
+ * MV-HEVC with its base view only, for a film whose 3D picture the decoder cannot keep up with. The rewritten stream
+ * has three pictures per film picture (base, its copy, second view); the last two are thrown away before the decoder.
+ * Base pictures never refer to the others, so this can start at any picture; going back to 3D waits for the next key
+ * frame.
  */
 object MvBaseOnly {
     /** Set by the theater after sustained overload ([DecoderOverload]); cleared for the next film. */
@@ -46,9 +46,9 @@ object MvBaseOnly {
 }
 
 /**
- * HF17: tells a decoder that cannot keep up from a stream that arrives too slowly. Fed once per second; [add] answers true
- * once, when [BAD_SECONDS] of the last [WINDOW] seconds showed clearly fewer pictures than the film has although enough of
- * the film was loaded. Pure.
+ * Tells a decoder that cannot keep up from a stream that arrives too slowly. Fed once per second; [add] answers true
+ * once, when [BAD_SECONDS] of the last [WINDOW] seconds showed clearly fewer pictures than the film has although enough
+ * of the film was loaded. Pure.
  */
 class DecoderOverload {
     private val bad = ArrayDeque<Boolean>()

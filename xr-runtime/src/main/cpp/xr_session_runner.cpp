@@ -36,7 +36,7 @@ constexpr int32_t kMaxRecoveries = 2;
 constexpr auto kIdlePollFast = std::chrono::milliseconds(5);
 constexpr auto kIdlePollSlow = std::chrono::milliseconds(50);
 constexpr auto kIdleFastWindow = std::chrono::seconds(2);
-// P2.6c: while OnIdle keeps draining texture buffers (a producer still queues frames), poll every kIdlePollDrain for
+// While OnIdle keeps draining texture buffers (a producer still queues frames), poll every kIdlePollDrain for
 // kIdleDrainWindow after the last drained buffer, so a 60 fps producer never fills its queue.
 constexpr auto kIdlePollDrain = std::chrono::milliseconds(8);
 constexpr auto kIdleDrainWindow = std::chrono::seconds(1);
@@ -45,7 +45,7 @@ constexpr int64_t kFormatSrgba8 = GL_SRGB8_ALPHA8;
 constexpr int64_t kFormatRgba8 = GL_RGBA8;
 constexpr float kNearZ = 0.05f;
 constexpr float kFarZ = 100.0f;
-// OH4 (com.nuvio.xr.runtime.XrMissing.HEAD_POSE): a new session acts as if the runtime did not know the head's direction yet.
+// com.nuvio.xr.runtime.XrMissing.HEAD_POSE: a new session acts as if the runtime did not know the head's direction yet.
 constexpr const char* kTestNoHeadPose = "NUVIOXR_test_no_head_pose";
 constexpr int64_t kTestNoHeadPoseNs = 20'000'000'000;
 constexpr int64_t kHeadLossLogNs = 100'000'000;
@@ -67,7 +67,7 @@ bool HasGlExtension(const char* name) {
     return false;
 }
 
-// OH4: `offered` without what a debug test hides.
+// `offered` without what a debug test hides.
 std::vector<std::string> Known(SessionCallbacks* callbacks, const std::vector<std::string>& offered) {
     return callbacks != nullptr ? callbacks->OnExtensions(offered) : offered;
 }
@@ -249,7 +249,7 @@ void XrSessionRunner::ThreadMain() {
             XR_LOGW("compositor-layer path unavailable; quads are drawn into the projection layer");
         }
     }
-    if (ok) {  // P7.1
+    if (ok) {
         jclass contextClass = env->GetObjectClass(appContext_);
         jmethodID getAssets = env->GetMethodID(contextClass, "getAssets", "()Landroid/content/res/AssetManager;");
         jobject assets = getAssets != nullptr ? env->CallObjectMethod(appContext_, getAssets) : nullptr;
@@ -309,8 +309,8 @@ void XrSessionRunner::ThreadMain() {
 
         if (!sessionRunning_) {
             // IDLE/READY-before-begin/EXITING: nothing to render. Poll fast right after a state change, then slowly
-            // (hours of headset sleep should not wake the CPU 200 times a second). P2.6c: external textures are
-            // drained meanwhile (no frame loop latches them), faster while a producer still queues buffers.
+            // (hours of headset sleep should not wake the CPU 200 times a second). External textures are drained
+            // meanwhile (no frame loop latches them), faster while a producer still queues buffers.
             if (callbacks_ != nullptr && !textures_.empty() && callbacks_->OnIdle()) {
                 lastIdleDrain_ = std::chrono::steady_clock::now();
             }
@@ -380,22 +380,22 @@ bool XrSessionRunner::CreateInstance() {
     hasRefreshRateExt_ = HasExtension(extensions, XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
     hasPassthroughExt_ = HasExtension(extensions, XR_FB_PASSTHROUGH_EXTENSION_NAME);
     hasTimespecExt_ = HasExtension(extensions, XR_KHR_CONVERT_TIMESPEC_TIME_EXTENSION_NAME);
-    // P2.0: per-layer super-sampling / sharpening for the compositor quad layers (Quest).
+    // Per-layer super-sampling / sharpening for the compositor quad layers (Quest).
     hasLayerSettingsExt_ = HasExtension(extensions, XR_FB_COMPOSITION_LAYER_SETTINGS_EXTENSION_NAME);
-    // P2.1: fixed foveation of the eye buffers, render-thread registration, user presence (diagnostics).
+    // Fixed foveation of the eye buffers, render-thread registration, user presence (diagnostics).
     hasFoveationExt_ = HasExtension(extensions, XR_FB_FOVEATION_EXTENSION_NAME) &&
                        HasExtension(extensions, XR_FB_FOVEATION_CONFIGURATION_EXTENSION_NAME) &&
                        HasExtension(extensions, XR_FB_SWAPCHAIN_UPDATE_STATE_EXTENSION_NAME);
     hasEyeTrackedFoveationExt_ = HasExtension(extensions, XR_META_FOVEATION_EYE_TRACKED_EXTENSION_NAME);
     hasThreadSettingsExt_ = HasExtension(extensions, XR_KHR_ANDROID_THREAD_SETTINGS_EXTENSION_NAME);
     hasUserPresenceExt_ = HasExtension(extensions, XR_EXT_USER_PRESENCE_EXTENSION_NAME);
-    // P2.2: the HMD's native colour space (diagnostics) and an optional explicit source colour space (A/B switch).
+    // The HMD's native colour space (diagnostics) and an optional explicit source colour space (A/B switch).
     hasColorSpaceExt_ = HasExtension(extensions, XR_FB_COLOR_SPACE_EXTENSION_NAME);
-    // P2.3: curved screens as cylinder layers (else flat quad layers, logged by QuadLayers).
+    // Curved screens as cylinder layers (else flat quad layers, logged by QuadLayers).
     hasCylinderExt_ = HasExtension(extensions, XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME);
-    // P5.1: VR video on a sphere around the viewer (else flat).
+    // VR video on a sphere around the viewer (else flat).
     hasEquirectExt_ = HasExtension(extensions, XR_KHR_COMPOSITION_LAYER_EQUIRECT2_EXTENSION_NAME);
-    // HF20: device stats overlay; collects nothing until PerfMetrics::SetEnabled(true).
+    // Device stats overlay; collects nothing until PerfMetrics::SetEnabled(true).
     hasPerfMetricsExt_ = HasExtension(extensions, XR_META_PERFORMANCE_METRICS_EXTENSION_NAME);
     // CPU level hint while 2D to 3D runs its model.
     hasPerfSettingsExt_ = HasExtension(extensions, XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
@@ -415,7 +415,7 @@ bool XrSessionRunner::CreateInstance() {
     if (hasColorSpaceExt_) enabledExtensions.push_back(XR_FB_COLOR_SPACE_EXTENSION_NAME);
     if (hasPerfMetricsExt_) enabledExtensions.push_back(XR_META_PERFORMANCE_METRICS_EXTENSION_NAME);
     if (hasPerfSettingsExt_) enabledExtensions.push_back(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
-    // OH3: hands, Pico and HTC controllers.
+    // Hands, Pico and HTC controllers.
     for (const char* name : {XR_EXT_HAND_INTERACTION_EXTENSION_NAME, XR_BD_CONTROLLER_INTERACTION_EXTENSION_NAME,
                              XR_BD_ULTRA_CONTROLLER_INTERACTION_EXTENSION_NAME,
                              XR_HTC_VIVE_FOCUS3_CONTROLLER_INTERACTION_EXTENSION_NAME}) {
@@ -827,8 +827,8 @@ bool XrSessionRunner::CreateEyeSwapchain(EyeSwapchain& eye, uint32_t width, uint
         lastResult_ = r;
         return false;
     }
-    // P2.1a: one framebuffer per image, attached now (before any foveation profile and the first frame) and kept
-    // attached until the swapchain is destroyed, as in Meta's OpenXR GLES samples.
+    // One framebuffer per image, attached now (before any foveation profile and the first frame) and kept attached
+    // until the swapchain is destroyed, as in Meta's OpenXR GLES samples.
     if (arraySize > 1 && framebufferTextureMultiview_ == nullptr) {
         XR_LOGE("eye swapchain array %u without glFramebufferTextureMultiviewOVR", arraySize);
         DestroyEyeSwapchain(eye);
@@ -971,7 +971,7 @@ void XrSessionRunner::ApplyFoveation() {
     const int32_t level = foveationLevel_.load();
     const bool dynamic = foveationDynamic_.load();
     const bool fresh = foveationGeneration_ != eyeGeneration_;
-    // P2.1a: profiles only go to swapchains that have not been rendered yet (see DecideFoveationUpdate).
+    // Profiles only go to swapchains that have not been rendered yet (see DecideFoveationUpdate).
     switch (DecideFoveationUpdate(fresh, foveation_.available(), level, dynamic, appliedFoveationLevel_,
                                   appliedFoveationDynamic_)) {
         case FoveationUpdate::kNone:
@@ -1063,7 +1063,7 @@ void XrSessionRunner::SetExternalTextureFrame(int32_t id, const float transform[
                                               int32_t eye) {
     auto it = textures_.find(id);
     if (it == textures_.end()) return;
-    if (eye == kEyeHeld) {  // HF12: acquired, not shown yet (the frame-sequential layers keep their images)
+    if (eye == kEyeHeld) {  // Acquired, not shown yet (the frame-sequential layers keep their images)
         it->second.eye = kEyeHeld;
         return;
     }
@@ -1093,7 +1093,7 @@ void XrSessionRunner::DeleteExternalTexture(int32_t id) {
         glDeleteTextures(1, &it->second.name);
         Resources().glTextures--;
     }
-    if (it->second.depthName != 0) {  // P3.5
+    if (it->second.depthName != 0) {
         glDeleteTextures(1, &it->second.depthName);
         Resources().glTextures--;
     }
@@ -1275,8 +1275,8 @@ void XrSessionRunner::HandleStateChange(XrSessionState state) {
         }
         sessionRunning_ = true;
         XR_LOGI("session begun");
-        // OH5 (notes:D119): after a pause the last look may be away from the screen: until the head is found again,
-        // face the screen instead. Nothing changes if it is found at once.
+        // After a pause the last look may be away from the screen: until the head is found again, face the screen
+        // instead. Nothing changes if it is found at once.
         headLossLogged_ = false;
         UnlockFromHead();
         seenViews_.clear();
@@ -1310,10 +1310,10 @@ void XrSessionRunner::HandleStateChange(XrSessionState state) {
 }
 
 void XrSessionRunner::DestroySessionObjects() {
-    // Session-scoped objects: eye swapchains and their per-image framebuffers (P2.1a) are destroyed here;
-    // other GL objects (renderers, external textures) stay.
+    // Session-scoped objects: eye swapchains and their per-image framebuffers are destroyed here; other GL objects
+    // (renderers, external textures) stay.
     layers_.Rebind(XR_NULL_HANDLE, XR_NULL_HANDLE);
-    environment_.Unbind();  // P7.1: the scene itself stays loaded
+    environment_.Unbind();  // The scene itself stays loaded
     DestroyEyeSwapchains();
     passthrough_.Destroy();
     input_.DestroySessionObjects();  // the action set is kept for the next session of this instance
@@ -1451,9 +1451,9 @@ bool XrSessionRunner::RenderFrame() {
         if (viewCount > 0 && viewCount <= views_.size()) {
             layers_.SetSpace(frameSpace_);
             if (layerPath) {
-                // P7.1: the surroundings go below everything but passthrough.
+                // The surroundings go below everything but passthrough.
                 float screenLight[3] = {0, 0, 0};
-                if (environment_.active()) layers_.MeanPictureColor(screenLight);  // P7.2; keeps black while unknown
+                if (environment_.active()) layers_.MeanPictureColor(screenLight);  // keeps black while unknown
                 XrResult sceneResult = XR_SUCCESS;
                 const XrCompositionLayerBaseHeader* sceneLayer =
                         environment_.Render(frameSpace_, views_, frameState.predictedDisplayTime, screenLight, &sceneResult);
@@ -1472,7 +1472,7 @@ bool XrSessionRunner::RenderFrame() {
                 if (!FrameCallOk(r, "layer update")) return recreatePending_;
                 glowInFrame = layers_.glowSubmitted();
                 const bool haveQuadLayers = frameLayers_.size() > before;
-                // Without any other layer the projection layer is the (black) scene itself, as on the P0.6 path.
+                // Without any other layer the projection layer is the (black) scene itself.
                 const bool haveScene = sceneLayer != nullptr;
                 if (!projectionQuads_.empty() || (!haveQuadLayers && !haveScene)) {
                     if (!RenderProjection(projectionQuads_, viewCount, passthroughOn || haveQuadLayers || haveScene)) {
@@ -1682,7 +1682,7 @@ bool XrSessionRunner::RenderEye(EyeSwapchain& eye, int eyeIndex, const XrView& v
 }
 
 void XrSessionRunner::Teardown() {
-    environment_.Destroy();  // P7.1: waits for a running load, which was told to stop
+    environment_.Destroy();  // Waits for a running load, which was told to stop
     layers_.Destroy();
     quads_.Destroy();
     quadsMv_.Destroy();
@@ -1691,7 +1691,7 @@ void XrSessionRunner::Teardown() {
             glDeleteTextures(1, &entry.second.name);
             Resources().glTextures--;
         }
-        if (entry.second.depthName != 0) {  // P3.5
+        if (entry.second.depthName != 0) {
             glDeleteTextures(1, &entry.second.depthName);
             Resources().glTextures--;
         }

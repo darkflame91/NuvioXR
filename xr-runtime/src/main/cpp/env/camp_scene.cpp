@@ -1,4 +1,4 @@
-// P7.3: see camp_scene.h.
+// See camp_scene.h.
 #include "camp_scene.h"
 
 #include <array>

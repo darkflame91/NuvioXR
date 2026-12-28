@@ -76,12 +76,12 @@ class HevcSyntaxTest {
     @Test fun malformedInputIsReported() {
         val sps = first(HevcNalType.SPS).rbsp
         assertIs<ParseResult.Malformed>(HevcSps.parse(sps.copyOf(sps.size - 3), 0))
-        // HF10: data after the end is skipped (as decoders do) and noted, not refused.
+        // Data after the end is skipped (as decoders do) and noted, not refused.
         assertEquals("1 bytes after rbsp_trailing_bits() (55)", HevcSps.parse(sps + byteArrayOf(0x55), 0).getOrThrow().tailNote)
         assertIs<ParseResult.Malformed>(HevcSliceSegment.parse(first(HevcNalType.TRAIL_R), HevcParameterSets())) // no PPS
     }
 
-    /** What the P4.1a2 rewrite does: change header fields under changed parameter sets and keep the slice data. */
+    /** What the rewrite does: change header fields under changed parameter sets and keep the slice data. */
     @Test fun rewriteHeaderUnderModifiedSps() {
         val sets = HevcParameterSets()
         nals.filter { it.header.type in 32..34 }.forEach { sets.accept(it) }

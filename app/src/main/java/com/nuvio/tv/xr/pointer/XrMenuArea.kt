@@ -1,7 +1,7 @@
 package com.nuvio.tv.xr.pointer
 
 /**
- * P6.8c: whether a click is beside the open menu (then it closes it, as BACK does) or on it. A menu has no outline the tap
+ * Whether a click is beside the open menu (then it closes it, as BACK does) or on it. A menu has no outline the tap
  * layer could ask for, so it is worked out from what the menu shows. Pure (JVM-tested); used only for a click that hit
  * nothing clickable.
  */

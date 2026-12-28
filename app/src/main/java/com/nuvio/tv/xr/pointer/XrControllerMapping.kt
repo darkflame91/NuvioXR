@@ -12,10 +12,7 @@ enum class XrStickDirection(val keyCode: Int) {
     RIGHT(KeyEvent.KEYCODE_DPAD_RIGHT),
 }
 
-/**
- * Pure mapping rules for controller input in the 2D window (task P1.3; notes:REQUIREMENTS
- * "Controller input", probe f in notes:2026-12-12-session1).
- */
+/** Pure mapping rules for controller input in the 2D window. */
 object XrControllerMapping {
 
     /** Whether touch [action] with classifier [decision] should count as "the user is moving the pointer" for the player controls. */
@@ -25,26 +22,25 @@ object XrControllerMapping {
                 decision == XrTapClassifier.Decision.PASS_THROUGH)
 
     /**
-     * Quest controllers in the 2D window deliver thumbsticks as `ACTION_SCROLL` from a "Virtual" device with
-     * source 0x2 (`SOURCE_CLASS_POINTER` only, tool UNKNOWN), AXIS_VSCROLL/AXIS_HSCROLL in about -0.25..0.25,
-     * about every 11 ms while held, at the pointer position. A real mouse wheel has `SOURCE_MOUSE` (0x2002).
-     * Since P1.4d both scroll natively; this only labels logs.
+     * Quest controllers in the 2D window deliver thumbsticks as `ACTION_SCROLL` from a "Virtual" device with source 0x2
+     * (`SOURCE_CLASS_POINTER` only, tool UNKNOWN), AXIS_VSCROLL/AXIS_HSCROLL in about -0.25..0.25, about every 11 ms
+     * while held, at the pointer position. A real mouse wheel has `SOURCE_MOUSE` (0x2002). Both scroll natively; this
+     * only labels logs.
      */
     fun isStickScroll(source: Int): Boolean =
         source and InputDevice.SOURCE_MOUSE != InputDevice.SOURCE_MOUSE
 
     /**
-     * P1.4d: whether an `ACTION_SCROLL` with [source] is a pointer scroll (stick in the 2D window or a mouse
-     * wheel): it goes to Compose unchanged, so the scrollable under the pointer scrolls, and it anchors hover
-     * focus. Rotary encoders and joysticks (no pointer class) are left alone.
+     * Whether an `ACTION_SCROLL` with [source] is a pointer scroll (stick in the 2D window or a mouse wheel): it goes
+     * to Compose unchanged, so the scrollable under the pointer scrolls, and it anchors hover focus. Rotary encoders
+     * and joysticks (no pointer class) are left alone.
      */
     fun isPointerScroll(source: Int): Boolean =
         source and InputDevice.SOURCE_CLASS_POINTER == InputDevice.SOURCE_CLASS_POINTER
 
     /**
-     * Key remap. Y already arrives as KEYCODE_BACK. A, X and B were NOT delivered as key events in probe f
-     * (no distinct event for A/X; B at most a pointer click), so these entries only matter on runtimes or
-     * devices that do send gamepad key codes. Null = leave the key alone.
+     * Key remap. Y already arrives as KEYCODE_BACK. The Quest sends no key events for A, X and B in the 2D window, so
+     * these entries only matter on runtimes or devices that do send gamepad key codes. Null = leave the key alone.
      */
     fun mapKey(keyCode: Int): Int? = when (keyCode) {
         KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_X -> KeyEvent.KEYCODE_DPAD_CENTER
@@ -54,9 +50,9 @@ object XrControllerMapping {
 }
 
 /**
- * P1.4d: rate limit for "the user is using the stick / wheel" notifications to the player controls (show them
- * if hidden, else restart their hide timer). Scroll events arrive about every 11 ms while a stick is held; the
- * first one after a pause always passes, then at most one per [intervalMs].
+ * Rate limit for "the user is using the stick / wheel" notifications to the player controls (show them if hidden, else
+ * restart their hide timer). Scroll events arrive about every 11 ms while a stick is held; the first one after a pause
+ * always passes, then at most one per [intervalMs].
  */
 class XrScrollActivityGate(private val intervalMs: Long = 250L) {
     private var lastAt = Long.MIN_VALUE
@@ -71,15 +67,13 @@ class XrScrollActivityGate(private val intervalMs: Long = 250L) {
 }
 
 /**
- * Not used in the 2D window since P1.4d (sticks scroll natively there, user decision 2026-12-13); used by the
- * immersive stick → D-pad mapping (P2.5, `XrImmersiveButtons`, fed every frame with OpenXR stick values, fullScale 1).
+ * Turns a stream of stick values into discrete D-pad presses: a press when the stick leaves the dead zone, then, if
+ * still held, one more after [initialDelayMs] and every [repeatMs] after that. Used by the immersive stick → D-pad
+ * mapping (`XrImmersiveButtons`, fed every frame, fullScale 1); in the 2D window sticks scroll natively. Driven only by
+ * incoming events (no timers); [idleGapMs] without an event counts as release.
  *
- * Turns the stream of stick SCROLL events into discrete D-pad presses: a press when the stick leaves the
- * dead zone, then, if still held, one more after [initialDelayMs] and every [repeatMs] after that. Driven
- * only by incoming events (no timers); [idleGapMs] without an event counts as release.
- *
- * Deflection = |axis| / [fullScale] (probe f saw at most 0.25). Sign convention is Android's wheel one
- * (VSCROLL > 0 = up, HSCROLL > 0 = right; confirmed by probe f); flip [invertVertical]/[invertHorizontal] if the device says otherwise.
+ * Deflection = |axis| / [fullScale]. Signs are those of Android's wheel (VSCROLL > 0 = up, HSCROLL > 0 = right);
+ * [invertVertical] / [invertHorizontal] flip them.
  */
 class XrStickRepeater(
     private val engage: Float = 0.4f,
@@ -93,7 +87,7 @@ class XrStickRepeater(
 ) {
     private var active: XrStickDirection? = null
 
-    /** P2.5: the direction currently held (pressed and not yet released), for a held-key (DOWN … UP) mapping. */
+    /** The direction currently held (pressed and not yet released), for a held-key (DOWN … UP) mapping. */
     val held: XrStickDirection? get() = active
     private var nextFireAt = 0L
     private var lastEventAt = Long.MIN_VALUE

@@ -18,9 +18,9 @@ import kotlin.math.atan2
 import kotlin.math.sqrt
 
 /**
- * P5.2 (D90): where the controls panel floats in front of VR video: turned to [yawDeg] (+ = left), around the viewer's
- * [eye]. The bar is the bottom of the panel, about 17 to 30 degrees below the horizon, so the middle of the picture stays
- * free; menus and pages use the whole panel, whose top edge is about level with the eyes.
+ * Where the controls panel floats in front of VR video: turned to [yawDeg] (+ = left), around the viewer's [eye]. The
+ * bar is the bottom of the panel, about 17 to 30 degrees below the horizon, so the middle of the picture stays free;
+ * menus and pages use the whole panel, whose top edge is about level with the eyes.
  */
 internal data class VrPanelPlace(val yawDeg: Float = 0f, val eye: Vec3 = Vec3.ZERO) {
     val surface: RigSurface
@@ -56,8 +56,8 @@ internal data class VrPanelPlace(val yawDeg: Float = 0f, val eye: Vec3 = Vec3.ZE
 }
 
 /**
- * P5.2 (D90): decides when the panel moves. It is placed when something shows after nothing did ([onShown]) and stays put
- * then, except when the viewer has turned away from it ([update]). Pure, main thread.
+ * Decides when the panel moves. It is placed when something shows after nothing did ([onShown]) and stays put then,
+ * except when the viewer has turned away from it ([update]). Pure, main thread.
  */
 internal class VrPanelPlacer {
     var place = VrPanelPlace()
@@ -109,8 +109,9 @@ internal class VrPanelPlacer {
 }
 
 /**
- * P5.2: in front of VR video ([on]) the panel is laid out as on a TV ([PanelLayout.DEFAULT_HEIGHT_DP] high) whatever the size
- * of the 2D window, which otherwise sets it: with a large window the buttons and times would be half as big. Off: no change.
+ * In front of VR video ([on]) the panel is laid out as on a TV ([PanelLayout.DEFAULT_HEIGHT_DP] high) whatever the size
+ * of the 2D window, which otherwise sets it: with a large window the buttons and times would be half as big. Off: no
+ * change.
  */
 @Composable
 internal fun VrPanelScale(on: Boolean, layout: PanelLayout, content: @Composable () -> Unit) {

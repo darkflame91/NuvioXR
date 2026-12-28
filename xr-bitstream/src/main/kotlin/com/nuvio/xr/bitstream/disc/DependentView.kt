@@ -19,9 +19,9 @@ private fun nextStartCode(b: ByteArray, from: Int): Int {
 }
 
 /**
- * Reads the MVC dependent view (stream type 0x20) from the 192-byte packets of a Blu-ray clip (P4.5d, BL19). On discs it
- * is a clip of its own whose only stream is on PID 0x1012, one PES packet per access unit. Input in any portions, from
- * the start of a packet.
+ * Reads the MVC dependent view (stream type 0x20) from the 192-byte packets of a Blu-ray clip. On discs it is a clip of
+ * its own whose only stream is on PID 0x1012, one PES packet per access unit. Input in any portions, from the start of
+ * a packet.
  */
 class DependentViewDemuxer {
     private val packet = ByteArray(PACKET)
@@ -146,10 +146,10 @@ class DependentViewDemuxer {
 }
 
 /**
- * Reads the second view of a 3D disc from its own clip [file], next to a player that reads the base view's clip (P4.5d,
- * notes:ARCHITECTURE-iso I7). On a disc made as Blu-ray wants it, the two clips alternate every few megabytes, the
- * second view first, and the base view's request runs over both: then [skipped] has all but the first block. When they lie
- * apart, as in an image made from a copied folder, this keeps a request of its own open. Loader thread only.
+ * Reads the second view of a 3D disc from its own clip [file], next to a player that reads the base view's clip.
+ * Normally the two clips alternate every few megabytes, the second view first, and the base view's request runs over
+ * both: then [skipped] has all but the first block. When they lie apart, as in an image made from a copied folder, this
+ * keeps a request of its own open. Loader thread only.
  */
 class DependentViewReader(
     private val file: UdfFile,

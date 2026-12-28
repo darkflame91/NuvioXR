@@ -1,9 +1,9 @@
 package com.nuvio.tv.xr.player
 
 /**
- * P2.14: whether what BACK would have closed in the theater (controls, skip button, next-episode card, a menu) went away by itself
- * just now. The viewer who presses B then meant to close it, not to leave the film. What a BACK, a click or a key closed does not
- * count: the next B leaves at once. Pure (JVM-tested), main thread, times in `uptimeMillis`.
+ * Whether what BACK would have closed in the theater (controls, skip button, next-episode card, a menu) went away by
+ * itself just now. The viewer who presses B then meant to close it, not to leave the film. What a BACK, a click or a
+ * key closed does not count: the next B leaves at once. Pure (JVM-tested), main thread, times in `uptimeMillis`.
  */
 internal class XrBackTarget {
     private var open = false

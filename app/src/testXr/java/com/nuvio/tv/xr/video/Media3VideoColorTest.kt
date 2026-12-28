@@ -45,7 +45,7 @@ class Media3VideoColorTest {
         assertEquals(XrVideoColor.Range.FULL, full.range)
     }
 
-    /** D126: a frame whose film says nothing leaves it to the dataspace, whatever the film before was. */
+    /** A frame whose film says nothing leaves it to the dataspace, whatever the film before was. */
     @Test
     fun frameWithoutColoursClearsTheOneBefore() {
         val untagged = Format.Builder().setSampleMimeType(MimeTypes.VIDEO_H265).build()

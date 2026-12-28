@@ -1,9 +1,9 @@
 package com.nuvio.tv.xr.theater
 
 /**
- * PQ3 (D115): the menu's "Picture sharpness", 0 to 5, for films on the screen. The headset's screen has fewer pixels than the
- * film, so the picture is always scaled down, which takes some of its finest contrast. 0 = as before; each step gives back more
- * of it, the last ones more than the film had. Pure; JVM-tested.
+ * The menu's "Picture sharpness", 0 to 5, for films on the screen. The headset's screen has fewer pixels than the film,
+ * so the picture is always scaled down, which takes some of its finest contrast. 0 = as before; each step gives back
+ * more of it, the last ones more than the film had. Pure; JVM-tested.
  */
 object PictureSharpness {
     const val MIN = 0

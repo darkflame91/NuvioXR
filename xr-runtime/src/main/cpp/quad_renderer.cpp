@@ -13,13 +13,13 @@ layout(location = 1) in vec2 aUv;
 uniform mat4 uMvp;
 uniform mat4 uTexTransform;
 // Source region in content UV space (u0, v0, uScale, vScale): {0, 0, 1, 1} = whole frame. Per-eye regions for stereo
-// content (Phase 3) are passed here by the copy pass.
+// content are passed here by the copy pass.
 uniform vec4 uSrcRect;
 uniform float uCurve;
 out vec2 vUv;
 out vec2 vLocal;
 #ifdef NUVIO_REPROJECT
-// P5.1 fisheye: smooth over the picture, so it is solved per vertex of a grid (under 0.1 px error at 128 columns).
+// Fisheye: smooth over the picture, so it is solved per vertex of a grid (under 0.1 px error at 128 columns).
 uniform vec4 uProj;
 out vec3 vFisheye;
 void fisheye() {
@@ -36,8 +36,8 @@ void main() {
 #ifdef NUVIO_REPROJECT
     fisheye();
 #endif
-    // P2.3 curved screens: uCurve = central angle (rad); the unit quad (model scale w, h, w) bends into a cylinder
-    // section whose front centre stays at the origin and whose edges come towards +Z (arc length preserved).
+    // Curved screens: uCurve = central angle (rad); the unit quad (model scale w, h, w) bends into a cylinder section
+    // whose front centre stays at the origin and whose edges come towards +Z (arc length preserved).
     vec3 p = vec3(aPos, 0.0);
     if (uCurve > 0.0) {
         float a = aPos.x * uCurve;
@@ -50,8 +50,8 @@ void main() {
 }
 )";
 
-// P2.1 multiview variant (GL_OVR_multiview2): one draw renders both eyes into a 2-layer array swapchain image; the
-// per-eye MVP is picked by gl_ViewID_OVR. Fragment shaders are shared with the per-eye variant.
+// Multiview variant (GL_OVR_multiview2): one draw renders both eyes into a 2-layer array swapchain image; the per-eye
+// MVP is picked by gl_ViewID_OVR. Fragment shaders are shared with the per-eye variant.
 constexpr const char* kVertexShaderMultiview = R"(#version 300 es
 #extension GL_OVR_multiview2 : require
 layout(num_views = 2) in;
@@ -59,14 +59,14 @@ layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aUv;
 uniform mat4 uMvp[2];
 uniform mat4 uTexTransform;
-// P3.1: per-view source region (left, right); mono quads pass the same rect twice.
+// Per-view source region (left, right); mono quads pass the same rect twice.
 uniform vec4 uSrcRect[2];
 uniform float uCurve;
 out vec2 vUv;
 out vec2 vLocal;
 void main() {
-    // P2.3 curved screens: uCurve = central angle (rad); the unit quad (model scale w, h, w) bends into a cylinder
-    // section whose front centre stays at the origin and whose edges come towards +Z (arc length preserved).
+    // Curved screens: uCurve = central angle (rad); the unit quad (model scale w, h, w) bends into a cylinder section
+    // whose front centre stays at the origin and whose edges come towards +Z (arc length preserved).
     vec3 p = vec3(aPos, 0.0);
     if (uCurve > 0.0) {
         float a = aPos.x * uCurve;
@@ -80,8 +80,8 @@ void main() {
 }
 )";
 
-// sRGB EOTF (exact piecewise). SDR video from MediaCodec arrives BT.709/BT.1886-encoded; decoding it as sRGB and letting
-// the sRGB target re-encode shows the code values unchanged (what a phone or TV app does). HDR: color_glsl.inc (P2.2).
+// sRGB EOTF (exact piecewise). SDR video from MediaCodec arrives BT.709/BT.1886-encoded; decoding it as sRGB and
+// letting the sRGB target re-encode shows the code values unchanged (what a phone or TV app does). HDR: color_glsl.inc.
 #define NUVIO_TO_LINEAR \
     "vec3 toLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }\n"
 
@@ -114,21 +114,20 @@ void main() {
 }
 )";
 
-// External texture (video, UI panel). P2.2: colour handling per ExternalTexture::color (color_glsl.inc): SDR keeps
-// the plain sRGB decode used since P0.6 (code values shown as they are, so SDR is unchanged); PQ / HLG are linearized,
-// tone mapped, gamut mapped BT.2020 -> BT.709 and written as linear light for the sRGB target. On the compositor-layer
-// path this runs once per new video frame in the copy pass (before the mips), not per eye per display frame.
-// uRaw = 1 (YUV diagnostic only): writes the raw sample (implicit R'G'B', or Y'CbCr codes with GL_EXT_YUV_target).
-// P3.5 2D to 3D (ARCHITECTURE-render-zipdepth.md ZD-4): backward depth-image-based warp of one eye's view. uSynth =
-// (signed P/2 in eye-image widths: left -, right +; convergence nearness c; 1 = on; unused), uSynthDir = vUv change per
-// +1 of vLocal.x (texture transform column 0 x source-rect width), uDepth = nearness map (row 0 = picture bottom).
-// Solves x_s = x - s * (c - z(x_s)) by 3 fixed-point steps; parallax fades to the screen plane at the left/right 3 %.
-// uSynth.z == 0 (default) returns vUv unchanged.
-// P3.6 depth strength: uSynth.w = 1: uDepth is DepthRangeRenderer::shift(), which already holds the way to the source;
-// uSynthDir.z = texture width in texels: linear filtering between two texels softens, two more samples make a Catmull-Rom
-// filter of it (nothing changes where the shift is a whole texel).
-// P5.1: the reprojection variant (NUVIO_REPROJECT) has its own synthUv (projection_glsl.inc) and masks the output outside
-// the fisheye's image circle; the plain variant's FRAME_MASK changes nothing.
+// External texture (video, UI panel). Colour handling per ExternalTexture::color (color_glsl.inc): SDR code values are
+// shown as they are; PQ / HLG are linearized, tone mapped, gamut mapped BT.2020 -> BT.709 and written as linear light
+// for the sRGB target. uRaw = 1 (YUV diagnostic only): writes the raw sample.
+//
+// 2D to 3D: backward depth-image-based warp of one eye's view. uSynth = (signed P/2 in eye-image widths: left -, right
+// +; convergence nearness c; 1 = on; see below), uSynthDir = vUv change per +1 of vLocal.x, uDepth = nearness map (row
+// 0 = picture bottom). Solves x_s = x - s * (c - z(x_s)) by 3 fixed-point steps; parallax fades to the screen plane at
+// the left/right 3 %.
+//
+// Depth strength: uSynth.w = 1: uDepth is DepthRangeRenderer::shift(), which already holds the way to the source;
+// uSynthDir.z = texture width in texels: two more samples make linear filtering a Catmull-Rom filter.
+//
+// The reprojection variant (NUVIO_REPROJECT) has its own synthUv (projection_glsl.inc) and masks the output outside the
+// fisheye's image circle; the plain variant's FRAME_MASK changes nothing.
 #define NUVIO_SYNTH_UV \
     "#ifndef NUVIO_REPROJECT\n" \
     "#define FRAME_MASK(c) (c)\n" \
@@ -158,10 +157,11 @@ void main() {
     "// NUVIO_PROJECTION\n" \
     "#endif\n"
 
-// PQ2 (D115): HDR is computed finer than the 8 bits it is stored in, so a little noise goes with it, another one for every picture
-// (uDither, 0..63); the steps of dark gradients dissolve. White noise of up to 1.5 codes, not the usual half: the compositor takes
-// the mean of several texels and rounds to 8 bits once more, which leaves nothing of finer noise. lin: linear light; the noise is
-// one of code values, so it is scaled by the slope of the sRGB curve. Black stays black. Plain SDR is only copied and gets none.
+// HDR is computed finer than the 8 bits it is stored in, so a little noise goes with it, another one for every picture
+// (uDither, 0..63); the steps of dark gradients dissolve. White noise of up to 1.5 codes, not the usual half: the
+// compositor takes the mean of several texels and rounds to 8 bits once more, which leaves nothing of finer noise. lin:
+// linear light; the noise is one of code values, so it is scaled by the slope of the sRGB curve. Black stays black.
+// Plain SDR is only copied and gets none.
 #define NUVIO_DITHER \
     "uniform highp float uDither;\n" \
     "highp vec3 dither(highp vec3 lin) {\n" \
@@ -180,11 +180,12 @@ void main() {
     "uniform vec4 uColor;\n" \
     "out vec4 oColor;\n" NUVIO_TO_LINEAR NUVIO_SYNTH_UV NUVIO_SHARPEN_UNIFORMS NUVIO_DITHER
 
-// PQ3 "Picture sharpness" (D115), only in the programs of Sharpened(): the sample minus a part of its four neighbours, as far away
-// as a pixel of the headset's screen needs it (uSharpStep = vUv per step across and down), which gives back the contrast that
-// the compositor's scaling takes. uSharp = amount, limit: next to a hard edge the change ends at a share of the darkest of the five
-// samples (and of the room below white), so edges grow no halo. In light, roughly (code values squared, for PQ twice): the mean
-// brightness of fine detail stays as it is. uSharpEdge: the samples stay inside this eye's part of the film (min, max vUv).
+// "Picture sharpness", only in the programs of Sharpened(): the sample minus a part of its four neighbours, as far away
+// as a pixel of the headset's screen needs it (uSharpStep = vUv per step across and down), which gives back the
+// contrast that the compositor's scaling takes. uSharp = amount, limit: next to a hard edge the change ends at a share
+// of the darkest of the five samples (and of the room below white), so edges grow no halo. In light, roughly (code
+// values squared, for PQ twice): the mean brightness of fine detail stays as it is. uSharpEdge: the samples stay inside
+// this eye's part of the film (min, max vUv).
 #define NUVIO_SHARPEN_UNIFORMS \
     "#ifdef NUVIO_SHARPEN\n" \
     "uniform highp vec4 uSharpStep;\n" \
@@ -221,8 +222,8 @@ void main() {
     "    }\n" \
     "#endif\n"
 
-// uTexAlpha = 1 (P2.4 UI panels, QuadDesc::textureAlpha): the sample is premultiplied RGBA; it is unpremultiplied for
-// the colour handling and the output is premultiplied again (alpha = texture alpha x uColor.a).
+// uTexAlpha = 1 (UI panels, QuadDesc::textureAlpha): the sample is premultiplied RGBA; it is unpremultiplied for the
+// colour handling and the output is premultiplied again (alpha = texture alpha x uColor.a).
 #define NUVIO_EXTERNAL_MAIN(SAMPLE, TO_RGB, ALPHA) \
     "void main() {\n" \
     "    highp vec2 uv = synthUv();\n" \
@@ -283,7 +284,7 @@ void main() {
 }
 )";
 
-// P2.12 the pointer (SolidShape): light with a soft dark surround, so it shows on bright and on dark pictures. Premultiplied.
+// The pointer (SolidShape): light with a soft dark surround, so it shows on bright and on dark pictures. Premultiplied.
 // uShape = (kind, over something clickable, pressed, unused). uColor comes tinted while pressed (PointerLook).
 constexpr const char* kShapeFragment = "#version 300 es\n"
                                        "precision mediump float;\n"
@@ -339,7 +340,7 @@ GLuint Compile(GLenum type, const char* source) {
 const float kIdentity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
 const float kFullRect[4] = {0, 0, 1, 1};
 
-// P2.3: central angle of a curved quad (0 = flat); capped below 2 pi.
+// Central angle of a curved quad (0 = flat); capped below 2 pi.
 float CurveAngle(const QuadDesc& quad) {
     if (!(quad.curveRadius > 0.0f) || !(quad.width > 0.0f)) return 0.0f;
     return std::min(quad.width / quad.curveRadius, 6.2f);
@@ -482,7 +483,7 @@ bool QuadRenderer::Init(bool linearOutput, bool highPrecision, bool multiview, b
     glEnableVertexAttribArray(1);
     glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), reinterpret_cast<void*>(2 * sizeof(float)));
     glBindVertexArray(0);
-    // P2.3 curve mesh: a strip of kCurveSegments columns over the same unit quad, bent in the vertex shader.
+    // Curve mesh: a strip of kCurveSegments columns over the same unit quad, bent in the vertex shader.
     std::vector<float> curve;
     curve.reserve((kCurveSegments + 1) * 8);
     for (int i = 0; i <= kCurveSegments; ++i) {
@@ -510,7 +511,7 @@ bool QuadRenderer::Init(bool linearOutput, bool highPrecision, bool multiview, b
         externalYuv_ = Program{};
         XR_LOGW("GL_EXT_YUV_target shader failed to build; implicit YUV conversion only");
     }
-    if (ok && highPrecision) InitShape();  // P2.12: not while the pointer appears
+    if (ok && highPrecision) InitShape();  // Not while the pointer appears
     return ok;
 }
 
@@ -699,7 +700,7 @@ void QuadRenderer::DrawFullscreen(const QuadDesc& quad, const ExternalTexture* e
     mvp.m[0] = 2.0f;
     mvp.m[5] = 2.0f;
     // No blending: the copy writes colour and alpha as they are (opaque content: alpha 1, which is also premultiplied
-    // for the P2.0a border blend; translucent panels: straight alpha, flagged UNPREMULTIPLIED). The compositor blends.
+    // for the border blend; translucent panels: straight alpha, flagged UNPREMULTIPLIED). The compositor blends.
     if (multiview_) return;  // copy passes use the per-eye (single view) programs
     DrawWith(mvp.m, 1, quad, externalTexture, srcUvRect != nullptr ? srcUvRect : kFullRect, false, 0.0f, synthEye,
              range, sharpen);
@@ -717,7 +718,7 @@ void QuadRenderer::DrawRaw(const ExternalTexture& externalTexture, bool yuvTarge
     if (p->texTransform >= 0) glUniformMatrix4fv(p->texTransform, 1, GL_FALSE, externalTexture.transform);
     if (p->srcRect >= 0) glUniform4fv(p->srcRect, 1, kFullRect);
     if (p->raw >= 0) glUniform1i(p->raw, 1);
-    if (p->synth >= 0) {  // P3.5: never warp the raw diagnostic sample
+    if (p->synth >= 0) {  // Never warp the raw diagnostic sample
         const float off[4] = {0.0f, 0.0f, 0.0f, 0.0f};
         glUniform4fv(p->synth, 1, off);
     }
@@ -761,8 +762,8 @@ void QuadRenderer::DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad
             break;
         case QuadContent::kExternalTexture:
             if (externalTexture != nullptr && externalTexture->hasFrame) {
-                // P2.2: GL_EXT_YUV_target when the texture's colour asks for it, it is a video texture (a panel is RGBA:
-                // the Y2Y sampler would be invalid, even with the `yuv=ext` override) and this renderer has the shader.
+                // GL_EXT_YUV_target when the texture's colour asks for it, it is a video texture (a panel is RGBA: the
+                // Y2Y sampler would be invalid, even with the `yuv=ext` override) and this renderer has the shader.
                 const bool yuv = externalTexture->color[kColorYuvIndex] > 0.5f &&
                                  externalTexture->color[kColorVideoIndex] > 0.5f && externalYuv_.program != 0;
                 p = yuv ? &externalYuv_ : &external_;
@@ -782,7 +783,7 @@ void QuadRenderer::DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad
     }
     if (p->program == 0) return;
     const bool external = p == &external_ || p == &externalYuv_ || p == &sharp_ || p == &sharpYuv_;
-    // P2.4: a panel with texture alpha writes premultiplied colour (only while it has a frame; else the solid grey).
+    // A panel with texture alpha writes premultiplied colour (only while it has a frame; else the solid grey).
     const bool texAlpha = quad.textureAlpha && external;
     const bool premultiplied = texAlpha || p == &shape_;
     const bool blend = blendAllowed && (premultiplied || color[3] < 1.0f);
@@ -805,13 +806,13 @@ void QuadRenderer::DrawWith(const float* mvp, int mvpCount, const QuadDesc& quad
     if (p->shape >= 0) {
         glUniform4f(p->shape, static_cast<float>(quad.solidShape), quad.solidState[0], quad.solidState[1], 0.0f);
     }
-    // P3.5: uniforms persist per program, so every external draw sets uSynth (off unless this is a synth eye copy).
+    // Uniforms persist per program, so every external draw sets uSynth (off unless this is a synth eye copy).
     const bool ranged = external && range.shift != 0 && mvpCount == 1 && p->synth >= 0 &&
-                        p->depth >= 0;  // P3.6
+                        p->depth >= 0;
     const bool synth = ranged || (external && synthEye >= 0 && mvpCount == 1 && quad.synth() &&
                                   externalTexture->depthName != 0 && p->synth >= 0 && p->depth >= 0);
     if (external) {
-        if (p->sharp >= 0) {  // PQ3
+        if (p->sharp >= 0) {
             const float* t = externalTexture->transform;
             const float* r = srcUvRect;
             const float du = sharpen.step[0] * r[2], dv = sharpen.step[1] * r[3];

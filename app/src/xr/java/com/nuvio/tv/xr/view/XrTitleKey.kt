@@ -7,14 +7,13 @@ import kotlin.math.atan2
 import kotlin.math.sqrt
 
 /**
- * P3.3a: the key a per-title override is remembered under (ARCHITECTURE.md §9; decision D75). Pure; JVM-tested.
+ * The key a per-title override is remembered under. Pure.
  *
- * Key = meta id + video id (episode) + the release: the stereo layout belongs to the file, not to the title (the same
- * film can have a 2D and an HSBS stream), so the release name is part of it: `currentFilename`, else (P3.3b) the
- * filename taken from the URL path here, the same way upstream's `streamFilenameFromUrl` does it (the player derives
- * it on some stream paths but not on others, so the key must not depend on which path set the stream). Only when the
- * URL path has no filename either: the stream URL without query and fragment (debrid tokens rotate there). The result
- * is a SHA-256 prefix, so the store holds no names or URLs.
+ * Key = meta id + video id (episode) + the release: the stereo layout belongs to the file, not to the title. The
+ * release is `currentFilename`, else the filename from the URL path, taken as upstream's `streamFilenameFromUrl` does
+ * (the player derives it on some stream paths only). Only when the URL path has no filename either: the stream URL
+ * without query and fragment (debrid tokens rotate there). The result is a SHA-256 prefix, so the store holds no names
+ * or URLs.
  */
 object XrTitleKey {
 
@@ -46,7 +45,7 @@ object XrTitleKey {
     private const val KEY_BYTES = 12
 }
 
-/** P3.3a recenter: the screen's yaw that puts it in front of where the head looks (ARCHITECTURE-render.md §3.9 yaw). */
+/** Recenter: the screen's yaw that puts it in front of where the head looks. */
 object XrRecenter {
 
     /** Yaw in degrees (+ = left, CCW from above), or null when the head looks (almost) straight up or down. */

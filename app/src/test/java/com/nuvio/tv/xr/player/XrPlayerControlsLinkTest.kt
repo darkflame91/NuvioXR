@@ -17,7 +17,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** P2.4: the panel's show/hide rule mirrors upstream's `playerControlsVisible` in `PlayerScreen`. */
+/** The panel's show/hide rule mirrors upstream's `playerControlsVisible` in `PlayerScreen`. */
 class XrPlayerControlsLinkTest {
 
     private val visible = PlayerUiState(showControls = true, showLoadingOverlay = false)
@@ -141,7 +141,7 @@ class XrPlayerControlsLinkTest {
     }
 
     @Test
-    fun `BL62 the source search ends only when the film is really left`() {
+    fun `the source search ends only when the film is really left`() {
         for (route in listOf(ExitRoute.PLAYER, ExitRoute.ERROR, ExitRoute.END_PROMPT)) {
             assertTrue(XrPlayerControlsLink.stopsSourceSearch(route, canLeave = true))
             assertFalse(XrPlayerControlsLink.stopsSourceSearch(route, canLeave = false), "it plays on in the window")
@@ -301,7 +301,7 @@ class XrPlayerControlsLinkTest {
         assertEquals(0f, XrPlayerControlsSlot.vrHitTop(controlsShown = true, wholePanel = true, barTop = 0.6f))
         assertEquals(0.6f, XrPlayerControlsSlot.vrHitTop(controlsShown = true, wholePanel = false, barTop = 0.6f))
         assertTrue(XrPlayerControlsSlot.vrHitTop(controlsShown = false, wholePanel = false, barTop = 0.6f) > 1f)
-        // D103: the skip button, above the bar or alone.
+        // The skip button, above the bar or alone.
         assertEquals(0.5f, XrPlayerControlsSlot.vrHitTop(controlsShown = true, wholePanel = false, barTop = 0.6f, skipTop = 0.5f))
         assertEquals(0.5f, XrPlayerControlsSlot.vrHitTop(controlsShown = false, wholePanel = false, barTop = 0.6f, skipTop = 0.5f))
     }

@@ -11,7 +11,7 @@ data class FrameSampleData(
     /** Time blocked in xrWaitFrame. */
     val waitNs: Long,
     val layers: Int,
-    /** [FLAG_SHOULD_RENDER] | [FLAG_FOCUSED] | [FLAG_DISCARDED] | [FLAG_MULTIVIEW] (P2.1; 0 in older data). */
+    /** [FLAG_SHOULD_RENDER] | [FLAG_FOCUSED] | [FLAG_DISCARDED] | [FLAG_MULTIVIEW] (0 in older data). */
     val flags: Int = 0,
 ) {
     val shouldRender: Boolean get() = flags and FLAG_SHOULD_RENDER != 0
@@ -72,7 +72,7 @@ data class FrameStatsSummary(
     val missedPercent: Double,
     /** Largest single gap in display periods (1 = no miss), pauses excluded. */
     val maxGapPeriods: Long,
-    /** P2.1 frame-pacing discipline: frames the runtime asked not to render (XrFrameState.shouldRender false). */
+    /** Frames the runtime asked not to render (XrFrameState.shouldRender false). */
     val notRenderedFrames: Int = 0,
     /** xrBeginFrame returned XR_FRAME_DISCARDED (the previous frame never reached xrEndFrame). */
     val discardedFrames: Int = 0,
@@ -169,9 +169,9 @@ object FrameStatsAggregator {
 }
 
 /**
- * Frame pacing over a long run, from batches drained one after the other (P2.1 soak probe): each [add] summarizes
- * its batch (with the previous batch's last sample, so no gap is lost at the drain boundary) and folds it into the
- * totals; nothing per frame is kept, so a 30-minute run does not grow the Java heap. Pure, JVM-tested.
+ * Frame pacing over a long run, from batches drained one after the other: each [add] summarizes its batch (with the
+ * previous batch's last sample, so no gap is lost at the drain boundary) and folds it into the totals; nothing per
+ * frame is kept, so a 30-minute run does not grow the Java heap. Pure.
  */
 class FrameStatsTotals(private val pauseGapNs: Long? = DEFAULT_PAUSE_GAP_NS) {
     var batches = 0; private set

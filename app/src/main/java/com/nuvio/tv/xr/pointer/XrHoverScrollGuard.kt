@@ -6,22 +6,16 @@ import androidx.compose.foundation.gestures.BringIntoViewSpec
 import com.nuvio.tv.xr.XrFeaturePolicy
 
 /**
- * NuvioXR hover scroll guard (task P1.4e, hook H21; notes:UPSTREAM_HOOKS "H21 sites").
+ * Hover scroll guard (hook H21).
  *
- * Upstream lists scroll the focused item to a pivot (row start, row header inset, viewport centre) through
- * custom [BringIntoViewSpec]s, and Compose's `focusable` asks for bring-into-view on every focus gain. A hover
- * focus therefore scrolled the row under a still pointer, the next card under it took hover focus and the
- * row ran to its end (device session 2b, R1).
+ * Upstream lists scroll the focused item to a pivot through custom [BringIntoViewSpec]s, and Compose's `focusable` asks
+ * for bring-into-view on every focus gain. A hover focus would therefore scroll the row under a still pointer, the next
+ * card would take hover focus, and the row would run to its end.
  *
- * While the current focus came from hover, every spec wrapped by [guard] answers "no scroll needed", so the
- * bring-into-view request ends at once and nothing moves; hover only changes what is highlighted. Upstream
- * code that scrolls on focus by itself checks [active] (the H21 scroll sites).
- *
- * The flag is set by a hover focus ([onHoverFocus]) and cleared by input that moves focus in other ways: any
- * key (D-pad, select, back; real or synthetic) and the start of a touch gesture (a tap may focus and click,
- * which scrolls as before) ([onNonHoverInput]). Stick/wheel scrolls (P1.4d) never move focus and leave it as
- * is. Outside the xr flavor nothing calls [onHoverFocus], so [active] stays false and [guard] is the identity.
- * Main thread only.
+ * While the current focus came from hover, every spec wrapped by [guard] answers "no scroll needed". Upstream code that
+ * scrolls on focus by itself checks [active]. The flag is set by [onHoverFocus] and cleared by any key and the start of
+ * a touch gesture ([onNonHoverInput]); stick/wheel scrolls leave it as is. Outside xr nothing sets it and [guard] is
+ * the identity. Main thread only.
  */
 object XrHoverScrollGuard {
     private val state = XrHoverScrollState()

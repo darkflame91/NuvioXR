@@ -10,7 +10,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** HF16: the laser and the subtitles shared quad id 102, so subtitles never showed while a controller was in use. */
+/** The laser and the subtitles must not share a quad id, or subtitles vanish while a controller is in use. */
 class TheaterQuadTest {
 
     @After

@@ -15,17 +15,13 @@ import com.nuvio.xr.runtime.math.VrProjection
 import kotlin.math.min
 
 /**
- * P3.3a: the theater's view settings (ARCHITECTURE.md §9 "View settings (P3.3a)"; R8, R9). Pure; JVM-tested.
- *
+ * The theater's view settings. Pure.
  * - [XrViewSettings]: the per-profile defaults (screen rig, stereo mode, swap eyes, subtitle depth, environment).
- * - [XrTitleOverride]: what the user chose for one title/release (stereo mode, swap eyes); null fields inherit.
+ * - [XrTitleOverride]: what was chosen for one title/release (stereo mode, swap eyes); null fields inherit.
  * - [XrViewResolver]: debug override > title override > profile default > detection (AUTO) > MONO.
- *
- * The defaults equal the theater before P3.3 (default [ScreenRigSettings], AUTO = P3.2b detection, no swap,
- * subtitles on the screen, black environment).
  */
 
-/** Stereo mode of the HMD menu: [AUTO] follows detection, every other value forces a frame-packed layout. */
+/** Stereo mode of the view menu: [AUTO] follows detection, every other value forces a frame-packed layout. */
 enum class XrStereoMode(val packing: StereoPacking?) {
     AUTO(null),
     MONO(StereoPacking.MONO),
@@ -41,7 +37,7 @@ enum class XrStereoMode(val packing: StereoPacking?) {
 }
 
 /**
- * P5.1 projection of the headset menu: [AUTO] follows detection (unknown = flat), [FLAT] is the theater screen, the rest
+ * Projection of the view menu: [AUTO] follows detection (unknown = flat), [FLAT] is the theater screen, the rest
  * surround the viewer. Kept per title only: a projection as the default of all titles would wrap every film.
  */
 enum class XrProjectionMode(val vr: VrProjection?) {
@@ -63,8 +59,8 @@ enum class XrProjectionMode(val vr: VrProjection?) {
 }
 
 /**
- * P3.5c, BL52: the depth model of 2D to 3D (all bundled in the xr APK, ARCHITECTURE-render-zipdepth.md ZD-8). The names
- * are stored; [FP32] and [INT8] are ZipDepth's, from when it was the only one. The order is the menu's.
+ * The depth model of 2D to 3D (all bundled in the xr APK). The names are stored, so they stay; [FP32] and [INT8] are
+ * ZipDepth's. The order is the menu's.
  */
 enum class XrDepthModel {
     EDGEPAD,
@@ -78,9 +74,9 @@ enum class XrDepthModel {
 }
 
 /**
- * P7.1 (D98): what surrounds the screen. The scenes have a fixed screen ([com.nuvio.tv.xr.env.EnvironmentSpec]) and are
- * offered only when their files are in the APK ([com.nuvio.tv.xr.env.EnvironmentCatalog]).
- * [allowsGlow]: the back-glow may be used there (P7.2).
+ * What surrounds the screen. The scenes have a fixed screen ([com.nuvio.tv.xr.env.EnvironmentSpec]) and are offered
+ * only when their files are in the APK ([com.nuvio.tv.xr.env.EnvironmentCatalog]). [allowsGlow]: the back-glow may be
+ * used there.
  */
 enum class XrEnvironmentMode(val allowsGlow: Boolean = false) {
     BLACK(allowsGlow = true),
@@ -98,10 +94,10 @@ enum class XrEnvironmentMode(val allowsGlow: Boolean = false) {
 }
 
 /**
- * Per-profile defaults. Rig fields as [ScreenRigSettings] uses them (meters / degrees, LOCAL space, head at the origin):
- * [screenWidthM] along the surface (16:9 screen), [distanceM] from the pivot, [curvature] 0 flat … 1 cylinder centred
- * on the pivot, [tiltDeg] pitch (+ = up), [heightM] pivot offset. Yaw is not stored: recenter sets it per session.
- * [subtitleDepthM]: how far the subtitles float in front of the screen (BL21); 0 = on it.
+ * Per-profile defaults. Rig fields as [ScreenRigSettings] uses them (meters / degrees, LOCAL space, head at the
+ * origin): [screenWidthM] along the surface (16:9 screen), [distanceM] from the pivot, [curvature] 0 flat … 1 cylinder
+ * centred on the pivot, [tiltDeg] pitch (+ = up), [heightM] pivot offset. Yaw is not stored: recenter sets it per
+ * session. [subtitleDepthM]: how far the subtitles float in front of the screen; 0 = on it.
  */
 data class XrViewSettings(
     val screenWidthM: Float = ScreenRigSettings.DEFAULT_WIDTH_M,
@@ -113,21 +109,21 @@ data class XrViewSettings(
     val swapEyes: Boolean = false,
     val subtitleDepthM: Float = DEFAULT_SUBTITLE_DEPTH_M,
     val environment: XrEnvironmentMode = XrEnvironmentMode.BLACK,
-    /** P3.5: render 2D content in 3D from estimated depth (ARCHITECTURE-render-zipdepth.md). Default off. */
+    /** Render 2D content in 3D from estimated depth. Default off. */
     val depth3d: Boolean = false,
-    /** P3.5c, BL52: which model estimates the depth; kept while [depth3d] is off. */
+    /** Which model estimates the depth; kept while [depth3d] is off. */
     val depth3dModel: XrDepthModel = XrDepthModel.FP32,
-    /** BL52 b: "Depth runs on": the graphics chip has one model, so [depth3dModel] is only used on the processor. */
+    /** "Depth runs on": the graphics chip has one model, so [depth3dModel] is only used on the processor. */
     val depth3dRuntime: DepthRuntime = DepthRuntime.CPU,
-    /** P3.6 (D108): "3D depth strength" of 2D to 3D, -10 (flat) to +10 ([DepthStrength]); 0 = the comfortable depth (D84). */
+    /** "3D depth strength" of 2D to 3D, -10 (flat) to +10 ([DepthStrength]); 0 = the comfortable depth. */
     val depth3dStrength: Int = 0,
-    /** P3.6: the same for films with their own 3D; 0 = as filmed. */
+    /** The same for films with their own 3D; 0 = as filmed. */
     val filmDepthStrength: Int = 0,
-    /** PQ3 (D115): "Picture sharpness", 0 (as before) to 5 ([PictureSharpness]). */
+    /** "Picture sharpness", 0 (off) to 5 ([PictureSharpness]). */
     val sharpness: Int = PictureSharpness.MIN,
-    /** HF20: live device stats in the top-left corner of the screen. Default off. */
+    /** Live device stats in the top-left corner of the screen. Default off. */
     val deviceStats: Boolean = false,
-    /** P7.2: light behind the screen ([TheaterGlow]). Default off. */
+    /** Light behind the screen ([TheaterGlow]). Default off. */
     val glow: XrGlowMode = XrGlowMode.OFF,
     val glowBrightnessPct: Int = TheaterGlow.DEFAULT_BRIGHTNESS_PCT,
 ) {
@@ -167,11 +163,11 @@ data class XrViewSettings(
     }
 }
 
-/** The user's choice for one title/release ([XrTitleKey]); null = inherit the profile default. */
+/** The choice for one title/release ([XrTitleKey]); null = inherit the profile default. */
 data class XrTitleOverride(
     val stereoMode: XrStereoMode? = null,
     val swapEyes: Boolean? = null,
-    /** P5.1; null = [XrProjectionMode.AUTO]. */
+    /** null = [XrProjectionMode.AUTO]. */
     val projection: XrProjectionMode? = null,
 ) {
     val isEmpty: Boolean get() = stereoMode == null && swapEyes == null && projection == null
@@ -184,44 +180,43 @@ data class XrTitleOverride(
 /** Where the effective stereo layout came from (for the menu and the log). */
 enum class XrStereoSource { DEBUG, TITLE, PROFILE, DETECTION, NONE }
 
-/** What the theater applies. [environment] is what is really shown (P7.1, [XrViewResolver.environmentFor]). */
+/** What the theater applies. [environment] is what is really shown ([XrViewResolver.environmentFor]). */
 data class XrEffectiveView(
     val rig: ScreenRigSettings,
     val stereo: StereoLayout,
     val stereoSource: XrStereoSource,
     val subtitleDepthM: Float,
     val environment: XrEnvironmentMode,
-    /** P3.5: the profile's 2D-to-3D toggle; the theater applies it only while [stereo] is MONO. */
+    /** The profile's 2D-to-3D toggle; the theater applies it only while [stereo] is MONO. */
     val depth3d: Boolean = false,
-    /** P3.5c: the depth model and the parallax scale (1 = comfort-limited) the theater applies while [depth3d]. */
+    /** The depth model and the parallax scale (1 = comfort-limited) the theater applies while [depth3d]. */
     val depth3dModel: XrDepthModel = XrDepthModel.FP32,
     val depth3dStrength: Float = 1f,
-    /** HF20: the profile's device stats toggle. */
+    /** The profile's device stats toggle. */
     val deviceStats: Boolean = false,
-    /** P5.1: VR video around the viewer (null = the flat screen); [rig] then only carries the controls and subtitles. */
+    /** VR video around the viewer (null = the flat screen); [rig] then only carries the controls and subtitles. */
     val projection: VrProjection? = null,
     /** VR video that this headset cannot put around the viewer: a film on the flat screen, in this projection's shape. */
     val flatVr: VrProjection? = null,
-    /** P7.2: the light behind the screen as it is shown here (null = none, or not allowed here). */
+    /** The light behind the screen as it is shown here (null = none, or not allowed here). */
     val glow: XrQuad.Glow? = null,
-    /** P3.6: the profile's depth strength for films with their own 3D; the theater applies it only to [real3d]. */
+    /** The profile's depth strength for films with their own 3D; the theater applies it only to [real3d]. */
     val filmDepthStrength: Int = 0,
-    /** BL52 b. */
     val depth3dRuntime: DepthRuntime = DepthRuntime.CPU,
-    /** PQ3: the profile's picture sharpness; not for VR video. */
+    /** The profile's picture sharpness; not for VR video. */
     val sharpness: Int = PictureSharpness.MIN,
 ) {
-    /** P7.8: a flat or curved screen with the film's own two views (not 2D to 3D, not VR video). */
+    /** A flat or curved screen with the film's own two views (not 2D to 3D, not VR video). */
     val real3d: Boolean get() = stereo.stereo && projection == null
 
-    /** P7.1: the fixed screen while a scene surrounds the viewer; null = the user's own screen. */
+    /** The fixed screen while a scene surrounds the viewer; null = the viewer's own screen. */
     val scene: EnvironmentSpec? get() = EnvironmentSpec.of(environment)
 }
 
 /**
- * P5.1: where the subtitles and device stats float in front of VR video (controls and menus: P5.2 `VrPanelPlace`). The
- * profile's screen may be far away and huge, so its size, distance, height, tilt and curve are not used there; only the recenter yaw is. Near enough not to
- * sit behind most of the picture's own objects, about 60 degrees wide (the 2D controls stay readable), a little low.
+ * Where the subtitles and device stats float in front of VR video (controls and menus: `VrPanelPlace`). The profile's
+ * screen may be far away and huge, so of its settings only the recenter yaw is used here. Near enough not to sit behind
+ * most of the picture's own objects, about 60 degrees wide (the 2D controls stay readable), a little low.
  */
 object XrVrPanel {
     fun rig(yawDeg: Float): ScreenRigSettings =
@@ -232,9 +227,9 @@ object XrViewResolver {
 
     /**
      * Resolution order: [debug] (xrDebug `TheaterStereoOverride`) > [title] > [defaults] > [detected] (when the mode is
-     * AUTO) > MONO. Swap eyes: [title] > [defaults], applied as a flip of the resolved layout (a detected RL layout with
-     * swap on shows LR); it is ignored for MONO and for [debug], which carries its own order. Without [vrAround] (no
-     * equirect layers) VR video is a film on the user's own screen: its eyes are still found, nothing else is VR.
+     * AUTO) > MONO. Swap eyes: [title] > [defaults], applied as a flip of the resolved layout (a detected RL layout
+     * with swap on shows LR); it is ignored for MONO and for [debug], which carries its own order. Without [vrAround]
+     * (no equirect layers) VR video is a film on the ordinary screen: its eyes are still found, nothing else is VR.
      */
     fun resolve(
         defaults: XrViewSettings,
@@ -267,17 +262,17 @@ object XrViewResolver {
             if (vr == null) d.sharpness else PictureSharpness.MIN)
     }
 
-    /** P7.1: VR video replaces the surroundings; what this device or APK cannot show is black. */
+    /** VR video replaces the surroundings; what this device or APK cannot show is black. */
     fun environmentFor(chosen: XrEnvironmentMode, vr: VrProjection?, unavailable: Set<XrEnvironmentMode>): XrEnvironmentMode =
         if (vr != null || chosen in unavailable) XrEnvironmentMode.BLACK else chosen
 
     /**
-     * P7.1: the stored subtitle depth belongs to the user's own screen distance; in a scene the same share of the way
-     * to the (often much farther) screen is used, so it looks alike.
+     * The stored subtitle depth belongs to the viewer's own screen distance; in a scene the same share of the way to
+     * the (often much farther) screen is used, so it looks alike.
      */
     fun subtitleDepthScale(settings: XrViewSettings, scene: EnvironmentSpec): Float = scene.distanceM / settings.distanceM
 
-    /** P5.1: this title's choice, else the detected projection; null = flat. */
+    /** This title's choice, else the detected projection; null = flat. */
     fun projectionFor(title: XrTitleOverride, detected: VrProjection?): VrProjection? =
         when (val mode = title.projection ?: XrProjectionMode.AUTO) {
             XrProjectionMode.AUTO -> detected

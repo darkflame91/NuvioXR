@@ -3,7 +3,7 @@ package com.nuvio.tv.xr.mvstereo
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** HF17: the picture rate the decoder is told for 3D streams. */
+/** The picture rate the decoder is told for 3D streams. */
 class DecoderHeadroomTest {
     @Test
     fun picturesPerSecondOfEachCodec() {

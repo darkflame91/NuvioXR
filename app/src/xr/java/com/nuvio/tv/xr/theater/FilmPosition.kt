@@ -1,13 +1,13 @@
 package com.nuvio.tv.xr.theater
 
 /**
- * P7.8 (D107): how far a real 3D film moves towards the viewer. Films are graded for a background about 1 % of the width
- * behind the screen. On a wide screen that is more than the distance between the eyes, which would then have to turn
- * outwards. So each eye's picture moves inwards (`XrQuad.eyeShiftM`): the film with its edges floats nearer, nothing is cut
- * off and nothing is resampled. Subtitles move with it. Always automatic: the user's row changes the depth range
- * instead ([DepthStrength]).
+ * How far a real 3D film moves towards the viewer. Films are graded for a background about 1 % of the width behind the
+ * screen. On a wide screen that is more than the distance between the eyes, which would then have to turn outwards. So
+ * each eye's picture moves inwards (`XrQuad.eyeShiftM`): the film with its edges floats nearer, nothing is cut off and
+ * nothing is resampled. Subtitles move with it. Always automatic; the menu changes the depth range instead
+ * ([DepthStrength]).
  *
- * All shares are parts of the film's width, both eyes together. Pure; JVM-tested.
+ * All shares are parts of the film's width, both eyes together. Pure.
  */
 object FilmPosition {
     /** The background parallax that is parallel at most. */

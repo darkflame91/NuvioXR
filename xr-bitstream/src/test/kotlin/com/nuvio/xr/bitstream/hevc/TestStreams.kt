@@ -65,7 +65,7 @@ class TestStream(val name: String, val configNals: List<ByteArray>, val accessUn
     }
 }
 
-/** The three MV-HEVC test streams (notes:TESTING-media §5, rows 3d_mvhevc_*). */
+/** The three MV-HEVC test streams (rows 3d_mvhevc_*). */
 object MvHevcMedia {
     data class Item(val id: String, val path: String, val fixture: String)
 

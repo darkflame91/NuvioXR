@@ -108,7 +108,7 @@ class ImageRequestsTest {
     @Test
     fun `asking the addon for every range gets a notice, keeping the link does not`() {
         provider.maxLookups = 3
-        // As it was: each request starts at the addon's address.
+        // Without a shared address each request starts at the addon's address.
         offsets.take(3).forEach { read(it, 1000, ImageAddress(address.original)) }
         val known = ImageAddress(address.original).apply { imageSize = image.size.toLong() }
         assertFailsWith<ImageReplacedException> { read(offsets[3], 1000, known) } // Past the end of the notice.

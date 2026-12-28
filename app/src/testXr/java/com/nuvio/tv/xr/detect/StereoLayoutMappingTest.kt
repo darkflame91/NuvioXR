@@ -10,7 +10,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import com.nuvio.xr.runtime.math.StereoLayout as RuntimeLayout
 
-/** P3.2b: the explicit detect-enum to runtime-layout map, and the Media3 input builder the theater uses. */
+/** The explicit detect-enum to runtime-layout map, and the Media3 input builder the theater uses. */
 class StereoLayoutMappingTest {
     private fun map(l: StereoLayout, p: Projection = Projection.FLAT, e: EyeOrder = EyeOrder.LEFT_FIRST) = StereoLayoutMapping.toRuntime(l, p, e)
 
@@ -39,7 +39,7 @@ class StereoLayoutMappingTest {
     fun rightEyeFirstSwapsOnlyFramePacked() {
         assertEquals(RuntimeLayout(StereoPacking.SBS_HALF, swapEyes = true), map(StereoLayout.SBS_HALF, e = EyeOrder.RIGHT_FIRST))
         assertEquals(RuntimeLayout(StereoPacking.TB_FULL, swapEyes = true), map(StereoLayout.TB_FULL, e = EyeOrder.RIGHT_FIRST))
-        // Multiview and mono stay unswapped (2D base view until Phase 4).
+        // Multiview that was not rewritten, and mono, stay unswapped (2D base view).
         assertEquals(RuntimeLayout.MONO, map(StereoLayout.MV_HEVC, e = EyeOrder.RIGHT_FIRST))
         assertEquals(RuntimeLayout.MONO, map(StereoLayout.MVC, e = EyeOrder.RIGHT_FIRST))
         assertEquals(RuntimeLayout.MONO, map(StereoLayout.MONO, e = EyeOrder.RIGHT_FIRST))
@@ -67,7 +67,7 @@ class StereoLayoutMappingTest {
         }
         assertEquals(RuntimeLayout(StereoPacking.FRAME_SEQUENTIAL),
             StereoLayoutMapping.toRuntime(StereoLayout.MV_HEVC, Projection.ERP_180, frameSequential = true))
-        // Not rendered: the whole frame on the flat screen, as before P5.1.
+        // Not rendered: the whole frame on the flat screen.
         assertEquals(RuntimeLayout.MONO, map(StereoLayout.SBS_FULL, Projection.MESH))
         assertNull(StereoLayoutMapping.toVrProjection(Projection.MESH))
         assertNull(StereoLayoutMapping.toVrProjection(Projection.FLAT))

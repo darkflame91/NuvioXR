@@ -4,9 +4,9 @@ import androidx.media3.common.util.ParsableByteArray
 import androidx.media3.common.util.UnstableApi
 
 /**
- * HF23: where the samples of an MP4's video track lie, taken from the boxes on their way into `Mp4Extractor` (it reads
- * each one with a single `readFully` behind the box's 8-byte header). [ScatteredReads] uses it to fetch the other
- * tracks' bytes without the video between them. Empty when the boxes came another way: nothing depends on it.
+ * Where the samples of an MP4's video track lie, taken from the boxes on their way into `Mp4Extractor` (it reads each
+ * one with a single `readFully` behind the box's 8-byte header). [ScatteredReads] uses it to fetch the other tracks'
+ * bytes without the video between them. Empty when the boxes came another way: nothing depends on it.
  */
 @UnstableApi
 internal class VideoChunks {

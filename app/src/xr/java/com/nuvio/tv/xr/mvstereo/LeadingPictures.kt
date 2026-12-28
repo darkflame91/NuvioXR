@@ -1,8 +1,8 @@
 package com.nuvio.tv.xr.mvstereo
 
 /**
- * BL18: which HEVC pictures a stream that starts in its middle (after a seek) can't show. The leading pictures of the
- * first key picture (NAL types 8, 9: RASL) refer to pictures from before it. A trailing picture ends them (H.265 7.4.2.2),
+ * Which HEVC pictures a stream that starts in its middle (after a seek) can't show. The leading pictures of the first
+ * key picture (NAL types 8, 9: RASL) refer to pictures from before it. A trailing picture ends them (H.265 7.4.2.2),
  * and so does the next key picture: its own leading pictures refer to what was decoded since the first one.
  */
 internal class LeadingPictures {

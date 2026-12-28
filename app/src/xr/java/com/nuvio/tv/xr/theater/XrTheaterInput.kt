@@ -32,19 +32,16 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 
 /**
- * P2.5b controller input of the theater (ARCHITECTURE-input.md §5.9.1, D66): owns the session's single
- * [XrImmersiveSession.frameListener] slot while the theater runs. Per frame (render thread) [XrTheaterInputModel]
- * turns the controllers into panel pointer events and keys, and the beam and the cursor are updated ([PointerLook]); the
- * events and keys are posted to the main thread, which injects them into the panel's window ([XrPanel.dispatch] /
- * [XrPanel.dispatchKey], through the tap layer installed by [XrTheater]).
- *
- * - [setScene]: the panel and where it is; null turns input off. [cancel] (main): ends a held touch, hover and keys at
- *   once on the main thread (panel disposed, phase not FOCUSED, close) and makes the render thread reset its state on
- *   the next frame; outputs computed before that are dropped (epoch).
+ * Controller input of the theater: owns the session's single [XrImmersiveSession.frameListener] slot while the theater
+ * runs. Per frame (render thread) [XrTheaterInputModel] turns the controllers into panel pointer events and keys, and
+ * the beam and the cursor are updated ([PointerLook]); events and keys are posted to the main thread, which injects
+ * them into the panel's window.
+ * - [setScene]: the panel and where it is; null turns input off. [cancel] (main): ends what is held at once and makes
+ *   the render thread reset its state on the next frame; outputs computed before that are dropped (epoch).
  * - Keys while the controls are hidden show them first (the key is swallowed until its UP), unless a prompt or overlay
- *   takes them ([XrPlayerControlsLink.panelTakesKey]). BACK (B/Y, [XrFaceButtons]) is not sent to the panel and
- *   needs none (P6.6): on release it closes what is open or leaves the film ([onBack]), de-duplicated against a
- *   system KEYCODE_BACK ([onSystemBack]).
+ *   takes them ([XrPlayerControlsLink.panelTakesKey]).
+ * - BACK (B/Y, [XrFaceButtons]) is not sent to the panel: on release it closes what is open or leaves the film
+ *   ([onBack]), de-duplicated against a system KEYCODE_BACK ([onSystemBack]).
  */
 class XrTheaterInput(
     private val session: XrImmersiveSession,
@@ -59,7 +56,7 @@ class XrTheaterInput(
         val scene: XrTheaterInputModel.Scene,
         /** Viewer to panel, for the press slop; a new value ends what is held. */
         val distanceM: Float = scene.surface.pose.position.length(),
-        /** P5.2, VR video: a press beside the panel shows or hides the controls; else it only closes a menu (P6.8c). */
+        /** VR video: a press beside the panel shows or hides the controls; else it only closes a menu. */
         val offPanelToggles: Boolean = false,
     ) {
         /** The screen's right side. */
@@ -74,19 +71,19 @@ class XrTheaterInput(
     @Volatile private var target: Target? = null
     @Volatile private var closed = false
 
-    /** P2.12: how far each eye's picture of the film is moved inwards (D107), for the cursor's depth. */
+    /** How far each eye's picture of the film is moved inwards, for the cursor's depth. */
     @Volatile var filmShiftM = 0f
-    /** P3.6 (D123): the same for the controls panel. */
+    /** The same for the controls panel. */
     @Volatile var panelShiftM = 0f
 
     /** Written on the main thread, read per frame; null until the theme is read. */
     @Volatile private var accentArgb: Int? = null
     private var accentJob: Job? = null
 
-    /** P6.6, main thread: the theater is being left ([endInput]); a second BACK must not reach the 2D player. */
+    /** Main thread: the theater is being left ([endInput]); a second BACK must not reach the 2D player. */
     private var ending = false
 
-    /** P3.3a: the last head pose the runtime reported (render thread writes, recenter reads on the main thread). */
+    /** The last head pose the runtime reported (render thread writes, recenter reads on the main thread). */
     @Volatile var headPose: Pose? = null
         private set
 
@@ -106,7 +103,7 @@ class XrTheaterInput(
 
     // --- main thread ---
     private var touchOpen = false
-    /** P5.2, main thread: a press or drag on the panel is going on. */
+    /** Main thread: a press or drag on the panel is going on. */
     val touching: Boolean get() = touchOpen
     private var hoverOpen = false
     private var lastX = 0f
@@ -162,7 +159,7 @@ class XrTheaterInput(
         }
     }
 
-    /** Main thread: B or Y was released (P6.6: independent of the panel, the pointer hand and [cancel]). */
+    /** Main thread: B or Y was released (independent of the panel, the pointer hand and [cancel]). */
     private fun onControllerBack(button: XrFaceButtons.Button) {
         if (closed || ending) return
         val accepted = backDedup.accept(XrBackDedup.Source.XR_ACTION, SystemClock.uptimeMillis())
@@ -190,7 +187,7 @@ class XrTheaterInput(
         frame.controllers.head?.let {
             val head = TheaterPointerOverride.turnHead(it)
             headPose = head
-            // P5.4: the pose was located for the last frame's display time.
+            // The pose was located for the last frame's display time.
             com.nuvio.tv.xr.audio.SpatialScene.onHead(frame.predictedDisplayNs - frame.displayPeriodNs, head.orientation)
         }
         val nowNs = System.nanoTime()
@@ -266,7 +263,7 @@ class XrTheaterInput(
         }
     }
 
-    /** P2.12: a small layer of its own (HF17), drawn again only when its look changes. */
+    /** A small layer of its own, drawn again only when its look changes. */
     private fun pointerQuad(quad: TheaterQuad, shape: XrQuad.SolidShape, widthPx: Int, heightPx: Int) =
         XrQuad(quad.id, Pose.IDENTITY, 1f, 1f, XrQuad.Content.SOLID, color = POINTER_COLOR, zOrder = quad.z,
             contentWidthPx = widthPx, contentHeightPx = heightPx, layerFilter = XrQuad.LayerFilter.NONE, solidShape = shape)

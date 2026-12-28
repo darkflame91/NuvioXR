@@ -9,15 +9,13 @@ import com.nuvio.tv.ui.screens.player.PlayerViewModel
 import com.nuvio.tv.xr.XrFeaturePolicy
 
 /**
- * Connects the tap layer to the player controls (task P1.3, hook H20). While the player screen is composed
- * in xr it registers [Handler]; the tap layer of the activity window calls [onPointerActivity] for every
- * touch/hover and for stick/wheel scrolling (P1.4d, at most every 250 ms), [onBackgroundTap] for a tap that
- * hit nothing clickable and [onFocusedSelect] for a tap or long press that selected the focused control after
- * D-pad navigation (P1.4c). Reuses the player's own `OnToggleControls` event and `scheduleHideControls()`,
- * so timing and animation are upstream's.
+ * Connects the tap layer to the player controls (hook H20). While the player screen is composed in xr it registers
+ * [Handler]; the tap layer of the activity window calls [onPointerActivity] for touch, hover and scrolling (at most
+ * every 250 ms), [onBackgroundTap] for a tap that hit nothing clickable and [onFocusedSelect] for one that selected the
+ * focused control after D-pad navigation. Reuses the player's own `OnToggleControls` event and
+ * `scheduleHideControls()`, so timing and animation are upstream's.
  *
- * P2.4: while bound it also attaches the ViewModel to [com.nuvio.tv.xr.player.XrPlayerControlsLink] (immersive
- * controls panel).
+ * While bound it also attaches the ViewModel to [com.nuvio.tv.xr.player.XrPlayerControlsLink].
  */
 object XrPlayerPointerBridge {
     interface Handler {
@@ -41,7 +39,7 @@ object XrPlayerPointerBridge {
         handler?.onBackgroundTap()
     }
 
-    /** P1.4c: a tap/long press became a select of the focused control: keep the controls up, never toggle them. */
+    /** A tap/long press became a select of the focused control: keep the controls up, never toggle them. */
     internal fun onFocusedSelect() {
         handler?.onFocusedSelect()
     }
@@ -51,7 +49,7 @@ object XrPlayerPointerBridge {
         handler?.onKeyActivity()
     }
 
-    /** P2.14, theater: BACK hides the controls: as after a tap, a moving pointer does not bring them straight back. */
+    /** Theater: BACK hides the controls: as after a tap, a moving pointer does not bring them straight back. */
     internal fun onHiddenByBack() {
         handler?.onHiddenByBack()
     }
@@ -71,7 +69,7 @@ object XrPlayerPointerBridge {
             s.showSpeedDialog || s.showDiscTitlesDialog || s.showSubtitleDelayOverlay ||
             s.showSubtitleTimingDialog || s.showMoreDialog || s.showStreamInfoOverlay ||
             s.error != null ||
-            com.nuvio.tv.xr.player.XrPlayerPrompts.endPromptEpisode(s) != null  // RV7: the question covers the controls
+            com.nuvio.tv.xr.player.XrPlayerPrompts.endPromptEpisode(s) != null  // The question covers the controls
 
     /** Hook H20 (one line in `PlayerScreen`). No-op outside xr. */
     @Composable
@@ -111,7 +109,7 @@ object XrPlayerPointerBridge {
                 }
             }
             register(h)
-            // P2.4: the same lifetime publishes the live player to the immersive controls panel (seam for P2.6).
+            // The same lifetime publishes the live player to the immersive controls panel.
             com.nuvio.tv.xr.player.XrPlayerControlsLink.attach(viewModel)
             onDispose {
                 unregister(h)

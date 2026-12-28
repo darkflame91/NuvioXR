@@ -3,30 +3,23 @@ package com.nuvio.tv.xr.pointer
 import kotlin.math.roundToLong
 
 /*
- * NuvioXR tap layer (task P1.2, notes:ARCHITECTURE §5): the pure decision logic, free of Android
- * types so it is unit-tested on the JVM (app/src/test/java/com/nuvio/tv/xr/pointer). The Android side
- * (window callbacks, Compose semantics) is in XrPointerInput.kt; the seek-bar modifier is in
- * XrSeekBarPointer.kt.
+ * NuvioXR tap layer: the pure decision logic, free of Android types so it is unit-tested on the JVM
+ * (app/src/test/java/com/nuvio/tv/xr/pointer). The Android side (window callbacks, Compose semantics) is in
+ * XrPointerInput.kt; the seek-bar modifier is in XrSeekBarPointer.kt.
  */
 
 /** Pointer actions the tap layer distinguishes (mapped from `MotionEvent` actions by the adapter). */
 enum class XrPointerAction { DOWN, POINTER_DOWN, MOVE, POINTER_UP, UP, CANCEL, OTHER }
 
 /**
- * Splits one touch gesture into "tap", "long press" or "drag" without delivering anything to the
- * view tree until it knows which one it is:
- *
+ * Splits one touch gesture into "tap", "long press" or "drag" without delivering anything to the view tree until it
+ * knows which one it is. Events outside a held gesture pass through unchanged.
  * - DOWN is held back ([Decision.HOLD]).
- * - Moving further than [touchSlopPx] from the DOWN position (or a second pointer) makes it a drag:
- *   the adapter delivers the held DOWN and then every following event ([Decision.START_PASS_THROUGH],
- *   then [Decision.PASS_THROUGH]), so lists scroll natively.
- * - UP while still within the slop is a tap at the DOWN position ([Decision.TAP]); the adapter
- *   resolves it against the semantics tree (click, or replay to the view tree if nothing is clickable).
- * - Holding still past [longPressTimeoutMs] lets the adapter try a long click ([isLongPressDue]);
- *   if one ran it calls [consume] and the rest of the gesture is swallowed. If there was nothing to
- *   long-click the gesture stays pending, so a slow click still ends as a tap.
- *
- * Events outside a held gesture pass through unchanged.
+ * - Moving further than [touchSlopPx] (or a second pointer) makes it a drag: the held DOWN and every following event
+ *   are delivered ([Decision.START_PASS_THROUGH], then [Decision.PASS_THROUGH]).
+ * - UP within the slop is a tap at the DOWN position ([Decision.TAP]).
+ * - Holding still past [longPressTimeoutMs] lets the adapter try a long click ([isLongPressDue]); if one ran it calls
+ *   [consume] and the rest is swallowed, else a slow click still ends as a tap.
  */
 class XrTapClassifier(
     private val touchSlopPx: Float,
@@ -244,7 +237,7 @@ object XrPointerHitTest {
         return null
     }
 
-    /** P2.12: the enabled clickable or pointer-aware node a tap on [path] acts on, or null. */
+    /** The enabled clickable or pointer-aware node a tap on [path] acts on, or null. */
     fun <N> resolveClickable(path: List<N>, traits: (N) -> XrNodeTraits): N? = when (val target = resolveTap(path, traits)) {
         is TapTarget.Click -> target.click
         is TapTarget.Passthrough -> target.node
@@ -277,9 +270,9 @@ object XrPointerHitTest {
 }
 
 /**
- * A hover counts as pointer activity only when the pointer itself moved at least [minMovePx] since the
- * last hover that was acted on. Since P1.4a this only drives the player bridge's "pointer activity"
- * (show/keep the controls, P1.3); hover → focus follows [XrHoverFocusPolicy] (XrHoverFocus.kt).
+ * A hover counts as pointer activity only when the pointer itself moved at least [minMovePx] since the last hover that
+ * was acted on. Only drives the player bridge's "pointer activity" (show/keep the controls); hover → focus follows
+ * [XrHoverFocusPolicy] (XrHoverFocus.kt).
  */
 class XrHoverGate(private val minMovePx: Float) {
     private var hasAnchor = false

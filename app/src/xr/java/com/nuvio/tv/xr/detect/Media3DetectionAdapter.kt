@@ -5,13 +5,13 @@ import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 
 /**
- * Maps the selected video track's Media3 [Format] to the engine's [StreamMetadata] (P3.2). The only Media3-aware part
- * of detection; runtime inputs and where to take them from: ARCHITECTURE.md §6 "Runtime inputs (P3.2b)".
+ * Maps the selected video track's Media3 [Format] to the engine's [StreamMetadata]. The only Media3-aware part of
+ * detection.
  *
  * Fields used: `width`/`height` (stored frame), `stereoMode` (MP4 `st3d`, Matroska `StereoMode` via the forked
- * `core/player/dvmkv/MatroskaExtractor`, MP4 `vexu` for MV-HEVC), `projectionData` (MP4 `sv3d`'s `proj` box,
- * Matroska `ProjectionPrivate`), `sampleMimeType` (`video/mv-hevc` from MP4 `lhvC`).
- * MVC and other bitstream markers have no Media3 field: pass them in [extraMarkers] (P4.3 extractors / probes).
+ * `core/player/dvmkv/MatroskaExtractor`, MP4 `vexu` for MV-HEVC), `projectionData` (MP4 `sv3d`'s `proj` box, Matroska
+ * `ProjectionPrivate`), `sampleMimeType` (`video/mv-hevc` from MP4 `lhvC`). MVC and other bitstream markers have no
+ * Media3 field: pass them in [extraMarkers].
  */
 object Media3DetectionAdapter {
 
@@ -19,7 +19,7 @@ object Media3DetectionAdapter {
         val markers = buildSet {
             addAll(extraMarkers)
             if (format.sampleMimeType == MimeTypes.VIDEO_MV_HEVC) add(CodecMarker.MV_HEVC_MIME)
-            // P4.3: a track the xr extractor rewrote (BL13: Media3 has no MVC / rewritten MV-HEVC field).
+            // A track the xr extractor rewrote (Media3 has no MVC / rewritten MV-HEVC field).
             when (com.nuvio.tv.xr.mvstereo.MvStereoInfo.from(format)?.codec) {
                 com.nuvio.tv.xr.mvstereo.MvCodec.MV_HEVC -> add(CodecMarker.MV_HEVC_LAYER1_NAL)
                 com.nuvio.tv.xr.mvstereo.MvCodec.MVC -> add(CodecMarker.MVC_NAL20)
@@ -36,9 +36,9 @@ object Media3DetectionAdapter {
     }
 
     /**
-     * P3.2b: the engine input for the playing stream. [format] is the video track's Media3 `Format` (null for mpv, which
-     * has none: pass [fallbackWidth] / [fallbackHeight], ARCHITECTURE.md §6 "Runtime inputs"). Null when neither a
-     * format nor a size is known yet (detection waits for the first video format instead of reporting a premature 2D).
+     * The engine input for the playing stream. [format] is the video track's Media3 `Format` (null for a player that
+     * has none: pass [fallbackWidth] / [fallbackHeight]). Null when neither a format nor a size is known yet (detection
+     * waits for the first video format instead of reporting a premature 2D).
      */
     fun inputFrom(
         format: Format?,

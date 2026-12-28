@@ -14,7 +14,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-/** HF10: Dolby Vision labels, the RPU search and the tone numbers; the shader itself is checked on the headset. */
+/** Dolby Vision labels, the RPU search and the tone numbers; the shader itself is checked on the headset. */
 class DoviTest {
     private fun b(vararg v: Int) = ByteArray(v.size) { v[it].toByte() }
     private val sc = b(0, 0, 0, 1)

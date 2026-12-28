@@ -1,9 +1,9 @@
 package com.nuvio.tv.xr.pointer
 
 /**
- * P2.12: whether the theater's pointer is over something that takes a click, for the look of its cursor. The panel's tap
- * layer fills it in from its own hover search and searches once more only where that did not look ([needsLook]).
- * Main thread; [clickable] from any thread.
+ * Whether the theater's pointer is over something that takes a click, for the look of its cursor. The panel's tap layer
+ * fills it in from its own hover search and searches once more only where that did not look ([needsLook]). Main thread;
+ * [clickable] from any thread.
  */
 object XrPanelHover {
     /** Travel (dp) before an empty place is looked at again. */

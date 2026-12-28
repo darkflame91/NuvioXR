@@ -10,27 +10,19 @@ import com.nuvio.xr.runtime.XrImmersiveSession
 import com.nuvio.xr.runtime.XrLog
 
 /**
- * P3.5b estimated depth for one video texture (notes:ARCHITECTURE-render-zipdepth ZD-3, ZD-7): a single background
- * worker thread loads a depth model (ONNX Runtime C API, [ZipDepthNative]) from the APK ([DepthModelSpec]), then loops
- * capture (render thread, [XrImmersiveSession.requestDepthCapture]) → [SceneCutDetector] (P6.7c) → RGBA to planar RGB
- * → inference → [DepthPostProcess]
- * → [XrImmersiveSession.setTextureDepth], paced by [DepthPacer]. Never touches the render or main thread's time.
- *
- * - The caller sets [fallback] (the ground-plane prior) first; it stays whenever the model or the runtime is missing or
- *   fails (logged once), and comes back while the device is degraded (slow or hot).
- * - Paused video / hidden theater: no new frames, so no capture arrives; the worker just polls slowly (no inference).
- * - [setModel] (P3.5c, any thread) swaps the model live: the worker publishes the prior, frees the engine, loads the new
- *   model (still holding the engine lock, so never two sessions) and goes on; if that fails it reloads the previous
- *   one, and only if both fail it ends (prior depth). The models may have different input sizes (BL52): everything that
- *   depends on the size belongs to one [loop].
- * - BL52 b: a model for the graphics chip that does not load or run hands over to the processor ([DepthGpu.failed]).
- *   Going over to the graphics chip, the processor goes on until the driver has prepared the model ([preparing]).
- * - BL52 b: while the depth gives way ([share] below 1) the pauses are long; the film is still looked at every [LOOK_MS]
- *   then, so that a cut weakens the old map as soon as at the processor's pace ([pause]).
- * - [stop] (toggle off, stereo content, theater closed) ends the worker; no depth map is published after it returns,
- *   and the worker frees the engine on its way out. A new instance waits for the previous one's engine to be destroyed
- *   (one ORT session at a time). Not restartable: make a new instance.
- * - [stats]: live numbers for the device stats overlay. [DepthTuning.current]: switches for measuring (debug builds).
+ * Estimated depth for one video texture: a background worker thread loads a depth model ([DepthModelSpec]) from the
+ * APK, then loops capture (render thread, [XrImmersiveSession.requestDepthCapture]) → [SceneCutDetector] → inference →
+ * [DepthPostProcess] → [XrImmersiveSession.setTextureDepth], paced by [DepthPacer].
+ * - The caller sets [fallback] (the ground-plane prior) first; it stays whenever the model is missing or fails, and
+ *   comes back while the device is slow or hot.
+ * - [setModel] (any thread) swaps the model live, never with two sessions at once; if the new one fails it reloads the
+ *   previous one. Everything that depends on the input size belongs to one [loop].
+ * - A model for the graphics chip that does not load or run hands over to the processor ([DepthGpu.failed]). Going over
+ *   to the graphics chip, the processor goes on until the driver has prepared the model ([preparing]).
+ * - While the depth gives way ([share] below 1) the film is still looked at every [LOOK_MS], so that a cut weakens the
+ *   old map at once ([pause]).
+ * - [stop] ends the worker; no depth map is published after it returns. A new instance waits for the previous one's
+ *   engine to be destroyed. Not restartable: make a new instance.
  */
 class DepthEstimator(
     context: Context,
@@ -108,7 +100,7 @@ class DepthEstimator(
         }
     }
 
-    /** The model to run now: the requested one, or the processor's once the graphics chip failed (BL52 b). */
+    /** The model to run now: the requested one, or the processor's once the graphics chip failed. */
     private fun wanted(): DepthModelSpec = requested.orProcessor(DepthGpu.failed)
 
     private fun runWithEngine() {
@@ -132,7 +124,7 @@ class DepthEstimator(
                 if (engine == null && !stopped) {
                     XrLog.w(COMPONENT, "model swap failed, reloading", "model" to old.model.name)
                     engine = createEngine(old.model)
-                    val kept = synchronized(lock) { (requested == asked).also { if (it) requested = old.model } }  // else the user chose again
+                    val kept = synchronized(lock) { (requested == asked).also { if (it) requested = old.model } }  // else another one was chosen meanwhile
                     if (engine != null) onRunning(engine.model, asked.takeIf { kept })
                 } else if (engine != null) {
                     onRunning(engine.model, null)
@@ -201,7 +193,7 @@ class DepthEstimator(
         return loaded
     }
 
-    /** BL52 b: the processor does the work until the app is started again. */
+    /** The processor does the work until the app is started again. */
     private fun graphicsFailed(why: String) {
         DepthGpu.failed = true
         XrLog.w(COMPONENT, "[depth3d] graphics chip failed, processor instead", "why" to why)
@@ -211,8 +203,8 @@ class DepthEstimator(
         (wanted() != engine.model || DepthTuning.current.session != engine.tuning.session) && !preparing(engine)
 
     /**
-     * BL52 b: the first time after an installation the driver needs 2 to 3 s to translate the model for the graphics chip;
-     * it keeps the result. So it is loaded once beside [engine], on a thread and context of its own, and closed again;
+     * The first time after an installation the driver needs 2 to 3 s to translate the model for the graphics chip; it
+     * keeps the result. So it is loaded once beside [engine], on a thread and context of its own, and closed again;
      * then the change takes a fraction of a second. Worker thread, with the [ENGINE_LOCK].
      */
     private fun preparing(engine: Engine): Boolean {
@@ -273,7 +265,7 @@ class DepthEstimator(
             val t0 = SystemClock.elapsedRealtimeNanos()
             val waitedMs = (t0 - asked) / 1e6f
             if (waitedMs < LONG_WAIT_MS) captureMs = if (captureMs == 0f) waitedMs else captureMs + 0.2f * (waitedMs - captureMs)
-            // P6.7c: on a new shot the old depth would warp the wrong picture: hold it weakened until the new map.
+            // On a new shot the old depth would warp the wrong picture: hold it weakened until the new map.
             onLook(rgba)
             val cut = newShot
             engine.depth.load(rgba)
@@ -295,7 +287,7 @@ class DepthEstimator(
             failures = 0
             newShot = false
             if (engine.model.runtime == DepthRuntime.GPU) DepthGpu.end(worked = true)
-            post.oldEdges = tuning.oldEdges  // BL53 A/B
+            post.oldEdges = tuning.oldEdges
             val map = post.process(output, width, height, cut)
             val totalMs = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6f
             val runMs = runUs / 1000f
@@ -437,7 +429,7 @@ class DepthEstimator(
     companion object {
         private const val COMPONENT = "depth3d"
         private const val MAX_FAILURES = 3
-        /** P6.7c: share of the old shot's depth kept while the first map of a new shot is computed. */
+        /** Share of the old shot's depth kept while the first map of a new shot is computed. */
         private const val CUT_HOLD = 0.25f
         private const val FAST_POLL_MS = 8L
         private const val FAST_POLL_FOR_MS = 2_000L

@@ -20,14 +20,14 @@ import java.io.IOException
 import kotlinx.coroutines.runBlocking
 
 /**
- * D127: once after every install or update, before the app opens its stores, looks at the files whose content an
- * earlier version wrote with other field names. Release builds up to 0.9 stored R8's short names in them; the keep rules in
- * proguard-rules-xr.pro end that.
- *
- * - The rows of "Continue watching" kept from the last run (`cw_enrichment/`) are a cache: a file with an entry that lacks
- *   a field the class must have is deleted. The home screen would crash on it. This also covers fields upstream adds later.
- * - Progress and watched marks still to be sent to the account (`watch_state_pending_mutations`) are user data: the two short
- *   names are translated.
+ * Once after every install or update, before the app opens its stores, looks at the files whose content an earlier
+ * version wrote with other field names (release builds up to 0.9 stored R8's short names; the keep rules in
+ * proguard-rules-xr.pro prevent that).
+ * - The rows of "Continue watching" kept from the last run (`cw_enrichment/`) are a cache: a file with an entry that
+ *   lacks a field the class must have is deleted, because the home screen would crash on it. This also covers fields
+ *   upstream adds later.
+ * - Progress and watched marks still to be sent to the account (`watch_state_pending_mutations`) are user data: the two
+ *   short names are translated.
  */
 object XrStoredData {
     private const val COMPONENT = "storedData"

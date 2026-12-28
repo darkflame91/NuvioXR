@@ -83,7 +83,7 @@ class XrFoveationTest {
     @Test
     fun `a change on swapchains in use recreates them instead of updating them`() {
         val r = FoveationUpdateRule
-        // P2.1a churn: OFF -> HIGH on the in-use multiview swapchain, then back.
+        // OFF -> HIGH on the in-use multiview swapchain, then back.
         assertEquals(FoveationUpdate.RECREATE, r.decide(false, true, 3, false, 0, false))
         assertEquals(FoveationUpdate.RECREATE, r.decide(false, true, 0, false, 3, false))
         assertEquals(FoveationUpdate.RECREATE, r.decide(false, true, 3, true, 3, false))

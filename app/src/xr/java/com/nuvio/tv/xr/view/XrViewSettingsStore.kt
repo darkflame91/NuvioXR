@@ -24,7 +24,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
-/** P3.3a: what [TheaterViewSettings] reads and writes (the store below; a fake in tests). */
+/** What [TheaterViewSettings] reads and writes (the store below; a fake in tests). */
 interface XrViewSettingsRepository {
     /** The active profile's defaults (clamped). */
     val defaults: Flow<XrViewSettings>
@@ -39,12 +39,11 @@ interface XrViewSettingsRepository {
 }
 
 /**
- * P3.3a: the per-profile `xr_view` store ([ProfileDataStoreFactory], feature [XrDataStores.VIEW_SETTINGS_FEATURE]).
- * Local-only (D16, D75): no sync service lists it, and hook H23 marks it local-only in the factory. Mapping in
+ * The per-profile `xr_view` store ([ProfileDataStoreFactory], feature [XrDataStores.VIEW_SETTINGS_FEATURE]).
+ * Local-only: no sync service lists it, and hook H23 marks it local-only in the factory. Mapping in
  * [XrViewSettingsCodec]. Reads and writes follow the active profile.
  *
- * P3.3b: `factory.get` (may open or recover the file) and the decoding (the `title.overrides` JSON) run on [io], never
- * on the caller's (main) thread.
+ * `factory.get` (may open or recover the file) and the decoding run on [io], never on the caller's (main) thread.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @Singleton

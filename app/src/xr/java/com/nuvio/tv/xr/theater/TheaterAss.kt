@@ -14,8 +14,8 @@ import com.nuvio.tv.ui.screens.player.transformedChildBoundsInParent
 import com.nuvio.xr.runtime.XrLog
 
 /**
- * P2.7 (ARCHITECTURE-render-subtitles.md SU-5): access to the session player's libass handler (upstream's
- * `nuvio-libass` AAR, via upstream's `getAssHandlerCompat`) for the theater. No upstream change.
+ * Access to the session player's libass handler (upstream's `nuvio-libass` AAR, via upstream's `getAssHandlerCompat`)
+ * for the theater. No upstream change.
  */
 internal object XrAssLink {
     private const val COMPONENT = "theater-subs"
@@ -40,10 +40,10 @@ internal object XrAssLink {
 
     /**
      * The handler's own frame-metadata listener (private field; ExoPlayer has one listener slot, which the theater
-     * takes for refresh rate, colour and MV eye tags, D70). [TheaterVideo] forwards to it while attached and puts it
-     * back on detach, so libass keeps frame-accurate timing in the theater and after it. Null when the field is not
-     * there (other AAR version): libass then uses its 500 ms position-renderer fallback, as before. Minified builds
-     * keep both reflected names (src/xr/proguard-rules-xr.pro).
+     * takes for refresh rate, colour and MV eye tags). [TheaterVideo] forwards to it while attached and puts it back on
+     * detach, so libass keeps frame-accurate timing. Null when the field is not there (other AAR version): libass then
+     * uses its 500 ms position-renderer fallback. Minified builds keep both reflected names
+     * (src/xr/proguard-rules-xr.pro).
      */
     fun frameListener(handler: AssHandler): VideoFrameMetadataListener? = runCatching {
         AssHandler::class.java.getDeclaredField("videoFrameMetadataListener").apply { isAccessible = true }
@@ -57,11 +57,10 @@ internal object XrAssLink {
 }
 
 /**
- * P2.7 libass OVERLAY mode in the theater (SU-5): while [update] is called with `wanted = true`, an
- * [AssSubtitleSurfaceView] in the subtitle panel ([container]) takes the handler's frame callback, overlay size,
- * margins (the displayed video rect in the panel) and, for frame-packed 3D, the eye's storage size. [release] gives
- * everything back to the 2D window's overlay (recomputed like upstream's `syncLibassOverlayGeometry`).
- * Main thread only.
+ * libass OVERLAY mode in the theater: while [update] is called with `wanted = true`, an [AssSubtitleSurfaceView] in the
+ * subtitle panel ([container]) takes the handler's frame callback, overlay size, margins (the displayed video rect in
+ * the panel) and, for frame-packed 3D, the eye's storage size. [release] gives everything back to the 2D window's
+ * overlay (recomputed like upstream's `syncLibassOverlayGeometry`). Main thread only.
  */
 internal class TheaterAssOverlay(
     private val container: FrameLayout,
@@ -96,8 +95,8 @@ internal class TheaterAssOverlay(
 
     /** Per frame: follow the current player's handler, keep the callback and geometry (others may reset them). */
     fun update(player: ExoPlayer?, wanted: Boolean) {
-        // BL33: only while an ASS / SSA track is on. An empty overlay costs three panel-sized buffers, a layer swapchain and a
-        // redraw per film picture.
+        // Only while an ASS / SSA track is on. An empty overlay costs three panel-sized buffers, a layer swapchain and
+        // a redraw per film picture.
         val h = if (wanted) XrAssLink.handler(player)?.takeIf { it.track != null } else null
         if (h !== handler) {
             release()
@@ -112,7 +111,7 @@ internal class TheaterAssOverlay(
         }
         val size = h.surfaceSize
         val st = storage
-        // BL27: the 2D window can be the panel's size, so only its margins tell that it took the geometry back.
+        // The 2D window can be the panel's size, so only its margins tell that it took the geometry back.
         if (size.width != panelW || size.height != panelH || margins?.differsFrom(XrAssLink.margins(h)) == true ||
             (st != null && (h.videoSize.width != st.first || h.videoSize.height != st.second))) {
             applyGeometry()

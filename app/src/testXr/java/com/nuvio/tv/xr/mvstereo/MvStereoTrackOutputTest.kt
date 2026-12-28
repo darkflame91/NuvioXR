@@ -13,10 +13,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * P4.3 track stage (ARCHITECTURE-render-mvstereo.md MV2, MV3): fallbacks, eyes and times on made-up samples. The tests
- * with real extractors over real files need media that only the developer's machine has; they are not in the repository.
- */
+/** Track stage: fallbacks, eyes and times on made-up samples. */
 class MvStereoTrackOutputTest {
 
     internal class Sample(val bytes: ByteArray, val timeUs: Long, val flags: Int)
@@ -52,7 +49,7 @@ class MvStereoTrackOutputTest {
         }
     }
 
-    /** P4.4: Quest 2's AVC decoder fails on second-view NAL units, so a stream that is not rewritten loses them. */
+    /** Quest 2's AVC decoder fails on second-view NAL units, so a stream that is not rewritten loses them. */
     @Test
     fun mvcThatCannotBeRewrittenPlaysItsBaseViewOnly() {
         fun nal(type: Int) = byteArrayOf(0, 0, 0, 1, (0x60 or type).toByte(), 0x11, 0x22)
@@ -90,7 +87,7 @@ class MvStereoTrackOutputTest {
         assertEquals(MvFallback.mark(format, reason), sink.formats.single())
     }
 
-    /** RV8: the reason belongs to the film's format, so a later film (no rewrite stage, or its own track) has none. */
+    /** The reason belongs to the film's format, so a later film (no rewrite stage, or its own track) has none. */
     @Test
     fun fallbackReasonStaysWithItsOwnTrack() {
         val bad = CapturingTrack()

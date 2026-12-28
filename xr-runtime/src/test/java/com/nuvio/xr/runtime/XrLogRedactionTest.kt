@@ -6,7 +6,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import java.io.IOException
 
-/** P6.7b: release logs keep what failed and where, never the exception messages. */
+/** Release logs keep what failed and where, never the exception messages. */
 class XrLogRedactionTest {
 
     @Test

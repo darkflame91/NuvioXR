@@ -1,4 +1,4 @@
-// P7.1 general scene made of baked meshes (the two theaters and the debug test room), see mesh_scene.cpp and
+// General scene made of baked meshes (the two theaters and the debug test room), see mesh_scene.cpp and
 // xr-scripts/env_convert.py for the file format.
 #pragma once
 

@@ -1,4 +1,4 @@
-// Tests of glow_math.h (P7.2 back-glow). A plain program: GlowMathTest compiles and runs it. By hand, from xr-runtime:
+// Tests of glow_math.h (back-glow). A plain program: GlowMathTest compiles and runs it. By hand, from xr-runtime:
 //   c++ -std=c++17 -O1 -I src/main/cpp src/test/cpp/glow_math_test.cpp -o /tmp/glow_math_test && /tmp/glow_math_test
 #include <cstdio>
 #include <functional>

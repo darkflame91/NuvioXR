@@ -4,9 +4,9 @@ import androidx.annotation.StringRes
 import com.nuvio.tv.R
 
 /**
- * P4.4: what the viewer is told when a recognised MV-HEVC / MVC film plays in 2D because the rewriter cannot handle it.
- * [of] maps the technical reason of [com.nuvio.tv.xr.mvstereo.MvFallback]; null = nothing to tell (3D plays, or the
- * case has its own notice). Pure; JVM-tested.
+ * What the viewer is told when a recognised MV-HEVC / MVC film plays in 2D because the rewriter cannot handle it. [of]
+ * maps the technical reason of [com.nuvio.tv.xr.mvstereo.MvFallback]; null = nothing to tell (3D plays, or the case has
+ * its own notice). Pure; JVM-tested.
  */
 internal enum class Unsupported3d(@StringRes val text: Int) {
     INTERLACED(R.string.xr_notice_3d_reason_interlaced),

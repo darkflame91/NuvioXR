@@ -8,7 +8,10 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** HF17: the fast escape / unescape and the slice path that never unescapes the slice data give the same bytes as the plain one. */
+/**
+ * The fast escape / unescape and the slice path that never unescapes the slice data give the same bytes as the plain
+ * one.
+ */
 class HevcSliceCopyTest {
     /** The byte-by-byte definitions (H.265 §7.3.1.1, §7.4.2). */
     private fun plainUnescape(nal: ByteArray): ByteArray {

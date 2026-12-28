@@ -1,10 +1,8 @@
-// P7.1 surroundings (D98): shows one scene (env/env_scene.h) behind everything else, as a projection layer at the bottom
-// of the layer list. The film and the controls stay their own compositor layers on top, so their path is unchanged and
-// as sharp as before; a scene can therefore never cover the film.
-//
-// - Its own swapchain (2-layer array, GL_OVR_multiview2, 4x MSAA resolved in tile memory, slightly below the recommended
-//   resolution, fixed foveation), created when a scene is ready and freed when it is off. Without multiview there are
-//   no scenes (every target headset has it).
+// Surroundings: shows one scene (env/env_scene.h) behind everything else, as a projection layer at the bottom of the
+// layer list. The film and the controls stay their own compositor layers on top, so a scene can never cover the film.
+// - Its own swapchain (2-layer array, GL_OVR_multiview2, 4x MSAA resolved in tile memory, slightly below the
+//   recommended resolution, fixed foveation), created when a scene is ready and freed when it is off. Without multiview
+//   there are no scenes.
 // - Loading: a worker thread with its own GL context that shares objects with the render context; the frame loop only
 //   polls a flag. The scene fades in from black, and out before it is freed.
 // - Any failure: one log line, OnSceneChanged(name, kFailed), black.

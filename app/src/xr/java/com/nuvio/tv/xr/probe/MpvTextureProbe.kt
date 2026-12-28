@@ -10,9 +10,9 @@ import `is`.xyz.mpv.MPV
 import kotlinx.coroutines.delay
 
 /**
- * Probe c (PROBE-ONLY, "dragons"): the app's libmpv binding (`is.xyz.mpv.MPV`, same options as NuvioMpvSurfaceView:
- * vo=gpu, gpu-context=android, opengl-es) attached to an external texture's Surface instead of a SurfaceView. Records
- * the outcome only: whether frames reach the texture, mpv's own counters, errors. mpv stays unsupported in VR.
+ * Probe c: the app's libmpv binding (`is.xyz.mpv.MPV`, same options as NuvioMpvSurfaceView: vo=gpu,
+ * gpu-context=android, opengl-es) attached to an external texture's Surface instead of a SurfaceView. Records the
+ * outcome only: whether frames reach the texture, mpv's own counters, errors. mpv stays unsupported in VR.
  */
 class MpvTextureProbe(host: ProbeHost) : BaseImmersiveProbe(host, "c", "mpv → SurfaceTexture → quad (dragons)") {
 

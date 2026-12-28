@@ -63,11 +63,11 @@ import com.nuvio.tv.ui.theme.NuvioTheme
 import kotlinx.coroutines.delay
 
 /**
- * The skip intro / recap / credits button of the theater (P2.11 leftovers, D103). The segment, the settings (on or off,
- * automatic skipping) and the skip itself are upstream's (`activeSkipInterval`, `OnSkipIntro`), and so is the rule when
- * the button shows. It is not upstream's `SkipIntroButton`: that one animates its countdown on every display frame, and
- * each such frame is a copy of the whole panel, which a 4K 3D film leaves no room for. Here the bar moves 4 times a
- * second. It also stays at one height, so it does not jump away when pointing at it brings up the controls.
+ * The skip intro / recap / credits button of the theater. The segment, the settings and the skip itself are upstream's
+ * (`activeSkipInterval`, `OnSkipIntro`), and so is the rule when the button shows. Not upstream's `SkipIntroButton`:
+ * that one animates its countdown on every display frame, and each such frame is a copy of the whole panel, which a 4K
+ * 3D film leaves no room for. Here the bar moves 4 times a second. It also stays at one height, so it does not jump
+ * away when pointed at.
  */
 object XrSkipPrompt {
     /** The button is on the panel now. Snapshot state, main thread. */

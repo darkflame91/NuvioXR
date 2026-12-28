@@ -1,7 +1,7 @@
-// HF20: XR_META_performance_metrics counters for the theater's device stats overlay (ARCHITECTURE.md §8
-// "Device stats"). Nothing happens until SetEnabled(true): the runtime's collection stays off and no function pointer
-// is resolved. Shared by the session's render thread (Attach / Detach, only when a session is created or destroyed)
-// and the overlay's sampling thread (SetEnabled / Query, once a second); the render loop never takes the mutex.
+// XR_META_performance_metrics counters for the theater's device stats overlay. Nothing happens until SetEnabled(true):
+// the runtime's collection stays off and no function pointer is resolved. Shared by the session's render thread (Attach
+// / Detach, only when a session is created or destroyed) and the overlay's sampling thread (SetEnabled / Query, once a
+// second); the render loop never takes the mutex.
 #pragma once
 
 #include <mutex>

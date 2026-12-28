@@ -6,7 +6,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** P6.8c: a click beside an open menu closes it, one on it does not. Window 960 x 540, sizes of upstream's menus. */
+/** A click beside an open menu closes it, one on it does not. Window 960 x 540, sizes of upstream's menus. */
 class XrMenuAreaTest {
     private fun inside(parts: List<XrBounds>, x: Float, y: Float) = XrMenuArea.inside(parts, x, y, 960f, 540f, 24f)
 

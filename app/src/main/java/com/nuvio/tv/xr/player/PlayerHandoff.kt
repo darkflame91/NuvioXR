@@ -5,18 +5,14 @@ import com.nuvio.tv.ui.screens.player.PlayerUiState
 import com.nuvio.tv.ui.screens.player.PostPlayRecommendationUiState
 
 /**
- * Pure state machine of the VR ↔ window player handoff (task P2.6a; ARCHITECTURE-handoff.md §2.1, D7, D68, D69). No Android
- * calls: every input returns the [Effect]s that [PlayerSessionBroker] executes in order, so the logic is JVM-tested.
- *
+ * Pure state machine of the VR ↔ window player handoff. No Android calls: every input returns the [Effect]s that
+ * [PlayerSessionBroker] executes in order. Main thread only.
  * - [State]: WINDOW (no handoff) → ENTERING (immersive activity starting) → IMMERSIVE (theater up) → LEAVING (window
- *   coming back) → WINDOW. LEAVING also ends when the theater is destroyed and the player is gone; a VR request made
- *   meanwhile is queued (BL39).
- * - Lifecycle gate (hook H4): while a handoff is active the 2D player's lifecycle observer bodies are kept and run only
- *   when the merged foreground lifecycle max(window, immersive) crosses their level, so a VR ↔ window round trip runs
- *   no pause/stop at all and the app leaving the foreground from the theater pauses as upstream does.
+ *   coming back) → WINDOW. A VR request made while leaving is queued.
+ * - Lifecycle gate (hook H4): during a handoff the 2D player's lifecycle observer bodies are kept and run only when the
+ *   merged foreground lifecycle max(window, immersive) crosses their level. So a VR ↔ window round trip runs no
+ *   pause/stop, and going to the background from the theater pauses as upstream does.
  * - Player keys are opaque (the attached `PlayerViewModel` in the app, any object in tests).
- *
- * Main thread only (not synchronised).
  */
 class PlayerHandoff(
     private val enterTimeoutMs: Long = ENTER_TIMEOUT_MS,
@@ -36,7 +32,7 @@ class PlayerHandoff(
         ENTER_FAILED,
         /** The player was exited (back chain or error exit; upstream's session tracker closed). */
         PLAYER_EXITED,
-        /** Upstream needs the 2D composition (playback end, exit reason, still-watching prompt; D69). */
+        /** Upstream needs the 2D composition (playback end, exit reason, still-watching prompt). */
         PLAYER_NEEDS_WINDOW,
         /** The player's ViewModel was detached (2D side destroyed) during the handoff. */
         PLAYER_LOST,
@@ -46,7 +42,7 @@ class PlayerHandoff(
         WINDOW_RESUMED,
         /** The window did not come back within the leave timeout. */
         LEAVE_TIMEOUT,
-        /** BL39: the theater is destroyed and the session player was exited or is gone: nothing left to wait for. */
+        /** The theater is destroyed and the session player was exited or is gone: nothing left to wait for. */
         PLAYER_GONE,
     }
 
@@ -60,26 +56,29 @@ class PlayerHandoff(
         data object CloseImmersive : Effect
         /** Bring the 2D window that runs the app back to front. */
         data object ShowWindow : Effect
-        /** P2.6b: move [player]'s video output onto the theater screen (the key is carried: the machine has moved on by execution). */
+        /**
+         * Move [player]'s video output onto the theater screen (the key is carried: the machine has moved on by
+         * execution).
+         */
         data class AttachVideo(val player: Any?) : Effect
-        /** P2.6b: take [player]'s video output off the theater and rebind the 2D view. */
+        /** Take [player]'s video output off the theater and rebind the 2D view. */
         data class DetachVideo(val player: Any?) : Effect
         /** Run a 2D player lifecycle observer body now (upstream's own code). */
         data class Run(val event: Lifecycle.Event, val body: () -> Unit) : Effect
         /**
-         * BL9 (D68 update): ON_PAUSE / ON_RESUME crossed while no observer body of that event was kept (the hidden window
-         * never paused, e.g. Quest home from the theater). The broker calls the player's own `pauseForLifecycle()` /
+         * ON_PAUSE / ON_RESUME crossed while no observer body of that event was kept (the hidden window never paused,
+         * e.g. Quest home from the theater). The broker calls the player's own `pauseForLifecycle()` /
          * `resumeForLifecycle()`: upstream's bodies for these two events have no condition (ON_STOP has one, so it gets
          * no fallback).
          */
         data class Fallback(val event: Lifecycle.Event, val player: Any?) : Effect
-        /** HF14: [player] opened while the handoff ran and is the session player now: watch it instead of the old one. */
+        /** [player] opened while the handoff ran and is the session player now: watch it instead of the old one. */
         data class SessionPlayerChanged(val player: Any) : Effect
-        /** P2.13 (D124): the viewer switched on purpose, and the switch worked: films open in this player from now on. */
+        /** The viewer switched on purpose, and the switch worked: films open in this player from now on. */
         data class Chosen(val mode: XrStartMode.Mode) : Effect
         data class Arm(val timer: Timer, val delayMs: Long) : Effect
         data class Cancel(val timer: Timer) : Effect
-        /** Log the session player's position and play state (device-check evidence; ARCHITECTURE-handoff.md §2.1). */
+        /** Log the session player's position and play state. */
         data class Snapshot(val label: String, val player: Any?) : Effect
     }
 
@@ -108,7 +107,9 @@ class PlayerHandoff(
     private var immersive: Lifecycle.State = Lifecycle.State.DESTROYED
     private var immersiveCreated = false
 
-    /** A theater activity was created during this handoff (P2.6b: the desktop is hidden, so leaving brings the window back). */
+    /**
+     * A theater activity was created during this handoff (the desktop is hidden, so leaving brings the window back).
+     */
     private var immersiveSeen = false
 
     /** Identity of that activity: events of an older instance (still finishing) are ignored. */
@@ -126,7 +127,7 @@ class PlayerHandoff(
     private var leavingForcesResumed = false
 
     /**
-     * LEAVING, the window resumed once ([Timer.SETTLE] runs). HF14: closing the theater makes Quest stop and restart the
+     * LEAVING, the window resumed once ([Timer.SETTLE] runs). Closing the theater makes Quest stop and restart the
      * window it just resumed (~1 s); ending the handoff at the first ON_RESUME let that ON_PAUSE pause playback.
      */
     private var settling = false
@@ -135,17 +136,17 @@ class PlayerHandoff(
     private var closePending = false
 
     /**
-     * BL39: a VR request for [queuedPlayer] that arrived while the theater could not start (LEAVING, or the old theater
-     * activity not yet destroyed, D57). It runs as soon as leaving is finished; [Timer.QUEUED] drops it.
+     * A VR request for [queuedPlayer] that arrived while the theater could not start (LEAVING, or the old theater
+     * activity not yet destroyed). It runs as soon as leaving is finished; [Timer.QUEUED] drops it.
      */
     private var queued = false
     private var queuedPlayer: Any? = null
     private var queuedByViewer = false
 
-    /** P2.13: the viewer asked for the theater that is coming up (not the start rule, not adb). */
+    /** The viewer asked for the theater that is coming up (not the start rule, not adb). */
     private var enteringByViewer = false
 
-    /** BL39: LEAVING and the session player was exited or detached: there is no lifecycle body left to hold. */
+    /** LEAVING and the session player was exited or detached: there is no lifecycle body left to hold. */
     private var sessionGone = false
 
     /** Latest observer body per event (ON_START, ON_RESUME, ON_PAUSE, ON_STOP) of [player]. */
@@ -153,30 +154,30 @@ class PlayerHandoff(
 
     val handoffActive: Boolean get() = state != State.WINDOW
 
-    /** P2.13: a theater is on its way for a player: nothing of the film should start in the window meanwhile. */
+    /** A theater is on its way for a player: nothing of the film should start in the window meanwhile. */
     val theaterComing: Boolean get() = state == State.ENTERING || queued
 
-    /** P2.13: during a handoff: the player is in front, in the theater or in the window that is coming back. */
+    /** During a handoff: the player is in front, in the theater or in the window that is coming back. */
     val playerInFront: Boolean get() = handoffActive && delivered == Lifecycle.State.RESUMED
 
-    /** P2.14: the film was left from the theater, which is still closing ([XrBackAfterExit]). */
+    /** The film was left from the theater, which is still closing ([XrBackAfterExit]). */
     val filmLeft: Boolean get() = state == State.LEAVING &&
         (lastReason == Reason.PLAYER_EXITED || lastReason == Reason.PLAYER_NEEDS_WINDOW || lastReason == Reason.PLAYER_LOST)
 
-    /** P6.7b: a theater that was asked for is still to come (to be closed: the request was taken back meanwhile). */
+    /** A theater that was asked for is still to come (to be closed: the request was taken back meanwhile). */
     val theaterExpected: Boolean get() = closePending
 
     // --- requests ---
 
     /**
      * VR/window toggle in the window. While leaving (or the old theater is still closing) the request is kept and runs
-     * once that is finished (BL39). No effects = refused: already entering / immersive, or already queued.
-     * [byViewer]: a switch on purpose, reported as [Effect.Chosen] once the theater shows.
+     * once that is finished. No effects = refused: already entering / immersive, or already queued. [byViewer]: a
+     * switch on purpose, reported as [Effect.Chosen] once the theater shows.
      */
     fun requestImmersive(byViewer: Boolean = false): List<Effect> {
         if (state == State.ENTERING || state == State.IMMERSIVE) return emptyList()
         val out = ArrayList<Effect>()
-        // A theater activity that has not reported ON_DESTROY would drop the ENTER intent (D57).
+        // A theater activity that has not reported ON_DESTROY would drop the ENTER intent.
         if (immersiveInstance == null) {
             if (settling && window == Lifecycle.State.RESUMED) toWindow(Reason.WINDOW_RESUMED, out)
             if (state == State.WINDOW) {
@@ -218,10 +219,10 @@ class PlayerHandoff(
         player = key
         window = Lifecycle.State.INITIALIZED
         bodies.clear()
-        if (key === sessionPlayer) sessionGone = false  // RV12: the same player is back
+        if (key === sessionPlayer) sessionGone = false  // The same player is back
         if (state != State.ENTERING && state != State.IMMERSIVE) return emptyList()
-        // HF14: another player opened behind the theater (next episode as a new screen). Quest has stopped the window, so
-        // the old screen is not disposed yet and its player would go on: pause it and give the theater to the new one.
+        // Another player opened behind the theater (next episode as a new screen). Quest has stopped the window, so the
+        // old screen is not disposed yet and its player would go on: pause it and give the theater to the new one.
         val old = sessionPlayer
         val out = ArrayList<Effect>()
         if (videoAttached && old != null) out += Effect.DetachVideo(old)
@@ -331,7 +332,7 @@ class PlayerHandoff(
         return out
     }
 
-    /** The theater is showing (session visible); P2.6b attaches the video here. */
+    /** The theater is showing (session visible). */
     fun onImmersiveReady(): List<Effect> {
         val out = ArrayList<Effect>()
         when (state) {
@@ -353,7 +354,7 @@ class PlayerHandoff(
         return out
     }
 
-    // --- player signals while a handoff is active (D69) ---
+    // --- player signals while a handoff is active ---
 
     /** Upstream's player session closed (back chain or error exit). */
     fun onPlayerExited(): List<Effect> = when (state) {
@@ -405,9 +406,9 @@ class PlayerHandoff(
     }
 
     /**
-     * BL39: ends LEAVING when nothing is left to wait for (the theater is destroyed, and either the session player is gone
-     * or a queued request waits and the window has resumed), then runs the queued request. Call it last: it may start
-     * the theater.
+     * Ends LEAVING when nothing is left to wait for (the theater is destroyed, and either the session player is gone or
+     * a queued request waits and the window has resumed), then runs the queued request. Call it last: it may start the
+     * theater.
      */
     private fun proceed(out: MutableList<Effect>) {
         if (immersiveInstance != null || closePending) return
@@ -466,11 +467,11 @@ class PlayerHandoff(
         val out = ArrayList<Effect>()
         val wasEntering = state == State.ENTERING
         leavingForcesResumed = level(delivered) >= LEVEL_STARTED
-        // P2.6b (device run): on Quest the window can stay RESUMED behind the theater. Bringing it to front then delivers
-        // a new intent to a resumed activity, i.e. ON_PAUSE, onNewIntent, ON_RESUME; that pair must fall inside LEAVING
-        // (window counted as resumed) or its pause body pauses playback. So after a theater was shown, always bring the
-        // window back and wait for its ON_RESUME (or the leave timeout); only a cancel while entering, before any theater
-        // activity was created and with the window still resumed, returns at once without bringing it to front.
+        // On Quest the window can stay RESUMED behind the theater. Bringing it to front then sends ON_PAUSE,
+        // onNewIntent, ON_RESUME; that pair must fall inside LEAVING or its pause body pauses playback. So after a
+        // theater was shown, always bring the window back and wait for its ON_RESUME (or the leave timeout). Only a
+        // cancel while entering, before any theater activity was created and with the window still resumed, returns at
+        // once.
         val windowInFront = window == Lifecycle.State.RESUMED && sessionPlayer != null && sessionPlayer === player
         val returnAtOnce = windowInFront && wasEntering && !immersiveSeen
         sessionGone = reason == Reason.PLAYER_EXITED || reason == Reason.PLAYER_LOST
@@ -534,8 +535,8 @@ class PlayerHandoff(
     }
 
     private fun merged(): Lifecycle.State {
-        // IMMERSIVE (P2.6d): the theater alone decides. On Quest the hidden window stays RESUMED without any events,
-        // so max(window, immersive) would never fall when the headset goes home (D68 update 2026-12-19).
+        // IMMERSIVE: the theater alone decides. On Quest the hidden window stays RESUMED without any events, so
+        // max(window, immersive) would never fall when the headset goes home.
         if (state == State.IMMERSIVE) return if (immersiveSettled) immersive else Lifecycle.State.RESUMED
         val w = if (state == State.LEAVING && leavingForcesResumed) Lifecycle.State.RESUMED else window
         val immersivePending = state == State.ENTERING && !immersiveSettled
@@ -581,10 +582,9 @@ class PlayerHandoff(
         )
 
         /**
-         * D69, D72: upstream is about to leave the player by itself, which only `PlayerScreen`'s composition can do, and
-         * that is paused while `MainActivity` is stopped. States that stay in the player (prompts, next episode, errors)
-         * stay in VR (P2.11, [XrPlayerPrompts]). Check at every upstream merge (UPSTREAM_HOOKS "Upstream inputs reused
-         * in place").
+         * Upstream is about to leave the player by itself, which only `PlayerScreen`'s composition can do, and that is
+         * paused while `MainActivity` is stopped. States that stay in the player (prompts, next episode, errors) stay
+         * in VR ([XrPlayerPrompts]). Repeats upstream's conditions: check at every upstream merge.
          */
         fun needsWindow(s: PlayerUiState, r: PostPlayRecommendationUiState = PostPlayRecommendationUiState()): Boolean =
             XrPlayerPrompts.leavesPlayer(s, r)

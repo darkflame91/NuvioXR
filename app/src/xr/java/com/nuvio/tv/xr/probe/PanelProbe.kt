@@ -27,21 +27,20 @@ import kotlin.math.max
 import kotlin.math.sqrt
 
 /**
- * Probe d (PROBE-ONLY around reusable parts): a Compose test screen in a [XrPanel] (VirtualDisplay + Presentation →
- * external texture → quad), driven by ray → [RigSurface.intersect] (flat or curved) → [PanelPointer] → MotionEvent injection.
+ * Probe d: a Compose test screen in a [XrPanel] (VirtualDisplay + Presentation → external texture → quad), driven by
+ * ray → [RigSurface.intersect] → [PanelPointer] → MotionEvent injection.
  *
- * Phase 1 (automated): synthetic rays from a fixed "hand" position aimed at the button / slider / list go through the
- * exact same per-frame path as the controller (only the ray source differs): click, slider drag, list drag-scroll.
- * Phase 2 (needs a person): the real controller aim pose + trigger drive the panel for `durationS` (default 20 s).
- * Latency: injection → panel frame arrival → latch → predicted display.
+ * Phase 1 (automated): synthetic rays aimed at the button / slider / list go through the same per-frame path as the
+ * controller. Phase 2 (needs a person): the real controller drives the panel for `durationS` (default 20 s). Latency:
+ * injection → panel frame arrival → latch → predicted display.
  */
 class PanelProbe(
     host: ProbeHost,
     /**
-     * P2.3 probe r: the panel is the controls layer of a screen rig (rig extras, default [ScreenRigSettings]) above a
-     * checker "video" layer and a grey subtitle placeholder; the synthetic click is repeated on a curved, tilted rig and
-     * the controller phase steps curvature and tilt ([XrProbes.Request.screenAnim]). Probe d keeps its fixed flat panel
-     * unless rig extras are given.
+     * Probe r: the panel is the controls layer of a screen rig (rig extras, default [ScreenRigSettings]) above a
+     * checker "video" layer and a grey subtitle placeholder; the synthetic click is repeated on a curved, tilted rig
+     * and the controller phase steps curvature and tilt ([XrProbes.Request.screenAnim]). Probe d keeps its fixed flat
+     * panel unless rig extras are given.
      */
     private val rigMode: Boolean = false,
 ) : BaseImmersiveProbe(
@@ -130,7 +129,7 @@ class PanelProbe(
             "scrolled $scrolled px (first visible row ${state.listState.firstVisibleItemIndex})")
         recorder.check("hit-test accuracy", maxAimErrorPx < 1.0f, "max error %.3f px between aimed and hit pixel".format(maxAimErrorPx))
 
-        // P2.3: the same click on a curved, tilted, yawed rig (hit-testing on the cylinder section).
+        // The same click on a curved, tilted, yawed rig (hit-testing on the cylinder section).
         if (rigMode) {
             applyRig(rigSettings!!.copy(curvature = 1f, tiltDeg = 20f, yawDeg = -15f), "curved check")
             delay(300)
@@ -317,8 +316,8 @@ class PanelProbe(
     )
 
     /**
-     * P2.3: places the three layers on one rig: checker "video" (whole screen), grey subtitle placeholder (an external
-     * quad without a texture renders dark grey; raised [ScreenRig.SUBTITLE_RAISE_M]) and the panel as the controls layer
+     * Places the three layers on one rig: checker "video" (whole screen), grey subtitle placeholder (an external quad
+     * without a texture renders dark grey; raised [ScreenRig.SUBTITLE_RAISE_M]) and the panel as the controls layer
      * (16:9 rect, raised [ScreenRig.CONTROLS_RAISE_M]). Main thread.
      */
     private fun applyRig(settings: ScreenRigSettings, label: String) {

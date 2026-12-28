@@ -1,8 +1,8 @@
 package com.nuvio.tv.xr.disc
 
 /**
- * The chapter marks of a Blu-ray playlist (P4.5g, the PlayListMark block of an MPLS). No Android types, so it is
- * unit-tested on the JVM.
+ * The chapter marks of a Blu-ray playlist (the PlayListMark block of an MPLS). No Android types, so it is unit-tested
+ * on the JVM.
  */
 internal object PlaylistChapters {
     /** A chapter's start: the clip it is in, as an index of `ParsedMpls.clipIds`, and 45 kHz ticks from that play item's start. */

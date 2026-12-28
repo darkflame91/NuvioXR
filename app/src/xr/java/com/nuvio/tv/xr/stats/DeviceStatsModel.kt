@@ -6,9 +6,8 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * HF20: what the theater's device stats overlay shows, without Android (ARCHITECTURE.md §8 "Device stats").
- * Pure; JVM-tested. A value that could not be read is NaN (or null / [DeviceStats.UNKNOWN]) and is shown as "n/a",
- * never as a guess.
+ * What the theater's device stats overlay shows, without Android. Pure. A value that could not be read is NaN (or null
+ * / [DeviceStats.UNKNOWN]) and is shown as "n/a", never as a guess.
  */
 class DeviceStats {
     // Whole device, from the OpenXR runtime (XR_META_performance_metrics), percent.
@@ -55,14 +54,14 @@ class DeviceStats {
     var neededFps = Float.NaN
     var droppedTotal = -1
     var droppedRecent = 0            // last DROP_WINDOW_S seconds
-    var lostTotal = -1               // HF22: pictures that never reached the display
+    var lostTotal = -1               // Pictures that never reached the display
     var lostRecent = 0               // last DROP_WINDOW_S seconds
-    var unevenPct = Float.NaN        // HF22: pictures shown too short or too long, last DROP_WINDOW_S seconds
+    var unevenPct = Float.NaN        // Pictures shown too short or too long, last DROP_WINDOW_S seconds
     var stalls = -1
     var rewriteMs = Float.NaN
     var video = ""                   // e.g. "HEVC 3840x2160 10-bit"
 
-    /** BL52: the depth worker; null while 2D to 3D is off. */
+    /** The depth worker; null while 2D to 3D is off. */
     var depth: DepthLiveStats.Snapshot? = null
 
     /** [ActiveEffects]: the processing that is on for this picture and sound; empty = none. */
@@ -258,8 +257,8 @@ class NeededRate {
 
 /**
  * Percent of a full battery per hour (positive = draining), from the charge counter over the last minutes; the
- * `BatteryManager` current and charge properties gave no value on Quest 2. NaN for
- * the first [MIN_MS] and after the charger was plugged or unplugged.
+ * `BatteryManager` current and charge properties give no value on Quest 2. NaN for the first [MIN_MS] and after the
+ * charger was plugged or unplugged.
  */
 class BatteryTrend {
     private var startMs = -1L
@@ -382,7 +381,7 @@ object StatFormat {
         ),
     )
 
-    /** BL52: 2D to 3D. "model" = the inference, "total" = from the picture's arrival to its depth map. */
+    /** 2D to 3D. "model" = the inference, "total" = from the picture's arrival to its depth map. */
     private fun depth(d: DepthLiveStats.Snapshot): List<StatText> {
         fun whole(v: Float) = if (v.isNaN()) NA else "${v.roundToInt()} ms"
         val (note, level) = when (d.state) {

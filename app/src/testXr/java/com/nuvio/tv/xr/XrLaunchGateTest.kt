@@ -9,7 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** P6.7b: stray launches of the immersive activity are refused, the app's own never. */
+/** Stray launches of the immersive activity are refused, the app's own never. */
 class XrLaunchGateTest {
 
     private val m = PlayerHandoff()

@@ -12,7 +12,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** P2.6a: the VR ↔ window handoff state machine and its lifecycle gate (hook H4; ARCHITECTURE-handoff.md §2.1b, D68, D69). */
+/** The VR ↔ window handoff state machine and its lifecycle gate (hook H4). */
 class PlayerHandoffTest {
 
     private val m = PlayerHandoff()
@@ -26,7 +26,7 @@ class PlayerHandoffTest {
 
     private fun window(event: Event, key: Any = vm) = runBodies(m.onWindowEvent(key, event) { ran += event })
 
-    /** The window came back and Quest's stop/start bounce is over (HF14). */
+    /** The window came back and Quest's stop/start bounce is over. */
     private fun settle() = runBodies(m.onTimeout(Timer.SETTLE))
 
     private fun immersive(event: Event, instance: Any = activity) = runBodies(m.onImmersiveEvent(instance, event))
@@ -133,7 +133,7 @@ class PlayerHandoffTest {
 
     @Test
     fun `Quest stopping and restarting the window right after it came back does not pause playback`() {
-        // HF14 device run: the window resumed, then got ON_PAUSE ~0.2 s later while the theater closed.
+        // The window resumed, then got ON_PAUSE ~0.2 s later while the theater closed.
         enterImmersive()
         m.requestWindow()
         window(Event.ON_START)
@@ -206,8 +206,8 @@ class PlayerHandoffTest {
 
     @Test
     fun `a window that stays resumed behind the theater is brought back without a pause`() {
-        // P2.6b device run (Quest 2): no window events while immersive; bringing the window to front then pauses and
-        // resumes it (new intent to a resumed activity).
+        // As on Quest 2: no window events while immersive; bringing the window to front then pauses and resumes it (new
+        // intent to a resumed activity).
         openWindow()
         m.requestImmersive()
         m.onImmersiveCreated(activity)
@@ -230,7 +230,7 @@ class PlayerHandoffTest {
         assertEquals(emptyList(), ran, "no pause, stop, start or resume ran")
     }
 
-    /** P2.6d: Quest 2 keeps the hidden window RESUMED without any events (device run P2.6c); only the theater reports. */
+    /** Quest 2 keeps the hidden window RESUMED without any events; only the theater reports. */
     private fun enterWithResumedWindow() {
         openWindow()
         // The kept bodies come from the window's own earlier events (the entry was paused and stopped once before).
@@ -264,7 +264,7 @@ class PlayerHandoffTest {
 
     @Test
     fun `quest home pauses through the fallback when no body was kept`() {
-        // BL9 (device run P2.6d): the window never paused, so no ON_PAUSE body exists; the pause is the broker's fallback.
+        // The window never paused, so no ON_PAUSE body exists; the pause is the broker's fallback.
         openWindow()  // attached, CREATE/START/RESUME only: bodies for START and RESUME, none for PAUSE or STOP
         m.requestImmersive()
         m.onImmersiveCreated(activity)
@@ -711,7 +711,7 @@ class PlayerHandoffTest {
         assertEquals(State.ENTERING, m.state)
     }
 
-    // --- BL39: requests and exits around LEAVING ---
+    // --- requests and exits around LEAVING ---
 
     private fun queuedArm() = Effect.Arm(Timer.QUEUED, PlayerHandoff.LEAVE_TIMEOUT_MS)
 

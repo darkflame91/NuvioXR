@@ -6,12 +6,12 @@ import java.io.IOException
 import java.io.InputStream
 
 /**
- * Reads [file] from [position] for [length] bytes, straight from the image (P4.5b, notes:ARCHITECTURE-iso I7).
+ * Reads [file] from [position] for [length] bytes, straight from the image.
  *
- * A film on a disc is one run of the image, or many runs with something else between them: on a 3D disc the two views
- * alternate every few megabytes. One request covers as many runs as it can: a gap of at most [maxGap] bytes is read and
- * thrown away, or kept in [skipped] when that wants it, which is quicker than a new request. No request is made for
- * bytes that [cache] holds.
+ * A film on a disc is one run of the image, or many runs with something else between them (on a 3D disc the two views
+ * alternate). One request covers as many runs as it can: a gap of at most [maxGap] bytes is read and thrown away, or
+ * kept in [skipped] when that wants it, which is quicker than a new request. No request is made for bytes that [cache]
+ * holds.
  */
 class UdfFileStream(
     private val file: UdfFile,

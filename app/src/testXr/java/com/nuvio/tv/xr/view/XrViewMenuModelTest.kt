@@ -92,7 +92,7 @@ class XrViewMenuModelTest {
         assertFalse(XrViewMenuModel.canStep(row, near, up = true))
     }
 
-    /** P3.6: one row for the film's own 3D and for 2D to 3D, each with its own value. */
+    /** One row for the film's own 3D and for 2D to 3D, each with its own value. */
     @Test
     fun depthStrengthRowShowsThe3dOnTheScreen() {
         val settings = XrViewSettings(filmDepthStrength = 10, depth3dStrength = -4)
@@ -181,7 +181,7 @@ class XrViewMenuModelTest {
         assertEquals(XrRenderedType.TB_FULL, rendered(StereoPacking.TB_FULL, DetectedLayout.TB_FULL))
         assertEquals(XrRenderedType.MVC_3D, rendered(StereoPacking.FRAME_SEQUENTIAL, DetectedLayout.MVC))
         assertEquals(XrRenderedType.MV_HEVC_3D, rendered(StereoPacking.FRAME_SEQUENTIAL, DetectedLayout.MV_HEVC))
-        // HF9: a mono file with a "3D" name at twice the film rate.
+        // A mono file with a "3D" name at twice the film rate.
         assertEquals(XrRenderedType.FRAME_SEQUENTIAL_3D, rendered(StereoPacking.FRAME_SEQUENTIAL, DetectedLayout.MONO))
         assertEquals(XrRenderedType.MVC_BASE_VIEW, rendered(StereoPacking.MONO, DetectedLayout.MVC))
         assertEquals(XrRenderedType.MV_HEVC_BASE_VIEW, rendered(StereoPacking.MONO, DetectedLayout.MV_HEVC))
@@ -203,7 +203,7 @@ class XrViewMenuModelTest {
             rendered(StereoPacking.MONO, debug = StereoLayout(StereoPacking.SBS_FULL)), "debug override")
     }
 
-    // --- P7.1: surroundings -----------------------------------------------------------------------------------------
+    // --- surroundings ---
 
     private fun surrounded(mode: XrEnvironmentMode, settings: XrViewSettings = XrViewSettings(distanceM = 2f, subtitleDepthM = 0.2f),
                            failed: Map<XrEnvironmentMode, EnvironmentProblem> = emptyMap(), vr: VrProjection? = null): TheaterViewSettings.State {
@@ -291,7 +291,7 @@ class XrViewMenuModelTest {
             XrViewMenuModel.environmentRow(vr))
     }
 
-    /** BL52: one row for off and the models. */
+    /** One row for off and the models. */
     @Test
     fun theDepthRowStepsThroughOffAndEveryModel() {
         fun around(up: Boolean) = generateSequence(XrViewSettings()) { XrViewMenuModel.nextDepth3d(it, up) }.drop(1)
@@ -303,7 +303,7 @@ class XrViewMenuModelTest {
         assertEquals(XrViewSettings(depth3d = false, depth3dModel = XrDepthModel.INT8), off)
     }
 
-    /** BL52 b: the graphics chip has one model: off or on, and the processor's model stays for later. */
+    /** The graphics chip has one model: off or on, and the processor's model stays for later. */
     @Test
     fun onTheGraphicsChipTheDepthRowIsOffOrOn() {
         val gpu = XrViewSettings(depth3dModel = XrDepthModel.INT8, depth3dRuntime = DepthRuntime.GPU)

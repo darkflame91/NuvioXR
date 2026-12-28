@@ -4,8 +4,8 @@ package com.nuvio.tv.xr.disc
 internal class BaseUnit(val timeUs: Long, val flags: Int, val data: ByteArray)
 
 /**
- * Pairs the access units of the two views by time (P4.5d, BL19). Both come in decoding order, the second view from its
- * own clip or PID, a little earlier or later. No Android types; unit-tested on the JVM.
+ * Pairs the access units of the two views by time. Both come in decoding order, the second view from its own clip or
+ * PID, a little earlier or later. No Android types; unit-tested on the JVM.
  */
 internal class ViewPairing(private val maxHeld: Int = 90, private val maxBase: Int = 4 * maxHeld) {
     sealed interface Result {

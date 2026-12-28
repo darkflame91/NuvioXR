@@ -9,8 +9,8 @@ import kotlin.test.fail
 
 /**
  * Keeps the GLSL (color_glsl.inc) and its Kotlin twin (ColorMath) in step: every `const` in the shader has the same
- * value in ColorMath.GLSL_CONSTANTS (and vice versa), and every twin function exists in the shader. Function bodies
- * are compared by review; their behaviour is pinned by ColorMathTest.
+ * value in ColorMath.GLSL_CONSTANTS (and vice versa), and every twin function exists in the shader. Function bodies are
+ * not compared; ColorMathTest pins their behaviour.
  */
 class ColorGlslParityTest {
 

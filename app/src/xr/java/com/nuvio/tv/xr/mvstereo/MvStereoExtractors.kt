@@ -22,9 +22,8 @@ import com.nuvio.tv.xr.audio.SpatialAudioSink
 import com.nuvio.tv.xr.player.XrMediaHooks
 
 /**
- * P4.3 (ARCHITECTURE-render-mvstereo.md MV2): wraps the player's final extractors factory (hook H25,
- * [XrMediaHooks.wrapExtractors]) so every video track goes through an [MvStereoTrackOutput]. Containers, seeking and
- * the other tracks stay the delegate's.
+ * Wraps the player's final extractors factory (hook H25, [XrMediaHooks.wrapExtractors]) so every video track goes
+ * through an [MvStereoTrackOutput]. Containers, seeking and the other tracks stay the delegate's.
  */
 @UnstableApi
 object MvStereoExtractors {
@@ -32,13 +31,13 @@ object MvStereoExtractors {
         if (delegate is Factory) delegate else Factory(delegate) { extractors, _ -> Array(extractors.size) { MvStereoExtractor(extractors[it]) } }
 
     /**
-     * HF17 (hook H42): the factory of one stream, whose stereo MP4s may read ranges of it through [source]
-     * ([ScatteredReads]). [factory] makes [MvStereoExtractor]s, but may itself be wrapped (libass does).
+     * Hook H42: the factory of one stream, whose stereo MP4s may read ranges of it through [source] ([ScatteredReads]).
+     * [factory] makes [MvStereoExtractor]s, but may itself be wrapped (libass does).
      */
     fun withSource(factory: ExtractorsFactory, source: DataSource.Factory): ExtractorsFactory = Factory(factory) { extractors, uri ->
         if (uri != null) extractors.forEach {
             (it as? MvStereoExtractor)?.ranges = ScatteredReads.Http(source, uri)
-            (it as? MvStereoExtractor)?.ambisonics?.name = uri.lastPathSegment  // P5.4
+            (it as? MvStereoExtractor)?.ambisonics?.name = uri.lastPathSegment
         }
         extractors
     }
@@ -81,13 +80,13 @@ internal class MvStereoExtractor(
 ) : RewrappableExtractor {
     private val tracks = HashMap<Int, MvStereoTrackOutput>()
     private val stats = LoaderStats()
-    /** BL28: the container's `stri` box says the base view is the right eye (the patch hides that from the parser). */
+    /** The container's `stri` box says the base view is the right eye (the patch hides that from the parser). */
     private var eyeViewsReversed = false
     private val scattered: ScatteredReads? by lazy(LazyThreadSafetyMode.NONE) {
         ranges?.takeIf { delegate.underlyingImplementation is Mp4Extractor }?.let { ScatteredReads(it, stats, chunks) }
     }
     private val chunks = VideoChunks()
-    /** P5.4: marks sound fields among the audio tracks. */
+    /** Marks sound fields among the audio tracks. */
     val ambisonics = com.nuvio.tv.xr.audio.AmbisonicTagger()
 
     override val wrappedExtractor: Extractor get() = delegate
@@ -140,7 +139,7 @@ internal class MvStereoExtractor(
     private inner class Output(private val output: ExtractorOutput) : ExtractorOutput {
         override fun track(id: Int, type: Int): TrackOutput {
             val track = output.track(id, type)
-            if (type == C.TRACK_TYPE_AUDIO) return ambisonics.wrap(track)  // P5.4
+            if (type == C.TRACK_TYPE_AUDIO) return ambisonics.wrap(track)
             if (type != C.TRACK_TYPE_VIDEO) return track
             LoaderStats.current = stats
             return tracks.getOrPut(id) { MvStereoTrackOutput(track, id, stats) { eyeViewsReversed } }
@@ -158,11 +157,11 @@ internal class MvStereoExtractor(
 class MvStereoHooksInstaller : ContentProvider() {
     override fun onCreate(): Boolean {
         XrMediaHooks.extractorsWrapper = MvStereoExtractors::wrapFactory
-        XrMediaHooks.sourceBinder = MvStereoExtractors::withSource  // HF17
+        XrMediaHooks.sourceBinder = MvStereoExtractors::withSource
         XrMediaHooks.outputFrameFilter = MvStereoWindowFilter::skips
-        XrMediaHooks.lateFrames = LatePairs  // HF17
-        XrMediaHooks.videoStageFactory = { com.nuvio.tv.xr.dovi.DoviVideoStage() }  // HF10
-        context?.applicationContext?.let { XrMediaHooks.audioSinkFactory = SpatialAudioSink.factory(it) }  // P5.4, D105
+        XrMediaHooks.lateFrames = LatePairs
+        XrMediaHooks.videoStageFactory = { com.nuvio.tv.xr.dovi.DoviVideoStage() }
+        context?.applicationContext?.let { XrMediaHooks.audioSinkFactory = SpatialAudioSink.factory(it) }
         return true
     }
 

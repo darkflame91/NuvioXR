@@ -4,14 +4,11 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.extractor.ExtractorInput
 
 /**
- * The forked Media3 MP4 parser (`BoxParser.parseVideoSampleEntry`) rejects an MV-HEVC track (VPS with two or more
- * layers) whose `vexu/eyes/stri` box does not flag both the left and the right eye view
- * ("both eye views must be marked as available", `ERROR_CODE_PARSING_CONTAINER_MALFORMED`), and also one with
- * `eye_views_reversed` set ("for MV-HEVC, eye_views_reversed must be set to false"). Some encoders write such `stri`
- * boxes although the file is a normal two-layer MV-HEVC file. The check cannot be turned off, so the sample-entry bytes
- * are patched on their way into the parser: the left/right bits are set and the reversed bit is cleared. The stream then
- * plays (base view in 2D; both layers for the theater's MV stereo path). That the bit was set (the base view is the
- * right eye) is reported to the caller, so the MV path keeps its meaning ([MvStereoInfo.resolveBaseIsLeft]).
+ * The forked Media3 MP4 parser rejects an MV-HEVC track whose `vexu/eyes/stri` box does not flag both eye views, or has
+ * `eye_views_reversed` set. Some encoders write such boxes although the file is a normal two-layer MV-HEVC file. The
+ * check cannot be turned off, so the sample-entry bytes are patched on their way into the parser: the left/right bits
+ * are set and the reversed bit is cleared. That the bit was set (the base view is the right eye) is reported to the
+ * caller ([MvStereoInfo.resolveBaseIsLeft]).
  */
 internal object MvHevcStriPatch {
     private const val STRI_BOX_SIZE = 13
@@ -54,7 +51,7 @@ internal object MvHevcStriPatch {
 
 /**
  * Forwards to [delegate]; `readFully` results go through [MvHevcStriPatch] (the MP4 parsers read sample entries with
- * `readFully`) and to [onRead] (HF23).
+ * `readFully`) and to [onRead].
  */
 @UnstableApi
 internal class StriPatchingExtractorInput(

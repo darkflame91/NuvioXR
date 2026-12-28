@@ -67,7 +67,7 @@ data class HevcPps(
     val pocResetInfoPresent: Boolean = false,
     val extensionData: BitString? = null,
 ) {
-    /** What followed the parsed syntax instead of a clean end (HF10, diagnostics only), or null. */
+    /** What followed the parsed syntax instead of a clean end (diagnostics only), or null. */
     var tailNote: String? = null
         internal set
 

@@ -195,13 +195,13 @@ class DeviceStatsTest {
     fun sitsInTheTopLeftCornerInShape() {
         val r = StatsPlacement.rect(16f / 9f)
         assertTrue(r.u0 in 0f..0.02f && r.v0 in 0f..0.02f)
-        // BL36: on the 960 x 540 dp panel the view menu's title line starts about 110 dp down.
+        // On the 960 x 540 dp panel the view menu's title line starts about 110 dp down.
         val withMenu = r.v0 + r.height * StatsPainter.MENU_HEIGHT / StatsPainter.HEIGHT
         assertTrue(withMenu * 540f < 112f, "above the menu's title")
         assertEquals(StatsPainter.WIDTH.toFloat() / StatsPainter.HEIGHT, r.width * 16f / (r.height * 9f), 0.01f)
     }
 
-    /** BL52: one more line while 2D to 3D runs, in the same space. */
+    /** One more line while 2D to 3D runs, in the same space. */
     @Test
     fun depthLineOnlyWhile2dTo3dRuns() {
         val s = sample()

@@ -1,15 +1,15 @@
 package com.nuvio.xr.runtime.diag
 
 /**
- * NuvioXR capability report (P0.3): one snapshot of what the device can do for XR video playback. Pure Kotlin so
- * it can be built and serialized in JVM unit tests; [CapabilityCollector] fills it on a device and
- * [CapabilityReportJson] turns it into the JSON file written under `xr-diag/`.
+ * NuvioXR capability report: one snapshot of what the device can do for XR video playback. Pure Kotlin so it can be
+ * built and serialized in JVM unit tests; [CapabilityCollector] fills it on a device and [CapabilityReportJson] turns
+ * it into the JSON file written under `xr-diag/`.
  *
  * Sections that fail to collect are left empty/null and recorded in [errors]; collection never throws.
  */
 data class CapabilityReport(
     val generatedAt: String,
-    /** Caller-supplied id (e.g. from `device.sh diag`) so scripts can tell this run's report from older ones. */
+    /** Caller-supplied id so scripts can tell this run's report from older ones. */
     val runId: String?,
     val app: AppInfo,
     val device: DeviceInfo?,

@@ -15,27 +15,18 @@ import com.nuvio.xr.runtime.XrLog
 import java.io.IOException
 
 /**
- * HF17: keeps the video's connection open while a stereo MP4 reads its other tracks.
+ * Keeps the video's connection open while a stereo MP4 reads its other tracks.
  *
- * `Mp4Extractor` reads the samples of every track, wanted or not, in file order; when the next one is more than 256 KB
- * away it returns RESULT_SEEK, and the player drops its HTTP request and opens a new one there. A film with a few dozen
- * audio and subtitle tracks that are not well interleaved jumps many times per second of film, each jump costing a
- * redirect, a handshake and a slow start. Here a jump is answered from a short range request of its own (kept in
- * memory) while the main request stays where it is, at the video. A request of a known length ends by itself, so its
- * connection is used again for the next one.
+ * `Mp4Extractor` reads the samples of every track in file order; when the next one is more than 256 KB away the player
+ * drops its HTTP request and opens a new one. A film with dozens of badly interleaved tracks does that many times per
+ * second of film. Here a jump is answered from a short range request of its own (kept in memory) while the main request
+ * stays at the video.
  *
- * HF23, how much one request asks for: only what will be read, or the film is downloaded several times over.
- * - No video ([VideoChunks]), and nothing that is in memory.
- * - Each place that is read on from (a [Lane], mostly one track) starts small and then gets what it needs for
- *   [HORIZON] video bytes, at the rate it was read so far, within its share of the memory.
- * - A short stretch between two pieces of video holds one moment of all tracks and is fetched in large pieces.
- * - What was read through is thrown away first.
- *
- * If the video itself goes on somewhere else, the main request moves there (a normal RESULT_SEEK). When a range request
- * fails, everything goes back to the player's own way of reading, and ranges are tried again [RETRY_AFTER] video bytes
- * later (or after a seek); after [MAX_FAILURES] failures in a row, never again.
- *
- * Loader thread only, like the extractor.
+ * Only what will be read is requested, or the film would be downloaded several times over: no video ([VideoChunks]),
+ * nothing that is in memory, and per place that is read on from (a [Lane]) what it needs for [HORIZON] video bytes. If
+ * the video itself goes on somewhere else, the main request moves there. When a range request fails, the player's own
+ * way of reading takes over for [RETRY_AFTER] video bytes; after [MAX_FAILURES] failures in a row, for good. Loader
+ * thread only.
  */
 @UnstableApi
 internal class ScatteredReads(

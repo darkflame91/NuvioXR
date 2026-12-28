@@ -98,7 +98,7 @@ class DepthSynthTest {
         assertEquals(6, corner.count { it == 1f })
     }
 
-    /** BL53: a near object keeps its full nearness up to its own edge; before, its rim got background depth. */
+    /** A near object keeps its full nearness up to its own edge; before, its rim got background depth. */
     @Test
     fun nearObjectKeepsItsDepthUpToItsEdge() {
         val w = 40
@@ -116,7 +116,7 @@ class DepthSynthTest {
         assertEquals(0.4f, old.nearness(14, 5), 0.01f)
     }
 
-    /** At 100 % depth neighbouring texels never swap places, so the shader's fixed point has one solution (ZD-4). */
+    /** At 100 % depth neighbouring texels never swap places, so the shader's fixed point has one solution. */
     @Test
     fun warpStaysInOrderAtDefaultDepth() {
         val w = 384
@@ -141,7 +141,7 @@ class DepthSynthTest {
         assertEquals(prior.bytes[4 * 4], up[0])
     }
 
-    /** BL52: the faster smoothing gives what sorting and the plain sums gave. */
+    /** The faster smoothing gives what sorting and the plain sums gave. */
     @Test
     fun fastSmoothingEqualsThePlainOne() {
         val random = java.util.Random(7)
@@ -162,7 +162,7 @@ class DepthSynthTest {
         }
     }
 
-    /** BL52: the widescreen model's map is finer, so the same smoothing takes more texels. */
+    /** The widescreen model's map is finer, so the same smoothing takes more texels. */
     @Test
     fun smoothingCoversTheSamePartOfThePictureAtEverySize() {
         fun softEdge(w: Int, h: Int): Float {

@@ -3,9 +3,9 @@ package com.nuvio.xr.bitstream.disc
 import com.nuvio.xr.bitstream.h264.OffsetTimeline.PgOffset
 
 /*
- * Which depth values of the second view belong to which PGS stream (P4.5h): the playlist's STN_table_SS, extension data
- * block 2.1. Field layout from libbluray's mpls_parse.c (play items, STN_table) and tsMuxer's tsPacket.cpp (STN_table_SS;
- * Apache-2.0), read as references; see notes:OPEN_SOURCE.
+ * Which depth values of the second view belong to which PGS stream: the playlist's STN_table_SS, extension data block
+ * 2.1. Field layout from libbluray's mpls_parse.c (play items, STN_table) and tsMuxer's tsPacket.cpp (STN_table_SS;
+ * Apache-2.0), read as references.
  */
 object SubtitleOffsetTable {
     /** By play item, then by PID. Empty without a table; an item whose part is damaged is left out. Never throws. */

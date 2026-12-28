@@ -45,29 +45,24 @@ import com.nuvio.xr.runtime.panel.PanelLayout
 import com.nuvio.xr.runtime.panel.XrPanel
 
 /**
- * P2.7 theater subtitle layer (ARCHITECTURE-render-subtitles.md SU-1..SU-6; D85): a transparent panel the size of
- * the controls panel ([PanelLayout] of the screen aspect at the 2D window's height), drawn as a mono compositor layer
- * (both eyes, so frame-packed / MV 3D shows it once per eye at the screen plane) on the screen rig over the whole
- * screen rect, between the video and the controls ([SUBTITLE_Z]). It follows the screen's size, tilt and curve
- * because it uses the same rig surface ([setGeometry]).
+ * Theater subtitle layer: a transparent panel the size of the controls panel, drawn as a mono compositor layer on the
+ * screen rig over the whole screen rect, between the video and the controls ([SUBTITLE_Z]). It uses the same rig
+ * surface as the screen, so it follows its size, tilt and curve ([setGeometry]).
  *
  * Panel content (bottom to top):
- * 1. libass OVERLAY mode: [TheaterAssOverlay] (upstream's `AssSubtitleSurfaceView` on the same handler, positioned on
- *    the displayed video rect). VIDEO_EFFECT mode needs nothing: libass draws into the video frames.
- * 2. Native Media3 cues: [TheaterCueView], the theater's own `SubtitleView`, fed by [TheaterCueFeed] from the player
- *    and the sidecar list (HF15). Nothing is read from the 2D window's views except their size.
+ * 1. libass OVERLAY mode: [TheaterAssOverlay], on the displayed video rect. VIDEO_EFFECT mode needs nothing: libass
+ *    draws into the video frames.
+ * 2. Native Media3 cues: [TheaterCueView], fed by [TheaterCueFeed] from the player and the sidecar list.
  * 3. Styled renderer cues: upstream's [StyledSubtitleOverlay] composed again on the controller's styled cue flow.
- *
- * All three follow [sessionViewModel], the player whose video is on the screen. A per-frame tick (Choreographer, only
- * while [setActive]) follows its current ExoPlayer, polls the cues, keeps the libass takeover and the layer visibility.
- * Main thread only. No upstream change (reads upstream internals of the
- * same module, listed in UPSTREAM_HOOKS.md "Upstream inputs reused in place").
+ * All follow [sessionViewModel], the player whose video is on the screen. A per-frame tick (Choreographer, only while
+ * [setActive]) follows its current ExoPlayer, polls the cues and keeps the libass takeover and the layer visibility.
+ * Main thread only. Reads upstream internals of the same module: check at every upstream merge.
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class TheaterSubtitles(
     private val activity: ComponentActivity,
     private val session: XrImmersiveSession,
-    /** P4.5h: the depth values of the 3D disc's clip on the screen (null = none), and the time of the picture shown. */
+    /** The depth values of the 3D disc's clip on the screen (null = none), and the time of the picture shown. */
     private val discOffsets: () -> OffsetTimeline? = { null },
     private val shownTimeUs: () -> Long = { 0L },
     /** Whether the disc sets the depth of the selected subtitles now; called on changes. */
@@ -90,12 +85,12 @@ internal class TheaterSubtitles(
     private var eyeAspect = 0f
     private var videoW = 0
     private var videoH = 0
-    /** SU-9: the user's depth and the one that applies now, as [XrQuad.eyeShiftM]. */
+    /** The depth from the menu and the one that applies now, as [XrQuad.eyeShiftM]. */
     private var userShiftM = 0f
     private var shiftM = 0f
-    /** P7.8: the 3D film itself is this much nearer ([FilmPosition]); its subtitles keep their depth relative to it. */
+    /** The 3D film itself is this much nearer ([FilmPosition]); its subtitles keep their depth relative to it. */
     private var filmShiftM = 0f
-    /** P3.6: how the 3D film's depth is stretched or flattened (null = as filmed); the subtitles follow. */
+    /** How the 3D film's depth is stretched or flattened (null = as filmed); the subtitles follow. */
     private var depthRange: DepthRange? = null
     private val discDepth = DiscSubtitleDepth()
     private var started = false
@@ -135,12 +130,12 @@ internal class TheaterSubtitles(
         pushLayer(force = true)
     }
 
-    /** P3.6. Live, at the next tick. */
+    /** Live, at the next tick. */
     fun setDepthRange(range: DepthRange?) {
         depthRange = range
     }
 
-    /** BL21: the user's subtitle depth, for a screen [distanceM] away. Live, at the next tick. */
+    /** The menu's subtitle depth, for a screen [distanceM] away. Live, at the next tick. */
     fun setUserDepth(depthM: Float, distanceM: Float) {
         userShiftM = SubtitleDepth.shiftForDepth(depthM, distanceM)
     }
@@ -267,7 +262,7 @@ internal class TheaterSubtitles(
     private var pgsTrack: String? = null
     private var discInUse = false
 
-    /** P4.5h, BL21: the disc's own depth for its PGS track in 3D, else the user's setting. */
+    /** The disc's own depth for its PGS track in 3D, else the menu's setting. */
     private fun updateDepth(vm: PlayerViewModel?, ui: PlayerUiState?) {
         val tracks = vm?.exoPlayer?.currentTracks
         if (tracks !== knownTracks) {
@@ -324,7 +319,7 @@ internal class TheaterSubtitles(
 
     private val watchdog = PanelFrameWatchdog()
 
-    /** HF15: a cue was set but the panel brought no new frame to the texture: re-attach its output and say so. */
+    /** A cue was set but the panel brought no new frame to the texture: re-attach its output and say so. */
     private fun checkPanel() {
         val tex = texture ?: return
         if (!layerVisible || !watchdog.stalled(tex.framesShown, SystemClock.elapsedRealtime())) return
@@ -341,8 +336,8 @@ internal class TheaterSubtitles(
     private var layerState = "unknown"
 
     /**
-     * HF16: once a second, asks the renderer whether the layer really reaches the compositor. Says so once per theater,
-     * and if it does not, logs it and sets the layer again.
+     * Once a second, asks the renderer whether the layer really reaches the compositor. Says so once per theater, and
+     * if it does not, logs it and sets the layer again.
      */
     private fun checkLayer() {
         val now = SystemClock.elapsedRealtime()
@@ -495,7 +490,9 @@ internal class TheaterSubtitles(
 
         private val LANGUAGE_CODE = Regex("[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8}){0,2}")
 
-        /** P6.7b: add-ons and files may put any text where the language belongs (a name, an address): only codes are logged. */
+        /**
+         * Add-ons and files may put any text where the language belongs (a name, an address): only codes are logged.
+         */
         fun languageForLog(language: String?): String =
             language?.let { if (LANGUAGE_CODE.matches(it)) it else "other" } ?: "none"
 
@@ -505,7 +502,7 @@ internal class TheaterSubtitles(
     }
 }
 
-/** HF15: notices a cue that never reached the panel's texture. Pure; times in ms. */
+/** Notices a cue that never reached the panel's texture. Pure; times in ms. */
 internal class PanelFrameWatchdog(private val waitMs: Long = 1_000L, private val retryMs: Long = 5_000L) {
     private var framesAtCue = 0L
     private var cueAtMs = -1L
@@ -542,7 +539,7 @@ private fun StyledLayer(vm: PlayerViewModel, heightPx: Int, liftPx: Float) {
     val postPlay by vm.postPlayRecommendationUiState.collectAsState()
     if (postPlay.isVisible) return
     val style = ui.effectiveSubtitleStyle
-    // HF6: same share of the frame height as on a 1080p TV (the panel is as tall as the 2D window, ~1536 dp).
+    // Same share of the frame height as on a 1080p TV (the panel is as tall as the 2D window, ~1536 dp).
     val textSizePx = TheaterSubtitlePlacement.tvTextSizePx(SUBTITLE_BASE_TEXT_SP, style.size, heightPx)
     StyledSubtitleOverlay(cues = cues, style = style, textSizePx = textSizePx, liftPx = liftPx, modifier = Modifier.fillMaxSize())
 }

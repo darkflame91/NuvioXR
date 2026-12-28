@@ -4,7 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** HF17: the viewer hears once that the stream is too slow. */
+/** The viewer hears once that the stream is too slow. */
 class StallWatchTest {
     @Test
     fun severalStopsWithinTwoMinutes() {

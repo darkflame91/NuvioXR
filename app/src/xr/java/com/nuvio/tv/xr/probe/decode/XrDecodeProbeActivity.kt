@@ -55,20 +55,17 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.ceil
 
 /**
- * Probe (g): real hardware decode throughput on the headset (P0.6g, input for gate G4 / P4.2).
+ * Probe (g): real hardware decode throughput on the headset.
  *
- * For each [DecodeProbePlan] item: downloads the file from the local test media server into the cache (so the
- * network is not the bottleneck), picks the decoder (hardware first, `c2.qti.*` before `OMX.qcom.*`), and runs
- * [DecodeRunner] passes: unpaced (max throughput), paced at the nominal fps, paced at 2x nominal for double-rate
- * items (MV-HEVC / MVC rewrite simulation), and unpaced with the other decoders for comparison items. Runs
- * unattended, shows progress, and writes the detail file `xr-diag/probe-g-<runId>.detail.json` after every item
- * (`state` running → done/cancelled/error); at the end it writes the `nuvioxr.probe` summary `probe-g-<runId>.json`
- * (+ `probe-g-latest.json`, `probes-latest.json`) through XrDiag.writeProbeReport.
+ * For each [DecodeProbePlan] item: downloads the file from the local test media server into the cache, picks the
+ * decoder (hardware first, `c2.qti.*` before `OMX.qcom.*`), and runs [DecodeRunner] passes: unpaced, paced at the
+ * nominal fps, paced at 2x nominal for double-rate items, and unpaced with the other decoders for comparison items.
+ * Writes `xr-diag/probe-g-<runId>.detail.json` after every item and the summary `probe-g-<runId>.json` at the end
+ * (XrDiag.writeProbeReport).
  *
- * adb (debug builds; exported only in xrDebug): `adb shell am start -n com.nuvio.xr.debug/` +
- * `com.nuvio.tv.xr.probe.decode.XrDecodeProbeActivity --es runId ID [--es baseUrl http://127.0.0.1:8765]
- * [--es url URL --es fps 24] [--es only id1,id2] [--ez keepCache true]`, or `xr-scripts/device.sh probe g`.
- * Extra `probe` (as passed to XrDiagnosticsActivity) is accepted and ignored.
+ * adb (debug builds only): `adb shell am start -n com.nuvio.xr.debug/` +
+ * `com.nuvio.tv.xr.probe.decode.XrDecodeProbeActivity --es runId ID [--es baseUrl http://127.0.0.1:8765] [--es url URL
+ * --es fps 24] [--es only id1,id2] [--ez keepCache true]`.
  */
 class XrDecodeProbeActivity : ComponentActivity() {
 

@@ -1,12 +1,12 @@
 package com.nuvio.tv.xr.detect
 
 /**
- * Reads the projection out of Media3 `Format.projectionData` (P3.2).
+ * Reads the projection out of Media3 `Format.projectionData`.
  * - MP4: Media3 passes the whole `proj` box from `sv3d` (`prhd` + one of `equi` / `cbmp` / `mshp`).
- * - Matroska: the forked `dvmkv/MatroskaExtractor` passes the raw `ProjectionPrivate` payload, without `ProjectionType`.
- *   Its layout follows the MP4 boxes' bodies: `equi` body (20 bytes: version/flags + 4 bounds), `cbmp` body
- *   (12 bytes: version/flags + layout + padding) or an `mshp` body. Without the type the size decides.
- * Unknown or malformed data returns null (the caller falls back to names / default).
+ * - Matroska: the forked `dvmkv/MatroskaExtractor` passes the raw `ProjectionPrivate` payload, without
+ *   `ProjectionType`. Its layout follows the MP4 boxes' bodies: `equi` body (20 bytes: version/flags + 4 bounds),
+ *   `cbmp` body (12 bytes: version/flags + layout + padding) or an `mshp` body. Without the type the size decides.
+ *   Unknown or malformed data returns null (the caller falls back to names / default).
  */
 object ProjectionDataParser {
 

@@ -20,9 +20,9 @@ import java.io.File
 import java.io.RandomAccessFile
 
 /**
- * HF20: reads the numbers of the device stats overlay with what an ordinary app may read (ARCHITECTURE.md §8
- * "Device stats"). Everything runs on the overlay's own thread. Values that change slowly or need a system call into
- * another process (memory, battery, thermal) are read every [SLOW_EVERY]th sample.
+ * Reads the numbers of the device stats overlay with what an ordinary app may read. Everything runs on the overlay's
+ * own thread. Values that change slowly or need a system call into another process (memory, battery, thermal) are read
+ * every [SLOW_EVERY]th sample.
  */
 internal class DeviceStatsSampler(private val context: Context, private val session: XrImmersiveSession) {
     val stats = DeviceStats()

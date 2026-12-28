@@ -5,7 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-/** P1.4f: trigger hold = long OK press when the touch long click does not handle it. */
+/** Trigger hold = long OK press when the touch long click does not handle it. */
 class XrKeyLongPressTest {
 
     private class Node(val name: String, val traits: XrNodeTraits)

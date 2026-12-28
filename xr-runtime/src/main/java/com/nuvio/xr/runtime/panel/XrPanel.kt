@@ -17,17 +17,14 @@ import com.nuvio.xr.runtime.XrLog
 import com.nuvio.xr.runtime.input.PanelPointer
 
 /**
- * A 2D UI panel for the immersive scene (ARCHITECTURE.md §4): a private [VirtualDisplay] renders into an
- * [XrExternalTexture]'s surface, a [Presentation] on that display hosts any View (a ComposeView in practice), and
- * the texture is drawn on an [com.nuvio.xr.runtime.XrQuad]. Pointer input arrives as [PanelPointer.Event]s (from
- * the controller ray) and is dispatched into the Presentation's window as touch MotionEvents — our own view tree,
- * so no INJECT_EVENTS permission is needed.
+ * A 2D UI panel for the immersive scene: a private [VirtualDisplay] renders into an [XrExternalTexture]'s surface, a
+ * [Presentation] on that display hosts any View (a ComposeView in practice), and the texture is drawn on an
+ * [com.nuvio.xr.runtime.XrQuad]. Pointer input arrives as [PanelPointer.Event]s and is dispatched into the
+ * Presentation's window as MotionEvents: our own view tree, so no INJECT_EVENTS permission is needed. Main thread only.
  *
- * Main thread only. Proven in P0.6d; P2.4 hosts the player controls this way.
- *
- * P2.4: [transparent] makes the Presentation window translucent with a transparent background, so the texture carries
- * premultiplied alpha (show it with [com.nuvio.xr.runtime.XrQuad.textureAlpha]); [setProducerAttached] detaches the
- * display's surface while nobody latches the texture (session stopped; [PanelRedraw.producerAttached]).
+ * [transparent] makes the Presentation window translucent, so the texture carries premultiplied alpha (show it with
+ * [com.nuvio.xr.runtime.XrQuad.textureAlpha]); [setProducerAttached] detaches the display's surface while nobody
+ * latches the texture ([PanelRedraw.producerAttached]).
  */
 class XrPanel(
     context: Context,
@@ -37,9 +34,9 @@ class XrPanel(
     val densityDpi: Int,
     val transparent: Boolean = false,
     /**
-     * P2.5b (theater): inject through the Presentation window's `Window.Callback` (the app wraps it with its tap
-     * layer) as touchscreen / tool FINGER events, hover included, timed by [PanelPointer.Event.timeNs]; the
-     * Presentation is not cancelable (BACK and outside touches must not dismiss it). False: the P0.6d path (probes).
+     * Theater: inject through the Presentation window's `Window.Callback` (the app wraps it with its tap layer) as
+     * touchscreen / tool FINGER events, hover included, timed by [PanelPointer.Event.timeNs]; the Presentation is not
+     * cancelable (BACK and outside touches must not dismiss it). False: straight into the view tree (probes).
      */
     val inputThroughWindowCallback: Boolean = false,
 ) {
@@ -122,9 +119,9 @@ class XrPanel(
 
     /**
      * [inputThroughWindowCallback] path: every action as a touchscreen MotionEvent with tool FINGER (what Quest gives a
-     * 2D window, probe f), DOWN/MOVE/UP/CANCEL to `dispatchTouchEvent`, HOVER_* to `dispatchGenericMotionEvent` of
-     * the window callback. Event time = [PanelPointer.Event.timeNs] (System.nanoTime, the uptimeMillis clock), never
-     * later than now, so velocities keep the frame spacing even if the main thread runs late.
+     * 2D window), DOWN/MOVE/UP/CANCEL to `dispatchTouchEvent`, HOVER_* to `dispatchGenericMotionEvent` of the window
+     * callback. Event time = [PanelPointer.Event.timeNs] (System.nanoTime, the uptimeMillis clock), never later than
+     * now, so velocities keep the frame spacing even if the main thread runs late.
      */
     private fun dispatchThroughCallback(event: PanelPointer.Event): Boolean {
         val callback = presentation.window?.callback ?: return false

@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- NuvioXR debug-only components (task P0.5). This manifest only exists in the xrDebug variant, so none of this
-     ships in release builds. -->
+<!-- NuvioXR debug-only components. This manifest only exists in the xrDebug variant, so none of this ships in release
+     builds. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
     <application>
 
-        <!-- XrDiag: also write debug-level lines to xr-diag/nuvioxr.log (the debug build type is not debuggable here,
+        <!-- XrDiag: also write debug-level lines to xr-diag/nuvioxr.log (upstream's debug build type is not debuggable,
              so FLAG_DEBUGGABLE cannot be used to detect it). -->
         <meta-data
             android:name="com.nuvio.xr.diag.VERBOSE"
             android:value="true" />
 
-        <!-- Headless: starts playback of a raw URL through MainActivity, then finishes. Driven by xr-scripts/device.sh. -->
+        <!-- Headless: starts playback of a raw URL through MainActivity, then finishes. -->
         <activity
             android:name="com.nuvio.tv.xr.debug.XrTestLaunchActivity"
             android:exported="true"
@@ -21,14 +21,14 @@
             android:theme="@android:style/Theme.NoDisplay" />
 
         <!-- Diagnostics (declared in src/xr/AndroidManifest.xml, exported="false" there): exported in debug builds only,
-             so `adb shell am start` (xr-scripts/device.sh diag) can launch it. Release builds keep it private. -->
+             so `adb shell am start` can launch it. Release builds keep it private. -->
         <activity
             android:name="com.nuvio.tv.xr.XrDiagnosticsActivity"
             android:exported="true"
             tools:replace="android:exported" />
 
-        <!-- Probes f and g (declared in src/xr, exported="false" there): exported in debug builds only, for
-             `adb shell am start` / xr-scripts/device.sh probe f|g. -->
+        <!-- Probes f and g (declared in src/xr, exported="false" there): exported in debug builds only, for `adb shell
+             am start`. -->
         <activity
             android:name="com.nuvio.tv.xr.probe.input.XrInputProbeActivity"
             android:exported="true"
@@ -44,8 +44,8 @@
             android:exported="true"
             tools:replace="android:exported" />
 
-        <!-- P2.6b: VR / window handoff requests by adb (the toggle's path), for unattended switch runs. Senders need
-             DUMP (adb shell holds it; other apps cannot drive the handoff). -->
+        <!-- VR / window handoff requests by adb (the toggle's path), for unattended switch runs. Senders need DUMP (adb
+             shell holds it; other apps cannot drive the handoff). -->
         <receiver
             android:name="com.nuvio.tv.xr.debug.XrHandoffDebugReceiver"
             android:exported="true"

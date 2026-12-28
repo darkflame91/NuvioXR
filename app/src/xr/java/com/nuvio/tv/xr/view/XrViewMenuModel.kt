@@ -15,13 +15,12 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
- * P3.3b: what the HMD view-settings menu ([XrViewMenu]) shows and does, without Compose (ARCHITECTURE.md §9
- * "Menu (P3.3b)"; D75, D76). Pure; JVM-tested. The menu buttons and the xrDebug `--es view` hook both go through
- * [XrViewMenuActions], so an unattended run exercises the same paths as the controller.
- *
- * - Rig rows ([XrViewControl]) change the **profile defaults** (D75: rig values are per profile).
- * - Stereo mode and swap eyes change **this title's** override (D75: per release); "use for all titles" copies them
- *   into the profile defaults and clears the title override; "reset this title" clears it.
+ * What the view-settings menu ([XrViewMenu]) shows and does, without Compose. Pure. The menu buttons and the xrDebug
+ * `--es view` hook both go through [XrViewMenuActions], so an unattended run exercises the same paths as the
+ * controller.
+ * - Rig rows ([XrViewControl]) change the **profile defaults** (rig values are per profile).
+ * - Stereo mode and swap eyes change **this title's** override (per release); "use for all titles" copies them into the
+ *   profile defaults and clears the title override; "reset this title" clears it.
  */
 
 /** A numeric row: value in display units (inches, m, %, °, cm), step and menu range (narrower than the rig's). */
@@ -124,7 +123,7 @@ enum class XrViewControl(val step: Float, val min: Float) {
     }
 }
 
-/** HF13: what the theater renders now; the stereo row names it. */
+/** What the theater renders now; the stereo row names it. */
 enum class XrRenderedType {
     DETECTING, MONO, DEPTH_3D, SBS_HALF, SBS_FULL, TB_HALF, TB_FULL,
     MVC_3D, MV_HEVC_3D, FRAME_SEQUENTIAL_3D, MVC_BASE_VIEW, MV_HEVC_BASE_VIEW,
@@ -133,8 +132,8 @@ enum class XrRenderedType {
 object XrViewMenuModel {
 
     /**
-     * HF13: taken from the renderer's effective mode ([XrEffectiveView]: override, title, profile, detection, debug),
-     * never from the container alone. The detected format only names the multiview codec.
+     * Taken from the renderer's effective mode ([XrEffectiveView]: override, title, profile, detection, debug), never
+     * from the container alone. The detected format only names the multiview codec.
      */
     fun renderedType(state: TheaterViewSettings.State): XrRenderedType {
         val auto = (state.titleOverride.stereoMode ?: state.defaults.stereoMode) == XrStereoMode.AUTO
@@ -144,7 +143,7 @@ object XrViewMenuModel {
             StereoPacking.SBS_FULL -> XrRenderedType.SBS_FULL
             StereoPacking.TB_HALF -> XrRenderedType.TB_HALF
             StereoPacking.TB_FULL -> XrRenderedType.TB_FULL
-            // Not a rewritten MV track: the file itself alternates the eyes (HF9, NativeFrameSequential).
+            // Not a rewritten MV track: the file itself alternates the eyes (NativeFrameSequential).
             StereoPacking.FRAME_SEQUENTIAL -> when (format) {
                 DetectedLayout.MVC -> XrRenderedType.MVC_3D
                 DetectedLayout.MV_HEVC -> XrRenderedType.MV_HEVC_3D
@@ -164,20 +163,20 @@ object XrViewMenuModel {
     val MENU_CONTROLS: List<XrViewControl> = XrViewControl.entries
 
     /**
-     * P5.3: whether the screen is a flat one. VR video has no screen, so the menu leaves out the rows that mean nothing
-     * there (surroundings, screen rig, 2D to 3D, back-glow).
+     * Whether the screen is a flat one. VR video has no screen, so the menu leaves out the rows that mean nothing there
+     * (surroundings, screen rig, 2D to 3D, back-glow).
      */
     fun flatScreen(state: TheaterViewSettings.State): Boolean = state.effective.projection == null
 
-    /** P5.3: the numeric rows of [state]; in VR video only the subtitles can still be moved. */
+    /** The numeric rows of [state]; in VR video only the subtitles can still be moved. */
     fun controls(state: TheaterViewSettings.State): List<XrViewControl> =
         if (flatScreen(state)) MENU_CONTROLS else listOf(XrViewControl.SUBTITLE_DEPTH)
 
-    /** P5.3: the fisheye lens angles, in the order of the row. */
+    /** The fisheye lens angles, in the order of the row. */
     private val LENS_MODES: List<XrProjectionMode> =
         XrProjectionMode.entries.filter { (it.vr?.fisheyeFovDeg ?: 0f) > 0f }.sortedBy { it.vr!!.fisheyeFovDeg }
 
-    /** P5.3: the lens angle row, only while a fisheye picture is shown; the arrows stop at both ends. */
+    /** The lens angle row, only while a fisheye picture is shown; the arrows stop at both ends. */
     data class LensRow(val angleDeg: Int, val canDec: Boolean, val canInc: Boolean)
 
     fun lensRow(state: TheaterViewSettings.State): LensRow? {
@@ -194,8 +193,8 @@ object XrViewMenuModel {
         LENS_MODES.indexOfFirst { it.vr == state.effective.projection }.takeIf { it >= 0 }
 
     /**
-     * P3.6 (D108): the "3D depth strength" row. One row for both kinds of 3D, each with its own value for all titles: the
-     * film's own two views, else 2D to 3D. [value]: null = nothing on the screen is in 3D.
+     * The "3D depth strength" row. One row for both kinds of 3D, each with its own value for all titles: the film's own
+     * two views, else 2D to 3D. [value]: null = nothing on the screen is in 3D.
      */
     data class DepthStrengthRow(val value: String?, val canDec: Boolean, val canInc: Boolean)
 
@@ -211,13 +210,13 @@ object XrViewMenuModel {
         else -> null
     }
 
-    /** BL52 b: 2D to 3D runs on the graphics chip: chosen, and it has not [gpuFailed]. */
+    /** 2D to 3D runs on the graphics chip: chosen, and it has not [gpuFailed]. */
     fun depthOnGpu(s: XrViewSettings, gpuFailed: Boolean): Boolean = s.depth3dRuntime == DepthRuntime.GPU && !gpuFailed
 
     /**
-     * BL52: the "2D to 3D" row: Off, then the models, round and round. One row for two stored values: off keeps the model
-     * (the debug hook's `depth3d=on` goes back to it). BL52 b: the graphics chip has one model, so there it is Off or on,
-     * and the processor's model is kept.
+     * The "2D to 3D" row: Off, then the models, round and round. One row for two stored values: off keeps the model
+     * (the debug hook's `depth3d=on` goes back to it). The graphics chip has one model, so there it is Off or on, and
+     * the processor's model is kept.
      */
     fun nextDepth3d(s: XrViewSettings, up: Boolean, gpuFailed: Boolean = false): XrViewSettings {
         if (depthOnGpu(s, gpuFailed)) return s.copy(depth3d = !s.depth3d)
@@ -227,11 +226,11 @@ object XrViewMenuModel {
         return if (next == 0) s.copy(depth3d = false) else s.copy(depth3d = true, depth3dModel = models[next - 1])
     }
 
-    /** P4.5h: the disc's own subtitle depth is used, so the row shows that instead of the user's value. */
+    /** The disc's own subtitle depth is used, so the row shows that instead of the stored value. */
     fun setByDisc(control: XrViewControl, state: TheaterViewSettings.State): Boolean =
         control == XrViewControl.SUBTITLE_DEPTH && state.discSubtitleDepth
 
-    /** P7.1: the scene around the viewer has a fixed screen; the user's own values wait for black or passthrough. */
+    /** The scene around the viewer has a fixed screen; the stored screen values wait for black or passthrough. */
     fun setByScene(control: XrViewControl, state: TheaterViewSettings.State): Boolean =
         control != XrViewControl.SUBTITLE_DEPTH && state.effective.scene != null
 
@@ -244,7 +243,7 @@ object XrViewMenuModel {
     /**
      * Upper end of a row as the menu shows it. In VR video the subtitles float in front of the near rig of
      * [XrEffectiveView.rig], not of the profile's screen, so their depth ends half way to that one. The same goes for
-     * the screen of a scene (P7.1).
+     * the screen of a scene.
      */
     fun max(control: XrViewControl, state: TheaterViewSettings.State): Float {
         val stored = control.max(state.defaults)
@@ -261,7 +260,7 @@ object XrViewMenuModel {
     fun value(control: XrViewControl, state: TheaterViewSettings.State): Float =
         control.read(inScene(state)).coerceAtMost(max(control, state))
 
-    /** P7.1: from the stored subtitle depth to the one in this scene ([XrViewResolver.subtitleDepthScale]). */
+    /** From the stored subtitle depth to the one in this scene ([XrViewResolver.subtitleDepthScale]). */
     fun subtitleScale(state: TheaterViewSettings.State): Float =
         state.effective.scene?.let { XrViewResolver.subtitleDepthScale(state.defaults, it) } ?: 1f
 
@@ -275,7 +274,7 @@ object XrViewMenuModel {
         XrStereoMode.TB_HALF, XrStereoMode.TB_FULL,
     )
 
-    /** P5.1: order of the projection row (the arrows cycle and wrap): the common ones first. */
+    /** Order of the projection row (the arrows cycle and wrap): the common ones first. */
     val PROJECTION_MODES: List<XrProjectionMode> = XrProjectionMode.entries
 
     fun nextProjection(mode: XrProjectionMode, up: Boolean): XrProjectionMode {
@@ -283,15 +282,15 @@ object XrViewMenuModel {
         return PROJECTION_MODES[(PROJECTION_MODES.indexOf(mode) + (if (up) 1 else -1) + n) % n]
     }
 
-    /** P7.2: whether the back-glow rows do anything here. */
+    /** Whether the back-glow rows do anything here. */
     fun glowAllowed(state: TheaterViewSettings.State): Boolean =
         TheaterGlow.allowed(state.effective.environment, vrVideo = state.effective.projection != null)
 
-    /** P7.1: the environment row: the user's choice, and what stands against it now. */
+    /** The environment row: the choice, and what stands against it now. */
     data class EnvironmentRow(val chosen: XrEnvironmentMode, val problem: EnvironmentProblem?, val canDec: Boolean, val canInc: Boolean)
 
     fun environmentRow(state: TheaterViewSettings.State): EnvironmentRow {
-        // One this APK no longer has (a scene of a later or a debug build) is shown as what it is: black.
+        // A stored scene this APK does not have (from another version or a debug build) is shown as what it is: black.
         val chosen = state.defaults.environment.takeIf { it in state.environments } ?: XrEnvironmentMode.BLACK
         val problem = when {
             state.effective.projection != null -> EnvironmentProblem.VR_VIDEO
@@ -336,7 +335,7 @@ object XrViewMenuModel {
         val stereoFromTitle: Boolean,
         val swapEyes: Boolean,
         val swapFromTitle: Boolean,
-        /** HF13: what is on screen now ([renderedType]). */
+        /** What is on screen now ([renderedType]). */
         val rendered: XrRenderedType,
         /** False while the stream is not identified: the title rows and actions do nothing ([TheaterViewSettings]). */
         val enabled: Boolean,
@@ -344,7 +343,7 @@ object XrViewMenuModel {
         val hasOverride: Boolean,
         /** True when "use for all titles" does something: the projection is not a choice for all titles. */
         val canUseForAll: Boolean = hasOverride,
-        /** P5.1: this title's projection row, and what is on screen now (null = flat). */
+        /** This title's projection row, and what is on screen now (null = flat). */
         val projectionMode: XrProjectionMode = XrProjectionMode.AUTO,
         val projectionFromTitle: Boolean = false,
         val projection: VrProjection? = null,
@@ -378,7 +377,7 @@ object XrViewMenuActions {
 
     fun step(settings: TheaterViewSettings, control: XrViewControl, up: Boolean) {
         val state = settings.state.value
-        if (XrViewMenuModel.setByScene(control, state)) return  // P7.1; the menu's arrows are off, the debug hook's are not
+        if (XrViewMenuModel.setByScene(control, state)) return  // the menu's arrows are off, the debug hook's are not
         val limit = XrViewMenuModel.max(control, state)
         val scale = if (control == XrViewControl.SUBTITLE_DEPTH) XrViewMenuModel.subtitleScale(state) else 1f
         if (scale == 1f) return settings.updateDefaults { control.stepped(it, up, limit) }
@@ -388,14 +387,14 @@ object XrViewMenuActions {
         }
     }
 
-    /** P7.2: the back-glow rows. */
+    /** The back-glow rows. */
     fun stepGlow(settings: TheaterViewSettings, up: Boolean) =
         settings.updateDefaults { it.copy(glow = TheaterGlow.steppedMode(it.glow, up)) }
 
     fun stepGlowBrightness(settings: TheaterViewSettings, up: Boolean) =
         settings.updateDefaults { it.copy(glowBrightnessPct = TheaterGlow.steppedBrightness(it.glowBrightnessPct, up)) }
 
-    /** P7.1: the environment row's arrows. */
+    /** The environment row's arrows. */
     fun stepEnvironment(settings: TheaterViewSettings, up: Boolean) =
         settings.setEnvironment(XrViewMenuModel.nextEnvironment(settings.state.value, up))
 
@@ -408,33 +407,33 @@ object XrViewMenuActions {
         settings.setTitleStereoMode(XrViewMenuModel.nextStereo(rows.stereoMode, up))
     }
 
-    /** P5.1 projection row arrows: cycles this title's projection. */
+    /** Projection row arrows: cycles this title's projection. */
     fun stepProjection(settings: TheaterViewSettings, up: Boolean) {
         val rows = XrViewMenuModel.titleRows(settings.state.value)
         settings.setTitleProjection(XrViewMenuModel.nextProjection(rows.projectionMode, up))
     }
 
-    /** P5.3 lens angle row arrows: this title's fisheye projection with the next angle (stored as its projection). */
+    /** Lens angle row arrows: this title's fisheye projection with the next angle (stored as its projection). */
     fun stepLens(settings: TheaterViewSettings, up: Boolean) {
         XrViewMenuModel.nextLens(settings.state.value, up)?.let(settings::setTitleProjection)
     }
 
-    /** P3.5: the profile-wide 2D-to-3D toggle (default off). */
+    /** The profile-wide 2D-to-3D toggle (default off). */
     fun toggleDepth3d(settings: TheaterViewSettings) {
         settings.updateDefaults { it.copy(depth3d = !it.depth3d) }
     }
 
-    /** HF20: the device stats overlay of all titles (default off). */
+    /** The device stats overlay of all titles (default off). */
     fun toggleDeviceStats(settings: TheaterViewSettings) {
         settings.updateDefaults { it.copy(deviceStats = !it.deviceStats) }
     }
 
-    /** BL52: the "2D to 3D" row's arrows ([XrViewMenuModel.nextDepth3d]). */
+    /** The "2D to 3D" row's arrows ([XrViewMenuModel.nextDepth3d]). */
     fun stepDepth3d(settings: TheaterViewSettings, up: Boolean) {
         settings.updateDefaults { XrViewMenuModel.nextDepth3d(it, up, DepthGpu.failed) }
     }
 
-    /** BL52 b: the "Depth runs on" row's arrows: processor or graphics chip. */
+    /** The "Depth runs on" row's arrows: processor or graphics chip. */
     fun toggleDepthRuntime(settings: TheaterViewSettings) =
         setDepthRuntime(settings, if (settings.state.value.defaults.depth3dRuntime == DepthRuntime.GPU) DepthRuntime.CPU else DepthRuntime.GPU)
 
@@ -443,7 +442,7 @@ object XrViewMenuActions {
         settings.updateDefaults { it.copy(depth3dRuntime = runtime) }
     }
 
-    /** P3.6: the depth strength of the kind of 3D on the screen, one step. */
+    /** The depth strength of the kind of 3D on the screen, one step. */
     fun stepDepthStrength(settings: TheaterViewSettings, up: Boolean) {
         XrViewMenuModel.depthStrength(settings.state.value)?.let { setDepthStrength(settings, it + if (up) 1 else -1) }
     }
@@ -455,7 +454,7 @@ object XrViewMenuActions {
         else if (view.depth3d) settings.updateDefaults { it.copy(depth3dStrength = level) }
     }
 
-    /** PQ3: the "Picture sharpness" row, for all titles. */
+    /** The "Picture sharpness" row, for all titles. */
     fun stepSharpness(settings: TheaterViewSettings, up: Boolean) =
         settings.updateDefaults { it.copy(sharpness = it.sharpness + if (up) 1 else -1) }
 
@@ -492,7 +491,7 @@ object XrViewMenuActions {
                 "-" -> stepStereo(settings, up = false)
                 else -> settings.setTitleStereoMode(parseStereo(value) ?: return "$command: bad value")
             }
-            "projection" -> {  // P5.1: +, -, auto, flat, 180, 360, fisheye190, eac, cubemap, … (VrProjection.parse)
+            "projection" -> {  // +, -, auto, flat, 180, 360, fisheye190, eac, cubemap, … (VrProjection.parse)
                 when (value) {
                     "+" -> stepProjection(settings, up = true)
                     "-" -> stepProjection(settings, up = false)
@@ -553,7 +552,7 @@ object XrViewMenuActions {
                 }
                 return "$command: ${settings.state.value.defaults.deviceStats}"
             }
-            "environment", "env" -> {  // P7.1: +, - or a name (black, passthrough, test_room, …)
+            "environment", "env" -> {  // +, - or a name (black, passthrough, test_room, …)
                 when (value) {
                     "+" -> stepEnvironment(settings, up = true)
                     "-" -> stepEnvironment(settings, up = false)
@@ -562,7 +561,7 @@ object XrViewMenuActions {
                 val state = settings.state.value
                 return "$command: chosen=${state.defaults.environment} shown=${state.effective.environment} offered=${state.environments}"
             }
-            "glow", "glowbrightness" -> {  // P7.2: glow = +, -, off, neutral, picture; glowbrightness = +, - or a percent
+            "glow", "glowbrightness" -> {  // Glow = +, -, off, neutral, picture; glowbrightness = +, - or a percent
                 when {
                     value != "+" && value != "-" && key == "glow" -> {
                         val mode = XrGlowMode.parse(value.uppercase(Locale.ROOT)) ?: return "$command: bad value"

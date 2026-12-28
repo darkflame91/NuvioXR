@@ -1,10 +1,10 @@
 package com.nuvio.xr.runtime
 
 /**
- * P4.3 (ARCHITECTURE-render-mvstereo.md MV3): eye tags of recent video frames by the timestamp the producer gives the
- * buffer (for MediaCodec: the release time ExoPlayer passes to `releaseOutputBuffer`, which `SurfaceTexture` reports).
- * The player glue writes a tag right before each frame is released (playback thread); the render thread looks the
- * latched buffer up. Pure and JVM-tested; small and synchronized (one write and a few reads per frame).
+ * Eye tags of recent video frames by the timestamp the producer gives the buffer (for MediaCodec: the release time
+ * ExoPlayer passes to `releaseOutputBuffer`, which `SurfaceTexture` reports). The player glue writes a tag right before
+ * each frame is released (playback thread); the render thread looks the latched buffer up. Pure; small and synchronized
+ * (one write and a few reads per frame).
  */
 class EyeTagRing(private val capacity: Int = DEFAULT_CAPACITY) {
     private val times = LongArray(capacity)
@@ -32,7 +32,7 @@ class EyeTagRing(private val capacity: Int = DEFAULT_CAPACITY) {
         hasTags = true
     }
 
-    /** BL18: the player seeked, so the last frame's other eye does not come any more ([tagAfter] answers [BROKEN]). */
+    /** The player seeked, so the last frame's other eye does not come any more ([tagAfter] answers [BROKEN]). */
     @Synchronized
     fun breakPair() {
         if (size == 0 || pairs[(next - 1 + capacity) % capacity] == BROKEN) return

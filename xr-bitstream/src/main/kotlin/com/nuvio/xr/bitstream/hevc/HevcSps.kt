@@ -199,7 +199,7 @@ data class HevcSps(
     /** sps_max_sub_layers_minus1 used for parsing (inferred from the VPS for a multi-layer SPS). */
     val effectiveMaxSubLayersMinus1: Int = maxSubLayersMinus1Coded,
 ) {
-    /** What followed the parsed syntax instead of a clean end (HF10, diagnostics only), or null. */
+    /** What followed the parsed syntax instead of a clean end (diagnostics only), or null. */
     var tailNote: String? = null
         internal set
 

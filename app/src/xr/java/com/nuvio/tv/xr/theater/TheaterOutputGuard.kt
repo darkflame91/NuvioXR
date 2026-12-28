@@ -3,17 +3,15 @@ package com.nuvio.tv.xr.theater
 import androidx.media3.common.C
 
 /**
- * When the theater puts its texture back as the ExoPlayer output (P2.6c, M1; ARCHITECTURE-handoff.md §2.2), pure so the rules
- * are JVM-tested.
+ * When the theater puts its texture back as the ExoPlayer output. Pure.
  *
  * While the theater shows, the 2D window can stay RESUMED behind it and recompose. For a new player instance upstream's
- * `remember(context, player) { PlayerView(…).apply { this.player = player } }` then calls `setVideoSurfaceView(…)`,
- * which takes the output off the texture. ExoPlayer reports every output change as a surface size:
- * `setVideoSurface(Surface)` reports [C.LENGTH_UNSET] × [C.LENGTH_UNSET], a SurfaceView / TextureView its size (0 × 0 if
- * its surface is gone). So any other size while attached means the output was taken: re-assert the texture.
+ * `PlayerView` then binds its own surface view, which takes the output off the texture. ExoPlayer reports every output
+ * change as a surface size: `setVideoSurface(Surface)` reports [C.LENGTH_UNSET] × [C.LENGTH_UNSET], a SurfaceView /
+ * TextureView its size. So any other size while attached means the output was taken: re-assert the texture.
  *
- * At most [maxPerWindow] re-asserts within [windowMs] (a guard against a ping-pong with another binder); later ones are
- * counted in [suppressed] (the first of a burst asks for one delayed retry, [takeSuppressionNotice]).
+ * At most [maxPerWindow] re-asserts within [windowMs] (against a ping-pong with another binder); later ones are counted
+ * in [suppressed] (the first of a burst asks for one delayed retry, [takeSuppressionNotice]).
  */
 internal class TheaterOutputGuard(
     private val maxPerWindow: Int = 10,

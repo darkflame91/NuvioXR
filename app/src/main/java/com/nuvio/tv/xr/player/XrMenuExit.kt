@@ -36,8 +36,8 @@ import com.nuvio.tv.ui.screens.player.PostPlayRecommendationUiState
 import com.nuvio.tv.xr.pointer.XrPointerSemantics
 
 /**
- * P6.8c: leaving a menu without a BACK button (bare hands have only the pinch). Two ways, both the same as one press of
- * BACK: a click beside the menu ([closesOutside]) and a visible button ([button]).
+ * Leaving a menu without a BACK button (bare hands have only the pinch). Two ways, both the same as one press of BACK:
+ * a click beside the menu ([closesOutside]) and a visible button ([button]).
  */
 object XrMenuExit {
 

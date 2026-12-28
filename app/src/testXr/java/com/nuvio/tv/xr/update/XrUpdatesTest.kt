@@ -17,7 +17,7 @@ import kotlinx.coroutines.test.runTest
 import okhttp3.ResponseBody.Companion.toResponseBody
 import retrofit2.Response
 
-/** Upstream's update check with the fork's coordinates (P6.5). */
+/** Upstream's update check with the fork's coordinates. */
 class XrUpdatesTest {
     @Test
     fun `the updater looks at our releases only`() {

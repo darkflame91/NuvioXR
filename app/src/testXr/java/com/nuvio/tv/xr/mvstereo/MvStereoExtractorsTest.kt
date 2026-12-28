@@ -10,7 +10,7 @@ import kotlin.test.Test
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
-/** HF17: the extractors of a stream know how to read ranges of it, also behind another factory. */
+/** The extractors of a stream know how to read ranges of it, also behind another factory. */
 class MvStereoExtractorsTest {
     private val source = DataSource.Factory { error("not opened here") }
     private val uri: Uri = Uri.EMPTY ?: io.mockk.mockk(relaxed = true)

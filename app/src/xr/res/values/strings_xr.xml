@@ -7,10 +7,10 @@
     <string name="app_name">NuvioXR</string>
     <!-- Labels of the XR-only activities (src/xr/AndroidManifest.xml); developer-facing, not translated. -->
     <string name="xr_player_activity_label" translatable="false">NuvioXR Immersive</string>
-    <!-- com.oculus.supportedDevices in src/xr/AndroidManifest.xml, resolved by Android when it reads the manifest. This one
-         is for the Quest 1 (Android 10 to its end) and older Horizon OS; the full list is in values-v32. Device names
-         only: a Quest 1 aborts on one it doesn't know (D130). -->
+    <!-- com.oculus.supportedDevices in src/xr/AndroidManifest.xml, resolved by Android when it reads the manifest. This
+         one is for the Quest 1 (Android 10 to its end) and older Horizon OS; the full list is in values-v32. Device
+         names only: a Quest 1 aborts on one it doesn't know. -->
     <string name="xr_supported_devices" translatable="false">quest|quest2|questpro</string>
-    <!-- mpv is not supported on VR headsets (FEATURE_INVENTORY F18). English only: other locales keep the upstream label. -->
+    <!-- mpv is not supported on VR headsets. English only: other locales keep the upstream label. -->
     <string name="playback_engine_mvplayer">mpv — Here Be Dragons (unsupported)</string>
 </resources>

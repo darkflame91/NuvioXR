@@ -6,9 +6,9 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * P5.4: where the head points at a moment a little ahead, for sound: what is written now is heard about 0.1 s later,
- * further ahead than the pose of the newest frame. The head goes on turning as it did, for [MAX_AHEAD_NS] at most:
- * beyond that a guess overshoots more than it helps.
+ * Where the head points at a moment a little ahead, for sound: what is written now is heard about 0.1 s later, further
+ * ahead than the pose of the newest frame. The head goes on turning as it did, for [MAX_AHEAD_NS] at most: beyond that
+ * a guess overshoots more than it helps.
  *
  * One thread adds (render), others read without locks or garbage. Times are `System.nanoTime()`.
  */

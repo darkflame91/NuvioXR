@@ -4,13 +4,12 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Display refresh-rate selection for content frame-rate matching (P2.9, ARCHITECTURE-render §3.10). Pure logic.
+ * Display refresh-rate selection for content frame-rate matching. Pure logic.
  *
- * Rule: rates above [MAX_HZ] (120) are never asked for. Among the rest, take the smallest one >= [MIN_HZ] (72) that is an
- * integer multiple of the content fps within [TOLERANCE] (0.5 %, so 23.976 -> 72, 29.97 -> 90, 59.94 -> 120, 25 -> 75/100
- * if offered). If none is, the highest exact multiple below 72 (60 for 30 fps); if there is no exact multiple at all, the
- * highest rate from 72 up (smallest judder). Unknown fps (null, <= 0, NaN, infinite), or no rate that fits these rules (an
- * empty list, only rates above 120, only rates below 72 that are no multiple): null, "do not request, keep the current rate".
+ * Rates above [MAX_HZ] (120) are never asked for. Among the rest, take the smallest one >= [MIN_HZ] (72) that is an
+ * integer multiple of the content fps within [TOLERANCE] (23.976 -> 72, 29.97 -> 90, 59.94 -> 120). If none is, the
+ * highest exact multiple below 72 (60 for 30 fps); if there is no exact multiple at all, the highest rate from 72 up
+ * (smallest judder). Unknown fps, or no rate that fits these rules: null, "do not request, keep the current rate".
  */
 object RefreshRateSelector {
     const val MIN_HZ = 72f

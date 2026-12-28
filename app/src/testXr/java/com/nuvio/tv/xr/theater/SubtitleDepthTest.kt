@@ -14,7 +14,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Test
 
-/** BL21, P4.5h: where the subtitles float. */
+/** Where the subtitles float. */
 class SubtitleDepthTest {
     private val eye = SubtitleDepth.EYE_DISTANCE_M / 2
 

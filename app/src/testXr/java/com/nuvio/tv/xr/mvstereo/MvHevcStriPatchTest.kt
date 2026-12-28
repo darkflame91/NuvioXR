@@ -34,7 +34,7 @@ class MvHevcStriPatchTest {
         assertContentEquals(wrapped(stri(0x07)), extra)
     }
 
-    /** BL28: the patch clears the reversed bit for the parser but says that it was set. */
+    /** The patch clears the reversed bit for the parser but says that it was set. */
     @Test
     fun reversedFlagIsReportedAndSwapsTheBaseEye() {
         fun reversed(data: ByteArray): Boolean {

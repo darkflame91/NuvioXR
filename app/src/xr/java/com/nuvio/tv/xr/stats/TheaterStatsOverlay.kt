@@ -26,21 +26,20 @@ import com.nuvio.xr.runtime.math.ScreenRig
 import com.nuvio.xr.runtime.math.UvRect
 
 /**
- * HF20: live device stats in the top-left corner of the theater screen (HMD menu "Device stats";
- * ARCHITECTURE.md §8 "Device stats"). Mono layer on the screen rig in front of the controls; it has no window, so
- * it can take neither focus nor pointer input.
+ * Live device stats in the top-left corner of the theater screen. Mono layer on the screen rig in front of the
+ * controls; it has no window, so it can take neither focus nor pointer input.
  *
  * Off: no thread, texture, layer or runtime metrics. On: one sample a second on a background-priority thread, drawn
  * with a software canvas straight into the layer's texture, and only when the text changed (the layer is copied once
- * per drawn picture, never per frame). A session without frames is not sampled. While a menu of the player is open the
- * layer is hidden ([setCovered]); it stays above the view-settings menu, which leaves room for it.
+ * per drawn picture, never per frame). While a menu of the player is open the layer is hidden ([setCovered]); it stays
+ * above the view-settings menu, which leaves room for it.
  *
  * Main thread only, except where noted.
  */
 internal class TheaterStatsOverlay(
     private val context: Context,
     private val session: XrImmersiveSession,
-    /** BL52: the 2D to 3D worker's numbers, null while it is off; read on the overlay's own thread. */
+    /** The 2D to 3D worker's numbers, null while it is off; read on the overlay's own thread. */
     private val depth: () -> DepthLiveStats.Snapshot?,
     /** [ActiveEffects] for the picture now; read on the main thread. */
     private val effects: () -> List<StatText>,
@@ -50,7 +49,7 @@ internal class TheaterStatsOverlay(
     private var run: Run? = null
     private var rig: ScreenRig? = null
     private var active = false
-    private var shiftM = 0f  // P3.6
+    private var shiftM = 0f
     private var covered = false
     private var closed = false
 
@@ -71,7 +70,7 @@ internal class TheaterStatsOverlay(
         run?.pushLayer()
     }
 
-    /** P3.6 (D123): the box comes nearer with the frame of a deeper 3D film ([XrQuad.eyeShiftM]). */
+    /** The box comes nearer with the frame of a deeper 3D film ([XrQuad.eyeShiftM]). */
     fun setShift(eyeShiftM: Float) {
         if (shiftM == eyeShiftM) return
         shiftM = eyeShiftM
@@ -351,7 +350,10 @@ internal class StatsPainter {
         const val PAD_Y = 8f
         const val WIDTH = 848
 
-        /** The box grows with its lines. Over the open HMD view menu it ends above the menu's title (BL36) and they get tighter. */
+        /**
+         * The box grows with its lines. Over the open HMD view menu it ends above the menu's title and they get
+         * tighter.
+         */
         fun linePx(lines: Int, menuOpen: Boolean = false): Float =
             minOf(LINE_PX, ((if (menuOpen) MENU_HEIGHT else HEIGHT) - 2 * PAD_Y) / lines.coerceAtLeast(1))
 

@@ -32,7 +32,7 @@ Transport streams (.m2ts / .mts / .ssif / .ts): base view stream_type 0x1B and M
 
 Exit status: 0 rewritten, 2 unsupported stream (play the base view in 2D), 3 malformed stream, 1 usage or I/O error."""
 
-/** CLI harness for the bitstream rewriters (P4.1); see notes:ARCHITECTURE-bitstream and xr-scripts/mvhevc-verify.sh. */
+/** Command line tool around the bitstream rewriters. */
 fun main(args: Array<String>) {
     exitProcess(XrBitstreamCli.run(args.toList()))
 }

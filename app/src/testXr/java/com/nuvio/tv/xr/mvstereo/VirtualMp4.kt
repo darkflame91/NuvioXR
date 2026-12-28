@@ -4,8 +4,8 @@ import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 
 /**
- * HF23: an MP4 of any size without its bytes: sample tables that `Mp4Extractor` reads like a real file's, sample data
- * made up from the position. Track 0 is the video (AVC, one NAL unit per sample), the others are audio or text.
+ * An MP4 of any size without its bytes: sample tables that `Mp4Extractor` reads like a real file's, sample data made up
+ * from the position. Track 0 is the video (AVC, one NAL unit per sample), the others are audio or text.
  */
 internal class VirtualMp4(tracks: List<Track>, order: (List<Track>) -> List<Chunk>) {
     class Track(val kind: Kind, val sizes: IntArray, val timesMs: IntArray, val durationMs: Int) {

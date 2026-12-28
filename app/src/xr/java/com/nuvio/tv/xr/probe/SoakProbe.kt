@@ -19,18 +19,14 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /**
- * Probe s (PROBE-ONLY, P2.1): render-core soak. A static scene - a checker quad 2 m ahead (compositor quad layer) and a
- * small solid marker below it (top projection layer, so both layer kinds are submitted every frame) - runs for
- * `durationS` (default 30 min). Every `soakSampleS` (default 30 s, after a `soakWarmupS` warm-up, default 60 s) it
- * drains the frame samples into [FrameStatsTotals] and records process memory, threads, fds ([ProcessStats], after a
- * GC) and the native GL/OpenXR object counts ([XrImmersiveSession.resourceCounts]) into a [LeakCheck]; at the end every
- * metric gets a growth/slope verdict. Session interruptions are expected here, not failures: headset sleep/wake,
- * focus loss through the Meta menu and recenter are recorded and judged by [LifecycleChecks] (SKIPPED when they did
- * not happen), so one run with a person (or adb power/prox broadcasts) also proves "survives sleep/wake".
+ * Probe s: render-core soak. A static scene (a quad layer and the projection layer) runs for `durationS` (default 30
+ * min). Every `soakSampleS` (default 30 s, after a `soakWarmupS` warm-up, default 60 s) it records frame times
+ * ([FrameStatsTotals]), process memory, threads, fds ([ProcessStats]) and the native GL/OpenXR object counts into a
+ * [LeakCheck]; at the end every metric gets a growth/slope verdict. Headset sleep/wake, focus loss and recenter are
+ * recorded and judged by [LifecycleChecks] (SKIPPED when they did not happen).
  *
- * `--ez soakChurn true`: at the start of every interval, release+create an external texture, switch the eye buffers
- * to per-eye and back, the render path to PROJECTION and back, and foveation to HIGH and back; the object counts must
- * still be flat at the sampling points (leaks in the recreate paths).
+ * `--ez soakChurn true`: every interval recreates an external texture, the eye buffers, the render path and the
+ * foveation; the object counts must still be flat.
  */
 class SoakProbe(host: ProbeHost) : BaseImmersiveProbe(host, "s", "Render-core soak: static scene, leaks, sleep/wake") {
 

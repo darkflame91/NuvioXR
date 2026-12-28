@@ -12,7 +12,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** P5.2 (D90): where the panel goes in front of VR video, and when it moves. */
+/** Where the panel goes in front of VR video, and when it moves. */
 class VrPanelPlaceTest {
     private fun axis(x: Float, y: Float, z: Float, deg: Float) =
         Quat.fromAxisAngle(Vec3(x, y, z), Math.toRadians(deg.toDouble()).toFloat())

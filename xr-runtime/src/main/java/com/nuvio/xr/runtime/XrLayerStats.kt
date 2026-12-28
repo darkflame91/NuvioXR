@@ -1,8 +1,8 @@
 package com.nuvio.xr.runtime
 
 /**
- * Diagnostics of one compositor quad layer (P2.0), from [XrImmersiveSession.layerStats]. Ratios are measured from the
- * left eye with the formulas of [com.nuvio.xr.runtime.math.LayerMath].
+ * Diagnostics of one compositor quad layer, from [XrImmersiveSession.layerStats]. Ratios are measured from the left eye
+ * with the formulas of [com.nuvio.xr.runtime.math.LayerMath].
  */
 data class XrLayerStats(
     /** [XrQuad.id]. */
@@ -20,15 +20,15 @@ data class XrLayerStats(
     /** XrCompositionLayerSettingsFlagsFB applied (0 without XR_FB_composition_layer_settings). */
     val settingsFlags: Int,
     val visible: Boolean,
-    /** Transparent texels per side inside [width] x [height] (P2.0a edge anti-aliasing; 0 = off). */
+    /** Transparent texels per side inside [width] x [height] (edge anti-aliasing; 0 = off). */
     val borderPx: Int = 0,
-    /** P2.3: submitted as a cylinder layer (curved screen), else a quad layer. */
+    /** Submitted as a cylinder layer (curved screen), else a quad layer. */
     val cylinder: Boolean = false,
-    /** HF16: display frames this layer was handed to the compositor (xrEndFrame), counted since its first one. */
+    /** Display frames this layer was handed to the compositor (xrEndFrame), counted since its first one. */
     val frames: Long = 0,
-    /** P5.1: submitted as an equirectangular layer around the viewer (VR video). */
+    /** Submitted as an equirectangular layer around the viewer (VR video). */
     val sphere: Boolean = false,
-    /** P3.6: GPU time of the depth strength passes for one picture, milliseconds; < 0 = not applied or not measured. */
+    /** GPU time of the depth strength passes for one picture, milliseconds; < 0 = not applied or not measured. */
     val rangeGpuMs: Float = -1f,
 ) {
     /** For probe reports. */

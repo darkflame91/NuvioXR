@@ -17,20 +17,14 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * NuvioXR diagnostics hub: the file side of [XrLog] and the capability reports.
- *
- * - Every [XrLog] line (logcat tag `NuvioXR`) is also appended to a rolling file `xr-diag/nuvioxr.log` (1 MiB,
- *   3 backups) in the app's external files dir (`/sdcard/Android/data/<appId>/files/xr-diag/`, falling back to
- *   internal storage if there is none). Times are UTC. Debug-level lines go to the file only in debuggable builds or
- *   when the manifest sets meta-data [VERBOSE_META_DATA] (xr debug builds do; upstream's debug type is not debuggable).
- * - [writeReport] stores capability reports there as `capabilities-<UTC time>.json` plus `capabilities-latest.json`.
- * - [writeProbeReport] stores feasibility probe results (P0.6) as `probe-<id>-<runId>.json` + `probe-<id>-latest.json`
- *   and refreshes `probes-latest.json`, the index of the latest result of every probe. Probes with a richer own format
- *   (f, g) write it next to that as `probe-<id>-<runId>.detail.json` via [writeAtomically].
- *
- * Started for every process of the xr flavor by [com.nuvio.xr.runtime.diag.XrDiagInitProvider] (declared in this
- * module's manifest, so no upstream code is involved). Before [init] (and in JVM tests) the file side is a no-op.
- * File I/O runs on one background thread.
+ * Diagnostics hub: the file side of [XrLog] and the capability reports, in `xr-diag/` of the app's external files dir.
+ * - Every [XrLog] line (logcat tag `NuvioXR`) is also appended to a rolling file `nuvioxr.log` (1 MiB, 3 backups).
+ *   Times are UTC. Debug-level lines only in debuggable builds or when the manifest sets meta-data [VERBOSE_META_DATA].
+ * - [writeReport] stores capability reports as `capabilities-<UTC time>.json` plus `capabilities-latest.json`.
+ * - [writeProbeReport] stores probe results as `probe-<id>-<runId>.json` + `probe-<id>-latest.json` and refreshes the
+ *   index `probes-latest.json`.
+ * Started for every process of the xr flavor by [com.nuvio.xr.runtime.diag.XrDiagInitProvider]. Before [init] (and in
+ * JVM tests) the file side is a no-op. File I/O runs on one background thread.
  */
 object XrDiag {
     const val DIR_NAME = "xr-diag"

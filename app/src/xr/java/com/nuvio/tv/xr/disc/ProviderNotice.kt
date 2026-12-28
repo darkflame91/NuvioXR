@@ -1,11 +1,11 @@
 package com.nuvio.tv.xr.disc
 
 /**
- * Recognizes the short notice videos that stream providers send in place of a film they cannot deliver (HF18), such as
+ * Recognizes the short notice videos that stream providers send in place of a film they cannot deliver, such as
  * `/videos/failed_opening_v3.mp4`. No Android types, so it is unit-tested on the JVM.
  *
- * A notice is only assumed for an answer that came by a redirect or was promised to be something else, and that is
- * too small to be a film: a stream that is merely short, or has an odd name, plays.
+ * A notice is only assumed for an answer that came by a redirect or was promised to be something else, and that is too
+ * small to be a film: a stream that is merely short, or has an odd name, plays.
  */
 internal enum class ProviderNotice {
     /** The provider cannot open the file. */

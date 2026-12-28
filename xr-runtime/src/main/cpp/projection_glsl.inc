@@ -1,6 +1,6 @@
-// P5.1 VR projections (D88, ARCHITECTURE-render.md 3.10): GLSL ES 3.00 fragment code of the reprojection copy shaders
-// (quad_renderer.cpp, only with NUVIO_REPROJECT defined). The copy pass redraws fisheye / cubemap / EAC pictures as an
-// equirectangular picture, once per video frame, which the compositor shows as an XrCompositionLayerEquirect2KHR.
+// VR projections: GLSL ES 3.00 fragment code of the reprojection copy shaders (quad_renderer.cpp, only with
+// NUVIO_REPROJECT defined). The copy pass redraws fisheye / cubemap / EAC pictures as an equirectangular picture, once
+// per video frame, which the compositor shows as an XrCompositionLayerEquirect2KHR.
 //
 // TWIN: com.nuvio.xr.runtime.math.VrProjectionMath (Kotlin, VrProjectionTest) has the same formulas; change both.
 //

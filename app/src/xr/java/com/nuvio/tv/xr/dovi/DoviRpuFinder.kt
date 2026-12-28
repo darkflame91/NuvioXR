@@ -2,7 +2,7 @@ package com.nuvio.tv.xr.dovi
 
 import com.nuvio.xr.bitstream.hevc.HevcNalType
 
-/** HF10: finds the RPU NAL unit (type 62) at the end of an Annex B access unit without reading the picture data. */
+/** Finds the RPU NAL unit (type 62) at the end of an Annex B access unit without reading the picture data. */
 object DoviRpuFinder {
     /** How much of an access unit's end is searched: RPUs are a few hundred bytes and come last (before an EOS at most). */
     const val TAIL_BYTES = 8 * 1024

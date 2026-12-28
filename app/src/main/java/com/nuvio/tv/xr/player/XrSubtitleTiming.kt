@@ -47,9 +47,9 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 
 /**
- * Subtitle timing in the theater (P2.11 leftovers, D103): what "Delay" in upstream's subtitle menu opens. Upstream's own
- * delay strip cannot be pointed at (its slider only takes the D-pad keys of the 2D window), so the theater has buttons,
- * which send upstream's events. "Sync by line" is upstream's dialog. Both sit at the top, clear of the subtitles.
+ * Subtitle timing in the theater: what "Delay" in upstream's subtitle menu opens. Upstream's own delay strip cannot be
+ * pointed at (its slider only takes the D-pad keys of the 2D window), so the theater has buttons, which send upstream's
+ * events. "Sync by line" is upstream's dialog. Both sit at the top, clear of the subtitles.
  */
 internal object XrSubtitleTiming {
     val STEPS_MS = listOf(-1_000, -100, 100, 1_000)
@@ -160,7 +160,7 @@ internal object XrSubtitleTiming {
     private fun LineSync(viewModel: PlayerViewModel, s: PlayerUiState) {
         val timeline by viewModel.playbackTimeline.collectAsState()
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            XrMenuExit.LeaveButton({ viewModel.onEvent(PlayerEvent.OnDismissSubtitleTimingDialog) })  // P6.8c
+            XrMenuExit.LeaveButton({ viewModel.onEvent(PlayerEvent.OnDismissSubtitleTimingDialog) })
             SubtitleTimingDialog(
                 // Upstream's own backing is nearly clear and counts on the 2D player's scrim.
                 modifier = Modifier.clip(RoundedCornerShape(NuvioTheme.spacing.xl)).background(Color.Black.copy(alpha = 0.8f)),

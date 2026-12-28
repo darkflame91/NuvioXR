@@ -9,12 +9,12 @@ import com.google.ai.edge.litert.TensorBuffer
 import com.nuvio.xr.runtime.XrLog
 
 /**
- * BL52 b: the graphics chip: LiteRT's GPU engine on OpenGL ES (the Quest 2 has no OpenCL library), in a
- * [DepthGpuContext] of its own. Input NHWC RGB 0 … 1; the models' last step, putting the four values of each 2x2 block
- * into place, is done here ([DepthTensor.unpack2x2]): the exported graph leaves it out.
+ * The graphics chip: LiteRT's GPU engine on OpenGL ES (the Quest 2 has no OpenCL library), in a [DepthGpuContext] of
+ * its own. Input NHWC RGB 0 … 1; the models' last step, putting the four values of each 2x2 block into place, is done
+ * here ([DepthTensor.unpack2x2]): the exported graph leaves it out.
  *
  * Copies: the picture comes and the map goes through the CPU, as with [OrtDepthEngine], so that cut detection and
- * smoothing are the same. That costs about 3 ms of a map's 50 ms and more (Quest 2).
+ * smoothing are the same (about 3 ms per map on a Quest 2).
  */
 internal class LiteRtDepthEngine private constructor(
     private val egl: DepthGpuContext,

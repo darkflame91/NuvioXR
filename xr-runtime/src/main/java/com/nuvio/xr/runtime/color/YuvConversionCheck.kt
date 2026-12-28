@@ -3,11 +3,11 @@ package com.nuvio.xr.runtime.color
 import kotlin.math.abs
 
 /**
- * P2.2 diagnostic: which Y'CbCr -> R'G'B' conversion does the driver apply when a YUV video buffer is sampled through
+ * Diagnostic: which Y'CbCr -> R'G'B' conversion does the driver apply when a YUV video buffer is sampled through
  * `samplerExternalOES`? The native copy pass samples the same 8 x 8 points of a few frames twice: through the implicit
  * conversion and as raw Y'CbCr codes through GL_EXT_YUV_target (QuadLayers::MaybeSampleYuv). Here every candidate
- * matrix (BT.601 / BT.709 / BT.2020 NCL) x range (limited / full) is applied to the raw codes and compared with what the
- * driver returned; the best match is the driver's conversion. Pure (JVM-tested).
+ * matrix (BT.601 / BT.709 / BT.2020 NCL) x range (limited / full) is applied to the raw codes and compared with what
+ * the driver returned; the best match is the driver's conversion. Pure.
  */
 object YuvConversionCheck {
 

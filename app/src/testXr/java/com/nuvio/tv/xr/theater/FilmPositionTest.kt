@@ -21,7 +21,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.Test
 
-/** P7.8: a 3D film on a wide screen moves nearer, so that its background does not turn the eyes outwards. */
+/** A 3D film on a wide screen moves nearer, so that its background does not turn the eyes outwards. */
 class FilmPositionTest {
     private val sbs = StereoLayout(StereoPacking.SBS_FULL)
     private val own = ScreenRigSettings(distanceM = 5.25f, widthM = 6.641405f, curvature = 1f)

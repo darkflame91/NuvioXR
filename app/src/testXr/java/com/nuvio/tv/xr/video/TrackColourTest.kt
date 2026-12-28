@@ -19,7 +19,9 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-/** D126: colours the container left out. The SPSs are those of x265 clips (4K, 10-bit), the 3D ones of a VideoToolbox clip. */
+/**
+ * Colours the container left out. The SPSs are those of x265 clips (4K, 10-bit), the 3D ones of a VideoToolbox clip.
+ */
 class TrackColourTest {
     private fun hex(s: String) = s.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     private fun nal(s: String) = hex("00000001$s")

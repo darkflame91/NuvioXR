@@ -4,9 +4,9 @@ import androidx.media3.common.Format
 import com.nuvio.xr.runtime.XrLog
 
 /**
- * HF8 (BL17, hook H28): a rewritten MV-HEVC / MVC track alternates base and second view frames (D80–D82). Only the
- * theater pairs them per eye; any other output (the 2D window) would show both views in turn as one 2x-rate mono
- * stream, so the video renderer skips the second view there and the window plays the base view at the input rate.
+ * Hook H28: a rewritten MV-HEVC / MVC track alternates base and second view frames. Only the theater pairs them per
+ * eye; any other output (the 2D window) would show both views in turn as one 2x-rate mono stream, so the video renderer
+ * skips the second view there and the window plays the base view at the input rate.
  */
 object MvStereoWindowFilter {
     /** True while an ExoPlayer renders into the theater texture (set by TheaterVideo on the main thread). */

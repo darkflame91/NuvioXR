@@ -1,4 +1,4 @@
-// P7.3: see camp_director.h.
+// See camp_director.h.
 #include "camp_director.h"
 
 #include <algorithm>

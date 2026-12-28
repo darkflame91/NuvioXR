@@ -8,7 +8,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** HF17: base view only for a decoder that is measured to be too slow. */
+/** Base view only for a decoder that is too slow for both. */
 class MvBaseOnlyTest {
     private fun format(codec: MvCodec, baseIsLeft: Boolean = true) =
         Format.Builder().setMetadata(Metadata(MvStereoInfo(codec, 24f, baseIsLeft))).build()

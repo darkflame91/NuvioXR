@@ -8,13 +8,10 @@ import androidx.media3.common.util.UnstableApi
 import com.nuvio.xr.bitstream.h264.OffsetTimeline
 import kotlin.math.roundToLong
 
-/** P4.3: the stereo bitstream a rewritten video track came from. */
+/** The stereo bitstream a rewritten video track came from. */
 enum class MvCodec { MV_HEVC, MVC }
 
-/**
- * HF10: why an MV-HEVC / MVC track plays as 2D. Carried in that track's `Format.metadata`, so it cannot outlive the film
- * (RV8).
- */
+/** Why an MV-HEVC / MVC track plays as 2D. Carried in that track's `Format.metadata`, so it cannot outlive the film. */
 @UnstableApi
 data class MvFallback(val reason: String) : Metadata.Entry {
     companion object {
@@ -37,10 +34,10 @@ data class MvFallback(val reason: String) : Metadata.Entry {
 }
 
 /**
- * P4.3 marker (BL13; ARCHITECTURE-render-mvstereo.md MV2): carried in `Format.metadata` of a video track that
- * [MvStereoTrackOutput] rewrote to alternating eye frames. Media3 has no field for MVC or a rewritten MV-HEVC stream, so
- * detection ([com.nuvio.tv.xr.detect.Media3DetectionAdapter]), the theater and the frame tagging key on this entry.
- * Left-eye pictures have even sample times, right-eye pictures odd ones ([MvStereoTiming]).
+ * Carried in `Format.metadata` of a video track that [MvStereoTrackOutput] rewrote to alternating eye frames. Media3
+ * has no field for MVC or a rewritten MV-HEVC stream, so detection ([com.nuvio.tv.xr.detect.Media3DetectionAdapter]),
+ * the theater and the frame tagging key on this entry. Left-eye pictures have even sample times, right-eye pictures odd
+ * ones ([MvStereoTiming]).
  */
 @UnstableApi
 data class MvStereoInfo(
@@ -55,8 +52,8 @@ data class MvStereoInfo(
     companion object {
         /**
          * Which eye the base view is: the stream's own signalling ([sei]: SEI 176 of MV-HEVC, null if absent), else the
-         * container's (BL28: [eyeViewsReversed] of the MP4 `stri` box, or a right-primary `stereoMode`), else the left
-         * eye (the default of both formats).
+         * container's ([eyeViewsReversed] of the MP4 `stri` box, or a right-primary `stereoMode`), else the left eye
+         * (the default of both formats).
          */
         fun resolveBaseIsLeft(sei: Boolean?, stereoMode: Int, eyeViewsReversed: Boolean = false): Boolean =
             sei ?: (!eyeViewsReversed && stereoMode != C.STEREO_MODE_INTERLEAVED_RIGHT_PRIMARY)
@@ -95,7 +92,7 @@ data class MvStereoInfo(
 }
 
 /**
- * P4.5h: the subtitle depth values of an MVC track, on their way to the theater in the track's `Format.metadata`, so they
+ * The subtitle depth values of an MVC track, on their way to the theater in the track's `Format.metadata`, so they
  * cannot outlive the film. Equal only to itself: another clip has other values.
  */
 @UnstableApi
@@ -113,9 +110,8 @@ class MvSubtitleOffsets(val timeline: OffsetTimeline) : Metadata.Entry {
 }
 
 /**
- * P4.3 sample times of a rewritten access unit (ARCHITECTURE-render-mvstereo.md MV3). Eye = parity of the time in µs
- * ([LEFT] even, [RIGHT] odd), so the eye survives every stage up to `VideoFrameMetadataListener` without side tables.
- * Pure; JVM-tested.
+ * Sample times of a rewritten access unit. Eye = parity of the time in µs ([LEFT] even, [RIGHT] odd), so the eye
+ * survives every stage up to `VideoFrameMetadataListener` without side tables. Pure.
  */
 object MvStereoTiming {
     const val LEFT = 0

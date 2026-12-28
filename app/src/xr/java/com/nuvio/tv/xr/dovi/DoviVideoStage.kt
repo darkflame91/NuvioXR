@@ -15,11 +15,11 @@ import com.nuvio.xr.runtime.XrRuntime
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * HF10 (hook H28, D86): Dolby Vision without a compatible base layer (profiles 5 and 20) as SDR. The first access units
- * are searched for an RPU; when it says the picture is IPT-PQ-c2, the decoder's output goes to a [DoviGlStage], which
- * applies each picture's own RPU and draws SDR BT.709 to the player's surface with the same release time. So the 2D window
- * and the theater both get a normal SDR picture, and the theater's eye tags (keyed by release time) keep working.
- * Any other stream (also profiles 7 and 8, whose base layer is HDR10 or HLG) never switches the stage on. Playback thread.
+ * Hook H28: Dolby Vision without a compatible base layer (profiles 5 and 20) as SDR. The first access units are
+ * searched for an RPU; when it says the picture is IPT-PQ-c2, the decoder's output goes to a [DoviGlStage], which
+ * applies each picture's own RPU and draws SDR BT.709 to the player's surface with the same release time, so the
+ * theater's eye tags (keyed by release time) keep working. Any other stream (also profiles 7 and 8, whose base layer is
+ * HDR10 or HLG) never switches the stage on. Playback thread.
  */
 @UnstableApi
 class DoviVideoStage : XrVideoStage {
@@ -34,8 +34,8 @@ class DoviVideoStage : XrVideoStage {
     private var badRpus = 0L
     private var lastNal: ByteArray? = null
     private var lastRpu: DoviRpu? = null
-    private val headroom = DecoderHeadroom()  // HF17
-    private val baseOnly = MvBaseOnly.InputFilter()  // HF17
+    private val headroom = DecoderHeadroom()
+    private val baseOnly = MvBaseOnly.InputFilter()
     private var inputFormat: Format? = null
 
     override val codecSurface: Surface? get() = gl?.input
@@ -119,7 +119,7 @@ class DoviVideoStage : XrVideoStage {
         XrLog.i(COMPONENT, "IPT to SDR stage off: no RPU any more")
         gl?.setOutput(null)
         if (output != null) runCatching { codec.setOutputSurface(output) }
-        // D128: after the connect, as in DoviGlStage.setOutput; the decoder is back on the theater's queue.
+        // After the connect, as in DoviGlStage.setOutput; the decoder is back on the theater's queue.
         if (output != null && output === DoviGlStage.theaterSurface && !XrRuntime.keepQueuedFrames(output)) {
             XrLog.w(COMPONENT, "the theater may lose pictures: no dequeue timeout")
         }

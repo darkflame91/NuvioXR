@@ -13,10 +13,10 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /**
- * MV-HEVC -> single-layer rewrite ([MvHevcRewriter]): structural checks on the fixtures (every build) and the full
- * test media (when present). Sample-exactness is checked against FFmpeg by xr-scripts/mvhevc-verify.sh; here every
- * output slice must parse as single-layer HEVC, carry the expected POC, and its reference picture lists must hold the
- * same pictures in the same order as the MV-HEVC lists of the input slice (derived independently below from F.8.3.4).
+ * MV-HEVC -> single-layer rewrite ([MvHevcRewriter]): structural checks on the fixtures (every build) and the full test
+ * media (when present). Every output slice must parse as single-layer HEVC and carry the expected POC, and its reference
+ * picture lists must hold the same pictures in the same order as the MV-HEVC lists of the input slice (derived
+ * independently below from F.8.3.4).
  */
 class MvHevcRewriterTest {
     /** A reference picture: access unit POC delta from the current access unit, and kind (0 base, 1 copy / inter-layer, 2 second view). */
@@ -220,7 +220,7 @@ class MvHevcRewriterTest {
         assertContentEquals(r.rw.outputSets!!.nalUnits[1], back.arrays[1].nalUnits.single())
     }
 
-    /** HF10: the user's 4K DV MV-HEVC MP4 has 0x80 after a parameter set's own trailing bits; it cost the whole 3D picture. */
+    /** Some real files have 0x80 after a parameter set's own trailing bits; that must not cost the 3D picture. */
     @Test fun parameterSetsWithASecondTrailingByteAreAccepted() {
         val s = fixture(0)
         val clean = rewrite(s)
@@ -230,7 +230,7 @@ class MvHevcRewriterTest {
         assertEquals(clean.output.flatten().flatten().map { it.toList() }, r.output.flatten().flatten().map { it.toList() })
     }
 
-    /** HF10: each output picture carries a Dolby Vision RPU of its own (the copy picture none). */
+    /** Each output picture carries a Dolby Vision RPU of its own (the copy picture none). */
     @Test fun dolbyVisionRpuGoesToBothViews() {
         val s = fixture(0)
         fun rpu(tag: Int, layer: Int = 0) = byteArrayOf(0x7C, ((layer shl 3) or 1).toByte(), 0x19, tag.toByte(), 0x80.toByte())
@@ -335,7 +335,7 @@ class MvHevcRewriterTest {
         error("dpb_size() of the two-layer output layer set not found")
     }
 
-    /** BL15: base + second view + copy pictures over HEVC's 16 are capped and reported; the stream still plays in 3D. */
+    /** Base + second view + copy pictures over HEVC's 16 are capped and reported; the stream still plays in 3D. */
     @Test fun overDeclaredDpbIsStillRewrittenAndReported() {
         val s = fixture(0)
         fun reported(pictures: Int, copies: Boolean): Int {
@@ -354,8 +354,9 @@ class MvHevcRewriterTest {
     }
 
     /**
-     * HF22: a 4K film that declares max_num_reorder 3 and max_latency_increase_plus1 5 (a picture waits for at most 7 others).
-     * The copy pictures count as well, so a doubled limit put one picture in eight out before its turn. No limit is written.
+     * A 4K film that declares max_num_reorder 3 and max_latency_increase_plus1 5 (a picture waits for at most 7
+     * others). The copy pictures count as well, so a doubled limit put one picture in eight out before its turn. No
+     * limit is written.
      */
     @Test fun outputLatencyIsNotLimited() {
         val sets = listOf(

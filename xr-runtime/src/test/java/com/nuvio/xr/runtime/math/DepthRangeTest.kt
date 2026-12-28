@@ -7,7 +7,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Test
 
-/** P3.6 (D108): the depth range around the screen plane. */
+/** The depth range around the screen plane. */
 class DepthRangeTest {
     private val eyes = 0.063f
 
@@ -29,7 +29,7 @@ class DepthRangeTest {
 
     @Test
     fun `flatter - the user's example, to the centimetre`() {
-        // A 1 m in front of the screen, B on it, C 1 m behind it; the user's screen, 5.25 m away.
+        // A 1 m in front of the screen, B on it, C 1 m behind it; the screen is 5.25 m away.
         val (w, d) = 6.64f to 5.25f
         for ((gain, wanted) in mapOf(0f to 0f, 0.5f to 0.5f)) {
             val r = assertNotNull(range(gain, w, d))

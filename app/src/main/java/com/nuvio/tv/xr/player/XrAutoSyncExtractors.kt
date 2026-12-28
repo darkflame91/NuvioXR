@@ -1,5 +1,5 @@
-// NuvioXR hook H25 (notes:UPSTREAM_HOOKS). Fork-owned file in upstream's player package on purpose: upstream's
-// only call site resolves here without an import and stays exactly as upstream wrote it.
+// NuvioXR hook H25. Fork-owned file in upstream's player package on purpose: upstream's only call site resolves here
+// without an import and stays exactly as upstream wrote it.
 package com.nuvio.tv.ui.screens.player
 
 import androidx.media3.extractor.ExtractorsFactory

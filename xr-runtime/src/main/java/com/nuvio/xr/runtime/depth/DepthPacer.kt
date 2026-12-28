@@ -1,13 +1,13 @@
 package com.nuvio.xr.runtime.depth
 
 /**
- * P3.5b adaptive inference pacing (ARCHITECTURE-render-zipdepth.md ZD-7), pure (JVM-tested). One inference is in
- * flight at a time; after each, the worker waits [delayMs] before asking for the next capture so that:
+ * Adaptive inference pacing. Pure. One inference is in flight at a time; after each, the worker waits [delayMs] before
+ * asking for the next capture so that:
  * - the rate never exceeds [maxHz];
  * - the inference duty cycle stays ≤ [duty] (≤ [slowDuty] when the mean of the last [window] runs is over [slowMs], or
  *   the device reports moderate thermal status), leaving the cores to the decoder, audio and the compositor;
- * - [Mode.DEGRADED] (mean over [degradedMs], or severe thermal status): the caller shows the prior and the worker
- *   rests [cooldownMs] before trying again with a fresh window.
+ * - [Mode.DEGRADED] (mean over [degradedMs], or severe thermal status): the caller shows the prior and the worker rests
+ *   [cooldownMs] before trying again with a fresh window.
  * Thermal levels are android.os.PowerManager THERMAL_STATUS_* values (0 = none, -1 = unknown).
  */
 class DepthPacer(
@@ -49,10 +49,10 @@ class DepthPacer(
     }
 
     /**
-     * Wait (ms) after an inference of [lastMs] before the next capture request, for [mode]. BL52: [captureMs] = how long
-     * a request takes until its picture is here (the next film picture, the copy, the readback; the worker idles
-     * meanwhile): asked for that much earlier, the next inference starts when the pause is over, not later. BL52 b:
-     * [share] of the duty is used ([DepthYield]); that never makes the pause longer than [MAX_SHARE_PAUSE_MS].
+     * Wait (ms) after an inference of [lastMs] before the next capture request, for [mode]. [captureMs] = how long a
+     * request takes until its picture is here (the worker idles meanwhile): asked for that much earlier, the next
+     * inference starts when the pause is over, not later. [share] of the duty is used ([DepthYield]); that never makes
+     * the pause longer than [MAX_SHARE_PAUSE_MS].
      */
     fun delayMs(lastMs: Float, mode: Mode, captureMs: Float = 0f, share: Float = 1f): Long {
         if (mode == Mode.DEGRADED) return cooldownMs
@@ -67,7 +67,7 @@ class DepthPacer(
 
     companion object {
         const val DEFAULT_DUTY = 0.6f
-        /** BL52: the pace of int8 models: short runs, so the pauses between them stay short too. */
+        /** The pace of int8 models: short runs, so the pauses between them stay short too. */
         const val INT8_DUTY = 0.75f
         private const val SLOW_MS = 250f
         private const val DEGRADED_MS = 500f

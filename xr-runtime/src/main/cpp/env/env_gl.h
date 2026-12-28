@@ -1,13 +1,13 @@
-// P7.1 GL helpers shared by the scenes and the Mac preview (see env_scene.h).
+// GL helpers shared by the scenes and the desktop preview (see env_scene.h).
 //
-// Shaders are GLSL ES 3.00 files WITHOUT a #version line: BuildEnvProgram adds the version and a small prelude, so the same file
-// runs with multiview (headset), with one view (fallback) and on desktop GL 4.1 (preview). The prelude gives:
-//   vertex shader:   ENV_VIEW_PROJ (mat4) and ENV_EYE (vec3, scene space) for the current view. Use them only there and
-//                    pass what the fragment shader needs as a varying.
-//   fragment shader: vec3 EnvDither(vec3 linear) against banding in dark gradients (call it last); declare
-//                    `out vec4 fragColor;` yourself, write linear colour.
-//   both:            `precision highp float;` is set in the vertex shader, `precision mediump float;` plus
-//                    `precision highp int;` and highp sampler2D in the fragment shader. ENV_PREVIEW is defined on the Mac.
+// Shaders are GLSL ES 3.00 files WITHOUT a #version line: BuildEnvProgram adds the version and a small prelude, so the
+// same file runs with multiview (headset), with one view (fallback) and on desktop GL 4.1 (preview, where ENV_PREVIEW
+// is defined). The prelude gives:
+//   vertex shader: ENV_VIEW_PROJ (mat4) and ENV_EYE (vec3, scene space) for the current view. Pass what the fragment
+//   shader needs as a varying.
+//   fragment shader: vec3 EnvDither(vec3 linear) against banding in dark gradients (call it last); declare `out vec4
+//   fragColor;` yourself, write linear colour.
+//   both: highp float in the vertex shader; mediump float, highp int and highp sampler2D in the fragment shader.
 // Stay inside plain ES 3.00: no extensions, no ES 3.1. Avoid texture2D(), use texture().
 #pragma once
 
@@ -52,8 +52,9 @@ void SetEnvMultiview(bool multiview);  // framework only, before any program is 
 // Immutable buffer (GL_ARRAY_BUFFER or GL_ELEMENT_ARRAY_BUFFER); adds its size to *bytes.
 GLuint CreateEnvBuffer(GLenum target, const void* data, size_t size, GLenum usage, size_t* bytes);
 
-// Texture files made by xr-scripts/env_convert.py: ".ntex" (header, then all mip levels; ASTC on the headset, RGBA8 as a fallback and
-// for the preview). Sets trilinear filtering, 4x anisotropy where available and the wrap mode. 0 on failure (logged).
+// Texture files made by xr-scripts/env_convert.py: ".ntex" (header, then all mip levels; ASTC on the headset, RGBA8 as
+// a fallback and for the preview). Sets trilinear filtering, 4x anisotropy where available and the wrap mode. 0 on
+// failure (logged).
 GLuint LoadEnvTexture(EnvAssets& assets, const char* path, GLenum wrap, size_t* bytes);
 // Plain texture from memory with generated mips. srgb: 8-bit colour texture that holds sRGB values.
 GLuint CreateEnvTextureRgba8(int width, int height, const uint8_t* rgba, bool srgb, GLenum wrap, bool mips,

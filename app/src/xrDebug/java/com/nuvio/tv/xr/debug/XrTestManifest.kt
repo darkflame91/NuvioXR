@@ -11,7 +11,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
 
-/** Where `xr-scripts/serve_test_media.py` is reached from the headset (through `adb reverse tcp:8765 tcp:8765`). */
+/** Where the test-media server is reached from the headset (through `adb reverse tcp:8765 tcp:8765`). */
 const val XR_TEST_SERVER_BASE = "http://127.0.0.1:8765"
 
 data class XrTestItem(

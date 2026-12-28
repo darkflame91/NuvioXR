@@ -1,8 +1,8 @@
 import java.net.URI
 import java.security.MessageDigest
 
-// NuvioXR runtime: OpenXR session, rendering and (later) input/audio for the xr flavor of the app.
-// Only the xr flavor depends on this module (app/xr.gradle: xrImplementation project(":xr-runtime")).
+// NuvioXR runtime: OpenXR session, rendering and input for the xr flavor of the app. Only the xr flavor depends on this
+// module (app/xr.gradle: xrImplementation project(":xr-runtime")).
 plugins {
     // No version here: AGP is already on the build classpath through the app module (same as :ffmpeg-decoder-downmix).
     id("com.android.library")
@@ -13,8 +13,8 @@ plugins {
 // x86_64, the OpenXR headers via prefab, and the global manifest entries (OPENXR permissions + broker <queries>).
 val openXrLoaderVersion = "1.1.65"
 
-// BL52 b: LiteRT runs the depth model on the graphics chip. The notices of the parts inside it go into the APK
-// (assets/litert/, named in xr-licenses/NOTICE-NUVIOXR.md), taken from the library itself.
+// LiteRT runs the depth model on the graphics chip. The notices of the parts inside it go into the APK (assets/litert/,
+// named in xr-licenses/NOTICE-NUVIOXR.md), taken from the library itself.
 val liteRtVersion = "2.5.0"
 val liteRtAar by configurations.creating { isTransitive = false }
 
@@ -42,9 +42,9 @@ androidComponents {
     onVariants { it.sources.assets?.addGeneratedSourceDirectory(liteRtNotice, LiteRtNoticeTask::assets) }
 }
 
-// P3.5b ZipDepth inference (notes:ARCHITECTURE-render-zipdepth ZD-3b): the ONNX Runtime C API headers (MIT) of the
-// libonnxruntime.so the app already ships through the sherpa-onnx AAR (1.28.2), downloaded during the build (never at
-// configuration time) and SHA-256 checked, like app/build.gradle.kts does for that AAR. Build-only: nothing is packaged.
+// ZipDepth inference: the ONNX Runtime C API headers (MIT) of the libonnxruntime.so the app already ships through the
+// sherpa-onnx AAR (1.28.2), downloaded during the build (never at configuration time) and SHA-256 checked, like
+// app/build.gradle.kts does for that AAR. Build-only: nothing is packaged.
 val ortVersion = "1.28.2"
 val ortHeaders = mapOf(
     "onnxruntime_c_api.h" to "b69a133143c0da61782b2b02cc8a620d21ac139231fd211719776d10385135c1",
@@ -141,7 +141,7 @@ dependencies {
     // Diagnostics report JSON (JsonElement builders only, no serialization compiler plugin). Already a dependency of
     // the app (same catalog entry), so this adds nothing new to the APK.
     implementation(libs.kotlinx.serialization.json)
-    // BL52 b: the depth model on the graphics chip (LiteRT, Apache-2.0; ARCHITECTURE-render-zipdepth.md ZD-3b).
+    // The depth model on the graphics chip (LiteRT, Apache-2.0).
     implementation("com.google.ai.edge.litert:litert:$liteRtVersion")
     implementation("com.google.ai.edge.litert:litert-gpu:$liteRtVersion")
     liteRtAar("com.google.ai.edge.litert:litert:$liteRtVersion@aar")

@@ -4,9 +4,9 @@ import android.os.Debug
 import java.io.File
 
 /**
- * Process resource snapshot for leak diagnostics (P2.1 soak probe, later thermal/memory soaks): threads, open file
- * descriptors, RSS, native/Java heap, PSS and the graphics share of it. Blocking (reads /proc and smaps, tens of ms):
- * call it off the main thread. The /proc parsing is pure and JVM-tested.
+ * Process resource snapshot for leak diagnostics: threads, open file descriptors, RSS, native/Java heap, PSS and the
+ * graphics share of it. Blocking (reads /proc and smaps, tens of ms): call it off the main thread. The /proc parsing is
+ * pure.
  */
 object ProcessStats {
 

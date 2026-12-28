@@ -1,5 +1,5 @@
-// P7.2 back-glow (D99): its GL work. Capture: the film's smallest mip level -> kGlowGridW x kGlowGridH in linear light ->
-// read back without waiting. Draw: the light on the wall (glow_math.h GlowField) -> one layer image. No OpenXR here, so it
+// Back-glow: its GL work. Capture: the film's smallest mip level -> kGlowGridW x kGlowGridH in linear light -> read
+// back without waiting. Draw: the light on the wall (glow_math.h GlowField) -> one layer image. No OpenXR here, so it
 // also runs on a computer's GLES (ANGLE) for offline previews.
 #pragma once
 

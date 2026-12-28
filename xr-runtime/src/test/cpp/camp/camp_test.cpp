@@ -1,4 +1,4 @@
-// P7.3 host test of the camp scene's pure code: random events (camp_director) and geometry (camp_model). Run: run.sh.
+// Host test of the camp scene's pure code: random events (camp_director) and geometry (camp_model). Run: run.sh.
 #include <cmath>
 #include <cstdio>
 #include <cstring>

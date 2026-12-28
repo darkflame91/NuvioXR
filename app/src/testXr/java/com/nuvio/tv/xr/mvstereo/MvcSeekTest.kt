@@ -13,7 +13,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** BL18: an MVC film stays in 3D over seeks and damage ([TestMvcFilm]). */
+/** An MVC film stays in 3D over seeks and damage ([TestMvcFilm]). */
 class MvcSeekTest {
     private class Block(val index: Int, val key: Boolean, val nals: List<ByteArray>)
 

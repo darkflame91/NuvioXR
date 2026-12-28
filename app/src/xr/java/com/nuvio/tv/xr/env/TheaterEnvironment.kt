@@ -14,8 +14,8 @@ import com.nuvio.xr.runtime.math.ScreenRig
 import com.nuvio.xr.runtime.math.UvRect
 
 /**
- * P7.1 (D98): puts the chosen surroundings on the [session]: black, passthrough, or a scene with the state it needs per
- * frame (recenter, the film's place, the house lights). Main thread, except [onFrame].
+ * Puts the chosen surroundings on the [session]: black, passthrough, or a scene with the state it needs per frame
+ * (recenter, the film's place, the house lights). Main thread, except [onFrame].
  */
 class TheaterEnvironment(
     private val session: XrImmersiveSession,
@@ -102,7 +102,7 @@ class TheaterEnvironment(
         if (folder == spec?.folder) sceneReady = true
     }
 
-    /** BL52 b: the depth model of 2D to 3D runs on the graphics chip (it is loaded) or no longer does. */
+    /** The depth model of 2D to 3D runs on the graphics chip (it is loaded) or no longer does. */
     fun setDepthOnGpu(on: Boolean) {
         if (closed || on == (depthYield != null)) return
         depthYield = if (on) DepthYield() else null

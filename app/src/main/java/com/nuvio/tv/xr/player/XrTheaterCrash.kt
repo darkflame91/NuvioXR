@@ -9,13 +9,12 @@ import androidx.lifecycle.Lifecycle
 import java.io.File
 
 /**
- * P2.13: whether the app's last process died in the theater. Films open there by themselves, so a theater that takes the app down
- * would do it again at every start; after such an end films open in the window,
- * for as long as this process lives or until the viewer chooses the theater ([XrStartMode.remember]).
+ * Whether the app's last process died in the theater. Films open there by themselves, so a theater that takes the app
+ * down would do it again at every start; after such an end films open in the window until this process ends or the
+ * viewer chooses the theater ([XrStartMode.remember]).
  *
- * From Android 11 the system keeps a few bytes given by the app ([mark]) with the reason of the process's end, so nothing is
- * written to disk. Android 10 (Quest 1, Pico 4 and Neo 3, Vive Focus 3 and XR Elite) keeps no reason: there a file exists while
- * the theater is in front ([Marker], D130).
+ * From Android 11 the system keeps a few bytes given by the app ([mark]) with the reason of the process's end. Android
+ * 10 keeps no reason: there a file exists while the theater is in front ([Marker]).
  */
 internal object XrTheaterCrash {
     private val IN_THEATER = byteArrayOf(1)

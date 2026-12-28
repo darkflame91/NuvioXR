@@ -83,10 +83,10 @@ public:
         if (ClearPending(env, "onNativeStateChanged")) onStateChanged_ = nullptr;
         onSessionEnded_ = env->GetMethodID(cls, "onNativeSessionEnded", "(ILjava/lang/String;)V");
         if (ClearPending(env, "onNativeSessionEnded")) onSessionEnded_ = nullptr;
-        // P0.6 callbacks (optional: a missing one is skipped).
+        // Optional callbacks: a missing one is skipped.
         onFrame_ = env->GetMethodID(cls, "onNativeFrame", "(JJJI[F)V");
         if (ClearPending(env, "onNativeFrame")) onFrame_ = nullptr;
-        onIdle_ = env->GetMethodID(cls, "onNativeIdle", "()Z");  // P2.6c
+        onIdle_ = env->GetMethodID(cls, "onNativeIdle", "()Z");
         if (ClearPending(env, "onNativeIdle")) onIdle_ = nullptr;
         onTextureCreated_ = env->GetMethodID(cls, "onNativeTextureCreated", "(II)V");
         if (ClearPending(env, "onNativeTextureCreated")) onTextureCreated_ = nullptr;
@@ -99,12 +99,12 @@ public:
         onProfiles_ = env->GetMethodID(cls, "onNativeInteractionProfileChanged",
                                        "(Ljava/lang/String;Ljava/lang/String;)V");
         if (ClearPending(env, "onNativeInteractionProfileChanged")) onProfiles_ = nullptr;
-        onExtensions_ = env->GetMethodID(cls, "onNativeExtensions", "([Ljava/lang/String;)[Ljava/lang/String;");  // OH4
+        onExtensions_ = env->GetMethodID(cls, "onNativeExtensions", "([Ljava/lang/String;)[Ljava/lang/String;");
         if (ClearPending(env, "onNativeExtensions")) onExtensions_ = nullptr;
-        onBindings_ = env->GetMethodID(cls, "onNativeInteractionProfiles",  // OH3
+        onBindings_ = env->GetMethodID(cls, "onNativeInteractionProfiles",
                                        "([Ljava/lang/String;Z)[Ljava/lang/String;");
         if (ClearPending(env, "onNativeInteractionProfiles")) onBindings_ = nullptr;
-        // P2.1 callbacks.
+        // Lifecycle callbacks.
         onSpaceChange_ = env->GetMethodID(cls, "onNativeReferenceSpaceChange", "(IJZ)V");
         if (ClearPending(env, "onNativeReferenceSpaceChange")) onSpaceChange_ = nullptr;
         onPresence_ = env->GetMethodID(cls, "onNativeUserPresenceChanged", "(Z)V");
@@ -113,7 +113,7 @@ public:
         if (ClearPending(env, "onNativeSessionRecreated")) onRecreated_ = nullptr;
         onFoveation_ = env->GetMethodID(cls, "onNativeFoveationApplied", "(II)V");
         if (ClearPending(env, "onNativeFoveationApplied")) onFoveation_ = nullptr;
-        onScene_ = env->GetMethodID(cls, "onNativeSceneChanged", "(Ljava/lang/String;IJ)V");  // P7.1
+        onScene_ = env->GetMethodID(cls, "onNativeSceneChanged", "(Ljava/lang/String;IJ)V");
         if (ClearPending(env, "onNativeSceneChanged")) onScene_ = nullptr;
         onReleased_ = env->GetMethodID(cls, "onNativeReleased", "()V");
         if (ClearPending(env, "onNativeReleased")) onReleased_ = nullptr;
@@ -346,14 +346,14 @@ private:
     jmethodID onStateChanged_ = nullptr;
     jmethodID onSessionEnded_ = nullptr;
     jmethodID onFrame_ = nullptr;
-    jmethodID onIdle_ = nullptr;  // P2.6c
+    jmethodID onIdle_ = nullptr;
     jmethodID onTextureCreated_ = nullptr;
     jmethodID onRateRequested_ = nullptr;
     jmethodID onRateChanged_ = nullptr;
     jmethodID onPassthrough_ = nullptr;
     jmethodID onProfiles_ = nullptr;
-    jmethodID onExtensions_ = nullptr;  // OH4
-    jmethodID onBindings_ = nullptr;    // OH3
+    jmethodID onExtensions_ = nullptr;
+    jmethodID onBindings_ = nullptr;
     jmethodID onSpaceChange_ = nullptr;
     jmethodID onPresence_ = nullptr;
     jmethodID onRecreated_ = nullptr;
@@ -442,10 +442,10 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeRequestExit(JNIE
     if (session != nullptr) session->runner->RequestExit();
 }
 
-// P2.1: never blocks (no render-thread join on the main thread). Requests exit and hands the session to its render
-// thread, which tears down and then frees it (calling XrImmersiveSession.onNativeReleased first). If the thread has
-// already finished or never started, that happens here and now. The handle is invalid afterwards. Must not be called
-// from a session callback (those run on the render thread).
+// Never blocks (no render-thread join on the main thread). Requests exit and hands the session to its render thread,
+// which tears down and then frees it (calling XrImmersiveSession.onNativeReleased first). If the thread has already
+// finished or never started, that happens here and now. The handle is invalid afterwards. Must not be called from a
+// session callback (those run on the render thread).
 JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeReleaseSession(JNIEnv* env, jclass, jlong handle) {
     NativeSession* session = FromHandle(handle);
     if (session == nullptr) return;
@@ -462,11 +462,11 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeReleaseSession(J
             env);
 }
 
-// --- P0.6: scene, external textures, refresh rate, passthrough, frame timing ---
+// --- scene, external textures, refresh rate, passthrough, frame timing ---
 
 // params: px, py, pz, qx, qy, qz, qw, width, height, r, g, b, a (13 floats), then optional curveRadius, textureAlpha
-// and (P3.1) the two eye source rects (XrQuad.nativeParams).
-// contentWidth/contentHeight/layerFilter: compositor-layer path (P2.0, see QuadDesc).
+// and the two eye source rects (XrQuad.nativeParams). contentWidth/contentHeight/layerFilter: compositor-layer path
+// (see QuadDesc).
 JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetQuad(JNIEnv* env, jclass, jlong handle, jint id,
                                                                         jint content, jint textureId, jint zOrder,
                                                                         jboolean visible, jfloatArray params,
@@ -486,19 +486,19 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetQuad(JNIEnv* 
     quad.color[1] = p[10];
     quad.color[2] = p[11];
     quad.color[3] = p[12];
-    // P2.3: optional 14th float = cylinder radius of a curved screen surface (0 = flat).
+    // Optional 14th float = cylinder radius of a curved screen surface (0 = flat).
     if (env->GetArrayLength(params) >= 14) {
         float radius = 0.0f;
         env->GetFloatArrayRegion(params, 13, 1, &radius);
         quad.curveRadius = std::isfinite(radius) && radius > 0.0f ? radius : 0.0f;
     }
-    // P2.4: optional 15th float = 1 when the external texture carries premultiplied alpha (UI panel).
+    // Optional 15th float = 1 when the external texture carries premultiplied alpha (UI panel).
     if (env->GetArrayLength(params) >= 15) {
         float textureAlpha = 0.0f;
         env->GetFloatArrayRegion(params, 14, 1, &textureAlpha);
         quad.textureAlpha = textureAlpha > 0.5f;
     }
-    // P3.1: optional floats 15..22 = left / right eye source rects (u0, v0, uScale, vScale); invalid values keep mono.
+    // Optional floats 15..22 = left / right eye source rects (u0, v0, uScale, vScale); invalid values keep mono.
     if (env->GetArrayLength(params) >= 23) {
         float rects[8];
         env->GetFloatArrayRegion(params, 15, 8, rects);
@@ -515,13 +515,13 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetQuad(JNIEnv* 
             }
         }
     }
-    // P4.3: optional float 23 = frame-sequential eyes (0 off, 1 on, 2 swapped).
+    // Optional float 23 = frame-sequential eyes (0 off, 1 on, 2 swapped).
     if (env->GetArrayLength(params) >= 24) {
         float fs = 0.0f;
         env->GetFloatArrayRegion(params, 23, 1, &fs);
         quad.frameSequential = fs > 1.5f ? 2 : (fs > 0.5f ? 1 : 0);
     }
-    // P3.5: optional floats 24..25 = synthesised stereo (P/2 in eye widths, 0 = off; convergence nearness).
+    // Optional floats 24..25 = synthesised stereo (P/2 in eye widths, 0 = off; convergence nearness).
     if (env->GetArrayLength(params) >= 26) {
         float synth[2] = {0.0f, 0.5f};
         env->GetFloatArrayRegion(params, 24, 2, synth);
@@ -529,7 +529,7 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetQuad(JNIEnv* 
         quad.synthShift = valid ? synth[0] : 0.0f;
         quad.synthConvergence = valid ? std::min(1.0f, std::max(0.0f, synth[1])) : 0.5f;
     }
-    // P5.1: optional floats 26..29 = VR projection (VrKind, coverage rad, fisheye fov rad, yaw rad).
+    // Optional floats 26..29 = VR projection (VrKind, coverage rad, fisheye fov rad, yaw rad).
     if (env->GetArrayLength(params) >= 30) {
         float vr[4] = {};
         env->GetFloatArrayRegion(params, 26, 4, vr);
@@ -542,7 +542,7 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetQuad(JNIEnv* 
             quad.vrYaw = vr[3];
         }
     }
-    // BL21: optional float 30 = own pose per eye, 31..44 = left / right (position, orientation).
+    // Optional float 30 = own pose per eye, 31..44 = left / right (position, orientation).
     if (env->GetArrayLength(params) >= 45) {
         float e[15];
         env->GetFloatArrayRegion(params, 30, 15, e);
@@ -557,7 +557,7 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetQuad(JNIEnv* 
             }
         }
     }
-    // P7.2: optional floats 45..48 = this is the film, glow mode, strength, gap (XrQuad.film / glow).
+    // Optional floats 45..48 = this is the film, glow mode, strength, gap (XrQuad.film / glow).
     if (env->GetArrayLength(params) >= 49) {
         float g[4];
         env->GetFloatArrayRegion(params, 45, 4, g);
@@ -568,7 +568,7 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetQuad(JNIEnv* 
             quad.glowGap = g[3];
         }
     }
-    // P3.6: optional floats 49..51 = depth strength (XrQuad.depthRange): gain, share of infinity, near limit.
+    // Optional floats 49..51 = depth strength (XrQuad.depthRange): gain, share of infinity, near limit.
     if (env->GetArrayLength(params) >= 52) {
         float d[3];
         env->GetFloatArrayRegion(params, 49, 3, d);
@@ -578,13 +578,13 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetQuad(JNIEnv* 
             quad.rangeNear = d[2];
         }
     }
-    // PQ3: optional float 55 = picture sharpness of the film (XrQuad.sharpen), < 0 = off.
+    // Optional float 55 = picture sharpness of the film (XrQuad.sharpen), < 0 = off.
     if (env->GetArrayLength(params) >= 56) {
         float sharpen = -1.0f;
         env->GetFloatArrayRegion(params, 55, 1, &sharpen);
         if (sharpen >= 0.0f && sharpen <= 4.0f) quad.sharpen = sharpen;
     }
-    // P2.12: optional floats 52..54 = shape of a SOLID quad (XrQuad.solidShape), over something clickable, pressed.
+    // Optional floats 52..54 = shape of a SOLID quad (XrQuad.solidShape), over something clickable, pressed.
     if (env->GetArrayLength(params) >= 55) {
         float s[3];
         env->GetFloatArrayRegion(params, 52, 3, s);
@@ -628,7 +628,7 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetExternalTextu
     session->runner->SetExternalTextureFrame(id, m, timestampNs, eye);
 }
 
-// P4.3, render thread only (inside onNativeFrame): copy the eye now in texture id into its swapchain of every
+// Render thread only (inside onNativeFrame): copy the eye now in texture id into its swapchain of every
 // frame-sequential quad, before the next buffer of the pair is latched.
 JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeFlushExternalTextureEye(JNIEnv*, jclass, jlong handle,
                                                                                         jint id) {
@@ -636,7 +636,7 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeFlushExternalTex
     if (session != nullptr) session->runner->FlushExternalTextureEye(id);
 }
 
-// P2.2, render thread only (inside onNativeFrame): colour parameters (ColorMath.uniforms, kColorParamCount floats).
+// Render thread only (inside onNativeFrame): colour parameters (ColorMath.uniforms, kColorParamCount floats).
 JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetExternalTextureColor(JNIEnv* env, jclass,
                                                                                         jlong handle, jint id,
                                                                                         jfloatArray params) {
@@ -647,7 +647,7 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetExternalTextu
     session->runner->SetExternalTextureColor(id, values);
 }
 
-// P3.5, any thread: nearness map (width x height bytes, row 0 = picture bottom) of texture id; null / 0 size = remove.
+// Any thread: nearness map (width x height bytes, row 0 = picture bottom) of texture id; null / 0 size = remove.
 JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetExternalTextureDepth(JNIEnv* env, jclass,
                                                                                         jlong handle, jint id,
                                                                                         jint width, jint height,
@@ -666,7 +666,7 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetExternalTextu
     session->runner->SetExternalTextureDepth(id, width, height, std::move(data));
 }
 
-// P3.5b, any thread: one-shot request for a width x height RGBA capture of texture id's next frame (ZD-3a).
+// Any thread: one-shot request for a width x height RGBA capture of texture id's next frame.
 JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeRequestDepthCapture(JNIEnv*, jclass, jlong handle,
                                                                                     jint id, jint width,
                                                                                     jint height, jboolean restart) {
@@ -674,8 +674,8 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeRequestDepthCapt
     if (session != nullptr) session->runner->RequestDepthCapture(id, width, height, restart == JNI_TRUE);
 }
 
-// P3.5b, any thread: copies the newest capture of texture id (rows top-down, RGBA) into out when it is newer than
-// lastSeq and out holds width * height * 4 bytes of the requested size; returns its sequence, else 0.
+// Any thread: copies the newest capture of texture id (rows top-down, RGBA) into out when it is newer than lastSeq and
+// out holds width * height * 4 bytes of the requested size; returns its sequence, else 0.
 JNIEXPORT jlong JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeTakeDepthCapture(JNIEnv* env, jclass, jlong handle,
                                                                                  jint id, jlong lastSeq,
                                                                                  jbyteArray out) {
@@ -689,8 +689,8 @@ JNIEXPORT jlong JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeTakeDepthCaptur
     return static_cast<jlong>(seq);
 }
 
-// HF10: how long a producer of `surface` waits for a free buffer. In an app-owned SurfaceTexture queue a new frame
-// replaces one still waiting (legacy buffer drop) unless this is positive; < 0 restores that. The function is exported by
+// How long a producer of `surface` waits for a free buffer. In an app-owned SurfaceTexture queue a new frame replaces
+// one still waiting (legacy buffer drop) unless this is positive; < 0 restores that. The function is exported by
 // libnativewindow.so (API 30+) but not in the NDK headers, so it is looked up. False when missing or refused.
 JNIEXPORT jboolean JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetDequeueTimeout(JNIEnv* env, jclass, jobject surface,
                                                                                        jlong timeoutNs) {
@@ -706,7 +706,7 @@ JNIEXPORT jboolean JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetDequeueTi
     return status == 0 ? JNI_TRUE : JNI_FALSE;
 }
 
-// P2.2 YUV diagnostic samples of a texture (QuadLayers::YuvSamples layout); empty array if none yet.
+// YUV diagnostic samples of a texture (QuadLayers::YuvSamples layout); empty array if none yet.
 JNIEXPORT jfloatArray JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeGetYuvSamples(JNIEnv* env, jclass,
                                                                                      jlong handle, jint id) {
     NativeSession* session = FromHandle(handle);
@@ -747,7 +747,7 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetPassthrough(J
     if (session != nullptr) session->runner->SetPassthrough(enabled == JNI_TRUE);
 }
 
-// P7.1 surroundings: scene folder in assets/env, "" = none.
+// Surroundings: scene folder in assets/env, "" = none.
 JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetScene(JNIEnv* env, jclass, jlong handle,
                                                                          jstring name) {
     NativeSession* session = FromHandle(handle);
@@ -790,7 +790,7 @@ JNIEXPORT jint JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeGetFeatures(JNIE
     return session != nullptr ? session->runner->Features() : 0;
 }
 
-// HF20 device stats: a heap shared_ptr, so queries need neither the session lock nor a live session.
+// Device stats: a heap shared_ptr, so queries need neither the session lock nor a live session.
 JNIEXPORT jlong JNICALL Java_com_nuvio_xr_runtime_XrNative_nativePerfOpen(JNIEnv*, jclass, jlong handle) {
     NativeSession* session = FromHandle(handle);
     if (session == nullptr) return 0;
@@ -837,7 +837,7 @@ JNIEXPORT jlongArray JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeDrainFrame
     return out;
 }
 
-// --- P2.0: compositor-layer path ---
+// --- compositor-layer path ---
 
 JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetRenderPath(JNIEnv*, jclass, jlong handle,
                                                                               jint path) {
@@ -848,7 +848,7 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetRenderPath(JN
                                            : nuvioxr::RenderPath::kCompositorLayers);
 }
 
-// P2.0a: transparent border around each layer's content (edge anti-aliasing); on by default.
+// Transparent border around each layer's content (edge anti-aliasing); on by default.
 JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetEdgeAa(JNIEnv*, jclass, jlong handle,
                                                                           jboolean enabled) {
     NativeSession* session = FromHandle(handle);
@@ -856,7 +856,8 @@ JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetEdgeAa(JNIEnv
 }
 
 // kLayerStatFloats floats per layer: id, width, height, mipLevels, copies, texelsPerPixel, footprintPx, distanceM,
-// settingsFlags, visible (1/0), borderPx, shape (0 quad, 1 cylinder P2.3, 2 sphere P5.1), frames, rangeGpuMs. Mirrored by com.nuvio.xr.runtime.XrLayerStats.fromNative.
+// settingsFlags, visible (1/0), borderPx, shape (0 quad, 1 cylinder, 2 sphere), frames, rangeGpuMs. Mirrored by
+// com.nuvio.xr.runtime.XrLayerStats.fromNative.
 JNIEXPORT jfloatArray JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeGetLayerStats(JNIEnv* env, jclass,
                                                                                      jlong handle) {
     constexpr int kLayerStatFloats = 14;
@@ -886,7 +887,7 @@ JNIEXPORT jfloatArray JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeGetLayerS
     return out;
 }
 
-// --- P2.1: render core ---
+// --- render core ---
 
 JNIEXPORT void JNICALL Java_com_nuvio_xr_runtime_XrNative_nativeSetMultiview(JNIEnv*, jclass, jlong handle,
                                                                              jboolean enabled) {

@@ -13,7 +13,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** P6.8c: how a hand without a BACK button leaves what the player can open. */
+/** How a hand without a BACK button leaves what the player can open. */
 class XrMenuExitTest {
     private val playing = PlayerUiState(showLoadingOverlay = false, showControls = true, currentStreamUrl = "http://x/film")
     private val none = PostPlayRecommendationUiState()

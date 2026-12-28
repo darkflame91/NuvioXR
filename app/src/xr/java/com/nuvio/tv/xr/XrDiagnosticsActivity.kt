@@ -51,21 +51,16 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 
 /**
- * NuvioXR diagnostics screen (2D panel): collects the capability report (build/device, displays, decoders, audio,
- * OpenXR), writes it to `xr-diag/` (see [XrDiag]) and shows a readable summary. Runs once on start, again on
- * "Run again" or a new launch intent. Plain Material 3 buttons and focusable cards: pointer and D-pad usable.
+ * Diagnostics screen (2D panel): collects the capability report (build/device, displays, decoders, audio, OpenXR),
+ * writes it to `xr-diag/` (see [XrDiag]) and shows a readable summary. Runs once on start, again on "Run again" or a
+ * new launch intent.
  *
- * adb (debug builds; the activity is exported only in xrDebug, see src/xrDebug/AndroidManifest.xml):
- * `adb shell am start -n com.nuvio.xr.debug/com.nuvio.tv.xr.XrDiagnosticsActivity --es runId ID [--ez openxrSession false]`
- * or `xr-scripts/device.sh diag`. Logs `[diag] done runId=ID path=...` when the report is on disk.
+ * adb (debug builds only): `adb shell am start -n com.nuvio.xr.debug/com.nuvio.tv.xr.XrDiagnosticsActivity --es runId
+ * ID [--ez openxrSession false]`. With `--es probe <id>` (plus optional `--es url`, `--es runId`, `--ei durationS`) it
+ * forwards to that probe's activity instead. Logs `[diag] done runId=ID path=...` when the report is on disk.
  *
  * The OpenXR part is skipped (and the report says so) while an immersive session is open in this process: Meta Quest
  * allows only one XrInstance per process.
- *
- * Probes (P0.6, debug builds): a "Probes" section lists probes a–g with their latest result (from
- * `xr-diag/probes-latest.json`) and a Run button each. From adb, `--es probe <id>` (plus optional `--es url`,
- * `--es runId`, `--ei durationS`) forwards to the probe's activity (a–e: XrPlayerActivity, f/g: their own activities,
- * skipped if absent) instead of collecting the capability report.
  */
 class XrDiagnosticsActivity : ComponentActivity() {
 
@@ -176,7 +171,7 @@ class XrDiagnosticsActivity : ComponentActivity() {
     }
 
     companion object {
-        /** Optional id echoed into the report (`runId`) and the "done" log line; used by `device.sh diag`. */
+        /** Optional id echoed into the report (`runId`) and the "done" log line. */
         const val EXTRA_RUN_ID = "runId"
         /** false = skip the short-lived XrSession (swapchain formats, refresh rates, reference spaces). */
         const val EXTRA_OPENXR_SESSION = "openxrSession"

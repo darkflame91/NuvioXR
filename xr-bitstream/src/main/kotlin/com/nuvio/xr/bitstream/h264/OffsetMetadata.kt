@@ -3,13 +3,13 @@ package com.nuvio.xr.bitstream.h264
 import com.nuvio.xr.bitstream.Rbsp
 
 /**
- * The subtitle depth values of a 3D Blu-ray ("offset metadata", P4.5h): one per picture and offset sequence, for the
- * pictures of a group in display order. In the second view, in the SEI of a group's first access unit: an MVC scalable
- * nesting SEI with a user_data_unregistered SEI whose data starts with "OFMD".
+ * The subtitle depth values of a 3D Blu-ray ("offset metadata"): one per picture and offset sequence, for the pictures
+ * of a group in display order. In the second view, in the SEI of a group's first access unit: an MVC scalable nesting
+ * SEI with a user_data_unregistered SEI whose data starts with "OFMD".
  *
- * Layout after "OFMD", checked against real streams (ARCHITECTURE-bitstream-mvc.md M7): marker and frame rate code (1);
- * display time of the group's first picture (5); number of sequences (6 bits of 1); number of pictures (7 bits of 1);
- * reserved (2); then for each sequence one byte per picture: bit 7 = behind the screen, bits 0..6 = pixels, 0x80 = none.
+ * Layout after "OFMD": marker and frame rate code (1); display time of the group's first picture (5); number of
+ * sequences (6 bits of 1); number of pictures (7 bits of 1); reserved (2); then for each sequence one byte per picture:
+ * bit 7 = behind the screen, bits 0..6 = pixels, 0x80 = none.
  */
 class OffsetMetadata private constructor(
     /** Clock of the clip, 90 kHz. */

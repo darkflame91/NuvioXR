@@ -1,14 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- NuvioXR manifest overlay (merged over src/main and src/full/AndroidManifest.xml, which app/xr.gradle adds to xr).
-     TV-only component removals (F1-F3, F12 in notes:FEATURE_INVENTORY, task P1.1a) live here; runtime hiding of
-     settings is done by XrFeaturePolicy hooks (P1.1b-d). -->
+<!-- Manifest overlay (merged over src/main and src/full/AndroidManifest.xml, which app/xr.gradle adds to xr). TV-only
+     component removals live here; runtime hiding of settings is done by the XrFeaturePolicy hooks. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- ===== Headset declarations (P0.2). Sources and trade-offs: notes:RESEARCH "Manifest requirements".
-         Every feature is required="false" so the APK still installs on phones, TVs and emulators.
-         The OpenXR loader AAR (via :xr-runtime) adds the org.khronos.openxr.permission.OPENXR / OPENXR_SYSTEM
-         permissions and the runtime-broker <queries> (providers + OpenXRRuntimeService/OpenXRApiLayerService). -->
+    <!-- ===== Headset declarations =====
+         Every feature is required="false" so the APK still installs on phones, TVs and emulators. The OpenXR loader AAR
+         (via :xr-runtime) adds the org.khronos.openxr permissions and the runtime-broker <queries>. -->
 
     <!-- Meta Quest: 6DoF head tracking. required="false" = panel/hybrid app that also runs without it (Meta store
          rules: VR-only apps use true; panel apps omit it or use false). -->
@@ -23,7 +21,7 @@
         android:required="false" />
     <uses-permission android:name="com.oculus.permission.HAND_TRACKING" />
     <!-- Meta Quest: passthrough is optional. Without this declaration Horizon OS does not even enumerate the
-         XR_FB_passthrough instance extension (seen on Quest 2, P0.3), so neither diagnostics nor P0.6a could use it. -->
+         XR_FB_passthrough instance extension. -->
     <uses-feature
         android:name="com.oculus.feature.PASSTHROUGH"
         android:required="false" />
@@ -37,14 +35,14 @@
         android:name="android.software.xr.api.openxr"
         android:required="false"
         android:version="0x00010000" />
-    <!-- Android XR (OH3): plays with bare hands too, so controllers are optional. -->
+    <!-- Android XR: plays with bare hands too, so controllers are optional. -->
     <uses-feature
         android:name="android.hardware.xr.input.controller"
         android:required="false" />
 
-    <!-- ===== TV-only removals (P1.1a). Code stays in the APK but is inert: every caller is gated by
-         the leanback check (F1-F3) or BuildConfig.FEATURE_EXTERNAL_PLAYBACK_KEEP_ALIVE_ENABLED=false (F12, app/xr.gradle). -->
-    <!-- F2: Android TV EPG provider permissions (no TV provider on a headset). -->
+    <!-- ===== TV-only removals. Code stays in the APK but is inert: every caller is gated by the leanback check or
+         BuildConfig.FEATURE_EXTERNAL_PLAYBACK_KEEP_ALIVE_ENABLED=false (app/xr.gradle). -->
+    <!-- Android TV EPG provider permissions (no TV provider on a headset). -->
     <uses-permission
         android:name="com.android.providers.tv.permission.READ_EPG_DATA"
         tools:node="remove" />
@@ -52,49 +50,49 @@
         android:name="com.android.providers.tv.permission.WRITE_EPG_DATA"
         tools:node="remove" />
     <!-- NOT removed: RECEIVE_BOOT_COMPLETED. The in-app updater (UpdateJobService, JobScheduler setPersisted(true))
-         needs it to survive reboots. Only TvChannelBootReceiver (F3) is removed. -->
+         needs it to survive reboots. Only TvChannelBootReceiver is removed. -->
 
-    <!-- enableOnBackInvokedCallback (BL62): with targetSdk 36 on Android 16, BACK would otherwise skip dispatchKeyEvent, and
+    <!-- enableOnBackInvokedCallback: with targetSdk 36 on Android 16, BACK would otherwise skip dispatchKeyEvent, and
          with it the guard against a double press after a film (XrBackAfterExit). -->
     <application
         android:enableOnBackInvokedCallback="false"
         android:label="@string/xr_app_name"
         tools:replace="android:label">
 
-        <!-- P4.3: registers the MV-HEVC / MVC extractor wrapper with hook H25 at process start (not exported). -->
+        <!-- Registers the MV-HEVC / MVC extractor wrapper with hook H25 at process start (not exported). -->
         <provider
             android:name="com.nuvio.tv.xr.mvstereo.MvStereoHooksInstaller"
             android:authorities="${applicationId}.xr.mvstereo"
             android:exported="false" />
 
-        <!-- P4.5b: registers Blu-ray disc images with hooks H35 to H37 at process start (not exported). -->
+        <!-- Registers Blu-ray disc images with hooks H35 to H37 at process start (not exported). -->
         <provider
             android:name="com.nuvio.tv.xr.disc.XrDiscHooksInstaller"
             android:authorities="${applicationId}.xr.disc"
             android:exported="false" />
 
-        <!-- D127: after an install, files with field names of an earlier version (not exported). -->
+        <!-- After an install, files with field names of an earlier version (not exported). -->
         <provider
             android:name="com.nuvio.tv.xr.update.XrStoredDataInstaller"
             android:authorities="${applicationId}.xr.storeddata"
             android:exported="false" />
 
-        <!-- F3: boot / INITIALIZE_PROGRAMS receiver that schedules the TV channel refresh (exported). -->
+        <!-- Boot / INITIALIZE_PROGRAMS receiver that schedules the TV channel refresh (exported). -->
         <receiver
             android:name=".core.sync.androidtv.TvChannelBootReceiver"
             tools:node="remove" />
-        <!-- F1: Android TV home channel / Watch Next refresh job. -->
+        <!-- Android TV home channel / Watch Next refresh job. -->
         <service
             android:name=".core.sync.androidtv.TvChannelRefreshJobService"
             tools:node="remove" />
-        <!-- F12: foreground service keeping the app alive while an external player is in front
+        <!-- Foreground service keeping the app alive while an external player is in front
              (flag FEATURE_EXTERNAL_PLAYBACK_KEEP_ALIVE_ENABLED is false in xr, see app/xr.gradle). -->
         <service
             android:name=".core.player.ExternalPlaybackKeepAliveService"
             tools:node="remove" />
 
         <!-- Meta Quest: headsets this build targets. The value depends on the Android version (values/ and values-v32/
-             strings_xr.xml, D130): the Quest 1 (Android 10) aborts the app on names newer than itself. -->
+             strings_xr.xml): the Quest 1 (Android 10) aborts the app on names newer than itself. -->
         <meta-data
             android:name="com.oculus.supportedDevices"
             android:value="@string/xr_supported_devices" />
@@ -116,7 +114,7 @@
             android:name="android.window.PROPERTY_XR_ACTIVITY_START_MODE"
             android:value="XR_ACTIVITY_START_MODE_HOME_SPACE" />
         <!-- Pico: no application-level pvr.app.type=vr. It marks the whole app as VR, so MainActivity would no
-             longer open as a 2D window. Pico OS 5.9+ supports the Khronos loader (see RESEARCH.md). -->
+             longer open as a 2D window. Pico OS 5.9+ supports the Khronos loader. -->
 
         <!-- MainActivity stays a 2D panel. Meta hybrid apps tag every activity as panel (2D) or immersive (VR). -->
         <activity android:name=".MainActivity">
@@ -127,13 +125,12 @@
             </intent-filter>
         </activity>
 
-        <!-- Immersive OpenXR activity. Own task (taskAffinity + singleTask) so the 2D panel task (MainActivity, player)
-             stays alive behind it; same process so the player can be handed over in memory (ARCHITECTURE-handoff.md §2).
-             configChanges: never recreated for a configuration change (a release build would end up back in 2D).
-             MAIN + DEFAULT without LAUNCHER: no own launcher icon; started by the app with an explicit intent.
+        <!-- Immersive OpenXR activity.
+             Own task (taskAffinity + singleTask) so the 2D task stays alive behind it; same process so the player can
+             be handed over in memory. configChanges: never recreated for a configuration change (a release build would
+             end up back in 2D). MAIN + DEFAULT without LAUNCHER: no own launcher icon.
              exported="false": an outside launch is refused by the system before the headset's shell hides the app's
-             window for a new immersive one (a refusal from inside, XrLaunchGate, leaves that window stopped).
-             src/xrDebug exports it for adb. Excluded from recents: it is only meaningful when entered from the 2D app. -->
+             window (a refusal from inside, XrLaunchGate, leaves that window stopped). src/xrDebug exports it for adb. -->
         <activity
             android:name="com.nuvio.tv.xr.XrPlayerActivity"
             android:configChanges="colorMode|density|fontScale|fontWeightAdjustment|grammaticalGender|keyboard|keyboardHidden|layoutDirection|locale|mcc|mnc|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen|uiMode"
@@ -157,14 +154,13 @@
                 <category android:name="com.oculus.intent.category.VR" />
                 <!-- Khronos OpenXR standard immersive category (Pico, Android XR and other conformant runtimes). -->
                 <category android:name="org.khronos.openxr.intent.category.IMMERSIVE_HMD" />
-                <!-- HTC Vive: without it the headset shows the activity as a 2D one (D130). -->
+                <!-- HTC Vive: without it the headset shows the activity as a 2D one. -->
                 <category android:name="com.htc.intent.category.VRAPP" />
             </intent-filter>
         </activity>
 
-        <!-- Diagnostics (P0.3): a normal 2D panel that writes capability reports to xr-diag/. Removed from release,
-             like probes f and g below (src/xrRelease, P6.7a); src/xrDebug/AndroidManifest.xml exports it in debug builds so
-             `adb shell am start` / xr-scripts/device.sh diag can launch it. singleTop: a new launch intent re-runs
+        <!-- Diagnostics: a normal 2D panel that writes capability reports to xr-diag/. Removed from release
+             (src/xrRelease); src/xrDebug exports it for `adb shell am start`. singleTop: a new launch intent re-runs
              the probes in the existing screen. -->
         <activity
             android:name="com.nuvio.tv.xr.XrDiagnosticsActivity"
@@ -179,9 +175,8 @@
             </intent-filter>
         </activity>
 
-        <!-- Feasibility probes f (2D input) and g (decoder throughput), P0.6: 2D panels that write
-             xr-diag/probe-f|g-<runId>.json. Removed from release; src/xrDebug exports them for adb
-             (xr-scripts/device.sh probe f|g). -->
+        <!-- Feasibility probes f (2D input) and g (decoder throughput): 2D panels that write
+             xr-diag/probe-f|g-<runId>.json. Removed from release; src/xrDebug exports them for adb. -->
         <activity
             android:name="com.nuvio.tv.xr.probe.input.XrInputProbeActivity"
             android:exported="false"

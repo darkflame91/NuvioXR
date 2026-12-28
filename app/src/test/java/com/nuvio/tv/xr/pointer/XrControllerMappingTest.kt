@@ -18,7 +18,7 @@ class XrControllerMappingTest {
 
     @Test
     fun `stick and mouse wheel are pointer scrolls, rotary and joystick are not`() {
-        assertTrue(XrControllerMapping.isPointerScroll(0x2)) // Quest stick, probe f
+        assertTrue(XrControllerMapping.isPointerScroll(0x2)) // Quest stick
         assertTrue(XrControllerMapping.isPointerScroll(InputDevice.SOURCE_MOUSE))
         assertTrue(XrControllerMapping.isPointerScroll(InputDevice.SOURCE_TOUCHPAD or InputDevice.SOURCE_MOUSE))
         assertFalse(XrControllerMapping.isPointerScroll(InputDevice.SOURCE_ROTARY_ENCODER))

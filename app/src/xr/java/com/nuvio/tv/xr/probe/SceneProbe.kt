@@ -9,8 +9,8 @@ import kotlinx.coroutines.delay
 import kotlin.math.abs
 
 /**
- * Probe a (PROBE-ONLY): OpenXR loop with a black environment and a checker test quad 2 m ahead; frame timing at the
- * default rate; XR_FB_display_refresh_rate switching 72 → 90 → 120 → 72 (what sticks); XR_FB_passthrough on/off.
+ * Probe a: OpenXR loop with a black environment and a checker test quad 2 m ahead; frame timing at the default rate;
+ * XR_FB_display_refresh_rate switching 72 → 90 → 120 → 72 (what sticks); XR_FB_passthrough on/off.
  */
 class SceneProbe(host: ProbeHost) : BaseImmersiveProbe(host, "a", "OpenXR loop, test quad, timing, refresh rate, passthrough") {
 

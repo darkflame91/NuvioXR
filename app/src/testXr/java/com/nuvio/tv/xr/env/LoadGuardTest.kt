@@ -141,7 +141,7 @@ class LoadGuardTest {
         repeat(72 * 20) { now += period; assertNull(guard.onFrame(now, period, true, glow = false, scene = true)) }
     }
 
-    /** BL52 b: the depth model's own guard ([com.nuvio.xr.runtime.depth.DepthYield]) leaves out the same moments. */
+    /** The depth model's own guard ([com.nuvio.xr.runtime.depth.DepthYield]) leaves out the same moments. */
     @Test
     fun saysWhenThePlayerIsBusy() {
         val guard = LoadGuard()

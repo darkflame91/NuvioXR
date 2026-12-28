@@ -3,7 +3,7 @@ package com.nuvio.tv.xr.mvstereo
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** BL18: MV-HEVC pictures left out after a seek. CRA = 21, RASL = 8 / 9, RADL = 6 / 7, trailing = 0 / 1. */
+/** MV-HEVC pictures left out after a seek. CRA = 21, RASL = 8 / 9, RADL = 6 / 7, trailing = 0 / 1. */
 class LeadingPicturesTest {
     private fun kept(pictures: LeadingPictures, vararg types: Int) = types.filterNot { pictures.drops(it) }
 

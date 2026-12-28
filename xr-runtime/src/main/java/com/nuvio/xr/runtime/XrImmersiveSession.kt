@@ -17,22 +17,14 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * OpenXR session owned by an immersive activity: creates the instance, HMD system, GLES context, session and
- * swapchains on its own render thread and renders until the runtime or [requestExit] ends it. The scene is black (or
- * passthrough) with the [XrQuad]s on top: since P2.0 each content quad is its own OpenXR compositor quad layer
- * ([renderPath], [layerStats]); the P0.6 projection-layer drawing stays selectable for A/B comparison.
+ * OpenXR session owned by an immersive activity: creates the instance, HMD system, GLES context, session and swapchains
+ * on its own render thread and renders until the runtime or [requestExit] ends it. The scene is black, passthrough or a
+ * room, with the [XrQuad]s on top.
  *
- * Usage from the activity: [start] in onCreate, [close] in onDestroy. When the runtime ends the session
- * (user quits from the system menu, EXITING, unrecoverable LOSS_PENDING, errors) [Listener.onSessionEnded] fires on
- * the main thread; the activity should then finish().
- *
- * P0.6 added the scene API ([setQuad]), external textures ([createExternalTexture]: video/UI surfaces), per-frame
- * controller input and texture latches ([frameListener], render thread), refresh-rate control, passthrough and frame
- * timing samples. P2.1 made it the render core: the session lifecycle is decided by [XrSessionLifecycle] (sleep/wake
- * and background pause and resume the same session; LOSS_PENDING recreates it), [close] never blocks (teardown runs
- * on the render thread), multiview eye buffers ([setMultiview]), fixed foveation ([setFoveation]), black/passthrough
- * environment ([setEnvironment]), refresh-rate query/request, and diagnostics ([renderInfo], [lifecycle],
- * [resourceCounts]).
+ * Usage from the activity: [start] in onCreate, [close] in onDestroy. When the runtime ends the session (user quits
+ * from the system menu, EXITING, unrecoverable LOSS_PENDING, errors) [Listener.onSessionEnded] fires on the main
+ * thread; the activity should then finish(). What happens on each session state is decided by [XrSessionLifecycle];
+ * [close] never blocks (teardown runs on the render thread).
  *
  * Threading: every method is safe from any thread. Calls after [close] are ignored, and no [Listener] or
  * [FrameListener] callback is delivered after it.
@@ -64,7 +56,9 @@ class XrImmersiveSession(private val listener: Listener) {
         /** Main thread. What surrounds the screen now; [effective] falls back to BLACK if passthrough failed. */
         fun onEnvironmentChanged(requested: XrEnvironment, effective: XrEnvironment, xrResultCode: Int) {}
 
-        /** Main thread, P7.1. A scene set with [setScene] is shown, was freed, or failed (the surroundings are black then). */
+        /**
+         * Main thread. A scene set with [setScene] is shown, was freed, or failed (the surroundings are black then).
+         */
         fun onSceneChanged(name: String, status: SceneStatus, gpuBytes: Long) {}
 
         /** Main thread. A reference space is about to change (recenter); quads follow the LOCAL space by themselves. */
@@ -80,7 +74,7 @@ class XrImmersiveSession(private val listener: Listener) {
         fun onFoveationApplied(level: FoveationLevel, xrResultCode: Int) {}
     }
 
-    /** P7.1, [Listener.onSceneChanged]. */
+    /** [Listener.onSceneChanged]. */
     enum class SceneStatus { FAILED, OFF, READY }
 
     /** Called on the render thread for every frame, after textures were latched and before drawing. Keep it short. */
@@ -101,7 +95,7 @@ class XrImmersiveSession(private val listener: Listener) {
 
     data class RefreshRates(val currentHz: Float, val supportedHz: List<Float>)
 
-    /** Eye-buffer configuration as built by the native loop (P2.1). */
+    /** Eye-buffer configuration as built by the native loop. */
     data class RenderInfo(
         /** One 2-layer swapchain rendered with GL_OVR_multiview2 (else one swapchain per eye). */
         val multiview: Boolean,
@@ -113,7 +107,7 @@ class XrImmersiveSession(private val listener: Listener) {
         val foveationResult: Int,
         /** Session recreations after LOSS_PENDING / XR_ERROR_SESSION_LOST. */
         val recoveries: Int,
-        /** P2.2 XR_FB_color_space: the HMD's native colour space (null = unknown / no extension). */
+        /** XR_FB_color_space: the HMD's native colour space (null = unknown / no extension). */
         val colorSpaceNative: XrColorSpace? = null,
         /** Source colour space set with xrSetColorSpaceFB (null = runtime default, nothing set). */
         val colorSpaceSet: XrColorSpace? = null,
@@ -154,10 +148,10 @@ class XrImmersiveSession(private val listener: Listener) {
 
     /** How quads reach the compositor (see [XrQuad]). */
     enum class RenderPath(val nativeValue: Int) {
-        /** P2.0 default: one OpenXR quad layer per content quad, cursor/laser in a top projection layer. */
+        /** Default: one OpenXR quad layer per content quad, cursor/laser in a top projection layer. */
         COMPOSITOR_LAYERS(0),
 
-        /** P0.6: every quad drawn into the projection layer. Kept only for A/B comparison. */
+        /** Every quad drawn into the projection layer. Kept only for comparison. */
         PROJECTION(1);
 
         companion object {
@@ -184,10 +178,10 @@ class XrImmersiveSession(private val listener: Listener) {
         }
 
     /**
-     * P2.0a edge anti-aliasing of the compositor-layer path: each layer swapchain gets a few transparent texels around
-     * its content (the quad layer grows by the same amount, so the content keeps its exact size) and blends by texture
-     * alpha, so the compositor filters the quad edge. On by default; off is the A/B switch (`--ez edgeAa false`). Any
-     * thread, takes effect on the next frame (the swapchains are recreated). No effect on the projection path.
+     * Edge anti-aliasing of the compositor-layer path: each layer swapchain gets a few transparent texels around its
+     * content (the quad layer grows by the same amount, so the content keeps its exact size) and blends by texture
+     * alpha, so the compositor filters the quad edge. On by default (`--ez edgeAa false` in debug builds). Any thread,
+     * takes effect on the next frame (the swapchains are recreated). No effect on the projection path.
      */
     @Volatile var edgeAa: Boolean = true
         set(value) {
@@ -196,8 +190,8 @@ class XrImmersiveSession(private val listener: Listener) {
         }
 
     /**
-     * P2.2 HDR -> SDR settings for every external texture whose colour is PQ / HLG (SDR textures are unaffected).
-     * Any thread; next render frame (paused frames are re-copied).
+     * HDR -> SDR settings for every external texture whose colour is PQ / HLG (SDR textures are unaffected). Any
+     * thread; next render frame (paused frames are re-copied).
      */
     @Volatile var toneMapping: XrToneMapping = XrToneMapping.DEFAULT
         set(value) {
@@ -206,9 +200,9 @@ class XrImmersiveSession(private val listener: Listener) {
         }
 
     /**
-     * P2.2 source colour space declared with XR_FB_color_space ([XrColorSpace.DEFAULT]: no call, the runtime's
-     * default). Any thread; re-applied after session recreation. Going back to DEFAULT keeps the last explicit value
-     * until the session ends. [renderInfo] reports the HMD's native space and the result.
+     * Source colour space declared with XR_FB_color_space ([XrColorSpace.DEFAULT]: no call, the runtime's default). Any
+     * thread; re-applied after session recreation. Going back to DEFAULT keeps the last explicit value until the
+     * session ends. [renderInfo] reports the HMD's native space and the result.
      */
     @Volatile var colorSpace: XrColorSpace = XrColorSpace.DEFAULT
         set(value) {
@@ -242,12 +236,12 @@ class XrImmersiveSession(private val listener: Listener) {
 
     @Volatile var frameListener: FrameListener? = null
 
-    /** P7.1: the scene folder in assets/env shown now or being loaded; empty = none. */
+    /** The scene folder in assets/env shown now or being loaded; empty = none. */
     @Volatile var scene: String = ""
         private set
     private var sceneQuality: Triple<Int, Float, Int>? = null
 
-    /** P7.1: called on the render thread every frame; visible = drawn for a viewer who is not in a system menu. */
+    /** Called on the render thread every frame; visible = drawn for a viewer who is not in a system menu. */
     @Volatile var surroundingsClock: ((displayNs: Long, periodNs: Long, visible: Boolean) -> Unit)? = null
 
     private val textures = ConcurrentHashMap<Int, XrExternalTexture>()
@@ -314,10 +308,10 @@ class XrImmersiveSession(private val listener: Listener) {
     }
 
     /**
-     * Ends the session. Never blocks (P2.1): requests exit and hands teardown (session end, swapchains, EGL,
-     * XrInstance) to the render thread, which finishes within the native exit timeout (~3 s worst case). A new
-     * session may be started right away; its render thread waits for this one's XrInstance to be gone. Producers must
-     * have detached from external textures first. No listener callbacks after this. Main thread, idempotent.
+     * Ends the session. Never blocks: requests exit and hands teardown (session end, swapchains, EGL, XrInstance) to
+     * the render thread, which finishes within the native exit timeout (~3 s worst case). A new session may be started
+     * right away; its render thread waits for this one's XrInstance to be gone. Producers must have detached from
+     * external textures first. No listener callbacks after this. Main thread, idempotent.
      */
     fun close() {
         val current = synchronized(lock) { handle.also { handle = 0L } }
@@ -341,7 +335,7 @@ class XrImmersiveSession(private val listener: Listener) {
         }
     }
 
-    /** P2.12, [XrMovingQuad]: [setQuad] with [params] filled in by the caller, which may use them again. */
+    /** [XrMovingQuad]: [setQuad] with [params] filled in by the caller, which may use them again. */
     internal fun setMovingQuad(quad: XrQuad, visible: Boolean, params: FloatArray) {
         withHandle {
             XrNative.nativeSetQuad(it, quad.id, quad.content.nativeValue, quad.textureId, quad.zOrder, visible, params,
@@ -365,7 +359,7 @@ class XrImmersiveSession(private val listener: Listener) {
     }
 
     /**
-     * P3.5 2D to 3D: sets (or with null removes) the nearness map of [texture] used by quads with [XrQuad.synthStereo]
+     * 2D to 3D: sets (or with null removes) the nearness map of [texture] used by quads with [XrQuad.synthStereo]
      * (`depth.DepthMap`: 0 far … 255 near, row 0 = top; flipped here to the GL bottom-up order). Any thread.
      */
     fun setTextureDepth(texture: XrExternalTexture, map: com.nuvio.xr.runtime.depth.DepthMap?) {
@@ -379,18 +373,18 @@ class XrImmersiveSession(private val listener: Listener) {
     }
 
     /**
-     * P3.5b ZD-3a: asks for one [width] × [height] RGBA (sRGB-encoded) copy of the next new frame of [texture] that a
-     * synthesising screen quad shows ([XrQuad.synthStereo]); fetched with [takeDepthCapture]. [restart] = the first
-     * request of a depth worker or model: pictures captured before are forgotten, and the frame on the screen counts as
-     * new (a paused film shows no other). Any thread.
+     * Asks for one [width] × [height] RGBA (sRGB-encoded) copy of the next new frame of [texture] that a synthesising
+     * screen quad shows ([XrQuad.synthStereo]); fetched with [takeDepthCapture]. [restart] = the first request of a
+     * depth worker or model: pictures captured before are forgotten, and the frame on the screen counts as new (a
+     * paused film shows no other). Any thread.
      */
     fun requestDepthCapture(texture: XrExternalTexture, width: Int, height: Int, restart: Boolean = false) {
         withHandle { XrNative.nativeRequestDepthCapture(it, texture.id, width, height, restart) }
     }
 
     /**
-     * P3.5b: copies the newest finished capture of [texture] (rows top-down, 4 bytes per pixel, [out] sized for the
-     * requested size) when it is newer than [lastSeq]. Returns its sequence (> 0), or 0. Any thread.
+     * Copies the newest finished capture of [texture] (rows top-down, 4 bytes per pixel, [out] sized for the requested
+     * size) when it is newer than [lastSeq]. Returns its sequence (> 0), or 0. Any thread.
      */
     fun takeDepthCapture(texture: XrExternalTexture, lastSeq: Long, out: ByteArray): Long {
         var seq = 0L
@@ -399,9 +393,9 @@ class XrImmersiveSession(private val listener: Listener) {
     }
 
     /**
-     * Frees an external texture before the session ends (P2.1): its SurfaceTexture and GL texture are released on the
-     * render thread at the next frame callback (or at session end, whichever comes first). The producer must have
-     * detached; quads still pointing at it show the "no frame" dark grey until they are changed or removed.
+     * Frees an external texture before the session ends: its SurfaceTexture and GL texture are released on the render
+     * thread at the next frame callback (or at session end, whichever comes first). The producer must have detached;
+     * quads still pointing at it show the "no frame" dark grey until they are changed or removed.
      */
     fun releaseExternalTexture(texture: XrExternalTexture) {
         if (textures.containsKey(texture.id)) texturesToDelete.add(texture.id)
@@ -437,8 +431,8 @@ class XrImmersiveSession(private val listener: Listener) {
     }
 
     /**
-     * P7.1 (D98): surroundings drawn below every quad layer; [name] = folder in assets/env, empty = none. Loads in the
-     * background and fades; the outcome arrives in [Listener.onSceneChanged]. Kept across sleep/wake and recreation.
+     * Surroundings drawn below every quad layer; [name] = folder in assets/env, empty = none. Loads in the background
+     * and fades; the outcome arrives in [Listener.onSceneChanged]. Kept across sleep/wake and recreation.
      */
     fun setScene(name: String) {
         if (scene == name) return
@@ -495,8 +489,8 @@ class XrImmersiveSession(private val listener: Listener) {
     }
 
     /**
-     * P2.2 diagnostic: which Y'CbCr conversion the driver's implicit OES sampling applies to [texture]'s frames
-     * (sampled at its 30th / 90th / 240th frame on the layer path), or null before the first sample.
+     * Diagnostic: which Y'CbCr conversion the driver's implicit OES sampling applies to [texture]'s frames (sampled at
+     * its 30th / 90th / 240th frame on the layer path), or null before the first sample.
      */
     fun yuvConversionCheck(texture: XrExternalTexture): YuvConversionCheck.Result? {
         val raw = synchronized(lock) { if (handle != 0L) XrNative.nativeGetYuvSamples(handle, texture.id) else null }
@@ -514,11 +508,8 @@ class XrImmersiveSession(private val listener: Listener) {
     fun lifecycle(): XrSessionLifecycle.Snapshot = lifecycleModel.snapshot()
 
     /**
-     * Native feature bits: 1 refresh rate ext, 2 passthrough ext, 4 timespec conversion, 8 controller input,
-     * [FEATURE_LAYER_SETTINGS] XR_FB_composition_layer_settings, [FEATURE_COMPOSITOR_LAYERS] layer path ready, and
-     * P2.1 [FEATURE_MULTIVIEW], [FEATURE_FOVEATION], [FEATURE_EYE_TRACKED_FOVEATION_OFFERED],
-     * [FEATURE_RENDER_THREAD_REGISTERED], [FEATURE_USER_PRESENCE], P2.2 [FEATURE_YUV_TARGET], [FEATURE_COLOR_SPACE],
-     * P2.3 [FEATURE_CYLINDER_LAYERS], P5.1 [FEATURE_EQUIRECT_LAYERS], [FEATURE_PERFORMANCE_SETTINGS].
+     * Native feature bits: 1 refresh rate ext, 2 passthrough ext, 4 timespec conversion, 8 controller input, and the
+     * FEATURE_* constants below.
      */
     val features: Int get() = synchronized(lock) { if (handle != 0L) XrNative.nativeGetFeatures(handle) else 0 }
 
@@ -537,11 +528,11 @@ class XrImmersiveSession(private val listener: Listener) {
         return raw?.let(FrameStatsAggregator::fromNative).orEmpty()
     }
 
-    /** HF20: the same samples unparsed ([FrameStatsAggregator.LONGS_PER_SAMPLE] longs each), for the stats overlay. */
+    /** The same samples unparsed ([FrameStatsAggregator.LONGS_PER_SAMPLE] longs each), for the stats overlay. */
     fun drainFrameSamplesRaw(): LongArray? =
         synchronized(lock) { if (handle != 0L) XrNative.nativeDrainFrameSamples(handle) else null }
 
-    /** HF20: the runtime's performance counters (off until enabled), or null when the session is closed. */
+    /** The runtime's performance counters (off until enabled), or null when the session is closed. */
     fun openPerfMetrics(): XrPerfMetrics? {
         val perf = synchronized(lock) { if (handle != 0L) XrNative.nativePerfOpen(handle) else 0L }
         return if (perf != 0L) XrPerfMetrics(perf) else null
@@ -619,7 +610,7 @@ class XrImmersiveSession(private val listener: Listener) {
                 withHandle { XrNative.nativeSetExternalTextureFrame(it, texture.id, transform, timestamp, eye) }
             }
         }
-        // P2.2: colour uniforms of textures whose description or the tone-mapping settings changed (before drawing).
+        // Colour uniforms of textures whose description or the tone-mapping settings changed (before drawing).
         for (texture in textures.values) {
             if (!texture.colorDirty) continue
             texture.colorDirty = false
@@ -628,7 +619,7 @@ class XrImmersiveSession(private val listener: Listener) {
             XrLog.i(COMPONENT, "texture colour", "id" to texture.id, "color" to color.describe(),
                 "toneMapping" to toneMapping.describe())
         }
-        surroundingsClock?.invoke(displayNs, periodNs, (flags and 3) == 3)  // P7.1
+        surroundingsClock?.invoke(displayNs, periodNs, (flags and 3) == 3)
         val frameListener = frameListener ?: return
         val frame = XrFrame(
             index = index,
@@ -647,9 +638,9 @@ class XrImmersiveSession(private val listener: Listener) {
     }
 
     /**
-     * Render thread, about every 5–50 ms while the session is not running (no frame loop; P2.6c, M2): drains the
-     * external textures so their producers (MediaCodec, mpv) do not stall on a full buffer queue. Returns true if any
-     * buffer was drained (the native loop then polls faster). Only called while textures exist.
+     * Render thread, about every 5–50 ms while the session is not running (no frame loop): drains the external textures
+     * so their producers (MediaCodec, mpv) do not stall on a full buffer queue. Returns true if any buffer was drained
+     * (the native loop then polls faster). Only called while textures exist.
      */
     @Suppress("unused")
     private fun onNativeIdle(): Boolean {
@@ -720,7 +711,7 @@ class XrImmersiveSession(private val listener: Listener) {
         post { listener.onSceneChanged(name, s, gpuBytes) }
     }
 
-    /** Before the instance is created (and for GL extensions, one by one): what of [offered] the session may use (OH4, D130). */
+    /** Before the instance is created (and for GL extensions, one by one): what of [offered] the session may use. */
     @Suppress("unused")
     private fun onNativeExtensions(offered: Array<String>): Array<String> {
         val usable = InteractionProfiles.usable(offered.asList(), Build.MANUFACTURER)
@@ -729,7 +720,7 @@ class XrImmersiveSession(private val listener: Listener) {
         return left.toTypedArray()
     }
 
-    /** OH3: the bindings to suggest ([InteractionProfiles.suggestions]). */
+    /** The bindings to suggest ([InteractionProfiles.suggestions]). */
     @Suppress("unused")
     private fun onNativeInteractionProfiles(enabled: Array<String>, api11: Boolean): Array<String> =
         InteractionProfiles.suggestions(enabled.asList(), api11).toTypedArray()
@@ -795,16 +786,16 @@ class XrImmersiveSession(private val listener: Listener) {
         /** [features] bit: XR_EXT_user_presence reports headset on/off. */
         const val FEATURE_USER_PRESENCE = 1024
 
-        /** P2.2: GL_EXT_YUV_target copy shader built (HDR frames converted with their own matrix and range). */
+        /** GL_EXT_YUV_target copy shader built (HDR frames converted with their own matrix and range). */
         const val FEATURE_YUV_TARGET = 2048
 
-        /** P2.2: XR_FB_color_space ready ([colorSpace] can be set). */
+        /** XR_FB_color_space ready ([colorSpace] can be set). */
         const val FEATURE_COLOR_SPACE = 4096
 
-        /** [features] bit: XR_KHR_composition_layer_cylinder enabled (P2.3 curved screens as cylinder layers). */
+        /** [features] bit: XR_KHR_composition_layer_cylinder enabled (curved screens as cylinder layers). */
         const val FEATURE_CYLINDER_LAYERS = 8192
 
-        /** [features] bit: XR_KHR_composition_layer_equirect2 enabled (P5.1 VR video around the viewer; else shown flat). */
+        /** [features] bit: XR_KHR_composition_layer_equirect2 enabled (VR video around the viewer; else shown flat). */
         const val FEATURE_EQUIRECT_LAYERS = 16384
 
         /** [features] bit: XR_EXT_performance_settings enabled ([setCpuPerformanceLevel]). */

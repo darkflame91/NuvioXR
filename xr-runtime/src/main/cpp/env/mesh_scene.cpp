@@ -26,7 +26,7 @@ struct FileHeader {
     uint32_t textures, materials, batches, vertices, indices;
     float lightScale[3];  // light map value 1.0 means this much light: film, house, screen mask
     float screenFloor;    // 0: the screen mask is plain alpha
-    float lightBias;      // added to the mip level of the light maps; < 0 where they carry the picture itself (D122)
+    float lightBias;      // added to the mip level of the light maps; < 0 where they carry the picture itself
     uint32_t foveation;   // XrFoveationLevelFB this scene wants; 0 = the default
     uint32_t reserved[3];
 };

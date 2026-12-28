@@ -1,13 +1,12 @@
 package com.nuvio.tv.xr.player
 
 /**
- * Watches the 2D window after the theater was left. The headset's shell brings the window up, hides it while it loads its
- * 3D home and shows it again when that is loaded (Quest 2: about 1.5 s). Sometimes that home never finishes loading; the
- * window then stays hidden behind the shell's loading page until it is started once more (Meta knows it as "2D panel not
- * reappearing after finishing an immersive activity").
+ * Watches the 2D window after the theater was left. The headset's shell brings the window up, hides it while it loads
+ * its 3D home and shows it again (Quest 2: about 1.5 s). Sometimes that home never finishes loading; the window then
+ * stays hidden until it is started once more.
  *
- * Pure, one instance per return, asked every [CHECK_MS]. A window that was up for [STEADY_CHECKS] checks in a row has come
- * back: where the viewer goes from there is not undone.
+ * Pure, one instance per return, asked every [CHECK_MS]. A window that was up for [STEADY_CHECKS] checks in a row has
+ * come back: where the viewer goes from there is not undone.
  */
 internal class XrWindowReturn {
     enum class Step { WAIT, SHOW_AGAIN, DONE }

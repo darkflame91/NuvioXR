@@ -7,22 +7,20 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
- * P2.5 pointer gesture for the immersive controls panel (ARCHITECTURE-input.md §5.9.1, D66): turns one hand's
- * per-frame (mapped hit, trigger, A/X) samples into panel pointer events. Successor of [PanelPointer] (kept for the
- * probes); the panel's tap layer then classifies tap / drag / long press exactly as in the 2D window.
- *
- * - Hover: HOVER_MOVE while on the panel and not pressed (moves under [hoverSlopPx] are dropped), HOVER_EXIT on leaving.
- * - Press: trigger ≥ [pressThreshold] (release ≤ [releaseThreshold]) or [update]'s `button` (A/X routed to the pointer).
- *   A press only starts on the panel; one that starts off it is ignored until released.
+ * Pointer gesture for the immersive controls panel: turns one hand's per-frame (mapped hit, trigger, A/X) samples into
+ * panel pointer events; the panel's tap layer then classifies tap / drag / long press as in the 2D window.
+ * - Hover: HOVER_MOVE while on the panel and not pressed (moves under [hoverSlopPx] are dropped), HOVER_EXIT on
+ *   leaving.
+ * - Press: trigger ≥ [pressThreshold] (release ≤ [releaseThreshold]) or [update]'s `button`. A press only starts on the
+ *   panel.
  * - DOWN lands at the point latched when the trigger first passed [prePressThreshold], so the pull's dip does not move
- *   the click; a latch older than [latchMaxAgeNs] is renewed when the ray is more than [pressSlopPx] from it (a slow pull while
- *   aiming), a younger one is kept (the dip of a normal pull; buttons press at once: current point).
- * - No MOVE until the pointer is more than [pressSlopPx] from the DOWN point (jitter never turns a tap or hold into a
- *   drag); then MOVEs follow the ray, clamped to the panel edge while outside it by at most [dragMargin] of its size.
- * - CANCEL when the ray is further outside, lost for [lostTimeoutNs], or [cancel] is called (panel hidden / disposed,
- *   session unfocused, hand switch); afterwards nothing presses again until the input is released.
- *
- * Pure (JVM-tested); render thread in practice. Times in ns.
+ *   the click; a latch older than [latchMaxAgeNs] is renewed when the ray has moved more than [pressSlopPx] (a slow
+ *   pull while aiming).
+ * - No MOVE until the pointer is more than [pressSlopPx] from the DOWN point; then MOVEs follow the ray, clamped to the
+ *   panel edge while outside it by at most [dragMargin] of its size.
+ * - CANCEL when the ray is further outside, lost for [lostTimeoutNs], or [cancel] is called; afterwards nothing presses
+ *   again until the input is released.
+ * Pure; render thread in practice. Times in ns.
  */
 class RayPointerGesture(
     private val pressSlopPx: Float,

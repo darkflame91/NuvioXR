@@ -6,12 +6,11 @@ import kotlin.math.min
 import kotlin.math.pow
 
 /**
- * P2.2 colour pipeline: the uniform values for the copy shader ([uniforms]) and a line-by-line Kotlin twin of the GLSL
- * in `xr-runtime/src/main/cpp/color_glsl.inc` (same function names, same constants), so the per-pixel maths is
- * unit-tested on the JVM. `ColorGlslParityTest` reads the .inc file and checks every constant and function name
- * against [GLSL_CONSTANTS] / [GLSL_FUNCTIONS]; the function bodies are kept identical by hand (same order of
- * operations; GLSL `step(edge, x)` = `x >= edge`, `mix(a, b, s)` = `s ? b : a`). The GPU computes in fp32, these in
- * double: tests use tolerances well above fp32 error.
+ * The uniform values for the copy shader ([uniforms]) and a line-by-line Kotlin twin of the GLSL in
+ * `xr-runtime/src/main/cpp/color_glsl.inc`, so the per-pixel maths is unit-tested on the JVM. `ColorGlslParityTest`
+ * reads the .inc file and checks every constant and function name against [GLSL_CONSTANTS] / [GLSL_FUNCTIONS]; the
+ * function bodies are kept identical by hand (same order of operations; GLSL `step(edge, x)` = `x >= edge`, `mix(a, b,
+ * s)` = `s ? b : a`). The GPU computes in fp32, these in double: tests use tolerances well above fp32 error.
  */
 object ColorMath {
 

@@ -5,13 +5,14 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 /**
- * HF22: how evenly the pictures of a video stay on screen. A 24 fps film on a 72 Hz display should change every 3 display
- * frames; decoder rate and dropped frames say nothing about that. Render thread writes, the counters may be read anywhere.
+ * How evenly the pictures of a video stay on screen. A 24 fps film on a 72 Hz display should change every 3 display
+ * frames; decoder rate and dropped frames say nothing about that. Render thread writes, the counters may be read
+ * anywhere.
  *
- * A picture counts as uneven when it stayed for another number of display frames than the film's rate asks for: more than
- * half a frame off when the rate divides the display's (24 or 23.976 at 72 Hz: 3 only), else a whole frame or more (24 at
- * 60 Hz: 2 and 3 are both right). Changes further apart than [PAUSE_NS] are pauses, seeks and stalls, which have counters
- * of their own.
+ * A picture counts as uneven when it stayed for another number of display frames than the film's rate asks for: more
+ * than half a frame off when the rate divides the display's (24 or 23.976 at 72 Hz: 3 only), else a whole frame or more
+ * (24 at 60 Hz: 2 and 3 are both right). Changes further apart than [PAUSE_NS] are pauses, seeks and stalls, which have
+ * counters of their own.
  */
 class PictureCadence {
     /** Picture changes that were judged. */

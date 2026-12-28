@@ -1,6 +1,6 @@
-// P7.3: the geometry of the camp scene, drawn by code: every shape is a flat-coloured or softly graded polygon, like a
-// vector illustration. Moonlight, shade and mist are baked into the vertex colours; firelight and the screen's light are
-// added in the shader. Pure code (no GL). Built once on the loading thread.
+// The geometry of the camp scene, drawn by code: every shape is a flat-coloured or softly graded polygon, like a vector
+// illustration. Moonlight, shade and mist are baked into the vertex colours; firelight and the screen's light are added
+// in the shader. Pure code (no GL). Built once on the loading thread.
 #pragma once
 
 #include <cstdint>

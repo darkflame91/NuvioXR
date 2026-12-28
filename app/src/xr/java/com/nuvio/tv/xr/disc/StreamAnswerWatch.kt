@@ -8,7 +8,7 @@ import com.nuvio.xr.runtime.XrLog
 import java.nio.ByteBuffer
 
 /**
- * Looks at how the server answers an ordinary stream (HF18, hook H46): the log gets one line per answer without its
+ * Looks at how the server answers an ordinary stream (hook H46): the log gets one line per answer without its
  * addresses, and a provider's notice video fails with a message instead of being played as the film.
  */
 @UnstableApi

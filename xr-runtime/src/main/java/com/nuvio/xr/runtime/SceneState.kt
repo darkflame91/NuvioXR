@@ -3,8 +3,8 @@ package com.nuvio.xr.runtime
 import com.nuvio.xr.runtime.math.RigSurface
 
 /**
- * P7.1 (D98): what the surroundings' scene needs to know each frame ([XrImmersiveSession.setSceneState]); everything is
- * in scene space: origin at the seated eyes, -Z towards the screen, metres.
+ * What the surroundings' scene needs to know each frame ([XrImmersiveSession.setSceneState]); everything is in scene
+ * space: origin at the seated eyes, -Z towards the screen, metres.
  */
 data class SceneState(
     /** Last recenter: turns the whole scene (degrees, + = left), like the screen rig. */

@@ -8,7 +8,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** HF23: the place of the video, from the boxes as `Mp4Extractor` reads them. */
+/** The place of the video, from the boxes as `Mp4Extractor` reads them. */
 class VideoChunksTest {
     private val chunks = VideoChunks()
 

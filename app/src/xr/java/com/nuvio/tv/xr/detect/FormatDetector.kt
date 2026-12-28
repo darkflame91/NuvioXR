@@ -6,18 +6,16 @@ import kotlin.math.ln
 import kotlin.math.sqrt
 
 /**
- * Ordered stereo/projection detection (P3.2; ARCHITECTURE.md §6; D15; details D73). Pure function of [DetectionInput].
- *
- * 0. User override (P3.3 seam) wins.
+ * Ordered stereo/projection detection. Pure function of [DetectionInput].
+ * 0. The viewer's override wins.
  * 1. Container/codec metadata: MV-HEVC/MVC markers, stereo mode, projection data.
- * 2. Name tokens ([NameTokens]): filename, then stream name, stream description, title. Fills what metadata left open.
+ * 2. Name tokens ([NameTokens]): filename, then stream name, stream description, title.
  * 3. Frame aspect: never alone; decides half vs full of a known packing, the packing of a known VR projection, and
  *    confirms weak tokens (`SBS`, `TB`, `360`, `3D`).
  * 4. Default 2D (MONO / FLAT).
- *
- * Layout and projection are decided separately: each takes the first confident source in that order. A later source
- * that disagrees is recorded in [DetectedFormat.conflicts]. Explicit "mono" metadata is not confident for the layout
- * (muxers write it by default), so a name token can still say stereo.
+ * Layout and projection are decided separately: each takes the first confident source in that order; a later one that
+ * disagrees goes to [DetectedFormat.conflicts]. Explicit "mono" metadata is not confident (muxers write it by default),
+ * so a name token can still say stereo.
  */
 object FormatDetector {
 

@@ -4,8 +4,8 @@ import java.util.Locale
 import kotlin.math.abs
 
 /**
- * Leak checks over a long run (P2.1 soak probe): growth of a metric (memory, threads, file descriptors, GL/OpenXR
- * object counts) between the start and the end of a run, and its least-squares slope per hour. Pure, JVM-tested.
+ * Leak checks over a long run: growth of a metric between the start and the end of a run, and its least-squares slope
+ * per hour. Pure.
  *
  * Growth compares the median of the first [edgeSamples] points with the median of the last ones, so one GC or one
  * transient allocation at either end does not decide the verdict. The slope is only judged once the run spans

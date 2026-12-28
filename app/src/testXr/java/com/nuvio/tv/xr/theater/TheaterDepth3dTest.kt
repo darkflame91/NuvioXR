@@ -43,7 +43,7 @@ class TheaterDepth3dTest {
             java.io.File("src/xr/assets/zipdepth").list()!!.filterNot { it.startsWith(".") }.map { "zipdepth/$it" }.toSet())
     }
 
-    /** BL52 b: one model on the graphics chip; the chosen one takes over when that fails. */
+    /** One model on the graphics chip; the chosen one takes over when that fails. */
     @Test
     fun theGraphicsChipAlwaysRunsEdgePad() {
         for (model in XrDepthModel.entries) {
@@ -86,7 +86,7 @@ class TheaterDepth3dTest {
         val half = assertNotNull(TheaterDepth3d.synthFor(true, StereoLayout.MONO, rig, 0.5f))
         assertEquals(base.halfShift * 0.5f, half.halfShift, 1e-7f)
         assertEquals(base.convergence, half.convergence)
-        // Above 100 % the D84 cap (P <= 3 %) may be exceeded on purpose; bad factors change nothing.
+        // Above 100 % the cap (P <= 3 %) may be exceeded on purpose; bad factors change nothing.
         val double = assertNotNull(TheaterDepth3d.synthFor(true, StereoLayout.MONO, rig, 2f))
         assertEquals(base.halfShift * 2f, double.halfShift, 1e-7f)
         assertEquals(base, TheaterDepth3d.synthFor(true, StereoLayout.MONO, rig, Float.NaN))
@@ -94,7 +94,7 @@ class TheaterDepth3dTest {
     }
 
     private fun assertPinned(asset: String, sha256: String) {
-        // Unit tests run in the app module directory; the models are xr-flavor assets (ZD-8).
+        // Unit tests run in the app module directory; the models are xr-flavor assets.
         val file = java.io.File("src/xr/assets/$asset")
         assertTrue(file.isFile, "missing ${file.absolutePath}")
         val digest = java.security.MessageDigest.getInstance("SHA-256")
@@ -114,7 +114,7 @@ class TheaterDepth3dTest {
         assertFalse(XrViewSettings().depth3d)
         assertFalse(XrViewResolver.resolve(XrViewSettings()).depth3d)
         assertTrue(XrViewResolver.resolve(XrViewSettings(depth3d = true)).depth3d)
-        // P3.5c defaults = today's behaviour; the resolved view carries the model and the strength.
+        // Defaults; the resolved view carries the model and the strength.
         assertEquals(XrDepthModel.FP32, XrViewSettings().depth3dModel)
         assertEquals(0, XrViewSettings().depth3dStrength)
         val e = XrViewResolver.resolve(XrViewSettings(depth3dModel = XrDepthModel.INT8, depth3dStrength = 5, filmDepthStrength = -3))
