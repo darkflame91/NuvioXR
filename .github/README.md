@@ -113,7 +113,7 @@ Tested on the Quest 2 only. Nobody has tried the others yet, so this is what we 
 
 Good to know:
 
-- 3D films in MVC or MV-HEVC format are the least certain part. They use the video decoder in a way we could only check on the Quest 2.
+- 3D Blu-ray (MVC) and MV-HEVC films need no special 3D support from the headset, so we know of no reason why they should fail on the others. 4K MV-HEVC films are probably too much for the Quest 1 and then switch to 2D.
 - On Pico you may see a second NuvioXR icon that does nothing, and pointing with bare hands may not work. On HTC headsets you need the controllers.
 - On the Galaxy XR you can't see your own room behind the screen; it stays black.
 
