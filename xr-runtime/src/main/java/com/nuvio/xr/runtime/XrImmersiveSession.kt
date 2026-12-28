@@ -1,6 +1,7 @@
 package com.nuvio.xr.runtime
 
 import android.app.Activity
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import com.nuvio.xr.runtime.color.ColorMath
@@ -719,11 +720,12 @@ class XrImmersiveSession(private val listener: Listener) {
         post { listener.onSceneChanged(name, s, gpuBytes) }
     }
 
-    /** Before the instance is created (and for GL extensions, one by one): what of [offered] the session may use (OH4). */
+    /** Before the instance is created (and for GL extensions, one by one): what of [offered] the session may use (OH4, D130). */
     @Suppress("unused")
     private fun onNativeExtensions(offered: Array<String>): Array<String> {
-        val left = XrMissing.offered(offered.asList())
-        if (left.size < offered.size) XrLog.w(COMPONENT, "[missing] hidden for a test", "extensions" to offered.asList() - left.toSet())
+        val usable = InteractionProfiles.usable(offered.asList(), Build.MANUFACTURER)
+        val left = XrMissing.offered(usable)
+        if (left.size < usable.size) XrLog.w(COMPONENT, "[missing] hidden for a test", "extensions" to usable - left.toSet())
         return left.toTypedArray()
     }
 

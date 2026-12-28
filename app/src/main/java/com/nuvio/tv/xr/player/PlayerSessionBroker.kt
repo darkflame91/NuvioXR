@@ -181,6 +181,7 @@ object PlayerSessionBroker {
         if (!XrFeaturePolicy.isXr) return
         if (machine.state != PlayerHandoff.State.WINDOW) Log.i(TAG, "handoff: theater $event (${machine.state})")
         execute(machine.onImmersiveEvent(activity, event))
+        XrTheaterCrash.onTheater(activity, machine.state, event)
     }
 
     /** The theater shows (session visible). */

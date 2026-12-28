@@ -5,23 +5,44 @@ import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
 import android.util.Log
+import androidx.lifecycle.Lifecycle
+import java.io.File
 
 /**
  * P2.13: whether the app's last process died in the theater. Films open there by themselves, so a theater that takes the app down
  * would do it again at every start; after such an end films open in the window,
- * for as long as this process lives or until the viewer chooses the theater ([XrStartMode.remember]). Needs Android 11 (every headset has it).
+ * for as long as this process lives or until the viewer chooses the theater ([XrStartMode.remember]).
  *
- * The system keeps a few bytes given by the app ([mark]) with the reason of the process's end, so nothing is written to disk.
+ * From Android 11 the system keeps a few bytes given by the app ([mark]) with the reason of the process's end, so nothing is
+ * written to disk. Android 10 (Quest 1, Pico 4 and Neo 3, Vive Focus 3 and XR Elite) keeps no reason: there a file exists while
+ * the theater is in front ([Marker], D130).
  */
 internal object XrTheaterCrash {
     private val IN_THEATER = byteArrayOf(1)
     private val verdict = Verdict()
 
     fun mark(context: Context, inTheater: Boolean) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         runCatching {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return marker(context).set(inTheater)
             context.getSystemService(ActivityManager::class.java).setProcessStateSummary(if (inTheater) IN_THEATER else null)
         }
+    }
+
+    /** The theater's activity went to the background or came back. From Android 11 the system knows ([isFailure]). */
+    fun onTheater(context: Context, state: PlayerHandoff.State, event: Lifecycle.Event) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) return
+        inFront(state, event)?.let { mark(context, it) }
+    }
+
+    /**
+     * Null = no change. Asleep or at home the system or the viewer may end the app, which is no crash. While the theater starts
+     * or closes, a stop is part of that, and a crash there counts.
+     */
+    internal fun inFront(state: PlayerHandoff.State, event: Lifecycle.Event): Boolean? = when {
+        state == PlayerHandoff.State.WINDOW -> null
+        event == Lifecycle.Event.ON_START -> true
+        event == Lifecycle.Event.ON_STOP && state == PlayerHandoff.State.IMMERSIVE -> false
+        else -> null
     }
 
     /** The same answer for every film of this process, false once [dismiss] has run. */
@@ -31,7 +52,7 @@ internal object XrTheaterCrash {
     fun dismiss() = verdict.dismiss()
 
     private fun readLast(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return runCatching { marker(context).take() }.getOrDefault(false)
         return runCatching {
             val last = context.getSystemService(ActivityManager::class.java)
                 .getHistoricalProcessExitReasons(null, 0, 5).firstOrNull { it.processName == context.packageName } ?: return false
@@ -42,6 +63,30 @@ internal object XrTheaterCrash {
             }
             inTheater && isFailure(last.reason, last.importance, last.status, ActivityManager.isLowMemoryKillReportSupported())
         }.getOrDefault(false)
+    }
+
+    private fun marker(context: Context) = Marker(File(context.noBackupFilesDir, "xr_theater_in_front"), verdict)
+
+    /**
+     * Below Android 11: the [file] is there while the theater is in front, so one left by the last process means that it ended
+     * there. Why is unknown: stopping the app from the system's menu over the theater, or an empty battery, count as well and
+     * cost a film in the window; a crash that didn't count could come back at every film.
+     */
+    internal class Marker(private val file: File, private val verdict: Verdict) {
+        fun set(inTheater: Boolean) {
+            verdict.get(::take)  // The last process's file, before this one's replaces it.
+            if (inTheater) file.createNewFile() else file.delete()
+        }
+
+        /** Once: an app that then ends without a theater is no second crash. */
+        fun take(): Boolean {
+            val left = file.exists()
+            if (left) {
+                Log.i("NuvioXR", "start mode: the app ended with the theater in front")
+                file.delete()
+            }
+            return left
+        }
     }
 
     /** Reads once and keeps the answer, until [dismiss]. */

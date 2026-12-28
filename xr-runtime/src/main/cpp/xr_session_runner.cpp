@@ -415,9 +415,10 @@ bool XrSessionRunner::CreateInstance() {
     if (hasColorSpaceExt_) enabledExtensions.push_back(XR_FB_COLOR_SPACE_EXTENSION_NAME);
     if (hasPerfMetricsExt_) enabledExtensions.push_back(XR_META_PERFORMANCE_METRICS_EXTENSION_NAME);
     if (hasPerfSettingsExt_) enabledExtensions.push_back(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
-    // OH3: hands and Pico controllers.
+    // OH3: hands, Pico and HTC controllers.
     for (const char* name : {XR_EXT_HAND_INTERACTION_EXTENSION_NAME, XR_BD_CONTROLLER_INTERACTION_EXTENSION_NAME,
-                             XR_BD_ULTRA_CONTROLLER_INTERACTION_EXTENSION_NAME}) {
+                             XR_BD_ULTRA_CONTROLLER_INTERACTION_EXTENSION_NAME,
+                             XR_HTC_VIVE_FOCUS3_CONTROLLER_INTERACTION_EXTENSION_NAME}) {
         if (HasExtension(extensions, name)) enabledExtensions.push_back(name);
     }
     if (hasCylinderExt_) {

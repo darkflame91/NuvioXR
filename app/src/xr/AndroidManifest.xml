@@ -93,10 +93,11 @@
             android:name=".core.player.ExternalPlaybackKeepAliveService"
             tools:node="remove" />
 
-        <!-- Meta Quest: headsets this build targets. -->
+        <!-- Meta Quest: headsets this build targets. The value depends on the Android version (values/ and values-v32/
+             strings_xr.xml, D130): the Quest 1 (Android 10) aborts the app on names newer than itself. -->
         <meta-data
             android:name="com.oculus.supportedDevices"
-            android:value="quest2|questpro|quest3|quest3s|vrglasses" />
+            android:value="@string/xr_supported_devices" />
         <!-- Meta Quest: hands are a valid input (pinch/system gestures), so the app may start without controllers. -->
         <meta-data
             android:name="com.oculus.handtracking.version"
@@ -156,6 +157,8 @@
                 <category android:name="com.oculus.intent.category.VR" />
                 <!-- Khronos OpenXR standard immersive category (Pico, Android XR and other conformant runtimes). -->
                 <category android:name="org.khronos.openxr.intent.category.IMMERSIVE_HMD" />
+                <!-- HTC Vive: without it the headset shows the activity as a 2D one (D130). -->
+                <category android:name="com.htc.intent.category.VRAPP" />
             </intent-filter>
         </activity>
 

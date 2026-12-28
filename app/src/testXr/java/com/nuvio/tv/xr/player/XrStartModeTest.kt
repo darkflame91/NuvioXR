@@ -9,6 +9,7 @@ import com.nuvio.tv.xr.player.PlayerHandoff.Reason
 import com.nuvio.tv.xr.player.PlayerHandoff.State
 import com.nuvio.tv.xr.player.PlayerHandoff.Timer
 import com.nuvio.tv.xr.player.XrStartMode.Mode
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -208,6 +209,40 @@ class XrStartModeTest {
         assertFalse(XrTheaterCrash.isFailure(signaled, front, status = 9, memoryKillsReported = true))
         assertFalse(XrTheaterCrash.isFailure(signaled, front, status = 15, memoryKillsReported = false))
         assertFalse(XrTheaterCrash.isFailure(signaled, RunningAppProcessInfo.IMPORTANCE_CACHED, status = 9, memoryKillsReported = false))
+    }
+
+    /** Android 10: each [Verdict][XrTheaterCrash.Verdict] is a new process, the file outlives them. */
+    @Test
+    fun `without the system's reasons a file left by the theater counts as a crash, once`() {
+        val file = File.createTempFile("theater", null).also { it.delete() }
+        fun process(body: XrTheaterCrash.Marker.() -> Unit = {}): Boolean {
+            val verdict = XrTheaterCrash.Verdict()
+            val marker = XrTheaterCrash.Marker(file, verdict)
+            val crashed = verdict.get(marker::take)
+            marker.body()
+            assertEquals(crashed, verdict.get(marker::take), "the same answer for this process's later films")
+            return crashed
+        }
+        fun XrTheaterCrash.Marker.on(state: State, event: Event) { XrTheaterCrash.inFront(state, event)?.let(::set) }
+        try {
+            assertFalse(process { set(true); set(false) }, "the first start ever")
+            assertFalse(process { set(true) }, "after going back to the window")
+            assertTrue(process(), "after a crash in the theater")
+            assertFalse(process { set(true); on(State.ENTERING, Event.ON_STOP) }, "films opened in the window since")
+            assertTrue(process { set(true); on(State.IMMERSIVE, Event.ON_STOP) }, "died while the theater started")
+            assertFalse(process { set(true); on(State.IMMERSIVE, Event.ON_STOP); on(State.IMMERSIVE, Event.ON_START) }, "ended while asleep")
+            assertTrue(process { on(State.WINDOW, Event.ON_START) }, "died after waking up")
+            assertFalse(process { set(true); set(true) }, "no player handed over")
+            // The theater entered before any film asked: the old file still counts, for this process.
+            val verdict = XrTheaterCrash.Verdict()
+            val marker = XrTheaterCrash.Marker(file, verdict)
+            marker.set(true)
+            assertTrue(verdict.get { error("already answered") })
+            marker.set(false)
+            assertFalse(file.exists())
+        } finally {
+            file.delete()
+        }
     }
 
     @Test

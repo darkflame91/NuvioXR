@@ -13,16 +13,18 @@ object InteractionProfiles {
     const val PICO_4 = "/interaction_profiles/bytedance/pico4_controller"
     const val PICO_NEO3 = "/interaction_profiles/bytedance/pico_neo3_controller"
     const val PICO_ULTRA = "/interaction_profiles/bytedance/pico_ultra_controller_bd"
+    const val VIVE_FOCUS3 = "/interaction_profiles/htc/vive_focus3_controller"
     const val SIMPLE = "/interaction_profiles/khr/simple_controller"
 
     const val EXT_HAND = "XR_EXT_hand_interaction"
     const val EXT_PICO = "XR_BD_controller_interaction"
     const val EXT_PICO_ULTRA = "XR_BD_ultra_controller_interaction"
+    const val EXT_VIVE_FOCUS3 = "XR_HTC_vive_focus3_controller_interaction"
 
     private const val LEFT = "/user/hand/left"
     private const val RIGHT = "/user/hand/right"
 
-    /** Touch and Pico have the same buttons under the same names. */
+    /** Touch, Pico and Vive Focus 3 have the same buttons under the same names. */
     private val BUTTONS = both("aim", "/input/aim/pose") + both("trigger", "/input/trigger/value") +
         listOf(
             "primary $LEFT/input/x/click", "primary $RIGHT/input/a/click",
@@ -34,6 +36,13 @@ object InteractionProfiles {
 
     /** The last resort: pointing, one button, and its menu button for BACK. */
     private val BASIC = both("aim", "/input/aim/pose") + both("trigger", "/input/select/click") + both("secondary", "/input/menu/click")
+
+    /**
+     * D130: what of the [offered] extensions to use on a headset of this [manufacturer]. HTC's runtime switches to the bare
+     * hands while a controller is held, which loses its buttons, so there hands are not asked for (WiVRn does the same).
+     */
+    fun usable(offered: List<String>, manufacturer: String?): List<String> =
+        if (manufacturer.equals("HTC", ignoreCase = true)) offered - EXT_HAND else offered
 
     /**
      * What to suggest, as text for the native side: a profile's path, then its bindings (`action path`), and so on.
@@ -54,6 +63,7 @@ object InteractionProfiles {
                 add(PICO_NEO3, BUTTONS)
             }
             if (EXT_PICO_ULTRA in enabled) add(PICO_ULTRA, BUTTONS)
+            if (EXT_VIVE_FOCUS3 in enabled) add(VIVE_FOCUS3, BUTTONS)
         }
         if (hands) add(HAND, PINCH) else add(SIMPLE, BASIC)
         return out

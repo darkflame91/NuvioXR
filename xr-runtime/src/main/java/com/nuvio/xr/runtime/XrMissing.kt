@@ -7,7 +7,7 @@ package com.nuvio.xr.runtime
  * in normal use. Pure (JVM-tested).
  */
 object XrMissing {
-    /** The buttons' profiles (Touch, Pico), which leaves hands and the simple controller: [com.nuvio.xr.runtime.input.InteractionProfiles]. */
+    /** The buttons' profiles (Touch, Pico, Vive), which leaves hands and the simple controller: [com.nuvio.xr.runtime.input.InteractionProfiles]. */
     const val TOUCH = "touch"
     const val HANDS = "hands"
     /** The direction of the head, for the first 20 s of a session (as while the headset's tracking starts). No extension: [NO_HEAD_POSE]. */

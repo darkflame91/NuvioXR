@@ -4,12 +4,14 @@ import com.nuvio.xr.runtime.XrMissing
 import com.nuvio.xr.runtime.input.InteractionProfiles.EXT_HAND
 import com.nuvio.xr.runtime.input.InteractionProfiles.EXT_PICO
 import com.nuvio.xr.runtime.input.InteractionProfiles.EXT_PICO_ULTRA
+import com.nuvio.xr.runtime.input.InteractionProfiles.EXT_VIVE_FOCUS3
 import com.nuvio.xr.runtime.input.InteractionProfiles.HAND
 import com.nuvio.xr.runtime.input.InteractionProfiles.PICO_4
 import com.nuvio.xr.runtime.input.InteractionProfiles.PICO_NEO3
 import com.nuvio.xr.runtime.input.InteractionProfiles.PICO_ULTRA
 import com.nuvio.xr.runtime.input.InteractionProfiles.SIMPLE
 import com.nuvio.xr.runtime.input.InteractionProfiles.TOUCH
+import com.nuvio.xr.runtime.input.InteractionProfiles.VIVE_FOCUS3
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -26,6 +28,14 @@ class InteractionProfilesTest {
         assertEquals(listOf(TOUCH, PICO_4, PICO_NEO3, HAND), profiles(listOf(EXT_HAND), api11 = true), "in the core since 1.1")
         assertEquals(listOf(TOUCH, PICO_4, PICO_NEO3, PICO_ULTRA, HAND),
             profiles(listOf(EXT_HAND, EXT_PICO, EXT_PICO_ULTRA)))
+        assertEquals(listOf(TOUCH, VIVE_FOCUS3, SIMPLE), profiles(listOf(EXT_VIVE_FOCUS3)), "HTC: hands are never enabled there")
+    }
+
+    @Test
+    fun `HTC headsets get no bare hands, all others keep them`() {
+        val offered = listOf(EXT_HAND, EXT_VIVE_FOCUS3, "XR_FB_passthrough")
+        assertEquals(listOf(EXT_VIVE_FOCUS3, "XR_FB_passthrough"), InteractionProfiles.usable(offered, "HTC"))
+        for (other in listOf("Oculus", "Pico", "samsung", null)) assertEquals(offered, InteractionProfiles.usable(offered, other))
     }
 
     @Test
@@ -44,9 +54,9 @@ class InteractionProfilesTest {
         val hand = setOf("aim /input/aim/pose", "trigger /input/pinch_ext/value")
         val simple = setOf("aim /input/aim/pose", "trigger /input/select/click", "secondary /input/menu/click")
         val expected = mapOf(TOUCH to (left to right), PICO_4 to (left to right), PICO_NEO3 to (left to right),
-            PICO_ULTRA to (left to right), HAND to (hand to hand), SIMPLE to (simple to simple))
+            PICO_ULTRA to (left to right), VIVE_FOCUS3 to (left to right), HAND to (hand to hand), SIMPLE to (simple to simple))
         val seen = HashMap<String, MutableList<String>>()
-        for (extensions in listOf(emptyList(), listOf(EXT_HAND, EXT_PICO, EXT_PICO_ULTRA))) {
+        for (extensions in listOf(emptyList(), listOf(EXT_HAND, EXT_PICO, EXT_PICO_ULTRA, EXT_VIVE_FOCUS3))) {
             var profile = ""
             for (line in InteractionProfiles.suggestions(extensions, false, emptySet())) {
                 if (line.startsWith("/")) profile = line.also { seen[it] = ArrayList() } else seen.getValue(profile) += line
