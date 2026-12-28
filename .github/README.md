@@ -105,13 +105,19 @@ Nearly everything else, from addons to your library, works as in Nuvio TV. You b
 
 ## Headsets
 
-Tested on the Quest 2 only. Nobody has tried the headsets below yet, so this is what we expect, not a promise:
+Tested on the Quest 2 only. Nobody has tried the others yet, so this is what we expect, not a promise. "Work" here means plain 1080p films in the theater with black surroundings. Everything beyond that, such as 4K, 3D, Dolby Vision, VR video, the surroundings or seeing your own room, depends on the headset.
 
-- **Quest 3, 3S and Pro:** should work like on the Quest 2.
-- **Pico 4 and 4 Ultra:** should work with controllers. You may see a second NuvioXR icon that does nothing, and pointing with bare hands may not work.
-- **Samsung Galaxy XR:** should work, but you can't see your own room behind the screen; it stays black.
+- **Should work:** Quest 3, 3S and Pro; Pico 4 and 4 Ultra with current system software; Samsung Galaxy XR.
+- **Might work:** Quest 1; Pico Neo 3 (with its newest system software) and G3; HTC Vive Focus 3, XR Elite and Focus Vision; Xreal Aura.
+- **No theater:** Pico G2, Neo 1 and Neo 2; HTC Vive Focus, Focus Plus and Flow; Xreal glasses with a phone, Beam or Beam Pro. Use the normal Nuvio TV there.
 
-On all of them, MVC and MV-HEVC 3D and Dolby Vision are the most likely to cause trouble. If you try one, please [tell us how it went](https://github.com/darkflame91/NuvioXR/issues).
+Good to know:
+
+- 3D films in MVC or MV-HEVC format are the least certain part. They use the video decoder in a way we could only check on the Quest 2.
+- On Pico you may see a second NuvioXR icon that does nothing, and pointing with bare hands may not work. On HTC headsets you need the controllers.
+- On the Galaxy XR you can't see your own room behind the screen; it stays black.
+
+If you try one of these, please [tell us how it went](https://github.com/darkflame91/NuvioXR/issues).
 
 ## Install
 
