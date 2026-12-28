@@ -14,7 +14,8 @@ import kotlinx.coroutines.test.runTest
 class NeedsWindowWatchTest {
     private val needs = MutableStateFlow(false)
     private var left = 0
-    private val watch = NeedsWindowWatch { left++ }
+    private var exits = 0
+    private val watch = NeedsWindowWatch(leave = { left++ }, exit = { exits++ })
 
     private fun TestScope.start() {
         backgroundScope.launch { watch.watch(needs) }
@@ -46,6 +47,38 @@ class NeedsWindowWatchTest {
         needs.value = false  // the card shows
         pass(1_000)
         assertEquals(0, left)
+        assertEquals(0, exits)
+    }
+
+    @Test
+    fun `BL62 Exit just after the end is done when the next-episode card shows`() = runTest {
+        start()
+        needs.value = true
+        watch.onExit(button = true)
+        pass(100)
+        watch.onExit()  // a B after it takes nothing back
+        needs.value = false  // the card shows
+        pass(1_000)
+        assertEquals(1, exits)
+        assertEquals(0, left)
+        needs.value = true  // the click is used up
+        pass(100)
+        needs.value = false
+        pass(1_000)
+        assertEquals(1, exits)
+    }
+
+    @Test
+    fun `BL62 Exit just after the end leaves once when nothing follows`() = runTest {
+        start()
+        needs.value = true
+        pass(100)
+        watch.onExit(button = true)
+        pass(1_000)
+        assertEquals(1, left)
+        needs.value = false
+        pass(1_000)
+        assertEquals(0, exits)
     }
 
     @Test

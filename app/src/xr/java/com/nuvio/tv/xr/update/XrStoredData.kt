@@ -15,6 +15,7 @@ import com.nuvio.tv.data.local.CachedNextUpItem
 import com.nuvio.tv.data.local.CachedPremiereEnrichment
 import com.nuvio.xr.runtime.XrLog
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
 
@@ -82,7 +83,10 @@ object XrStoredData {
         if (translated > 0) {
             val next = File(file.parentFile, "${file.name}.xr.tmp")
             val bytes = okio.Buffer().also { PreferencesSerializer.writeTo(stored, it) }.readByteArray()
-            next.writeBytes(bytes)
+            FileOutputStream(next).use {
+                it.write(bytes)
+                it.fd.sync()  // on disk before it replaces the old file and the .bak goes
+            }
             if (!next.renameTo(file)) throw IOException("cannot replace ${file.name}")
             File(file.parentFile, "${file.name}.bak").delete()  // the store writes it anew
         }

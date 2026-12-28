@@ -300,7 +300,7 @@ object XrPlayerControlsLink {
         when (step) {
             BackStep.JUST_GONE -> Unit
             BackStep.DIALOG -> panelDialogs.lastOrNull()?.invoke()
-            BackStep.LEFT, BackStep.LEAVE -> exitPlayer()
+            BackStep.LEFT, BackStep.LEAVE -> leaveFilm(button = false)
             BackStep.DISMISS_SKIP -> vm.onEvent(PlayerEvent.OnDismissSkipIntro)
             BackStep.END_STILL_WATCHING -> vm.onEvent(PlayerEvent.OnDismissStillWatchingPrompt)
             BackStep.DISMISS_MENU -> {
@@ -330,7 +330,10 @@ object XrPlayerControlsLink {
      * sees that the player has left and closes the theater (D69). They read the state live, so an episode switch in VR counts.
      * Never changes the stored start mode (D124). Main thread.
      */
-    fun exitPlayer() {
+    fun exitPlayer() = leaveFilm(button = true)
+
+    /** [exitPlayer]; [button] false: B/Y or BACK, which a card that shows after all takes over (BL62). */
+    private fun leaveFilm(button: Boolean) {
         val vm = current?.viewModel
         val route = if (vm == null) null else exitRoute(
             vm.uiState.value, vm.postPlayRecommendationUiState.value, left = hasLeft(vm),
@@ -341,7 +344,7 @@ object XrPlayerControlsLink {
             ExitRoute.PLAYER -> playerExit
             ExitRoute.ERROR -> backHandler
             ExitRoute.END_PROMPT -> endPromptExit?.let { end -> { refuseEndPrompt(vm!!, end) } }
-            ExitRoute.BY_ITSELF -> PlayerSessionBroker::onPlayerNeedsWindow
+            ExitRoute.BY_ITSELF -> { { PlayerSessionBroker.onPlayerNeedsWindow(button) } }
             null -> null
         }
         if (vm != null && stopsSourceSearch(route, canLeave = run != null)) stopSourceSearch(vm)

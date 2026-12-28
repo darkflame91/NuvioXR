@@ -55,7 +55,10 @@ object PlayerSessionBroker {
     private val timers = HashMap<PlayerHandoff.Timer, Runnable>()
     private var appContext: Context? = null
     private var monitor: Job? = null
-    private val needsWindowWatch = NeedsWindowWatch { execute(machine.onPlayerNeedsWindow()) }
+    private val needsWindowWatch = NeedsWindowWatch(
+        leave = { execute(machine.onPlayerNeedsWindow()) },
+        exit = { XrPlayerControlsLink.exitPlayer() },
+    )
     private var returnWatch: Job? = null
 
     /** The activity whose window showed the player when the handoff started (HF14). */
@@ -149,10 +152,10 @@ object PlayerSessionBroker {
 
     /**
      * The viewer wants out while upstream is about to leave the player by itself ([PlayerHandoff.needsWindow]): now, or as soon
-     * as that has settled ([NeedsWindowWatch.onExit]). Harmless when leaving.
+     * as that has settled ([NeedsWindowWatch.onExit]; [button]: the exit button). Harmless when leaving.
      */
-    internal fun onPlayerNeedsWindow() {
-        if (XrFeaturePolicy.isXr) needsWindowWatch.onExit()
+    internal fun onPlayerNeedsWindow(button: Boolean) {
+        if (XrFeaturePolicy.isXr) needsWindowWatch.onExit(button)
     }
 
     /**

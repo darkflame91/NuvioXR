@@ -11,6 +11,7 @@ import com.nuvio.tv.xr.mvstereo.MvBaseOnly
 import com.nuvio.tv.xr.player.XrVideoStage
 import com.nuvio.xr.bitstream.dovi.DoviRpu
 import com.nuvio.xr.runtime.XrLog
+import com.nuvio.xr.runtime.XrRuntime
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -118,6 +119,10 @@ class DoviVideoStage : XrVideoStage {
         XrLog.i(COMPONENT, "IPT to SDR stage off: no RPU any more")
         gl?.setOutput(null)
         if (output != null) runCatching { codec.setOutputSurface(output) }
+        // D128: after the connect, as in DoviGlStage.setOutput; the decoder is back on the theater's queue.
+        if (output != null && output === DoviGlStage.theaterSurface && !XrRuntime.keepQueuedFrames(output)) {
+            XrLog.w(COMPONENT, "the theater may lose pictures: no dequeue timeout")
+        }
         release()
     }
 

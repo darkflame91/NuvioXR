@@ -331,6 +331,7 @@ class TheaterVideo(
         viewModel?.let(PlayerSessionBroker::keepPaused)
         runCatching { player.setVideoSurface(tex.surface) }
             .onFailure { XrLog.w(COMPONENT, "handoff video: re-assert failed", throwable = it) }
+        if (!XrRuntime.keepQueuedFrames(tex.surface)) XrLog.w(COMPONENT, "handoff video: no dequeue timeout on the theater's queue")  // D128
         XrLog.i(COMPONENT, "handoff video: ExoPlayer back on the theater", "player" to System.identityHashCode(player),
             "reasserts" to outputGuard.reasserts, "suppressed" to outputGuard.suppressed)
     }
