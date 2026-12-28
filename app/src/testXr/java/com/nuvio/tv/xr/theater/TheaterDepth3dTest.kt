@@ -131,7 +131,7 @@ class TheaterDepth3dTest {
         val synth = assertNotNull(TheaterDepth3d.synthFor(true, StereoLayout.MONO, rig))
         assertTrue(synth.halfShift > 0f && synth.halfShift * 2f <= 0.03f)
         assertEquals(0.5f, synth.convergence)
-        assertNull(TheaterDepth3d.synthFor(true, StereoLayout.MONO, rig, DepthStrength.gain(-10)), "P3.6: flat at -10")
+        assertNull(TheaterDepth3d.synthFor(true, StereoLayout.MONO, rig, DepthStrength.gain(-10)), "flat at -10")
         assertEquals(synth.halfShift * 2, TheaterDepth3d.synthFor(true, StereoLayout.MONO, rig, DepthStrength.gain(10))!!.halfShift, 1e-6f)
         for (packing in StereoPacking.values().filter { it != StereoPacking.MONO }) {
             assertNull(TheaterDepth3d.synthFor(true, StereoLayout(packing), rig), "real stereo wins: $packing")

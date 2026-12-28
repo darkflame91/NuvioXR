@@ -100,7 +100,7 @@ class XrSessionLifecycle(private val historySize: Int = 64) {
         val unexpectedTransitions: Int,
         val history: List<Transition>,
     ) {
-        /** For probe reports; [history] as compact "+12.345s FROM->TO actions" lines relative to [originNs]. */
+        /** For reports; [history] as compact "+12.345s FROM->TO actions" lines relative to [originNs]. */
         fun toMap(originNs: Long = history.firstOrNull()?.atNs ?: 0L): Map<String, Any?> = linkedMapOf(
             "state" to state.name,
             "phase" to phase.name,

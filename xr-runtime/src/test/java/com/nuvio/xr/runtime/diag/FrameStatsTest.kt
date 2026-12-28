@@ -96,28 +96,6 @@ class FrameStatsTest {
     }
 
     @Test
-    fun `totals fold batches without keeping frames`() {
-        val totals = FrameStatsTotals(pauseGapNs = 1_000_000_000L)
-        assertNull(totals.add(emptyList()))
-        totals.add(samples((0L until 720L).map { it * period72 }))                     // 10 s
-        totals.add(samples((721L until 1441L).map { it * period72 }))                  // 1 missed at the boundary
-        val resume = 1440L * period72 + 30_000_000_000L                                 // 30 s asleep
-        totals.add(samples((0L until 720L).map { resume + it * period72 }))
-        assertEquals(3, totals.batches)
-        assertEquals(2160, totals.frames)
-        assertEquals(1, totals.missedFrames)
-        assertEquals(1, totals.pauses)
-        assertEquals(30_000.0, totals.pausedMs, 1e-3)
-        assertEquals(2, totals.maxGapPeriods)
-        assertEquals(72.0, totals.refreshHz, 0.01)
-        assertEquals(72.0 * 2158 / 2159, totals.measuredFps, 0.05) // 2158 intervals over 2159 periods
-        assertEquals(100.0 / 2159, totals.missedPercent, 1e-6)
-        val map = totals.toMap()
-        assertEquals(2160L, map["frames"])
-        assertEquals(1, map["pauses"])
-    }
-
-    @Test
     fun `empty input gives no summary and distribution percentiles use nearest rank`() {
         assertNull(FrameStatsAggregator.summarize(emptyList()))
         assertNull(Distribution.of(emptyList()))

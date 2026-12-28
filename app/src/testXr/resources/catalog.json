@@ -528,7 +528,7 @@
     "source": "metadata"
    },
    "origin": "download",
-   "notes": "Tiny real MV-HEVC sample (146 KB). Reference for rewriter bit-exactness (P4.1)."
+   "notes": "Tiny real MV-HEVC sample (146 KB). Reference for rewriter bit-exactness."
   },
   {
    "id": "3d_mvhevc_fate_annexb",
@@ -560,7 +560,7 @@
     "source": "metadata"
    },
    "origin": "download",
-   "notes": "Annex B elementary stream, NAL 20 present. two-view, small. Not playable by name: tests the rewriter / probes (P4)."
+   "notes": "Annex B elementary stream, NAL 20 present. two-view, small. Not playable by name: tests the rewriter."
   },
   {
    "id": "mvc_itu_mvcnv_3",
@@ -576,7 +576,7 @@
     "source": "metadata"
    },
    "origin": "download",
-   "notes": "Annex B elementary stream, NAL 20 present. two-view, small. Not playable by name: tests the rewriter / probes (P4)."
+   "notes": "Annex B elementary stream, NAL 20 present. two-view, small. Not playable by name: tests the rewriter."
   },
   {
    "id": "mvc_itu_mvcds_4",
@@ -592,7 +592,7 @@
     "source": "metadata"
    },
    "origin": "download",
-   "notes": "Annex B elementary stream, NAL 20 present. two-view, small. Not playable by name: tests the rewriter / probes (P4)."
+   "notes": "Annex B elementary stream, NAL 20 present. two-view, small. Not playable by name: tests the rewriter."
   },
   {
    "id": "mvc_itu_mvcsps_1",
@@ -608,7 +608,7 @@
     "source": "metadata"
    },
    "origin": "download",
-   "notes": "Annex B elementary stream, NAL 20 present. SPS handling. Not playable by name: tests the rewriter / probes (P4)."
+   "notes": "Annex B elementary stream, NAL 20 present. SPS handling. Not playable by name: tests the rewriter."
   },
   {
    "id": "mvc_itu_mvcict_1",
@@ -624,7 +624,7 @@
     "source": "metadata"
    },
    "origin": "download",
-   "notes": "Annex B elementary stream, NAL 20 present. inter-view prediction. Not playable by name: tests the rewriter / probes (P4)."
+   "notes": "Annex B elementary stream, NAL 20 present. inter-view prediction. Not playable by name: tests the rewriter."
   },
   {
    "id": "mvc_itu_mvcrp_3",
@@ -640,7 +640,7 @@
     "source": "metadata"
    },
    "origin": "download",
-   "notes": "Annex B elementary stream, NAL 20 present. reference picture handling. Not playable by name: tests the rewriter / probes (P4)."
+   "notes": "Annex B elementary stream, NAL 20 present. reference picture handling. Not playable by name: tests the rewriter."
   },
   {
    "id": "mvc_itu_mvcnv1",
@@ -656,7 +656,7 @@
     "source": "metadata"
    },
    "origin": "download",
-   "notes": "Annex B elementary stream, NAL 20 present. 3.2 MB. Not playable by name: tests the rewriter / probes (P4)."
+   "notes": "Annex B elementary stream, NAL 20 present. 3.2 MB. Not playable by name: tests the rewriter."
   },
   {
    "id": "mvc_ssif_small",
@@ -720,7 +720,7 @@
     "source": "metadata"
    },
    "origin": "generated",
-   "notes": "P4.3: mkvmerge -o 3d/mvc_trailer_40s.mkv --split parts:00:00:00-00:00:40 ext/ffmpeg_Trailer_3D_MVC.mts (mkvmerge 104). One V_MPEG4/ISO/AVC track (CodecPrivate SPS + 2 PPS) with NAL 15 / 20 in the blocks like MakeMKV, but mkvmerge framing: each block = second view of the previous picture + base view of this one (ARCHITECTURE-render-mvstereo.md MV2). AC-3 5.1. ~190 MB, 37 Mbps."
+   "notes": "mkvmerge -o 3d/mvc_trailer_40s.mkv --split parts:00:00:00-00:00:40 ext/ffmpeg_Trailer_3D_MVC.mts (mkvmerge 104). One V_MPEG4/ISO/AVC track (CodecPrivate SPS + 2 PPS) with NAL 15 / 20 in the blocks like MakeMKV, but mkvmerge framing: each block = second view of the previous picture + base view of this one. AC-3 5.1. ~190 MB, 37 Mbps."
   },
   {
    "id": "3d_sisvel_tile",
@@ -1415,7 +1415,7 @@
     "source": "filename"
    },
    "origin": "generated",
-   "notes": "First order, SA3D box. Noise circles the listener: front, left, behind, right in 12 s, three rounds. With Spatial sound (test) on it follows the circle and stays put when the head turns. Made by hand (notes:PLAN P5.4), not by make_test_media.sh."
+   "notes": "First order, SA3D box. Noise circles the listener: front, left, behind, right in 12 s, three rounds. With Spatial sound (test) on it follows the circle and stays put when the head turns. Made by hand."
   },
   {
    "id": "circle_foa_opus",
@@ -1431,7 +1431,7 @@
     "source": "filename"
    },
    "origin": "generated",
-   "notes": "First order, Opus family 2. Noise circles the listener: front, left, behind, right in 12 s, three rounds. With Spatial sound (test) on it follows the circle and stays put when the head turns. Made by hand (notes:PLAN P5.4), not by make_test_media.sh."
+   "notes": "First order, Opus family 2. Noise circles the listener: front, left, behind, right in 12 s, three rounds. With Spatial sound (test) on it follows the circle and stays put when the head turns. Made by hand."
   },
   {
    "id": "circle_foa_beep",
@@ -1447,7 +1447,7 @@
     "source": "filename"
    },
    "origin": "generated",
-   "notes": "PCM, 4 field channels and head-locked stereo: the beep stays at the left ear. Noise circles the listener: front, left, behind, right in 12 s, three rounds. With Spatial sound (test) on it follows the circle and stays put when the head turns. Made by hand (notes:PLAN P5.4), not by make_test_media.sh."
+   "notes": "PCM, 4 field channels and head-locked stereo: the beep stays at the left ear. Noise circles the listener: front, left, behind, right in 12 s, three rounds. With Spatial sound (test) on it follows the circle and stays put when the head turns. Made by hand."
   },
   {
    "id": "sub_ext_srt",

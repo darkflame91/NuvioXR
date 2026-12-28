@@ -1403,7 +1403,7 @@ bool XrSessionRunner::RenderFrame() {
     if (!layerPath && layers_.layerCount() > 0) layers_.DestroyLayers();
     if (lastLoggedPath_ != (layerPath ? 0 : 1)) {
         lastLoggedPath_ = layerPath ? 0 : 1;
-        XR_LOGI("render path: %s", layerPath ? "compositor layers" : "projection layer (P0.6)");
+        XR_LOGI("render path: %s", layerPath ? "compositor layers" : "projection layer");
     }
 
     if (frameState.shouldRender) {

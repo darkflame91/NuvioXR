@@ -26,12 +26,12 @@ data class XrVideoColor(
 
     enum class Range { LIMITED, FULL }
 
-    /** Where the description came from (reported by the probes). */
+    /** Where the description came from (for logs). */
     enum class Source { DEFAULT, PLAYER, DATASPACE }
 
     val isHdr: Boolean get() = transfer != Transfer.SDR
 
-    /** Short form for logs and probe reports, e.g. `PQ BT2020 LIMITED 10-bit maxCLL 1000`. */
+    /** Short form for logs and reports, e.g. `PQ BT2020 LIMITED 10-bit maxCLL 1000`. */
     fun describe(): String = buildString {
         append("$transfer $primaries $range $bitDepth-bit")
         if (maxCllNits > 0) append(" maxCLL $maxCllNits")

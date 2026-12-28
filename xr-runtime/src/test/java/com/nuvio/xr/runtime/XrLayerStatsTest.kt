@@ -36,7 +36,7 @@ class XrLayerStatsTest {
     }
 
     @Test
-    fun `render path and layer filter parse the probe extras`() {
+    fun `render path and layer filter parse their names`() {
         assertEquals(XrImmersiveSession.RenderPath.PROJECTION, XrImmersiveSession.RenderPath.parse("projection"))
         assertEquals(XrImmersiveSession.RenderPath.COMPOSITOR_LAYERS, XrImmersiveSession.RenderPath.parse(" Layers "))
         assertEquals(null, XrImmersiveSession.RenderPath.parse("bogus"))

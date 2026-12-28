@@ -134,7 +134,7 @@ class XrExternalTexture internal constructor(val id: Int, glName: Int, width: In
     val pictureChanges: Long get() = cadence.pictures
     val unevenPictures: Long get() = cadence.uneven
 
-    /** Latch counters for probes: shown, latched, duplicates, skipped, holds, max hold. */
+    /** Latch counters: shown, latched, duplicates, skipped, holds, max hold. */
     fun latchStats(): Map<String, Any?> = linkedMapOf(
         "pacing" to pacer.pacing.name,
         "buffersLatched" to framesLatched,

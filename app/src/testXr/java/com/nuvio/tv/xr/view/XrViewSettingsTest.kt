@@ -18,7 +18,7 @@ class XrViewSettingsTest {
     @Test
     fun defaultsEqualTodaysTheater() {
         val d = XrViewSettings.DEFAULT
-        assertEquals(ScreenRigSettings.DEFAULT, d.toRig(), "default rig = the rig before P3.3")
+        assertEquals(ScreenRigSettings.DEFAULT, d.toRig(), "default rig = the screen rig's default")
         assertEquals(XrStereoMode.AUTO, d.stereoMode)
         assertEquals(false, d.swapEyes)
         assertEquals(0f, d.subtitleDepthM, "on the screen")
@@ -122,7 +122,7 @@ class XrViewSettingsTest {
         assertEquals(a, XrTitleKey.of("tt1", "tt1:1:2", " movie.hsbs.MKV ", "https://other/y?token=2"), "filename wins, case-insensitive")
         assertNotEquals(a, XrTitleKey.of("tt1", "tt1:1:2", "Movie.2D.mkv", null), "another release of the same title")
         assertEquals(a, XrTitleKey.of("tt1", "tt1:1:2", null, "https://h/x/Movie.HSBS.mkv?token=1"),
-            "P3.3b: no filename passed = the filename from the URL path, same key as with the filename")
+            "no filename passed = the filename from the URL path, same key as with the filename")
         assertEquals(a, XrTitleKey.of("tt1", "tt1:1:2", null, "https://cdn2/other/path/movie.hsbs.mkv"))
         assertNotEquals(XrTitleKey.of("tt1", null, null, "https://h/a/play?id=1"), XrTitleKey.of("tt1", null, null, "https://h/b/play?id=1"),
             "no filename in the path: the URL without query")

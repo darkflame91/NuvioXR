@@ -36,7 +36,7 @@ class XrPanel(
     /**
      * Theater: inject through the Presentation window's `Window.Callback` (the app wraps it with its tap layer) as
      * touchscreen / tool FINGER events, hover included, timed by [PanelPointer.Event.timeNs]; the Presentation is not
-     * cancelable (BACK and outside touches must not dismiss it). False: straight into the view tree (probes).
+     * cancelable (BACK and outside touches must not dismiss it). False: straight into the view tree.
      */
     val inputThroughWindowCallback: Boolean = false,
 ) {

@@ -6,7 +6,7 @@ import kotlin.math.abs
 /**
  * Turns per-frame (ray hit on a UI panel, trigger value) samples into pointer events in panel pixels: trigger press on
  * the panel → DOWN, movement while pressed → MOVE (clamped to the panel, so a drag can leave the edge), release → UP.
- * Without the trigger: HOVER_MOVE / HOVER_EXIT. Pure logic. Used by the probes; the theater uses [RayPointerGesture].
+ * Without the trigger: HOVER_MOVE / HOVER_EXIT. Pure logic. The theater uses [RayPointerGesture].
  */
 class PanelPointer(
     val widthPx: Int,

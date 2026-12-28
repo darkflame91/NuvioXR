@@ -125,14 +125,14 @@ class LayerMathTest {
     }
 
     @Test
-    fun `probe b geometry gives the analysed texel ratios`() {
+    fun `a 1080p quad geometry gives the analysed texel ratios`() {
         // 2.4 m quad at 2.5 m ≈ 630 eye px on Quest 2 → 1080p ≈ 3.0, 4K ≈ 6.1.
         val ppt = 630f / (2.4f / 2.5f)
         val footprint = LayerMath.footprintPx(2.4f, 2.5f, ppt)
         assertEquals(630f, footprint, 1e-2f)
         assertEquals(3.05f, LayerMath.texelsPerPixel(1920, footprint), 0.01f)
         assertEquals(6.10f, LayerMath.texelsPerPixel(3840, footprint), 0.01f)
-        // Probe d panel: 1.6 m at 1.5 m, 1280 px wide → ≈ 1.8 (minified, mips + super-sampling help).
+        // Panel: 1.6 m at 1.5 m, 1280 px wide → ≈ 1.8 (minified, mips + super-sampling help).
         val panel = LayerMath.footprintPx(1.6f, 1.5f, ppt)
         assertEquals(1.83f, LayerMath.texelsPerPixel(1280, panel), 0.01f)
     }

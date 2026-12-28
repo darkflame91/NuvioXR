@@ -31,7 +31,7 @@ data class XrLayerStats(
     /** GPU time of the depth strength passes for one picture, milliseconds; < 0 = not applied or not measured. */
     val rangeGpuMs: Float = -1f,
 ) {
-    /** For probe reports. */
+    /** For logs and reports. */
     fun toMap(): Map<String, Any?> = linkedMapOf(
         "id" to id,
         "swapchain" to "${width}x$height",

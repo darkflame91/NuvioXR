@@ -20,25 +20,22 @@
             android:noHistory="true"
             android:theme="@android:style/Theme.NoDisplay" />
 
-        <!-- Diagnostics (declared in src/xr/AndroidManifest.xml, exported="false" there): exported in debug builds only,
-             so `adb shell am start` can launch it. Release builds keep it private. -->
+        <!-- Diagnostics: a normal 2D panel that writes capability reports to xr-diag/. Exported for `adb shell am start`;
+             singleTop: a new launch intent collects again in the existing screen. -->
         <activity
             android:name="com.nuvio.tv.xr.XrDiagnosticsActivity"
             android:exported="true"
-            tools:replace="android:exported" />
+            android:label="NuvioXR Diagnostics"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.Material.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="com.oculus.intent.category.2D" />
+            </intent-filter>
+        </activity>
 
-        <!-- Probes f and g (declared in src/xr, exported="false" there): exported in debug builds only, for `adb shell
-             am start`. -->
-        <activity
-            android:name="com.nuvio.tv.xr.probe.input.XrInputProbeActivity"
-            android:exported="true"
-            tools:replace="android:exported" />
-        <activity
-            android:name="com.nuvio.tv.xr.probe.decode.XrDecodeProbeActivity"
-            android:exported="true"
-            tools:replace="android:exported" />
-
-        <!-- The immersive activity (exported="false" in src/xr): adb starts it in debug builds (probes, EXIT_IMMERSIVE). -->
+        <!-- The immersive activity (exported="false" in src/xr): adb starts it in debug builds (EXIT_IMMERSIVE). -->
         <activity
             android:name="com.nuvio.tv.xr.XrPlayerActivity"
             android:exported="true"

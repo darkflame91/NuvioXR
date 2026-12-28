@@ -35,29 +35,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
-import com.nuvio.tv.xr.probe.XrProbes
 import com.nuvio.xr.runtime.XrDiag
 import com.nuvio.xr.runtime.XrLog
 import com.nuvio.xr.runtime.diag.CapabilityCollector
 import com.nuvio.xr.runtime.diag.CapabilitySummary
 import com.nuvio.xr.runtime.diag.SummarySection
+import com.nuvio.xr.runtime.diag.writeReport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import java.io.File
 
 /**
  * Diagnostics screen (2D panel): collects the capability report (build/device, displays, decoders, audio, OpenXR),
  * writes it to `xr-diag/` (see [XrDiag]) and shows a readable summary. Runs once on start, again on "Run again" or a
  * new launch intent.
  *
- * adb (debug builds only): `adb shell am start -n com.nuvio.xr.debug/com.nuvio.tv.xr.XrDiagnosticsActivity --es runId
- * ID [--ez openxrSession false]`. With `--es probe <id>` (plus optional `--es url`, `--es runId`, `--ei durationS`) it
- * forwards to that probe's activity instead. Logs `[diag] done runId=ID path=...` when the report is on disk.
+ * Debug builds only. adb: `adb shell am start -n com.nuvio.xr.debug/com.nuvio.tv.xr.XrDiagnosticsActivity --es runId
+ * ID [--ez openxrSession false]`. Logs `[diag] done runId=ID path=...` when the report is on disk.
  *
  * The OpenXR part is skipped (and the report says so) while an immersive session is open in this process: Meta Quest
  * allows only one XrInstance per process.
@@ -65,7 +60,6 @@ import java.io.File
 class XrDiagnosticsActivity : ComponentActivity() {
 
     private var state by mutableStateOf<DiagState>(DiagState.Running)
-    private var probes by mutableStateOf<List<ProbeRow>>(emptyList())
     private var job: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -75,75 +69,18 @@ class XrDiagnosticsActivity : ComponentActivity() {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     DiagnosticsScreen(
                         state = state,
-                        probes = probes,
                         onRunAgain = { run(intent) },
-                        onRunProbe = { id -> launchProbe(id, runId = null, url = null, durationS = null) },
                     )
                 }
             }
         }
-        handleIntent(intent)
+        run(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleIntent(intent)
-    }
-
-    override fun onResume() {
-        super.onResume()
-        refreshProbes()
-    }
-
-    private fun handleIntent(intent: Intent?) {
-        val probeId = intent?.getStringExtra(XrProbes.EXTRA_PROBE)
-        if (probeId == null) {
-            run(intent)
-            return
-        }
-        // Forward to the probe instead of collecting capabilities (which would also create an XrInstance).
-        launchProbe(
-            probeId,
-            runId = intent.getStringExtra(EXTRA_RUN_ID),
-            url = intent.getStringExtra(XrProbes.EXTRA_URL),
-            durationS = intent.getIntExtra(XrProbes.EXTRA_DURATION_S, 0).takeIf { it > 0 },
-        )
-        state = DiagState.Failed("Probe $probeId forwarded (capability report not collected for this launch)")
-    }
-
-    private fun launchProbe(id: String, runId: String?, url: String?, durationS: Int?) {
-        val launch = XrProbes.launchIntent(this, id, runId ?: XrProbes.newRunId(), url, durationS)
-        XrLog.i(COMPONENT, "probe forward", "probe" to id, "runId" to runId, "launched" to (launch != null))
-        if (launch == null) return
-        runCatching { startActivity(launch) }.onFailure {
-            XrLog.e(COMPONENT, "probe launch failed", "probe" to id, throwable = it)
-        }
-    }
-
-    private fun refreshProbes() {
-        if (!XrProbes.enabled) return
-        lifecycleScope.launch {
-            probes = withContext(Dispatchers.IO) { readProbeRows() }
-        }
-    }
-
-    private fun readProbeRows(): List<ProbeRow> {
-        val index = runCatching {
-            val file = File(XrDiag.directory(this), XrDiag.PROBE_INDEX)
-            if (file.exists()) Json.parseToJsonElement(file.readText()).jsonObject["probes"]?.jsonObject else null
-        }.getOrNull()
-        return XrProbes.ALL.map { info ->
-            val latest = index?.get(info.id)?.jsonObject
-            ProbeRow(
-                id = info.id,
-                title = info.title,
-                available = XrProbes.isAvailable(this, info),
-                lastStatus = latest?.get("status")?.jsonPrimitive?.content,
-                lastSummary = latest?.get("summary")?.jsonPrimitive?.content,
-                lastAt = latest?.get("generatedAt")?.jsonPrimitive?.content,
-            )
-        }
+        run(intent)
     }
 
     private fun run(intent: Intent?) {
@@ -179,15 +116,6 @@ class XrDiagnosticsActivity : ComponentActivity() {
     }
 }
 
-private data class ProbeRow(
-    val id: String,
-    val title: String,
-    val available: Boolean,
-    val lastStatus: String?,
-    val lastSummary: String?,
-    val lastAt: String?,
-)
-
 private sealed interface DiagState {
     data object Running : DiagState
     data class Done(val sections: List<SummarySection>, val reportPath: String) : DiagState
@@ -197,9 +125,7 @@ private sealed interface DiagState {
 @Composable
 private fun DiagnosticsScreen(
     state: DiagState,
-    probes: List<ProbeRow>,
     onRunAgain: () -> Unit,
-    onRunProbe: (String) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -214,39 +140,8 @@ private fun DiagnosticsScreen(
                 Text("Report: ${state.reportPath}", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
-            if (probes.isNotEmpty()) {
-                item(key = "probes-title") { Text("Probes (P0.6)", fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
-                items(probes, key = { "probe-${it.id}" }) { row -> ProbeCard(row, onRunProbe) }
-            }
             if (state is DiagState.Done) {
                 items(state.sections, key = { it.title }) { section -> SectionCard(section) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ProbeCard(row: ProbeRow, onRunProbe: (String) -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Button(onClick = { onRunProbe(row.id) }, enabled = row.available) { Text("Run ${row.id}") }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(row.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                Text(
-                    when {
-                        !row.available -> "not in this build"
-                        row.lastStatus == null -> "no result yet"
-                        else -> "last: ${row.lastStatus} (${row.lastAt}) — ${row.lastSummary}"
-                    },
-                    fontSize = 13.sp,
-                )
             }
         }
     }

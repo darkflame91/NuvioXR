@@ -196,7 +196,7 @@ class ScatteredMp4Test {
     /** At 1.5 times the file's rate: not much more than the film is downloaded, and the buffer fills up and stays so. */
     private fun check(name: String, file: VirtualMp4, latencyS: Double = 0.05, most: Double = 1.3) {
         val r = Playback(file, mbps(file) * 1.5, latencyS).run(170.0)
-        println("HF23 $name: $r")
+        println("scattered MP4 $name: $r")
         assertTrue(r.ratio <= most, "$name $r")
         assertEquals(0, r.stalls, "$name $r")
         assertTrue(r.lowestS > 3 && r.endS > r.lowestS + 4, "$name $r")
@@ -237,7 +237,7 @@ class ScatteredMp4Test {
             for (to in listOf(120.0, 30.0, 10.0, 90.0)) {
                 p.seek(to)
                 val r = p.run(to + 25)
-                println("HF23 seek to $to: $r")
+                println("scattered MP4 seek to $to: $r")
                 assertTrue(p.out.loadedS() >= to + 24 && r.stalls <= 1, "$to $r")
                 assertTrue(r.ratio < 1.6, "$to $r")  // every track starts again with a piece of its own
             }
