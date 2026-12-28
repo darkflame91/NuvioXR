@@ -254,7 +254,11 @@ class TheaterVideo(
         viewModel?.let(::detach)
         closed = true
         scope.cancel()
-        texture?.let(session::releaseExternalTexture)
+        texture?.let {
+            // Not when the next theater has set its own already.
+            if (com.nuvio.tv.xr.dovi.DoviGlStage.theaterSurface === it.surface) com.nuvio.tv.xr.dovi.DoviGlStage.theaterSurface = null
+            session.releaseExternalTexture(it)
+        }
         texture = null
     }
 
@@ -280,6 +284,7 @@ class TheaterVideo(
         runCatching {
             tex.surfaceTexture.setDefaultBufferSize(GL_W, GL_H)  // HF10: only used by GL producers (DoviGlStage)
             if (!XrRuntime.keepQueuedFrames(tex.surface)) XrLog.w(COMPONENT, "handoff video: no dequeue timeout on the theater's queue")
+            com.nuvio.tv.xr.dovi.DoviGlStage.theaterSurface = tex.surface  // D128
             player.setVideoFrameMetadataListener(metadata)
             com.nuvio.tv.xr.mvstereo.LatePairs.seekListener = tex.eyeTags::breakPair  // BL18
             player.addAnalyticsListener(analytics)

@@ -66,6 +66,11 @@ class DoviGlStage private constructor(private val thread: HandlerThread, private
             XrLog.w(COMPONENT, "no EGL surface for the output", "egl" to "0x%x".format(EGL14.eglGetError()))
             return@run
         }
+        // D128: after every connect. The theater's queue forgets the setting once another producer (the decoder, before the stage
+        // is on) was connected to it; then waiting pictures were replaced, and in 3D many reached one eye only.
+        if (output === theaterSurface && !XrRuntime.keepQueuedFrames(output)) {
+            XrLog.w(COMPONENT, "the theater may lose pictures: no dequeue timeout")
+        }
         drawn = 0
         drawNs = 0
         reportedAt = 0
@@ -195,6 +200,9 @@ class DoviGlStage private constructor(private val thread: HandlerThread, private
         /** For the stats overlay: the average time per picture of the last logged interval; NaN until measured. */
         @Volatile var drawMs = Float.NaN
             private set
+
+        /** D128: the theater's surface, an app-owned queue whose waiting pictures must not be replaced; null outside it. */
+        @Volatile var theaterSurface: Surface? = null
 
         /** Null when the GPU or driver cannot do it (logged). */
         fun create(): DoviGlStage? {
