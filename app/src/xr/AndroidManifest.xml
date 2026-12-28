@@ -76,6 +76,12 @@
             android:authorities="${applicationId}.xr.input"
             android:exported="false" />
 
+        <!-- D127: after an install, files with field names of an earlier version (not exported). -->
+        <provider
+            android:name="com.nuvio.tv.xr.update.XrStoredDataInstaller"
+            android:authorities="${applicationId}.xr.storeddata"
+            android:exported="false" />
+
         <!-- F3: boot / INITIALIZE_PROGRAMS receiver that schedules the TV channel refresh (exported). -->
         <receiver
             android:name=".core.sync.androidtv.TvChannelBootReceiver"

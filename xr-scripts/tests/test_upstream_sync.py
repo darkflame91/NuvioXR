@@ -14,7 +14,72 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import check_stored_names as names
 import upstream_sync as sync
+
+
+class StoredNames(unittest.TestCase):
+    """D127: classes stored by reflection are found in the sources, and changed field names are reported."""
+    SOURCES = {
+        "Model.kt": """package com.nuvio.tv.model
+            enum class Kind { A, B }
+            data class Item(val id: String, val kind: Kind? = null, @Transient val skip: Int = 0)
+            @JsonClass(generateAdapter = true)
+            data class Sent(val name: String)
+            data class Unused(val id: String)""",
+        "Store.kt": """package com.nuvio.tv.store
+            import com.google.gson.Gson
+            import com.google.gson.reflect.TypeToken
+            import com.nuvio.tv.model.Item
+            class Store {  // Unused::class.java in a comment
+                private data class Queued(val key: String, val items: Map<String, List<Item>> = emptyMap())
+                private sealed interface State { data class Set(val value: String) : State }
+                fun a() = gson.fromJson(json, Queued::class.java)
+                fun b(): Set<String> = gson.fromJson(json, object : TypeToken<Set<String>>() {}.type)
+            }""",
+        "Api.kt": """package com.nuvio.tv.api
+            import retrofit2.http.GET
+            import com.nuvio.tv.model.Sent
+            data class Plain(val token: String)
+            interface Api { @GET("x") suspend fun load(@Query("a") a: String): Response<List<Plain>>
+                @POST("y") suspend fun send(@Body body: Sent) }""",
+    }
+    QUEUED, ITEM = "com.nuvio.tv.store.Store$Queued", "com.nuvio.tv.model.Item"
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        for name, text in self.SOURCES.items():
+            with open(os.path.join(folder.name, name), "w") as f:
+                f.write(text)
+        self.folder = folder.name
+        self.index = names.Index(*names.read_sources(folder.name, ["."]))
+        self.stored = names.stored(self.index)
+
+    def rows(self, mapping, queued, item):
+        path = os.path.join(self.folder, "mapping.txt")
+        with open(path, "w") as f:
+            f.write(mapping)
+        known = names.read_mapping(path, set(self.stored))
+        return names.problems(self.index, self.stored, known, {"La/a;": queued, "La/b;": item})
+
+    def test_found(self):
+        self.assertEqual(set(self.stored), {self.QUEUED, self.ITEM, "com.nuvio.tv.api.Plain"})
+
+    def test_kept(self):
+        self.assertEqual(self.rows(f"{self.QUEUED} -> a.a:\n{self.ITEM} -> a.b:\n",
+                                   {"key": "S", "items": "M"}, {"id": "S", "kind": "La/c;"}), [])
+
+    def test_renamed_removed_or_a_number(self):
+        rows = self.rows(f"{self.QUEUED} -> a.a:\n    java.lang.String key -> a\n    1:1:void run() -> b\n{self.ITEM} -> a.b:\n",
+                         {"a": "S", "items": "M"}, {"kind": "I"})
+        self.assertEqual(len(rows), 2)
+        self.assertIn("id is gone, kind is a number", rows[0])
+        self.assertIn("key is now a", rows[1])
+
+    def test_no_silent_pass(self):
+        with self.assertRaises(names.Refused):
+            names.check("no-such-file", "no-such-file")
 
 
 class Versions(unittest.TestCase):

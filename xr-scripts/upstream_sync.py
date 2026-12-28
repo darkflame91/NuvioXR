@@ -10,7 +10,7 @@ here pushes or publishes. Tests: python3 -m unittest discover -s xr-scripts/test
   hooks    write or check xr-scripts/upstream_hooks.txt, the list of our lines in upstream-owned files
   tests    check JUnit results against xr-scripts/upstream_known_failures.txt (run the tests with -PxrAllTests: our builds
            leave the listed ones out, app/xr.gradle)
-  apk      check the built APK's version and application ID
+  apk      check the built APK's version and application ID, and that R8 kept the field names of stored classes (D127)
   notes    write the release notes (Markdown): our part from XR_CHANGELOG.md, then upstream's release texts, then source and
            SHA-256
   changelog  warn when xrVersion has no section in XR_CHANGELOG.md
@@ -31,6 +31,8 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import check_stored_names  # noqa: E402
 REGISTER = os.path.join(HERE, "upstream_hooks.txt")
 KNOWN_FAILURES = os.path.join(HERE, "upstream_known_failures.txt")
 WATCH = os.path.join(HERE, "upstream_watch.txt")
@@ -387,6 +389,13 @@ def cmd_apk(a):
     for e in meta["elements"]:
         if e["versionName"] != a.version or e["versionCode"] != code:
             bad.append(f"{e['outputFile']}: {e['versionName']} ({e['versionCode']}), expected {a.version} ({code})")
+    # D127: field names of stored classes. The name map lies beside the APKs in build/outputs.
+    folder = os.path.dirname(os.path.abspath(a.metadata))
+    mapping = os.path.join(folder, "../../../mapping/xrRelease/mapping.txt")
+    try:
+        bad += check_stored_names.check(mapping, os.path.join(folder, meta["elements"][0]["outputFile"]))[0]
+    except check_stored_names.Refused as e:
+        bad.append(f"stored names: {e}")
     print("\n".join(bad) if bad else f"{APPLICATION_ID} {a.version} ({code})")
     return 1 if bad else 0
 
