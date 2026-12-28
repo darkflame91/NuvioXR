@@ -103,9 +103,17 @@ Nearly everything else, from addons to your library, works as in Nuvio TV. You b
 - TV features such as audio passthrough, frame rate matching settings and external players are left out.
 - The mpv player is still in the settings, but it is not supported here. Use ExoPlayer.
 
-## Install
+## Headsets
 
-Tested on the Quest 2 only. Other headsets with OpenXR may work, but we have not tried any.
+Tested on the Quest 2 only. Nobody has tried the headsets below yet, so this is what we expect, not a promise:
+
+- **Quest 3, 3S and Pro:** should work like on the Quest 2.
+- **Pico 4 and 4 Ultra:** should work with controllers. You may see a second NuvioXR icon that does nothing, and pointing with bare hands may not work.
+- **Samsung Galaxy XR:** should work, but you can't see your own room behind the screen; it stays black.
+
+On all of them, MVC and MV-HEVC 3D and Dolby Vision are the most likely to cause trouble. If you try one, please [tell us how it went](https://github.com/darkflame91/NuvioXR/issues).
+
+## Install
 
 1. Turn on developer mode for the headset.
 2. Download the APK from the [releases](https://github.com/darkflame91/NuvioXR/releases) and install it, for example with SideQuest or `adb install`. It installs beside Nuvio TV and doesn't change it.
