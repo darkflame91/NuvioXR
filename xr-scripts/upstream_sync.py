@@ -484,7 +484,9 @@ def cmd_notes(a):
         sha256 = hashlib.sha256(f.read()).hexdigest()
     commit = git("rev-parse", a.ref + "^{commit}").strip()
     foot = (f"---\n\nSource of exactly this build: [{a.version}]({ours}/tree/{a.version}) (commit {commit}). "
-            f"Licence: GPL-3.0.\n\nSHA-256 of the APK: `{sha256}`")
+            f"Licence: GPL-3.0. Where the source of each library in it comes from: "
+            f"[notices]({ours}/blob/{a.version}/xr-licenses/NOTICE-NUVIOXR.md); the versions are in this build's source."
+            f"\n\nSHA-256 of the APK: `{sha256}`")
 
     # The first release of ours names only the upstream release it is built on, not all of upstream's history.
     new = [t for t in releases if "-xr-" not in t and

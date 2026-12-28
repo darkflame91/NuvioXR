@@ -282,6 +282,7 @@ class Repo(unittest.TestCase):
                          hashlib.sha256(b"apk").hexdigest())
         for other in ("Second", "how to", "beta 9", "beta 11"):
             self.assertNotIn(other, text)
+        self.assertIn("/blob/1.2.0-beta.10-xr-1.0/xr-licenses/NOTICE-NUVIOXR.md", text)
 
     def test_notes_when_only_upstream_moved(self):
         self.commit("log", changelog=self.CHANGELOG)
