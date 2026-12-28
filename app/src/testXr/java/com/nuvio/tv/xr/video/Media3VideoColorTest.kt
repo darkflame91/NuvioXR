@@ -2,9 +2,12 @@ package com.nuvio.tv.xr.video
 
 import androidx.media3.common.C
 import androidx.media3.common.ColorInfo
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import com.nuvio.xr.runtime.color.XrVideoColor
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class Media3VideoColorTest {
 
@@ -40,5 +43,15 @@ class Media3VideoColorTest {
         assertEquals(XrVideoColor.SDR_DEFAULT.copy(source = XrVideoColor.Source.PLAYER), sdr)
         val full = Media3VideoColor.from(ColorInfo.Builder().setColorRange(C.COLOR_RANGE_FULL).build())
         assertEquals(XrVideoColor.Range.FULL, full.range)
+    }
+
+    /** D126: a frame whose film says nothing leaves it to the dataspace, whatever the film before was. */
+    @Test
+    fun frameWithoutColoursClearsTheOneBefore() {
+        val untagged = Format.Builder().setSampleMimeType(MimeTypes.VIDEO_H265).build()
+        val hlg = untagged.buildUpon().setColorInfo(ColorInfo.Builder().setColorTransfer(C.COLOR_TRANSFER_HLG).build()).build()
+        assertEquals(XrVideoColor.Transfer.HLG, Media3VideoColor.ofFrame(hlg, converted = false)?.transfer)
+        assertNull(Media3VideoColor.ofFrame(untagged, converted = false))
+        for (f in listOf(hlg, untagged)) assertEquals(Media3VideoColor.CONVERTED_SDR, Media3VideoColor.ofFrame(f, converted = true))
     }
 }

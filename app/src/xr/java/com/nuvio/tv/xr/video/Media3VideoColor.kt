@@ -15,6 +15,12 @@ object Media3VideoColor {
     /** HF10: frames the player side already converted to SDR BT.709 (Dolby Vision profiles 5 and 20). */
     val CONVERTED_SDR = XrVideoColor(source = XrVideoColor.Source.PLAYER)
 
+    /**
+     * The colour of a frame that goes to the theater; null = the decoder's dataspace decides, never the film before (D126).
+     * [converted]: the Dolby Vision stage draws it, whatever [format] says.
+     */
+    fun ofFrame(format: Format, converted: Boolean): XrVideoColor? = if (converted) CONVERTED_SDR else from(format)
+
     fun from(format: Format?): XrVideoColor? = format?.colorInfo?.let(::from)
 
     fun from(info: ColorInfo): XrVideoColor {
