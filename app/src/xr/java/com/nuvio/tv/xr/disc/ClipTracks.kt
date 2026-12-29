@@ -252,6 +252,9 @@ internal class DolbyPlusReader(private val language: String?, private val roleFl
         if (info == null) return
         unitTimeUs = if (packetTimeUs != C.TIME_UNSET && at >= packetStart) packetTimeUs.also { packetTimeUs = C.TIME_UNSET } else nextTimeUs
         append(at, size)
+        // Nothing is added to plain AC-3. Waiting for the next unit would lose a clip's last one: a packet with a length
+        // ends without word of the end of the input.
+        if (!isPlus) writeUnit()
     }
 
     private fun append(at: Int, size: Int) {

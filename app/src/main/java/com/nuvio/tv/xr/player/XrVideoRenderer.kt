@@ -2,6 +2,7 @@ package com.nuvio.tv.xr.player
 
 import android.media.MediaCrypto
 import android.view.Surface
+import androidx.annotation.VisibleForTesting
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.util.UnstableApi
@@ -164,11 +165,22 @@ internal class XrVideoRenderer private constructor(
     companion object {
         /** Adds the xr build's renderer to [out] in place of upstream's; false (nothing added) in the other builds. */
         @JvmStatic
-        fun add(out: MutableList<Renderer>, builder: MediaCodecVideoRenderer.Builder, isInBackgroundProvider: () -> Boolean): Boolean =
-            BuildConfig.IS_XR_BUILD && XrVideoRenderer(builder, isInBackgroundProvider).let {
-                // First: of two renderers that take a track, the player asks the one before.
-                out.add(0, UndecodableVideoRenderer(it.capabilities))
-                out.add(it)
-            }
+        fun add(out: MutableList<Renderer>, builder: MediaCodecVideoRenderer.Builder, isInBackgroundProvider: () -> Boolean): Boolean {
+            if (!BuildConfig.IS_XR_BUILD) return false
+            val video = XrVideoRenderer(builder, isInBackgroundProvider)
+            place(out, video, UndecodableVideoRenderer(video.capabilities))
+            return true
+        }
+
+        /**
+         * [video], then [undecodable], then the extension renderers: of the renderers that play a track of a group equally
+         * well, the player takes the first. [out] holds the extension renderers that are preferred; the factory appends
+         * the others later.
+         */
+        @VisibleForTesting
+        fun place(out: MutableList<Renderer>, video: Renderer, undecodable: Renderer) {
+            out.add(0, video)
+            out.add(1, undecodable)
+        }
     }
 }

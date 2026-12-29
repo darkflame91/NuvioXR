@@ -374,7 +374,7 @@ class XrTheater(
         val chosen = view.stereo.packing == StereoPacking.FRAME_SEQUENTIAL && view.stereoSource != com.nuvio.tv.xr.view.XrStereoSource.DETECTION
         val eyesChanged = chosen && !com.nuvio.tv.xr.mvstereo.NativeFrameSequential.chosen ||
             view.stereo.packing == stereoLayout.packing && view.stereo.swapEyes != stereoLayout.swapEyes
-        com.nuvio.tv.xr.mvstereo.NativeFrameSequential.chosen = chosen  // before the screen pairs the frames
+        com.nuvio.tv.xr.mvstereo.NativeFrameSequential.choose(chosen)  // before the screen pairs the frames
         stereoLayout = view.stereo
         val glowChanged = view.glow != glow
         glow = view.glow

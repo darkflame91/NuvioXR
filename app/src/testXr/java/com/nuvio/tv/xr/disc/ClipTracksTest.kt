@@ -163,6 +163,15 @@ class ClipTracksTest {
     }
 
     @Test
+    fun `the last AC-3 unit of a clip is not lost when packets say their length`() {
+        // As on a disc: the core and its dependent frame in packets of their own, with the same time.
+        val units = List(3) { i -> listOf(core(), plus(1000, type = 1, map = REAR)).map { TestClip.Unit(90_000 + i * 2880L, it) } }.flatten()
+        val track = read(TestClip.m2ts(0x1100, 0x84, units, sized = true)).single()
+        assertEquals(listOf(0L, 32_000L, 64_000L), track.samples.map { it.first - track.samples[0].first })
+        for ((_, data) in track.samples) assertContentEquals(core(), data)
+    }
+
+    @Test
     fun `Dolby Digital Plus frames that belong together are one sample`() {
         val unit = plus(1200) + plus(800, type = 1, map = REAR)
         val stream = List(4) { unit + plus(300, substream = 1) }.reduce(ByteArray::plus)

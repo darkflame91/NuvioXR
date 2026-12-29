@@ -73,6 +73,22 @@ class NativeFrameSequentialTest {
         assertFalse(times.any { NativeFrameSequential.windowSkips(film, it) }, "the viewer chose another layout")
     }
 
+    @Test fun aChoiceTakenBackWhilePausedForgetsTheFilm() {
+        val film = format(fps)
+        val right = 20_854L
+        NativeFrameSequential.choose(true)
+        NativeFrameSequential.onTheaterFrame(film, right)
+        assertTrue(NativeFrameSequential.windowSkips(film, right))
+        NativeFrameSequential.choose(false)  // no frame follows
+        assertFalse(NativeFrameSequential.windowSkips(film, right))
+
+        NativeFrameSequential.detected = true
+        NativeFrameSequential.choose(true)
+        NativeFrameSequential.onTheaterFrame(film, right)
+        NativeFrameSequential.choose(false)
+        assertTrue(NativeFrameSequential.windowSkips(film, right), "still recognised")
+    }
+
     @Test fun aRateTheContainerDoesNotNameIsMeasured() {
         fun measured(rate: Double, frames: Int, wholeMs: Boolean = false, from: Int = 0): Float {
             val m = FrameRateMeter()

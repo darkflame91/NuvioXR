@@ -1,7 +1,6 @@
 package com.nuvio.tv.xr.player
 
 import androidx.media3.common.C
-import androidx.media3.common.ColorInfo
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import com.nuvio.tv.ui.screens.player.Vc1VideoFormatHeuristics
@@ -26,24 +25,16 @@ class UndecodableVideoTest {
     }
 
     @Test
-    fun `AV1 is left to the software decoder unless it has more than 8 bits`() {
-        val av1 = MimeTypes.VIDEO_AV1
-        fun config(flags: Int) = listOf(byteArrayOf(0x81.toByte(), 8, flags.toByte(), 0))
-        val high = listOf(
-            video(av1, "av01.0.08M.10"),
-            video(av1) { setInitializationData(config(0x4C)) },
-            video(av1) { setColorInfo(ColorInfo.Builder().setLumaBitdepth(10).setChromaBitdepth(10).build()) },
-            video(av1) { setColorInfo(ColorInfo.Builder().setColorTransfer(C.COLOR_TRANSFER_ST2084).build()) },
-        )
-        val low = listOf(video(av1), video(av1, "av01.0.08M.08"), video(av1) { setInitializationData(config(0x0C)) })
-        assertEquals(List(4) { C.FORMAT_HANDLED }, high.map(::claim))
-        assertEquals(List(3) { C.FORMAT_UNSUPPORTED_TYPE }, low.map(::claim))
+    fun `AV1 without a decoder is taken, as high as the software decoder claims it`() {
+        for (codecs in listOf(null, "av01.0.08M.08", "av01.0.08M.10")) {
+            assertEquals(C.FORMAT_HANDLED, claim(video(MimeTypes.VIDEO_AV1, codecs)))
+        }
     }
 
     @Test
     fun `names for the message`() {
         val names = listOf(video(MimeTypes.VIDEO_VC1), video(MimeTypes.VIDEO_AV1), video(MimeTypes.VIDEO_DOLBY_VISION, "dav1.10.09"), video("video/x-unknown"))
-        assertEquals(listOf("VC-1", "10-bit AV1", "Dolby Vision AV1", null), names.map(UndecodableVideoRenderer::nameOf))
+        assertEquals(listOf("VC-1", "AV1", "Dolby Vision AV1", null), names.map(UndecodableVideoRenderer::nameOf))
         assertTrue(Vc1VideoFormatHeuristics.isLikelyVc1(codecs = "This headset can't decode VC-1 video."))
     }
 }

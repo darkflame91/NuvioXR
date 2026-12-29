@@ -26,6 +26,16 @@ object NativeFrameSequential {
     val active: Boolean get() = detected || chosen
 
     /**
+     * The view menu's answer, main thread. A choice taken back also forgets the film: paused, no frame says so. The
+     * setter of [chosen] keeps it, for the theater that closes.
+     */
+    fun choose(value: Boolean) {
+        val takenBack = chosen && !value
+        chosen = value
+        if (takenBack && !detected) known = null
+    }
+
+    /**
      * Unknown layout, and either a name that says "frame sequential" or a bare "3D" (no SBS/TB tag) at a rate of 2x
      * 24/25/30 fps. The rate is the container's: a TV recording has none there, and is not guessed at.
      */
@@ -51,7 +61,7 @@ object NativeFrameSequential {
     private var measuredFormat: Format? = null
 
     /** The track the theater shows or showed this way: the 2D window then plays its left frames only. */
-    private var known: Format? = null
+    @Volatile private var known: Format? = null
 
     /** For each frame the theater gets of a track that is not rewritten: the rate to pair with, 0 = do not pair. */
     fun onTheaterFrame(format: Format, presentationTimeUs: Long): Float {

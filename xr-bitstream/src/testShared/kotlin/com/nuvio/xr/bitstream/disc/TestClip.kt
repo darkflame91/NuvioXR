@@ -16,8 +16,11 @@ object TestClip {
         return ByteArray(4) { (crc shr (24 - 8 * it)).toByte() }
     }
 
-    /** A clip with one stream: PAT and PMT every hundred packets, one PES packet per unit. */
-    fun m2ts(pid: Int, streamType: Int, units: List<Unit>, pmtTypes: List<Pair<Int, Int>> = listOf(streamType to pid)): ByteArray {
+    /**
+     * A clip with one stream: PAT and PMT every hundred packets, one PES packet per unit. [sized]: the packets say their
+     * length, as a disc's sound does.
+     */
+    fun m2ts(pid: Int, streamType: Int, units: List<Unit>, pmtTypes: List<Pair<Int, Int>> = listOf(streamType to pid), sized: Boolean = false): ByteArray {
         val out = ByteArrayOutputStream()
         var packets = 0
         val counters = HashMap<Int, Int>()
@@ -46,7 +49,8 @@ object TestClip {
         for (unit in units) {
             val p = unit.pts
             val time = byteArrayOf((0x21 or ((p shr 29).toInt() and 14)).toByte(), (p shr 22).toByte(), ((p shr 14).toInt() or 1).toByte(), (p shr 7).toByte(), ((p shl 1).toInt() or 1).toByte())
-            val pes = byteArrayOf(0, 0, 1, 0xE0.toByte(), 0, 0, 0x80.toByte(), 0x80.toByte(), 5) + time + unit.data
+            val length = if (sized) u16(3 + time.size + unit.data.size) else u16(0)
+            val pes = byteArrayOf(0, 0, 1, 0xE0.toByte()) + length + byteArrayOf(0x80.toByte(), 0x80.toByte(), 5) + time + unit.data
             var at = packet(pid, true, pes, 0)
             while (at < pes.size) {
                 if (packets % 100 == 0) tables()
