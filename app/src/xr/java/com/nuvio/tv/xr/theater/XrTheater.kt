@@ -755,12 +755,12 @@ class XrTheater(
         input.close()
         com.nuvio.tv.xr.audio.SpatialScene.leave()
         environment.close()
+        depthEstimator?.stop()  // the texture (and its depth map) is released with the video below
+        depthEstimator = null
         // The video goes back to the 2D view (if the broker has not done it) before its texture is released.
         video.close()
         if (PlayerSessionBroker.video === video) PlayerSessionBroker.video = null
         contentActive = false
-        depthEstimator?.stop()  // the texture (and its depth map) is released with the video below
-        depthEstimator = null
         depthPerf.setEstimating(false)
         subtitles.close()
         stats.close()

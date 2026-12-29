@@ -456,6 +456,9 @@ QuadLayers::Prepared QuadLayers::PrepareLayer(Layer& layer, const QuadDesc& quad
         XrResult r = Copy(layer, quad, texture, srcRect, contentWidth, contentHeight, synth ? synthEye : -1, warp,
                           sharp.copy);
         if (XR_FAILED(r)) {
+            // An image that was not waited for may not be released; only a new swapchain gets rid of it. Update()'s
+            // error ends the session anyway, but FlushEye()'s does not.
+            DestroySwapchain(layer);
             error = r;
             return Prepared::kError;
         }
