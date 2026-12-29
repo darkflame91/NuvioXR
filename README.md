@@ -1,3 +1,5 @@
+> **This repository is NuvioXR, an unofficial VR version of Nuvio TV.** Its README is [.github/README.md](.github/README.md). The text below is Nuvio TV's own and describes the TV app. <!-- NuvioXR H87 -->
+
 <div align="center">
 
   <img src="assets/brand/app_logo_wordmark.png" alt="Nuvio" width="300" />
