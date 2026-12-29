@@ -147,7 +147,7 @@ What we know of. Most of it comes from reading the code, not from trying every f
 
 **Depends on your headset**
 
-- **AV1:** headsets with an AV1 decoder, such as the Quest 3 and 3S, play it like any other film. The Quest 2 has none, so the app decodes it on the processor: expect stutter, above all in 4K. The Quest Pro and Pico 4 are probably the same.
+- **AV1:** needs a headset with an AV1 decoder, such as the Quest 3, 3S or Pico 4 Ultra. The Quest 2 and Quest Pro have none, and most likely the Pico 4 neither: take another version of the film there.
 - **Very large or fast video:** 8K, or 4K at 60 frames per second in 3D, can be more than the decoder allows.
 - **10-bit H.264, and 4:2:2 or 4:4:4 video:** few headsets can decode these.
 
@@ -155,25 +155,27 @@ What we know of. Most of it comes from reading the code, not from trying every f
 
 | Format | What you get |
 |---|---|
-| Row or column interlaced, checkerboard, tile format, anaglyph (red and cyan) | The picture as it is stored, with both eyes mixed or side by side |
-| Frame sequential (left and right in turn) | Mostly not recognised: flickers |
-| 2D plus depth map | The picture as it is stored |
-| MV-HEVC in MKV or TS files (MP4 and MOV work) | 2D, unless it is Dolby Vision |
+| Frame by frame (left and right in turn) | 3D by itself if the name says "3D" and the video has 48, 50 or 60 frames per second. Otherwise choose "Frame by frame" as the 3D type |
+| MV-HEVC in MKV files | 2D. MP4 and MOV files play in 3D |
+| MV-HEVC in TS files | Doesn't play |
 | MVC with interlaced video, 3D with more than two views, 3D-HEVC | 2D |
 | MVC or MV-HEVC in HLS or DASH streams | 2D |
 | 3D Blu-ray as a folder (images work) | 2D |
+| Row or column interlaced, checkerboard, tile format | Both eyes' pictures mixed or in pieces |
+| Anaglyph (made for red and cyan glasses) | A 2D film in red and cyan |
+| 2D plus depth map | The picture with its grey depth map beside it |
 | VR180 with a mesh projection, from some cameras | Flat |
 | Apple Immersive Video | Doesn't play |
 
 **Video and HDR**
 
-- No VC-1 or WMV (some older Blu-rays use VC-1: sound without a picture), H.266, ProRes or RealVideo.
-- HDR10+ plays as HDR10. Dolby Vision profile 7 (UHD Blu-ray) shows its HDR10 layer. Dolby Vision in AV1 can have wrong colours.
+- No VC-1 (some older Blu-rays) or WMV, H.266, ProRes or RealVideo.
+- All HDR is converted to standard dynamic range. For HDR10+ and Dolby Vision profile 7 (UHD Blu-ray) the app starts from the HDR10 picture and leaves out their extra scene-by-scene data.
 
 **Sound**
 
-- Dolby Atmos and DTS:X play as ordinary sound, without their height effects.
-- Uncompressed (LPCM) and Dolby Digital Plus tracks on Blu-ray images are left out. A film with nothing else is silent.
+- All sound comes out in stereo, also from 5.1 and 7.1. Dolby Atmos and DTS:X play without their height effects.
+- The second sound track that some Blu-rays mix over the film (commentaries) is not offered.
 - No MPEG-H, WMA, APE or DSD. AC-4 only if the headset can decode it; the Quest 2 can't.
 - Spatial sound in VR videos needs the AmbiX format; the older FuMa plays as ordinary sound.
 
