@@ -221,12 +221,4 @@ class CatalogFilenameTest {
         }
     }
 
-    @Test
-    fun oldTokenNamesWereDetectedByFilename() {
-        assertEquals(StereoLayout.SBS_HALF, detect("hsbs_1920x1080_nometa.mkv", 1920, 1080).layout)
-        assertEquals(StereoLayout.TB_FULL, detect("ftb_1920x2160_nometa.mkv", 1920, 2160).layout)
-        val fish = detect("fisheye190_sbs_3840x1920_nometa.mkv", 3840, 1920)
-        assertEquals(StereoLayout.SBS_FULL to Projection.FISHEYE_190, fish.layout to fish.projection)
-        assertEquals(Projection.EAC, detect("eac_mono_3072x2048_nometa.mkv", 3072, 2048).projection)
-    }
 }

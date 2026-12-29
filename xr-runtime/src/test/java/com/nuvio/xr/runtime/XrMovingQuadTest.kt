@@ -22,4 +22,21 @@ class XrMovingQuadTest {
         assertEquals(XrMovingQuad.PRESSED + 2, p.size)  // the last one is XrQuad.sharpen
         assertEquals(-1f, p.last())
     }
+
+    @Test
+    fun `the places are the ones the native side reads`() {
+        val body = nativeFunction("nuvio_xr_jni.cpp", "Java_com_nuvio_xr_runtime_XrNative_nativeSetQuad")
+        fun index(field: String, buffer: String = "p") =
+            Regex("""quad\.${Regex.escape(field)} = [^;]*?\b$buffer\[(\d+)]""").find(body)!!.groupValues[1].toInt()
+        assertEquals(XrMovingQuad.WIDTH, index("width"))
+        assertEquals(XrMovingQuad.HEIGHT, index("height"))
+        assertEquals(XrMovingQuad.RED, index("color[0]"))
+        assertEquals(XrMovingQuad.GREEN, index("color[1]"))
+        assertEquals(XrMovingQuad.BLUE, index("color[2]"))
+        assertEquals(XrMovingQuad.ALPHA, index("color[3]"))
+        val solid = Regex("""GetFloatArrayRegion\(params, (\d+), \d+, s\)""").find(body)!!.groupValues[1].toInt()
+        assertEquals(XrMovingQuad.SHAPE, solid + index("solidShape", "s"))
+        assertEquals(XrMovingQuad.ACTIVE, solid + index("solidState[0]", "s"))
+        assertEquals(XrMovingQuad.PRESSED, solid + index("solidState[1]", "s"))
+    }
 }

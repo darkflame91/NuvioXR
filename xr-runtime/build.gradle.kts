@@ -157,3 +157,8 @@ tasks.withType<Test>().configureEach {
         .withPropertyName("glslSources")
         .withPathSensitivity(PathSensitivity.RELATIVE)
 }
+
+// Some tests read the C++ sources to keep Kotlin and C++ in step: run them again when only those change.
+tasks.withType<Test>().configureEach {
+    inputs.dir("src/main/cpp").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("nativeSources")
+}

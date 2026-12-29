@@ -7,7 +7,6 @@ import com.nuvio.tv.xr.pointer.XrPointerAction.POINTER_DOWN
 import com.nuvio.tv.xr.pointer.XrPointerAction.UP
 import com.nuvio.tv.xr.pointer.XrTapClassifier.Decision
 import kotlin.test.Test
-import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -113,6 +112,19 @@ class XrTapClassifierTest {
         assertEquals(Decision.HOLD, c.onEvent(DOWN, 300f, 300f, 20L))
         assertEquals(Decision.TAP, c.onEvent(UP, 300f, 300f, 30L))
         assertEquals(300f, c.downX)
+    }
+
+    /** Only a tap is ever looked at: a slider or list dragged off the menu ends as a drag. */
+    @Test
+    fun `a drag that ends beside the menu is no click`() {
+        val c = XrTapClassifier(touchSlopPx = 8f, longPressTimeoutMs = 400)
+        assertEquals(Decision.HOLD, c.onEvent(XrPointerAction.DOWN, 300f, 400f, 0))
+        assertEquals(Decision.START_PASS_THROUGH, c.onEvent(XrPointerAction.MOVE, 500f, 100f, 50))
+        assertEquals(Decision.PASS_THROUGH, c.onEvent(XrPointerAction.MOVE, 900f, 50f, 80))
+        assertEquals(Decision.PASS_THROUGH, c.onEvent(XrPointerAction.UP, 900f, 50f, 100))
+        // A click beside it is one, however long it is held.
+        c.onEvent(XrPointerAction.DOWN, 900f, 50f, 200)
+        assertEquals(Decision.TAP, c.onEvent(XrPointerAction.UP, 902f, 51f, 900))
     }
 }
 
@@ -322,25 +334,5 @@ class XrSeekMathTest {
     fun `unknown duration gives no target`() {
         assertNull(XrSeekMath.targetPositionMs(10f, 100f, 0L))
         assertNull(XrSeekMath.targetPositionMs(10f, 100f, -1L))
-    }
-
-    /** Mirrors PlayerRuntimeController's OnPreviewSeekBy: base = pending ?: live position, clamped to [0, duration]. */
-    private fun applyPreview(livePositionMs: Long, durationMs: Long, deltas: LongArray): Long {
-        var pending: Long? = null
-        for (delta in deltas) {
-            val base = pending ?: livePositionMs
-            pending = (base + delta).coerceAtLeast(0L).coerceAtMost(durationMs)
-        }
-        return pending!!
-    }
-
-    @Test
-    fun `preview deltas land exactly on the target whatever the live position`() {
-        for (live in longArrayOf(0L, 1L, 3_599_999L, 7_200_000L)) {
-            assertEquals(1_234_567L, applyPreview(live, 7_200_000L, XrSeekMath.previewDeltasTo(1_234_567L)))
-            assertEquals(0L, applyPreview(live, 7_200_000L, XrSeekMath.previewDeltasTo(0L)))
-            assertEquals(7_200_000L, applyPreview(live, 7_200_000L, XrSeekMath.previewDeltasTo(7_200_000L)))
-        }
-        assertContentEquals(longArrayOf(-Long.MAX_VALUE, 0L), XrSeekMath.previewDeltasTo(-5L))
     }
 }

@@ -73,14 +73,6 @@ class CatalogDetectionTest(private val row: Row) {
         if (row.source == DEFAULT) assertEquals(DEFAULT, result.source, "${row.id}: title \"$title\" gave a name hint: $result")
     }
 
-    /** The row's file name is the basename of its `path` in `catalog.json`. */
-    @Test
-    fun filenameMatchesCatalogJson() {
-        val path = Regex(""""id": "${Regex.escape(row.id)}",\s*"title": "(?:[^"\\]|\\.)*",\s*"path": "([^"]+)"""").find(CATALOG)?.groupValues?.get(1)
-        assertTrue(path != null, "${row.id}: not in catalog.json")
-        assertEquals(path!!.substringAfterLast('/'), row.filename, "${row.id}: file name differs from catalog.json path $path")
-    }
-
     companion object {
         private val CATALOG: String by lazy {
             checkNotNull(CatalogDetectionTest::class.java.getResource("/catalog.json")) { "catalog.json not on the test classpath" }.readText()

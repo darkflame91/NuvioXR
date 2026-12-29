@@ -31,7 +31,7 @@ class XrSessionLifecycleTest {
         XrSessionLifecycle().also { it.feed(IDLE, READY, SYNCHRONIZED, VISIBLE, FOCUSED) }
 
     @Test
-    fun `decision table matches the native default table`() {
+    fun `decision table`() {
         assertEquals(Action.BEGIN_SESSION, XrSessionLifecycle.decide(READY, exitRequested = false, canRecreate = true))
         assertEquals(Action.EXIT_LOOP, XrSessionLifecycle.decide(READY, exitRequested = true, canRecreate = true))
         assertEquals(Action.END_SESSION, XrSessionLifecycle.decide(STOPPING, exitRequested = false, canRecreate = true))
@@ -45,6 +45,28 @@ class XrSessionLifecycleTest {
         for (state in listOf(UNKNOWN, IDLE, SYNCHRONIZED, VISIBLE, FOCUSED)) {
             assertEquals(Action.NONE, XrSessionLifecycle.decide(state, exitRequested = false, canRecreate = true), "$state")
             assertEquals(Action.NONE, XrSessionLifecycle.decide(state, exitRequested = true, canRecreate = true), "$state")
+        }
+    }
+
+    @Test
+    fun `decision table matches the native default table`() {
+        val bits = Regex("""\b(kAction\w+)\s*=\s*(\d+)""").findAll(nativeSource("xr_session_runner.h"))
+            .associate { it.groupValues[1] to it.groupValues[2].toInt() }
+        val body = nativeFunction("xr_session_runner.cpp", "int32_t DefaultLifecycleActions")
+        val cases = Regex("""(?:case XR_SESSION_STATE_(\w+)|default):\s*return\s+([^;]+);""").findAll(body)
+            .associate { it.groupValues[1] to it.groupValues[2] } // "" = default
+        assertEquals(emptySet(), cases.keys - XrSessionState.entries.map { it.name }.toSet() - "")
+        for (state in XrSessionState.entries) for (exit in listOf(false, true)) for (recreate in listOf(false, true)) {
+            val flags = mapOf("exitRequested" to exit, "canRecreate" to recreate)
+            var result = cases[state.name] ?: cases.getValue("")
+            if ('?' in result) {
+                val (yes, no) = result.substringAfter('?').split(':')
+                val holds = result.substringBefore('?').split("&&").map { it.trim() }
+                    .all { flags.getValue(it.removePrefix("!")) != it.startsWith("!") }
+                result = if (holds) yes else no
+            }
+            assertEquals(bits.getValue(result.trim()), XrSessionLifecycle.decide(state, exit, recreate),
+                "$state exitRequested=$exit canRecreate=$recreate")
         }
     }
 

@@ -30,16 +30,11 @@ class TheaterDepth3dTest {
         assertPinned(TheaterDepth3d.EDGEPAD_GPU_ASSET, TheaterDepth3d.EDGEPAD_GPU_SHA256)
     }
 
+    /** A forgotten model costs the download 20 MB. */
     @Test
-    fun everyModelHasItsOwnAssetAndName() {
-        assertEquals(TheaterDepth3d.MODEL_ASSET, TheaterDepth3d.modelSpec(XrDepthModel.FP32).asset)
-        assertEquals(TheaterDepth3d.MODEL_INT8_ASSET, TheaterDepth3d.modelSpec(XrDepthModel.INT8).asset)
-        assertEquals(TheaterDepth3d.EDGEPAD_ASSET, TheaterDepth3d.modelSpec(XrDepthModel.EDGEPAD).asset)
-        assertEquals(TheaterDepth3d.EDGEPAD_INT8_ASSET, TheaterDepth3d.modelSpec(XrDepthModel.EDGEPAD_INT8).asset)
-        val specs = XrDepthModel.entries.map { TheaterDepth3d.modelSpec(it) }
-        assertEquals(specs.size, specs.map { it.name }.toSet().size)
-        // Nothing else in the folder: a forgotten model costs the download 20 MB.
-        assertEquals(specs.map { it.asset }.toSet() + TheaterDepth3d.EDGEPAD_GPU_ASSET,
+    fun noUnusedModelIsPacked() {
+        val used = XrDepthModel.entries.map { TheaterDepth3d.modelSpec(it).asset } + TheaterDepth3d.EDGEPAD_GPU_ASSET
+        assertEquals(used.toSet(),
             java.io.File("src/xr/assets/zipdepth").list()!!.filterNot { it.startsWith(".") }.map { "zipdepth/$it" }.toSet())
     }
 

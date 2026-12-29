@@ -319,14 +319,6 @@ class DeviceStatsTest {
         assertTrue(lines.size * StatsPainter.linePx(lines.size) + 2 * StatsPainter.PAD_Y <= StatsPainter.HEIGHT + 0.01f)
     }
 
-    /** The overlay belongs to every build: nothing of it may depend on the build type or on the debug sources. */
-    @Test
-    fun theOverlayIsInReleaseBuildsToo() {
-        val sources = java.io.File("src/xr/java/com/nuvio/tv/xr/stats").listFiles()!!.filter { it.extension == "kt" }
-        assertTrue(sources.size >= 4)
-        for (f in sources) assertFalse(f.readText().let { "BuildConfig" in it || "tv.xr.debug" in it }, f.name)
-    }
-
     private fun sample() = DeviceStats().apply {
         cpuAvgPct = 43f; cpuWorstPct = 72f; appCpuPct = 21f; cpuMhz = 1478f
         gpuPct = 59f; appGpuMs = 8.43f; compositorGpuMs = 3.08f

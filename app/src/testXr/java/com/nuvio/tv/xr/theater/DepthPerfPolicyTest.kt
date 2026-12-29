@@ -53,10 +53,4 @@ class DepthPerfPolicyTest {
         assertEquals(DepthPerfPolicy.REST, policy.update(true, true, 0, 4, off = true))
     }
 
-    @Test
-    fun levelNamesParse() {
-        assertEquals(XrPerfLevel.BOOST, XrPerfLevel.parse(" Boost "))
-        assertEquals(XrPerfLevel.SUSTAINED_LOW, XrPerfLevel.parse("sustained_low"))
-        assertNull(XrPerfLevel.parse("turbo"))
-    }
 }

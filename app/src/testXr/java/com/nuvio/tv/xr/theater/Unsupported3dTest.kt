@@ -2,24 +2,38 @@ package com.nuvio.tv.xr.theater
 
 import com.nuvio.xr.bitstream.ParseResult
 import com.nuvio.xr.runtime.math.UvRect
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** The reason named to the viewer; the film's window on the recommendation page. */
 class Unsupported3dTest {
     private fun why(reason: String) = Unsupported3d.of(ParseResult.Unsupported(reason).toString())
 
+    /** Every reason the rewriters' sources give, with N where a value is filled in. */
+    private val reasons = listOf("h264/MvcRewriter.kt", "hevc/MvHevcRewriter.kt").flatMap { name ->
+        val source = File("../xr-bitstream/src/main/kotlin/com/nuvio/xr/bitstream/$name").readText()
+        Regex("""\bunsupported\("((?:[^"\\]|\\.)*)"""").findAll(source)
+            .map { it.groupValues[1].replace(Regex("""\$\{[^}]*\}"""), "N") }.toList()
+    }
+
+    /** Fails when a rewriter's reason is reworded: then see that [Unsupported3d.of] still knows it. */
     @Test
     fun `the rewriters' reasons map to one the viewer can understand`() {
-        assertEquals(Unsupported3d.INTERLACED, why("MBAFF (mb_adaptive_frame_field_flag 1)"))
-        assertEquals(Unsupported3d.INTERLACED, why("field pictures (field_pic_flag 1)"))
-        assertEquals(Unsupported3d.INTERLACED, why("field_seq_flag = 1 (field coding)"))
-        assertEquals(Unsupported3d.VIEWS, why("3 layers (only two-view MV-HEVC is supported)"))
-        assertEquals(Unsupported3d.VIEWS, why("3 views (only stereo, 2 views)"))
-        assertEquals(Unsupported3d.ONE_VIEW, why("access unit without a second-view picture (the second layer is missing)"))
-        assertEquals(Unsupported3d.ONE_VIEW, why("first access unit without the second view"))
-        assertEquals(Unsupported3d.ENCODING, why("long-term reference pictures"))
+        val byWhat = reasons.groupBy(::why).mapValues { it.value.toSet() }
+        assertEquals(
+            mapOf<Unsupported3d?, Set<String>>(
+                Unsupported3d.INTERLACED to setOf("MBAFF (mb_adaptive_frame_field_flag 1)",
+                    "field pictures (field_pic_flag 1)", "field_seq_flag = 1 (field coding)"),
+                Unsupported3d.VIEWS to setOf("N layers (only two-view MV-HEVC is supported)", "N views (only stereo, 2 views)"),
+                Unsupported3d.ONE_VIEW to setOf("access unit without a second-view picture (the second layer is missing)",
+                    "access unit without the second view", "first access unit without the second view"),
+            ),
+            byWhat - Unsupported3d.ENCODING,
+        )
+        assertTrue("long-term reference pictures" in byWhat.getValue(Unsupported3d.ENCODING))
         assertEquals(Unsupported3d.DAMAGED, Unsupported3d.of(ParseResult.Malformed("x").toString()))
     }
 

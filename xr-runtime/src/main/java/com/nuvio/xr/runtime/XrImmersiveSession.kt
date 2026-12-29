@@ -180,7 +180,7 @@ class XrImmersiveSession(private val listener: Listener) {
     /**
      * Edge anti-aliasing of the compositor-layer path: each layer swapchain gets a few transparent texels around its
      * content (the quad layer grows by the same amount, so the content keeps its exact size) and blends by texture
-     * alpha, so the compositor filters the quad edge. On by default (`--ez edgeAa false` in debug builds). Any thread,
+     * alpha, so the compositor filters the quad edge. On by default. Any thread,
      * takes effect on the next frame (the swapchains are recreated). No effect on the projection path.
      */
     @Volatile var edgeAa: Boolean = true

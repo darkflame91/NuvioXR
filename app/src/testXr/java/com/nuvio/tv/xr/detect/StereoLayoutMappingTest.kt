@@ -15,24 +15,19 @@ class StereoLayoutMappingTest {
     private fun map(l: StereoLayout, p: Projection = Projection.FLAT, e: EyeOrder = EyeOrder.LEFT_FIRST) = StereoLayoutMapping.toRuntime(l, p, e)
 
     @Test
-    fun framePackedLayoutsMapOneToOne() {
-        assertEquals(RuntimeLayout(StereoPacking.SBS_HALF), map(StereoLayout.SBS_HALF))
-        assertEquals(RuntimeLayout(StereoPacking.SBS_FULL), map(StereoLayout.SBS_FULL))
-        assertEquals(RuntimeLayout(StereoPacking.TB_HALF), map(StereoLayout.TB_HALF))
-        assertEquals(RuntimeLayout(StereoPacking.TB_FULL), map(StereoLayout.TB_FULL))
-        assertEquals(RuntimeLayout.MONO, map(StereoLayout.MONO))
-    }
-
-    @Test
     fun everyDetectedLayoutIsMapped() {
-        // Guards the `when` against a new enum entry silently falling through: each entry has a defined result.
+        // A new enum entry must be given a result here, not fall through the `when`.
         val expected = mapOf(
-            StereoLayout.MONO to StereoPacking.MONO, StereoLayout.SBS_HALF to StereoPacking.SBS_HALF,
-            StereoLayout.SBS_FULL to StereoPacking.SBS_FULL, StereoLayout.TB_HALF to StereoPacking.TB_HALF,
-            StereoLayout.TB_FULL to StereoPacking.TB_FULL, StereoLayout.MV_HEVC to StereoPacking.MONO, StereoLayout.MVC to StereoPacking.MONO,
+            StereoLayout.MONO to RuntimeLayout.MONO,
+            StereoLayout.SBS_HALF to RuntimeLayout(StereoPacking.SBS_HALF),
+            StereoLayout.SBS_FULL to RuntimeLayout(StereoPacking.SBS_FULL),
+            StereoLayout.TB_HALF to RuntimeLayout(StereoPacking.TB_HALF),
+            StereoLayout.TB_FULL to RuntimeLayout(StereoPacking.TB_FULL),
+            StereoLayout.MV_HEVC to RuntimeLayout.MONO,
+            StereoLayout.MVC to RuntimeLayout.MONO,
         )
         assertEquals(StereoLayout.values().toSet(), expected.keys)
-        for ((layout, packing) in expected) assertEquals(packing, map(layout).packing, layout.name)
+        for ((layout, runtime) in expected) assertEquals(runtime, map(layout), layout.name)
     }
 
     @Test

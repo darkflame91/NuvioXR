@@ -37,6 +37,11 @@ jobs:
           python3 -m unittest discover -s xr-scripts/tests -p test_upstream_sync.py
           python3 xr-scripts/upstream_sync.py hooks check
           python3 xr-scripts/upstream_sync.py changelog
+      - name: Check the environment converter
+        run: |
+          python3 -m venv "${RUNNER_TEMP}/env-convert"
+          "${RUNNER_TEMP}/env-convert/bin/pip" install --quiet numpy==2.6.0 pillow==13.0.0
+          "${RUNNER_TEMP}/env-convert/bin/python" -m unittest discover -s xr-scripts/tests -p test_env_convert.py
       - name: Prepare the runner
         run: |
           xr-scripts/upstream_ci.sh runner

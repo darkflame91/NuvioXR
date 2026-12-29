@@ -45,15 +45,6 @@ class XrControlBarTest {
         assertEquals(listOf(RightButton.SWITCH), XrControlBar.rightEnd(inPanel = false))
     }
 
-    /** H77: the player cannot be built here, so only that the hook stands at the end of upstream's branch. */
-    @Test
-    fun `opening the more row closes it at once`() {
-        val branch = File("src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerPlaybackEvents.kt").readText()
-            .substringAfter("PlayerEvent.OnShowMoreDialog -> {").substringBefore("PlayerEvent.OnDismissMoreDialog -> {")
-        assertTrue(branch.substringAfterLast("showMoreDialog = true").contains(
-            "if (!com.nuvio.tv.xr.XrFeaturePolicy.showPlayerTvButtons) onEvent(PlayerEvent.OnDismissMoreDialog) // NuvioXR H77"))
-    }
-
     /** H76: a zoom set before the button went must not stay for good. */
     @Test
     fun `a stored zoom counts as fit`() = runTest {

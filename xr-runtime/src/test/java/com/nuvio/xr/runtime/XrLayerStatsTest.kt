@@ -31,6 +31,27 @@ class XrLayerStatsTest {
     }
 
     @Test
+    fun `reads the fields in the order the native side writes them`() {
+        val body = nativeFunction("nuvio_xr_jni.cpp", "Java_com_nuvio_xr_runtime_XrNative_nativeGetLayerStats")
+        val fields = Regex("""flat\.push_back\(.*?\bs\.(\w+)""").findAll(body).map { it.groupValues[1] }.toList()
+        assertEquals(XrLayerStats.FLOATS_PER_LAYER, fields.size)
+        assertTrue("kLayerStatFloats = ${fields.size};" in body)
+        // Each float says where it stands; the shape is written from "sphere" and "cylinder", 2 = sphere.
+        val values = FloatArray(fields.size) { if (fields[it] == "sphere") 2f else it + 1f }
+        val s = XrLayerStats.fromNative(values).single()
+        val read = mapOf<String, Number>(
+            "id" to s.id, "width" to s.width, "height" to s.height, "mipLevels" to s.mipLevels, "copies" to s.copies,
+            "texelsPerPixel" to s.texelsPerPixel, "footprintPx" to s.footprintPx, "distanceM" to s.distanceM,
+            "settingsFlags" to s.settingsFlags, "borderPx" to s.borderPx, "frames" to s.frames, "rangeGpuMs" to s.rangeGpuMs,
+        )
+        assertEquals(read.keys + "visible" + "sphere", fields.toSet())
+        for ((name, value) in read) assertEquals(fields.indexOf(name) + 1, value.toInt(), name)
+        assertTrue(s.sphere)
+        values[fields.indexOf("visible")] = 0f
+        assertEquals(false, XrLayerStats.fromNative(values).single().visible)
+    }
+
+    @Test
     fun `empty input gives no layers`() {
         assertTrue(XrLayerStats.fromNative(FloatArray(0)).isEmpty())
     }
@@ -46,6 +67,19 @@ class XrLayerStatsTest {
         assertEquals(XrQuad.LayerFilter.SHARPENING, XrQuad.LayerFilter.parse("sharpen"))
         assertEquals(XrQuad.LayerFilter.BOTH, XrQuad.LayerFilter.parse("BOTH"))
         assertEquals(null, XrQuad.LayerFilter.parse("x"))
+    }
+
+    /** The blocks of XrQuad.nativeParams (first float to size); the test below says what is in them. */
+    @Test
+    fun `the native side reads the quad in the same blocks`() {
+        val body = nativeFunction("nuvio_xr_jni.cpp", "Java_com_nuvio_xr_runtime_XrNative_nativeSetQuad")
+        val blocks = Regex("""GetFloatArrayRegion\(params, (\d+), (\d+),""").findAll(body)
+            .map { it.groupValues[1].toInt() to it.groupValues[2].toInt() }.sortedBy { it.first }.toList()
+        assertEquals(
+            listOf(0 to 13, 13 to 1, 14 to 1, 15 to 8, 23 to 1, 24 to 2, 26 to 4, 30 to 15, 45 to 4, 49 to 3, 52 to 3, 55 to 1),
+            blocks,
+        )
+        assertEquals(XrQuad(1, com.nuvio.xr.runtime.math.Pose(), 2f, 1f).nativeParams().size, blocks.sumOf { it.second })
     }
 
     @Test

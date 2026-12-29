@@ -178,7 +178,7 @@ class BinauralRendererTest {
     }
 
     @Test
-    fun rendersWithoutGarbageAndFastEnough() {
+    fun rendersWithoutGarbage() {
         // Not in android.jar, but in the JVM the tests run on.
         val threads = Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null)
         val allocated = Class.forName("com.sun.management.ThreadMXBean").getMethod("getThreadAllocatedBytes", Long::class.javaPrimitiveType)
