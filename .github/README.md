@@ -1,10 +1,17 @@
 <div align="center">
 
-<img src="nuvioxr-icon.svg" width="120" alt="">
-
-# NuvioXR
+<h1>
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="images/nuvioxr-logo-dark.png">
+<img src="images/nuvioxr-logo-light.png" width="420" alt="NuvioXR">
+</picture>
+</h1>
 
 **Nuvio for VR headsets - Quest, Pico and most other XR devices**
+
+> **THIS IS AN UNOFFICIAL PORT OF THE NUVIO TV APP.**
+
+**Free open-source media app. Bring your own sources. Nuvio turns them into a library with artwork, ratings, subtitles, and your place saved on every screen.**
 
 [Download](https://github.com/darkflame91/NuvioXR/releases) · [Report a problem](https://github.com/darkflame91/NuvioXR/issues/new/choose) · [Compatible Headsets](#headsets)
 
@@ -44,7 +51,7 @@ Film in the pictures: "Big Buck Bunny", (c) Blender Foundation, [peach.blender.o
  - **Dynamic bias lighting, windowed player, passthrough mode, and a variety of environments**
    - For when the vibe matters.
  - **Realtime 2D to 3D conversion.**
-   - YMMV depending on device, honestly don't expect great results, but it works!
+   - YMMV depending on device, honestly don't expect great results in general, but it works!
 
 And more! The complete list of features is below.
 
@@ -126,13 +133,58 @@ If you try one of these, please [share a Compatibility Report](https://github.co
 - Surround sound in films is not turned into spatial sound.
 - Spatial sound in VR videos has no effect over Bluetooth.
 - Unusually large VR360 videos might not play.
-- Rare/unusual formats like row-interlaced 3D plays in 2D.
+- Some rare formats don't work or lose something; see [Formats that don't work](#formats-that-dont-work).
 - Very demanding 3D films can be too much for the headset. The app then says so and plays them in 2D.
 - If a scene or the glow is too much for the headset, the app turns it off.
-- Blu-ray menus, DVD images and encrypted discs don't work. The source of a disc image must allow jumping inside the file.
+- The source of a disc image must allow jumping inside the file.
 - Signing in to Trakt, Simkl, MDBList and Premiumize is not possible yet.
 - TV features such as audio passthrough, frame rate matching settings and external players are left out.
 - The mpv player is still in the settings, but it is not supported here. Use ExoPlayer.
+
+## Formats that don't work
+
+What we know of. Most of it comes from reading the code, not from trying every file. If something else fails, please [report it](https://github.com/darkflame91/NuvioXR/issues/new/choose).
+
+**Depends on your headset**
+
+- **AV1:** headsets with an AV1 decoder, such as the Quest 3 and 3S, play it like any other film. The Quest 2 has none, so the app decodes it on the processor: expect stutter, above all in 4K. The Quest Pro and Pico 4 are probably the same.
+- **Very large or fast video:** 8K, or 4K at 60 frames per second in 3D, can be more than the decoder allows.
+- **10-bit H.264, and 4:2:2 or 4:4:4 video:** few headsets can decode these.
+
+**3D and VR**
+
+| Format | What you get |
+|---|---|
+| Row or column interlaced, checkerboard, tile format, anaglyph (red and cyan) | The picture as it is stored, with both eyes mixed or side by side |
+| Frame sequential (left and right in turn) | Mostly not recognised: flickers |
+| 2D plus depth map | The picture as it is stored |
+| MV-HEVC in MKV or TS files (MP4 and MOV work) | 2D, unless it is Dolby Vision |
+| MVC with interlaced video, 3D with more than two views, 3D-HEVC | 2D |
+| MVC or MV-HEVC in HLS or DASH streams | 2D |
+| 3D Blu-ray as a folder (images work) | 2D |
+| VR180 with a mesh projection, from some cameras | Flat |
+| Apple Immersive Video | Doesn't play |
+
+**Video and HDR**
+
+- No VC-1 or WMV (some older Blu-rays use VC-1: sound without a picture), H.266, ProRes or RealVideo.
+- HDR10+ plays as HDR10. Dolby Vision profile 7 (UHD Blu-ray) shows its HDR10 layer. Dolby Vision in AV1 can have wrong colours.
+
+**Sound**
+
+- Dolby Atmos and DTS:X play as ordinary sound, without their height effects.
+- Uncompressed (LPCM) and Dolby Digital Plus tracks on Blu-ray images are left out. A film with nothing else is silent.
+- No MPEG-H, WMA, APE or DSD. AC-4 only if the headset can decode it; the Quest 2 can't.
+- Spatial sound in VR videos needs the AmbiX format; the older FuMa plays as ordinary sound.
+
+**Subtitles**
+
+- No teletext, SAMI or MicroDVD, and no picture subtitles (`.sup`, `.idx`/`.sub`) as separate files. Inside the film file, picture subtitles should work.
+
+**Discs and files**
+
+- Only Blu-ray images without encryption. No DVD images, no disc menus.
+- No WMV, RMVB or OGM files.
 
 ## Install
 
