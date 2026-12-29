@@ -43,6 +43,7 @@ app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerInitiali
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerInitialization.kt	H79	2
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerInitialization.kt	H82	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerInitialization.kt	H83	1
+app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerInitialization.kt	H88	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerPlaybackEvents.kt	H77	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H20	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt	H22	1
