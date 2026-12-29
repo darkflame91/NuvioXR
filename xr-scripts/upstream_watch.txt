@@ -14,3 +14,4 @@ app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerOverlayScaffold.kt | call
 app/src/main/java/com/nuvio/tv/ui/util/LongPressKeyTracker.kt | long press by trigger (XrKeyLongPress)
 app/src/main/java/com/nuvio/tv/ui/screens/player/HardwareVideoDecoderSelector.kt | XrVideoRenderer extends its renderer: a new override there must still work with ours
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerChapters.kt | copied: the end of loadExoChapters (XrDiscHooks.loadChapters)
+app/src/main/java/com/nuvio/tv/ui/theme/TvWindowMetrics.kt | scales the 2D window: the theater panel takes its height in dp from there, never its density (XrPlayerControlsLink)

@@ -364,6 +364,7 @@ class Repo(unittest.TestCase):
         status, out, err = self.run_command("merge", "1.2.0-beta.11")
         self.assertEqual((status, out), (2, {"merged": "conflict"}))
         self.assertIn("`app/Code.kt` (our hooks: H5; 1 upstream commits)", err)
+        self.assertEqual(self.run_command("risk", "1.2.0-beta.11")[0], 2)
         self.assertEqual((self.git("rev-parse", "HEAD"), self.git("status", "--porcelain")), (before, ""))
 
     def test_conflict_without_a_file_is_one_too(self):

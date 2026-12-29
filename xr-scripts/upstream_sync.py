@@ -262,6 +262,9 @@ def cmd_risk(a):
         a.ref = last
     base = git("merge-base", a.ref, a.upstream).strip()
     merged = merged or merge_tree(a.ref, a.upstream)[0]
+    if merged is None:
+        print(f"{a.name or a.upstream} does not merge cleanly: settle the conflicts first (command merge lists them).")
+        return 2
     touched = set(git("diff", "--name-only", base, a.upstream).split("\n"))
     out = []
 
