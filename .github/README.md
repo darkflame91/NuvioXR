@@ -9,7 +9,7 @@
 
 **Nuvio for VR headsets - Quest, Pico and most other XR devices**
 
-> **THIS IS AN UNOFFICIAL PORT OF THE NUVIO TV APP.**
+> **THIS IS AN UNOFFICIAL PORT OF [NuvioTV](https://github.com/NuvioMedia/NuvioTV).**
 
 **Free open-source media app. Bring your own sources. Nuvio turns them into a library with artwork, ratings, subtitles, and your place saved on every screen.**
 
@@ -17,7 +17,7 @@
 
 </div>
 
-NuvioXR is an **unofficial**, XR port of [Nuvio TV](https://github.com/NuvioMedia/NuvioTV). It is not made, tested or supported by the Nuvio team. Please report problems with NuvioXR here and not to them.
+NuvioXR is an **unofficial**, XR port of [NuvioTV](https://github.com/NuvioMedia/NuvioTV). It is not made, tested or supported by the Nuvio team. Please report problems with NuvioXR here and not to them.
 
 ## Screenshots
 
@@ -57,7 +57,7 @@ And more! The complete list of features is below.
 
 ## Coming Soon
  - Virtual Surround Sound
- - Revamped player control bar and menus
+ - Revamped player control bar and menus in player mode.
  - 3D mode for the rest of the app
  - Menu support in Blu-ray ISO's
  - Trakt, Simkl, MDBList, Premiumize registration.
@@ -194,7 +194,7 @@ What we know of. Most of it comes from reading the code, not from trying every f
 3. Start NuvioXR from the headset's app library. On a Quest, look under "Unknown sources".
 4. The app finds later versions by itself.
 
-Versions look like `1.2.0-xr-1.0`: the Nuvio TV release it is built on, then our own version.
+Versions look like `1.2.0-xr-1.0`: the Nuvio TV release it is built on, followed by XR version.
 
 ## Build
 
