@@ -9,6 +9,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.BaseRenderer
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.RendererCapabilities
+import com.nuvio.tv.BuildConfig
 import java.io.IOException
 
 /**
@@ -26,7 +27,10 @@ internal class UndecodableVideoRenderer(private val platform: RendererCapabiliti
     override fun isEnded() = false
 
     override fun supportsFormat(format: Format): Int =
-        RendererCapabilities.create(claim(RendererCapabilities.getFormatSupport(platform.supportsFormat(format)), format))
+        RendererCapabilities.create(
+            // Debug builds leave AV1 to the player's own software decoders, to try them.
+            claim(RendererCapabilities.getFormatSupport(platform.supportsFormat(format)), format, softwareAv1 = BuildConfig.DEBUG)
+        )
 
     override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
         val format = streamFormats.firstOrNull() ?: return
@@ -47,10 +51,11 @@ internal class UndecodableVideoRenderer(private val platform: RendererCapabiliti
          * the player gives each track to the first of the renderers with the best one.
          */
         @VisibleForTesting
-        fun claim(platformSupport: Int, format: Format): Int = when {
+        fun claim(platformSupport: Int, format: Format, softwareAv1: Boolean = false): Int = when {
             platformSupport != C.FORMAT_UNSUPPORTED_SUBTYPE -> C.FORMAT_UNSUPPORTED_TYPE
-            // The software decoder for AV1, which follows this renderer, says yes to every track but does not start on
-            // headsets without a decoder of their own: as high as it, and ahead of it.
+            softwareAv1 && format.sampleMimeType == MimeTypes.VIDEO_AV1 -> C.FORMAT_UNSUPPORTED_TYPE
+            // The software decoder for AV1, which follows this renderer, says yes to every track, but its arm64 library
+            // never starts: as high as it, and ahead of it.
             format.sampleMimeType == MimeTypes.VIDEO_AV1 -> C.FORMAT_HANDLED
             else -> C.FORMAT_EXCEEDS_CAPABILITIES
         }

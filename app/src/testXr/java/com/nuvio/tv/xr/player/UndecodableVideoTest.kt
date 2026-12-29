@@ -28,6 +28,8 @@ class UndecodableVideoTest {
     fun `AV1 without a decoder is taken, as high as the software decoder claims it`() {
         for (codecs in listOf(null, "av01.0.08M.08", "av01.0.08M.10")) {
             assertEquals(C.FORMAT_HANDLED, claim(video(MimeTypes.VIDEO_AV1, codecs)))
+            val format = video(MimeTypes.VIDEO_AV1, codecs)
+            assertEquals(C.FORMAT_UNSUPPORTED_TYPE, UndecodableVideoRenderer.claim(C.FORMAT_UNSUPPORTED_SUBTYPE, format, softwareAv1 = true))
         }
     }
 
