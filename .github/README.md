@@ -13,7 +13,7 @@
 
 **Free open-source media app. Bring your own sources. Nuvio turns them into a library with artwork, ratings, subtitles, and your place saved on every screen.**
 
-[Download](https://github.com/darkflame91/NuvioXR/releases) · [Report a problem](https://github.com/darkflame91/NuvioXR/issues/new/choose) · [Compatible Headsets](#headsets)
+[Download](https://github.com/darkflame91/NuvioXR/releases) · [Report a problem](https://github.com/darkflame91/NuvioXR/issues/new?template=nuvioxr_problem.yml) · [Compatible Headsets](#headsets)
 
 </div>
 
@@ -143,7 +143,7 @@ If you try one of these, please [share a Compatibility Report](https://github.co
 
 ## Formats that don't work
 
-What we know of. Most of it comes from reading the code, not from trying every file. If something else fails, please [report it](https://github.com/darkflame91/NuvioXR/issues/new/choose).
+What we know of. Most of it comes from reading the code, not from trying every file. If something else fails, please [report it](https://github.com/darkflame91/NuvioXR/issues/new?template=nuvioxr_problem.yml).
 
 **Depends on your headset**
 
@@ -183,7 +183,8 @@ What we know of. Most of it comes from reading the code, not from trying every f
 
 **Discs and files**
 
-- Only Blu-ray images without encryption. No DVD images, no disc menus.
+- Only Blu-ray images without encryption. DVD, data and encrypted images are refused with a message.
+- No disc menus. A disc image is only read, never extracted or run: the app uses its playlists, clip information and streams and ignores everything else, including Java programs (BD-J).
 - No WMV, RMVB or OGM files.
 
 ## Install
