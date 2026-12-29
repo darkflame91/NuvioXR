@@ -77,6 +77,7 @@ And more! The complete list of features is below.
 
 - Side by side and top and bottom, in half or full size.
 - MV-HEVC, and MVC from MKV files, M2TS files and 3D Blu-ray ISO images.
+- Alternating frames (left and right in turn, at 48 to 60 frames per second).
 - Most 3D is recognised by itself. You can also choose the type and swap the eyes; the app remembers it for that file.
 - 3D depth strength from -10 (flat) to +10. 0 is as filmed; "+" brings the scene nearer to you.
 
@@ -148,24 +149,29 @@ What we know of. Most of it comes from reading the code, not from trying every f
 **Depends on your headset**
 
 - **AV1:** needs a headset with an AV1 decoder, such as the Quest 3, 3S or Pico 4 Ultra. The Quest 2 and Quest Pro have none, and most likely the Pico 4 neither: take another version of the film there.
-- **Very large or fast video:** 8K, or 4K at 60 frames per second in 3D, can be more than the decoder allows.
+- **Very large or fast video:** anything above 8K, or 4K at 60 frames per second in 3D, can be more than the decoder allows.
 - **10-bit H.264, and 4:2:2 or 4:4:4 video:** few headsets can decode these.
 
 **3D and VR**
 
-| Format | What you get |
-|---|---|
-| Frame by frame (left and right in turn) | 3D by itself if the name says "3D" and the video has 48, 50 or 60 frames per second. Otherwise choose "Frame by frame" as the 3D type |
-| MV-HEVC in MKV files | 2D. MP4 and MOV files play in 3D |
-| MV-HEVC in TS files | Doesn't play |
-| MVC with interlaced video, 3D with more than two views, 3D-HEVC | 2D |
-| MVC or MV-HEVC in HLS or DASH streams | 2D |
-| 3D Blu-ray as a folder (images work) | 2D |
-| Row or column interlaced, checkerboard, tile format | Both eyes' pictures mixed or in pieces |
-| Anaglyph (made for red and cyan glasses) | A 2D film in red and cyan |
-| 2D plus depth map | The picture with its grey depth map beside it |
-| VR180 with a mesh projection, from some cameras | Flat |
-| Apple Immersive Video | Doesn't play |
+Plays as an ordinary 2D video, with one eye's view:
+
+- MV-HEVC in MKV files. MP4 and MOV files play in 3D.
+- MVC or MV-HEVC in HLS or DASH streams. Files play in 3D.
+- MVC with interlaced video, 3D with more than two views, and 3D-HEVC.
+- A 3D Blu-ray as a folder. Disc images (ISO) play in 3D.
+
+Plays as a 2D video, but looks odd:
+
+- Row or column interlaced, checkerboard and tile format: both eyes' pictures are mixed or in pieces.
+- Anaglyph (made for red and cyan glasses): the colours stay red and cyan.
+- 2D plus depth map: the grey depth map shows beside the picture.
+- VR180 with a mesh projection, from some cameras: flat and bent instead of around you.
+
+Will not play:
+
+- MV-HEVC in TS files.
+- Apple Immersive Video.
 
 **Video and HDR**
 
@@ -175,7 +181,7 @@ What we know of. Most of it comes from reading the code, not from trying every f
 **Sound**
 
 - All sound comes out in stereo, also from 5.1 and 7.1. Dolby Atmos and DTS:X play without their height effects.
-- The second sound track that some Blu-rays mix over the film (commentaries) is not offered.
+- Commentary tracks that 'overlay' over the main audio track will not work.
 - No MPEG-H, WMA, APE or DSD. AC-4 only if the headset can decode it; the Quest 2 can't.
 - Spatial sound in VR videos needs the AmbiX format; the older FuMa plays as ordinary sound.
 
