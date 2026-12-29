@@ -10,10 +10,13 @@
 #   publish APK NOTES  make the release $VERSION of $COMMIT, or only a draft if $DRAFT is true
 set -euo pipefail
 
+# These two refuse to run anywhere but on CI: "runner" deletes system folders, "properties" replaces local.properties.
+if [[ "${1:-}" == "runner" || "${1:-}" == "properties" ]]; then
+  [[ "${GITHUB_ACTIONS:-}" == "true" && "${RUNNER_OS:-}" == "Linux" ]] || { echo "Only for a GitHub Linux runner" >&2; exit 1; }
+fi
+
 case "${1:-}" in
   runner)
-    # Refuses to run anywhere but on CI: it deletes system folders.
-    [[ "${GITHUB_ACTIONS:-}" == "true" && "${RUNNER_OS:-}" == "Linux" ]] || { echo "Only for a GitHub Linux runner" >&2; exit 1; }
     sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
     # 16 GB of RAM is less than the Gradle daemon (6 GB), the Kotlin daemon (8 GB) and the test JVM together.
     sudo fallocate -l 12G /xr-swap
