@@ -19,6 +19,7 @@ internal class ViewPairing(private val maxHeld: Int = 90, private val maxBase: I
 
     private val base = ArrayDeque<BaseUnit>()
     private val dependent = ArrayDeque<Dependent>()
+    private var heldBytes = 0L
 
     /** Nothing more will come of the second view. */
     var dependentEnded = false
@@ -29,12 +30,19 @@ internal class ViewPairing(private val maxHeld: Int = 90, private val maxBase: I
     /** The base unit that waits, or null. */
     val waiting: BaseUnit? get() = base.firstOrNull()
 
-    fun addBase(unit: BaseUnit) = base.addLast(unit)
+    fun addBase(unit: BaseUnit) {
+        base.addLast(unit)
+        heldBytes += unit.data.size
+    }
+
+    private fun takeBase(): BaseUnit = base.removeFirst().also { heldBytes -= it.data.size }
+    private fun takeDependent(): Dependent = dependent.removeFirst().also { heldBytes -= it.data.size }
 
     fun addDependent(timeUs: Long, data: ByteArray) {
         dependent.addLast(Dependent(timeUs, data))
+        heldBytes += data.size
         // Without a base unit to compare with, only the latest are of use.
-        if (base.isEmpty() && dependent.size > maxHeld) dependent.removeFirst()
+        while (base.isEmpty() && dependent.size > 1 && (dependent.size > maxHeld || heldBytes > MAX_BYTES)) takeDependent()
     }
 
     /** The next base unit in order, or null when it must wait for more of the second view. */
@@ -43,15 +51,15 @@ internal class ViewPairing(private val maxHeld: Int = 90, private val maxBase: I
         val at = find(head)
         if (at >= 0) {
             // Units of the second view before the match belong to pictures that never came.
-            repeat(at) { dependent.removeFirst() }
-            base.removeFirst()
-            return Result.Pair(head, dependent.removeFirst().data)
+            repeat(at) { takeDependent() }
+            takeBase()
+            return Result.Pair(head, takeDependent().data)
         }
-        val missing = dependentEnded || dependent.size >= maxHeld || base.size >= maxBase ||
+        val missing = dependentEnded || dependent.size >= maxHeld || base.size >= maxBase || heldBytes > MAX_BYTES ||
             // Same decoding order: once a later picture has its match, this one won't get one.
             (dependent.isNotEmpty() && (1 until base.size).any { find(base[it]) >= 0 })
         if (!missing) return null
-        base.removeFirst()
+        takeBase()
         return Result.Single(head)
     }
 
@@ -61,10 +69,14 @@ internal class ViewPairing(private val maxHeld: Int = 90, private val maxBase: I
     fun clear() {
         base.clear()
         dependent.clear()
+        heldBytes = 0
         dependentEnded = false
     }
 
     private companion object {
         const val TOLERANCE_US = 100L
+
+        /** Both views at a Blu-ray's highest rate for as long as [maxBase] allows are about 100 MB. */
+        const val MAX_BYTES = 160L shl 20
     }
 }

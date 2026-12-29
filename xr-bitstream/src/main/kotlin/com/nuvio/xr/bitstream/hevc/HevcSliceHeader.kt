@@ -145,6 +145,8 @@ data class HevcSliceHeader(
                 if (num > 0) {
                     offLen = io.ue(c.offsetLenMinus1)
                     if (offLen > 31) malformed("offset_len_minus1 $offLen > 31")
+                    // The limit above grows with the picture size, which is only a number in the stream too.
+                    if (num > io.bitsLeft) malformed("$num entry points in ${io.bitsLeft} bits")
                     entries = io.list(c.entryPointOffsetMinus1, num, 0L) { _, x -> io.bits(offLen + 1, x) }
                 }
             }

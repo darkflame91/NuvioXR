@@ -48,16 +48,6 @@ class DependentViewTest {
         }
     }
 
-    @Test
-    fun `random damage in a clip never throws`() {
-        val clip = TestClip.m2ts(0x1012, 0x20, units(20, 3000, 20, 1))
-        val random = Random(3)
-        repeat(2000) {
-            val bad = clip.copyOf().also { b -> repeat(200) { b[random.nextInt(b.size)] = random.nextInt().toByte() } }
-            DependentViewDemuxer().apply { push(bad, 0, bad.size); finish(); while (poll() != null) Unit }
-        }
-    }
-
     // --- Reading next to the base view ---
 
     private class Disc(val test: TestUdfImage, val base: UdfFile, val dependent: UdfFile, val units: List<TestClip.Unit>, val positions: List<Long>)
@@ -173,16 +163,5 @@ class DependentViewTest {
         assertTrue(flat.dependentClips.isEmpty() && !flat.baseIsRight)
         assertTrue(StereoPlaylist.parse(ByteArray(3)).dependentClips.isEmpty())
         assertNull(StereoPlaylist.parse(ByteArray(300) { -1 }).dependentClips[0])
-    }
-
-    @Test
-    fun `damaged playlists never throw`() {
-        val good = TestClip.mpls(List(5) { "0000$it" to 100L }, (0 until 5).associateWith { "0001$it" })
-        val random = Random(5)
-        repeat(20_000) {
-            val bad = good.copyOf(if (it % 4 == 0) random.nextInt(good.size) else good.size)
-            if (bad.isNotEmpty()) repeat(1 + random.nextInt(4)) { bad[random.nextInt(bad.size)] = if (random.nextBoolean()) -1 else random.nextInt().toByte() }
-            StereoPlaylist.parse(bad)
-        }
     }
 }

@@ -206,11 +206,14 @@ internal class XrDisc(private val context: Context) : XrDiscHooks.DiscImages {
             refused(IsoRefusal.UNREADABLE, e)
         } catch (e: EOFException) {
             refused(IsoRefusal.UNREADABLE, e)
+        } catch (e: OutOfMemoryError) {
+            // No real disc needs that much; one made to must not take the app down.
+            refused(IsoRefusal.UNREADABLE, e)
         }
     }
 
     /** A title that fails when it is opened: the reason then takes the player's own way to the user, or to the next source. */
-    private fun refused(refusal: IsoRefusal, cause: Exception): RemoteLayout.Playlist {
+    private fun refused(refusal: IsoRefusal, cause: Throwable): RemoteLayout.Playlist {
         // Messages can hold addresses or names; debug builds only.
         XrLog.w("iso", "refused: $refusal: ${if (XrDiag.verbose) cause.message else cause.javaClass.simpleName}")
         return RemoteLayout.Playlist(name = refusal.name, segmentUrls = listOf("$SCHEME://$REFUSED_HOST/${refusal.name}"))

@@ -3,6 +3,7 @@ package com.nuvio.tv.xr.disc
 import com.nuvio.tv.xr.disc.ViewPairing.Result
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import org.junit.Test
 
 class ViewPairingTest {
@@ -52,6 +53,18 @@ class ViewPairingTest {
         assertEquals(listOf("200000?"), drain())
         pairing.clear()
         base(1000)
+        assertNull(pairing.next())
+    }
+
+    @Test
+    fun `holds a bounded number of bytes`() {
+        val large = ByteArray(8 shl 20)
+        val pairing = ViewPairing()
+        repeat(80) { pairing.addDependent(it * 1000L, large) }
+        pairing.addBase(BaseUnit(0, 0, large)) // Its second view had to go.
+        pairing.addBase(BaseUnit(79_000, 0, large))
+        assertTrue(pairing.next() is Result.Single)
+        assertTrue(pairing.next() is Result.Pair)
         assertNull(pairing.next())
     }
 

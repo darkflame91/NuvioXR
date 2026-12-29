@@ -140,13 +140,13 @@ class MvcRewriter(private val options: Options = Options()) {
 
     private inline fun <T> guarded(block: () -> T): ParseResult<T> {
         failure?.let { return it }
-        return try {
-            ParseResult.Ok(block())
-        } catch (e: UnsupportedBitstreamException) {
-            ParseResult.Unsupported(e.message ?: "unsupported").also { failure = it }
-        } catch (e: BitstreamException) {
-            ParseResult.Malformed(e.message ?: "malformed").also { failure = it }
+        val r = ParseResult.catching(block)
+        when (r) {
+            is ParseResult.Unsupported -> failure = r
+            is ParseResult.Malformed -> failure = r
+            is ParseResult.Ok -> {}
         }
+        return r
     }
 
     private fun acceptSet(nal: H264NalUnit) {

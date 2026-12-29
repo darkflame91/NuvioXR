@@ -23,6 +23,8 @@ abstract class SyntaxIo {
     /** H.265 byte_alignment(): alignment_bit_equal_to_one, then zero bits to the byte boundary. */
     abstract fun byteAlignment()
     abstract val byteAligned: Boolean
+    /** What is left to read; no limit when writing. */
+    abstract val bitsLeft: Int
 
     fun u(n: Int, value: Int): Int {
         require(n in 0..31) { "u($n): use bits() for n > 31" }
@@ -52,6 +54,7 @@ class SyntaxReader(val reader: BitReader, private val lenientTail: Boolean = fal
     override val reading get() = true
     override val position get() = reader.position
     override val byteAligned get() = reader.byteAligned
+    override val bitsLeft get() = reader.bitsLeft
     override fun bits(n: Int, value: Long) = reader.readBitsLong(n)
     override fun ueLong(value: Long) = reader.readUeLong()
     override fun se(value: Int) = reader.readSe()
@@ -81,6 +84,7 @@ class SyntaxWriter(val writer: BitWriter = BitWriter()) : SyntaxIo() {
     override val reading get() = false
     override val position get() = writer.bitLength
     override val byteAligned get() = writer.byteAligned
+    override val bitsLeft get() = Int.MAX_VALUE
     override fun bits(n: Int, value: Long): Long {
         writer.writeBits(value, n)
         return value

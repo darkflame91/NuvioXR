@@ -292,7 +292,9 @@ class UdfImage private constructor(private val reader: ImageReader) {
             ALLOCATION_LONG -> 16
             else -> unsupported("Allocation descriptor type $kind")
         }
-        val extents = ExtentList(name)
+        // An extent is at least a block long. Without this limit, small files could each claim a large list.
+        val most = length / BLOCK + 64
+        val extents = ExtentList(name, minOf(most, MAX_EXTENTS.toLong()).toInt())
         var block = entry
         var at = start
         var end = start + bytes
@@ -307,7 +309,7 @@ class UdfImage private constructor(private val reader: ImageReader) {
             when ((word ushr 30).toInt()) {
                 EXTENT_RECORDED -> forEachRun(partition, target, minOf(extentLength, length - extents.length), extents::add)
                 EXTENT_CONTINUATION -> {
-                    if (++continuations > MAX_CONTINUATIONS) damaged("Allocation descriptors of $name")
+                    if (++continuations > minOf(most, MAX_CONTINUATIONS.toLong())) damaged("Allocation descriptors of $name")
                     block = readPartitionBlock(partition, target)
                     if (block.tag() != TAG_ALLOCATION_EXTENT) damaged("Allocation extent of $name")
                     at = 24
@@ -321,7 +323,7 @@ class UdfImage private constructor(private val reader: ImageReader) {
         return extents.items
     }
 
-    private inner class ExtentList(private val name: String) {
+    private inner class ExtentList(private val name: String, private val most: Int) {
         val items = ArrayList<UdfExtent>()
         var length = 0L
             private set
@@ -336,7 +338,7 @@ class UdfImage private constructor(private val reader: ImageReader) {
             if (joins) {
                 items[items.size - 1] = UdfExtent(last!!.imageOffset, last.length + bytes)
             } else {
-                if (items.size >= MAX_EXTENTS) damaged("$name has too many extents")
+                if (items.size >= most) damaged("$name has too many extents")
                 items += UdfExtent(imageOffset, bytes)
             }
             length += bytes

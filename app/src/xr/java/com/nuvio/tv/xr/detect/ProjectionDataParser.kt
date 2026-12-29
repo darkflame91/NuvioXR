@@ -46,7 +46,7 @@ object ProjectionDataParser {
         var pos = 8
         while (pos + 8 <= end) {
             val size = u32(data, pos).toInt()
-            if (size < 8 || pos + size > end) return null
+            if (size < 8 || size > end - pos) return null
             when (fourCc(data, pos + 4)) {
                 "equi" -> return parseEquiBody(data, pos + 8, pos + size)
                 "cbmp" -> return parseCbmpBody()

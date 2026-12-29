@@ -68,6 +68,7 @@ class DoviRpu(
 
         /** [nal] is the whole NAL unit, header included, still with its emulation prevention bytes. */
         fun parse(nal: ByteArray, from: Int = 0, to: Int = nal.size): DoviRpu {
+            if (to - from < 2) throw Bad("no NAL header")
             val d = unescape(nal, from + 2, to)
             if (d.isEmpty() || (d[0].toInt() and 0xff) != 0x19) throw Bad("no RPU prefix")
             // the RPU ends with a CRC-32 and a 0x80 byte; trailing zero bytes may follow
@@ -106,7 +107,7 @@ class DoviRpu(
                 r.ue(); r.ue()                                 // mapping_color_space, mapping_chroma_format_idc
                 val piv = Array(3) {
                     val n = r.ue() + 2
-                    if (n > 9) throw Bad("$n pivots")
+                    if (n !in 2..9) throw Bad("$n pivots")
                     val p = IntArray(n); var acc = 0
                     for (i in 0 until n) { acc += r.u(blBits); p[i] = acc }
                     p
@@ -168,6 +169,7 @@ class DoviRpu(
                 r.align()
                 repeat(n) {
                     val len = r.ue(); val level = r.u(8); val start = r.pos
+                    if (len > (end * 8 - start) / 8) throw Bad("extension block of $len bytes")
                     when (level) {
                         1 -> { val mn = r.u(12); val mx = r.u(12); val av = r.u(12); l1 = intArrayOf(mn, av, mx) }   // stored min, max, avg
                         6 -> for (k in 0..3) l6[k] = r.u(16)
@@ -187,7 +189,7 @@ class DoviRpu(
         fun u32(): Long { var v = 0L; repeat(32) { v = (v shl 1) or bit().toLong() }; return v }
         fun s(n: Int): Int { val v = u(n); return if (v and (1 shl (n - 1)) != 0) v - (1 shl n) else v }
         fun flag() = bit() == 1
-        fun ue(): Int { var z = 0; while (bit() == 0) { z++; if (z > 31) throw Bad("bad exp-golomb") }; return ((1L shl z) - 1 + u(z)).toInt() }
+        fun ue(): Int { var z = 0; while (bit() == 0) { z++; if (z > 30) throw Bad("bad exp-golomb") }; return ((1L shl z) - 1 + u(z)).toInt() }
         fun se(): Int { val k = ue(); return if (k and 1 == 1) (k + 1) / 2 else -(k / 2) }
         fun align() { pos = (pos + 7) and 7.inv() }
     }

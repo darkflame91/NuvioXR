@@ -117,6 +117,7 @@ internal class MvStereoTrackOutput(
             fallback("sample data part $sampleDataPart", null, wholeSamples = false)
             return downstream.sampleData(input, length, allowEndOfInput, sampleDataPart)
         }
+        if (isTooLong(length)) return sampleData(input, length, allowEndOfInput, sampleDataPart)
         ensureCapacity(bufferLength + length)
         val read = input.read(buffer, bufferLength, length)
         if (read == C.RESULT_END_OF_INPUT) {
@@ -134,6 +135,7 @@ internal class MvStereoTrackOutput(
             fallback("sample data part $sampleDataPart", null, wholeSamples = false)
             return downstream.sampleData(data, length, sampleDataPart)
         }
+        if (isTooLong(length)) return sampleData(data, length, sampleDataPart)
         ensureCapacity(bufferLength + length)
         data.readBytes(buffer, bufferLength, length)
         bufferLength += length
@@ -459,6 +461,13 @@ internal class MvStereoTrackOutput(
         }
     }
 
+    /** A sample that never ends, in a damaged stream: from here on the track is passed through as it comes. */
+    private fun isTooLong(more: Int): Boolean {
+        if (bufferLength == 0 || bufferLength.toLong() + more <= MAX_SAMPLE_BYTES) return false
+        fallback("sample of more than $bufferLength bytes", null, wholeSamples = false)
+        return true
+    }
+
     private fun ensureCapacity(size: Int) {
         if (size <= buffer.size) return
         buffer = buffer.copyOf(maxOf(size, buffer.size * 2))
@@ -467,6 +476,7 @@ internal class MvStereoTrackOutput(
     companion object {
         private const val COMPONENT = "mvstereo"
         private const val INITIAL_BUFFER = 256 * 1024
+        private const val MAX_SAMPLE_BYTES = 64 shl 20
         private const val STATS_EVERY = 300L
         private val START_CODE = byteArrayOf(0, 0, 0, 1)
         private const val MAX_IN_BAND_SETS = 32

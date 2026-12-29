@@ -340,6 +340,26 @@ class UdfImageTest {
     }
 
     @Test
+    fun `a small file cannot claim a long list of extents`() {
+        val test = TestUdfImage(metadataPartition = false).file("a", ByteArray(200)).build()
+        test.patch(entryOf(test, "/a")) { entry ->
+            val list = java.nio.ByteBuffer.wrap(entry).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            list.putInt(172, 200 * 8)
+            for (i in 0 until 200) list.putInt(176 + i * 8, 1).putInt(180 + i * 8, 5000 + i * 2)
+        }
+        assertFailsWith<UdfException> { UdfImage.open(test.reader()).file("a") }
+    }
+
+    @Test
+    fun `reading ends when its thread is interrupted, cached or not`() {
+        val cache = BlockCache(TestUdfImage().file("a", ByteArray(200)).build().opener())
+        cache.read(0, ByteArray(10), 0, 10)
+        Thread.currentThread().interrupt()
+        assertFailsWith<java.io.InterruptedIOException> { cache.read(0, ByteArray(10), 0, 10) }
+        assertTrue(Thread.interrupted())
+    }
+
+    @Test
     fun `tells encrypted clips from clear ones`() {
         val clear = ByteArray(BdavScrambling.CHECK_BYTES) { if (it % 192 == 4) 0x47 else (it * 7).toByte() }
         assertEquals(BdavScrambling.State.CLEAR, BdavScrambling.check(clear))
@@ -354,62 +374,5 @@ class UdfImageTest {
     private fun UdfFileStream.readFully(out: ByteArray) {
         var done = 0
         while (done < out.size) done += read(out, done, out.size - done).also { check(it > 0) { "ended at $done" } }
-    }
-
-    /** Not a test: lists the image at XR_ISO_READ and the requests that took, to try a disc on a computer. */
-    @Test
-    fun `read an image on request`() {
-        val source = java.io.RandomAccessFile(System.getenv("XR_ISO_READ") ?: return, "r")
-        val requests = ArrayList<Pair<Long, Long>>()
-        val opener = object : RangeOpener {
-            override val imageSize = source.length()
-            override fun open(offset: Long, length: Long): java.io.InputStream {
-                requests += offset to length
-                source.seek(offset)
-                return java.nio.channels.Channels.newInputStream(source.channel)
-            }
-        }
-        val image = UdfImage.open(BlockCache(opener).apply { readHead(1 shl 20) { true } })
-        fun show(path: String) {
-            for (entry in image.list(path)!!) {
-                val file = if (entry.isDirectory) null else image.file(entry)
-                println("$path/${entry.name} ${file?.length ?: "dir"} extents=${file?.extents?.size} ${file?.extents?.firstOrNull()}")
-                if (entry.isDirectory && path.count { it == '/' } < 6) show("$path/${entry.name}")
-            }
-        }
-        show("")
-        println("requests: $requests")
-    }
-
-    /**
-     * Not a test: packs a folder into a disc image to try on a headset or to mount (XR_ISO_SRC, XR_ISO_OUT).
-     * XR_ISO_3D: clips 1 and 2, 3 and 4 and so on are the views of a 3D disc, and lie interleaved.
-     */
-    @Test
-    fun `write an image on request`() {
-        val source = java.io.File(System.getenv("XR_ISO_SRC") ?: return)
-        val image = TestUdfImage()
-        fun data(file: java.io.File): TestUdfImage.Data {
-            val raf = java.io.RandomAccessFile(file, "r")
-            return TestUdfImage.Data(file.length()) { at, into -> raf.seek(at); raf.read(into) }
-        }
-        val files = source.walkTopDown().filter { it.isFile && !it.name.startsWith(".") }.associateBy { it.relativeTo(source).path }.toSortedMap()
-        val done = HashSet<String>()
-        for ((path, file) in files) {
-            val name = path.substringAfterLast('/')
-            val second = if (System.getenv("XR_ISO_3D") != null && name.endsWith(".m2ts")) path.replace(name, "%05d.m2ts".format(name.take(5).toInt() + 1)) else null
-            val dependent = second?.takeIf { it !in done && path !in done }?.let(files::get)
-            if (dependent != null) {
-                // Blocks of about 4 MB of the base view, and as many of the second.
-                val count = file.length() / (4 shl 20) + 1
-                fun blocks(length: Long) = (length + count * 2048 - 1) / (count * 2048)
-                image.interleaved(path, data(file), blocks(file.length()), second, data(dependent), blocks(dependent.length()), path.replace("STREAM/", "STREAM/SSIF/").replace(".m2ts", ".ssif"))
-                done += second
-            } else if (path !in done) {
-                image.file(path, data(file))
-            }
-            done += path
-        }
-        image.build().writeTo(java.io.File(System.getenv("XR_ISO_OUT")!!))
     }
 }

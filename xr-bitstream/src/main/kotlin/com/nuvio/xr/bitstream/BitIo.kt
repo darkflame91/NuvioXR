@@ -32,6 +32,9 @@ sealed interface ParseResult<out T> {
             Unsupported(e.message ?: "unsupported")
         } catch (e: BitstreamException) {
             Malformed(e.message ?: "malformed")
+        } catch (e: RuntimeException) {
+            // A value no check foresaw. Callers know how to go on without this structure, not without a result.
+            Malformed("internal check failed: ${e.javaClass.simpleName}: ${e.message}")
         }
     }
 }

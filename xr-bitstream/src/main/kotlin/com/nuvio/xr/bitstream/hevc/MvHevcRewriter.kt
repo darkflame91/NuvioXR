@@ -201,15 +201,7 @@ class MvHevcRewriter(private val options: Options = Options()) {
 
     private inline fun <T> guarded(block: () -> T): ParseResult<T> {
         failure?.let { return it }
-        val r: ParseResult<T> = try {
-            ParseResult.catching(block)
-        } catch (e: IllegalArgumentException) {
-            ParseResult.Malformed("internal check failed: ${e.message}")
-        } catch (e: IllegalStateException) {
-            ParseResult.Malformed("internal check failed: ${e.message}")
-        } catch (e: IndexOutOfBoundsException) {
-            ParseResult.Malformed("internal check failed: ${e.message}")
-        }
+        val r = ParseResult.catching(block)
         when (r) {
             is ParseResult.Unsupported -> failure = r
             is ParseResult.Malformed -> failure = r

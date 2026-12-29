@@ -3,6 +3,7 @@ package com.nuvio.xr.bitstream.disc
 import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
+import java.io.InterruptedIOException
 
 /** Opens byte ranges of a disc image. Every call is one request when the image is on a server. */
 interface RangeOpener {
@@ -72,6 +73,8 @@ class BlockCache(
 
     override fun read(offset: Long, buffer: ByteArray, bufferOffset: Int, length: Int) {
         if (offset < 0 || length < 0) throw IOException("Invalid image position $offset")
+        // Cached blocks never wait, so a long walk through a damaged image would not notice that nobody wants it any more.
+        if (Thread.currentThread().isInterrupted) throw InterruptedIOException()
         var done = 0
         while (done < length) {
             val position = offset + done

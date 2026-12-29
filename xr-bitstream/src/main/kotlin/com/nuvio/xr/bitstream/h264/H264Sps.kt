@@ -65,7 +65,7 @@ data class H264Vui(
 ) {
     fun syntax(io: SyntaxIo): H264Vui {
         val head = io.raw(head) { r ->
-            if (r.readFlag() && r.readBits(8) == 255) r.readBits(32) // aspect_ratio_info, idc, sar_width/height
+            if (r.readFlag() && r.readBits(8) == 255) r.skip(32) // aspect_ratio_info, idc, sar_width/height
             if (r.readFlag()) r.readBit() // overscan_info_present_flag, overscan_appropriate_flag
             if (r.readFlag()) { // video_signal_type_present_flag
                 r.readBits(4) // video_format, video_full_range_flag

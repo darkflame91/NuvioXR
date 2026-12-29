@@ -130,6 +130,7 @@ internal class ClipStereo(private val separate: SeparateView?) : XrDiscHooks.Cli
 
         override fun sampleData(input: DataReader, length: Int, allowEndOfInput: Boolean, sampleDataPart: Int): Int {
             if (mode == Mode.PLAIN) return track.sampleData(input, length, allowEndOfInput, sampleDataPart)
+            if (isTooLong(length)) return sampleData(input, length, allowEndOfInput, sampleDataPart)
             ensureCapacity(length)
             val read = input.read(buffer, filled, length)
             if (read == C.RESULT_END_OF_INPUT) {
@@ -142,6 +143,7 @@ internal class ClipStereo(private val separate: SeparateView?) : XrDiscHooks.Cli
 
         override fun sampleData(data: ParsableByteArray, length: Int, sampleDataPart: Int) {
             if (mode == Mode.PLAIN) return track.sampleData(data, length, sampleDataPart)
+            if (isTooLong(length)) return sampleData(data, length, sampleDataPart)
             ensureCapacity(length)
             data.readBytes(buffer, filled, length)
             filled += length
@@ -152,7 +154,9 @@ internal class ClipStereo(private val separate: SeparateView?) : XrDiscHooks.Cli
             // The H.264 reader ends a sample when it has seen the start of the next one: [offset] bytes follow it.
             val end = filled - offset
             if (size > end) {
-                filled = 0
+                val kept = minOf(offset, filled)
+                System.arraycopy(buffer, filled - kept, buffer, 0, kept)
+                filled = kept
                 return
             }
             val sample = buffer.copyOfRange(end - size, end)
@@ -248,6 +252,13 @@ internal class ClipStereo(private val separate: SeparateView?) : XrDiscHooks.Cli
             output.sampleMetadata(unit.timeUs, unit.flags, unit.data.size + (dependent?.size ?: 0), 0, null)
         }
 
+        /** A picture that never ends, in a damaged stream: passed through, or in 3D left out. [filled] is then 0. */
+        private fun isTooLong(more: Int): Boolean {
+            if (filled == 0 || filled.toLong() + more <= MAX_UNIT_BYTES) return false
+            if (mode == Mode.UNDECIDED) becomePlain() else filled = 0
+            return true
+        }
+
         private fun ensureCapacity(more: Int) {
             if (filled + more > buffer.size) buffer = buffer.copyOf(maxOf(filled + more, buffer.size * 2))
         }
@@ -281,6 +292,7 @@ internal class ClipStereo(private val separate: SeparateView?) : XrDiscHooks.Cli
         }
 
         override fun consume(data: ParsableByteArray) {
+            if (unit.size() > MAX_UNIT_BYTES) seek()
             if (unitTimeUs != C.TIME_UNSET) unit.write(data.data, data.position, data.bytesLeft())
             data.skipBytes(data.bytesLeft())
         }
@@ -298,6 +310,9 @@ internal class ClipStereo(private val separate: SeparateView?) : XrDiscHooks.Cli
 
         /** About two seconds of pictures. */
         private const val MAX_MISSING = 48
+
+        /** Many times the largest picture of a Blu-ray. */
+        private const val MAX_UNIT_BYTES = 32 shl 20
 
         /** An MVC slice (NAL unit type 20) or subset SPS (15) in an access unit. */
         fun holdsSecondView(unit: ByteArray): Boolean {

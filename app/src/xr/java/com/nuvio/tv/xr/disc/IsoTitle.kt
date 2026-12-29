@@ -55,6 +55,9 @@ internal object IsoTitleFinder {
     private const val MAX_PLAYLIST_BYTES = 1 shl 20
     private const val MAX_CLIP_INFO_BYTES = 1L shl 20
 
+    /** Clips, chapter marks and subtitle depths of all playlists together: a disc full of long playlists has a tenth. */
+    private const val MAX_PLAYLIST_ENTRIES = 1_000_000
+
     /** Enough of a clip for the encryption check and for the player to find its tracks. */
     private const val CLIP_HEAD_BYTES = 1L shl 20
 
@@ -74,9 +77,10 @@ internal object IsoTitleFinder {
         val marks = HashMap<String, List<PlaylistChapters.Mark>>()
         val subtitleOffsets = HashMap<String, Map<Int, Map<Int, OffsetTimeline.PgOffset>>>()
         val playlists = readPlaylists(image, cache, playlistFiles, clipInfo.values) { name, data ->
-            stereo[name] = StereoPlaylist.parse(data)
-            marks[name] = PlaylistChapters.parse(data)
-            if (stereo[name]?.dependentClips?.isNotEmpty() == true) subtitleOffsets[name] = SubtitleOffsetTable.parse(data)
+            val views = StereoPlaylist.parse(data).also { stereo[name] = it }
+            val chapters = PlaylistChapters.parse(data).also { marks[name] = it }
+            val offsets = if (views.dependentClips.isEmpty()) emptyMap() else SubtitleOffsetTable.parse(data).also { subtitleOffsets[name] = it }
+            views.dependentClips.size + chapters.size + offsets.values.sumOf { it.size }
         }
         // Discs with decoy playlists name clips that are not there; a complete playlist wins over any of those.
         val complete = playlists.filter { list -> list.clipIds.all { it in streams } }
@@ -159,15 +163,16 @@ internal object IsoTitleFinder {
     }
 
     private fun readPlaylists(
-        image: UdfImage, cache: BlockCache, entries: List<UdfEntry>, clipInfo: Collection<UdfEntry>, onData: (String, ByteArray) -> Unit
+        image: UdfImage, cache: BlockCache, entries: List<UdfEntry>, clipInfo: Collection<UdfEntry>, onData: (String, ByteArray) -> Int
     ): List<ParsedMpls> {
         val files = entries.mapNotNull { entry -> image.fileOrNull(entry)?.takeIf { it.length in 1..MAX_PLAYLIST_BYTES } }
             .sortedBy { it.extents.firstOrNull()?.imageOffset ?: 0L }
-        val related = clipInfo.take(MAX_PLAYLISTS).mapNotNull { image.fileOrNull(it) }
+        val related = clipInfo.take(MAX_PLAYLISTS).mapNotNull { entry -> image.fileOrNull(entry)?.takeIf { it.length <= MAX_CLIP_INFO_BYTES } }
         if ((files + related).sumOf { it.length } <= SMALL_FILES_BYTES) prefetch(cache, files + related, MAX_CLIP_INFO_BYTES)
 
         val parsed = ArrayList<ParsedMpls>()
         var next = 0
+        var entriesRead = 0
         while (next < files.size) {
             // In portions that fit in the cache together: a disc can carry a thousand playlists.
             var bytes = 0L
@@ -176,7 +181,10 @@ internal object IsoTitleFinder {
             for (file in portion) {
                 val data = image.readBytes(file, MAX_PLAYLIST_BYTES)
                 // Upstream's parser trusts its offsets in a few places; a broken playlist is skipped, not fatal.
-                runCatching { BlurayPlaylistResolver.parseMpls(file.name, data) }.getOrNull()?.let { parsed += it; onData(it.name, data) }
+                val list = runCatching { BlurayPlaylistResolver.parseMpls(file.name, data) }.getOrNull() ?: continue
+                parsed += list
+                entriesRead += list.clipIds.size + onData(list.name, data)
+                if (entriesRead > MAX_PLAYLIST_ENTRIES) return parsed
             }
             next += portion.size
         }
@@ -185,8 +193,10 @@ internal object IsoTitleFinder {
 
     /** Refuses a title that is still encrypted: checks its first clip, which plays first, and its longest one. */
     private fun checkReadable(image: UdfImage, cache: BlockCache, opener: RangeOpener, clips: List<UdfEntry>) {
-        val files = clips.map(image::file)
-        for (file in listOfNotNull(files.firstOrNull(), files.maxByOrNull { it.length }).distinct()) {
+        // One at a time: the block list of a clip can be large.
+        val first = clips.firstOrNull()?.let(image::file) ?: return
+        val longest = clips.fold(first) { best, clip -> image.file(clip).let { if (it.length > best.length) it else best } }
+        for (file in listOf(first, longest).distinct()) {
             // Reads through the cache first, so the start of the first clip is already there when the player opens it.
             file.extents.firstOrNull()?.takeIf { it.imageOffset >= 0 }?.let { cache.prefetch(listOf(it.imageOffset to minOf(it.length, CLIP_HEAD_BYTES))) }
             val head = ByteArray(minOf(file.length, BdavScrambling.CHECK_BYTES.toLong()).toInt())
