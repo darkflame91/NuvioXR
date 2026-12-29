@@ -30,6 +30,8 @@ internal object NameTokens {
         val isEquirectWord: Boolean = false,
         /** `3D` / `3-D`: stereo without a layout. */
         val is3d: Boolean = false,
+        /** The file alternates left and right frames. */
+        val isFrameSequential: Boolean = false,
         /** `VR`: context only. */
         val isVr: Boolean = false,
     )
@@ -57,6 +59,8 @@ internal object NameTokens {
         add(Hit("TB", false, Family.TB), "TB", "TAB", "OU", "TOP BOTTOM", "TOP AND BOTTOM", "OVER UNDER", "ABOVE BELOW")
         // Context.
         add(Hit("3D", false, is3d = true), "3D", "3 D")
+        add(Hit("FRAMESEQ", true, is3d = true, isFrameSequential = true),
+            "FRAME SEQUENTIAL", "FRAMESEQUENTIAL", "FRAME SEQ", "FRAMESEQ", "FRAME ALTERNATE", "ALTERNATE FRAME", "ALTERNATE FRAMES")
         add(Hit("VR", false, isVr = true), "VR")
         // Projections, strong.
         add(Hit("VR180", true, projection = Projection.ERP_180, projectionRank = 1),

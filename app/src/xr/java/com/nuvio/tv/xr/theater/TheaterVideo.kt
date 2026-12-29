@@ -120,11 +120,12 @@ class TheaterVideo(
             val eye = com.nuvio.tv.xr.mvstereo.MvStereoTiming.eyeOf(presentationTimeUs)
             tagEye(presentationTimeUs, releaseTimeNs, com.nuvio.tv.xr.mvstereo.MvBaseOnly.tagFor(eye, baseEye),
                 com.nuvio.tv.xr.mvstereo.MvBaseOnly.tagFor(baseEye, baseEye), pairFps, mv.codec.toString())
-        } else if (com.nuvio.tv.xr.mvstereo.NativeFrameSequential.active && format.frameRate > 0f) {
+        } else if (com.nuvio.tv.xr.mvstereo.NativeFrameSequential.active && com.nuvio.tv.xr.mvstereo.NativeFrameSequential.rateOf(format) > 0f) {
+            val rate = com.nuvio.tv.xr.mvstereo.NativeFrameSequential.rateOf(format)
             // The file itself alternates eye frames; tag by frame-index parity, display at the film rate.
             tagEye(presentationTimeUs, releaseTimeNs,
-                com.nuvio.tv.xr.mvstereo.NativeFrameSequential.eyeOf(presentationTimeUs, format.frameRate),
-                EyeTagRing.LEFT, format.frameRate / 2f, "native")
+                com.nuvio.tv.xr.mvstereo.NativeFrameSequential.eyeOf(presentationTimeUs, rate),
+                EyeTagRing.LEFT, rate / 2f, "native")
         } else {
             refresh.onContentFps(format.frameRate.takeIf { it > 0f })
             texture?.pictureFps = format.frameRate.coerceAtLeast(0f)
@@ -165,7 +166,7 @@ class TheaterVideo(
         override fun onMediaItemTransition(eventTime: AnalyticsListener.EventTime, mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
             if (!com.nuvio.tv.xr.mvstereo.MvBaseOnly.active) return
             com.nuvio.tv.xr.mvstereo.MvBaseOnly.active = false
-            if (exo != null) detection.recheck()
+            if (exo != null) detection.refresh()
         }
 
         override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
@@ -387,7 +388,7 @@ class TheaterVideo(
         if (mv?.codec != com.nuvio.tv.xr.mvstereo.MvCodec.MV_HEVC || com.nuvio.tv.xr.mvstereo.MvBaseOnly.active) return
         com.nuvio.tv.xr.mvstereo.MvBaseOnly.active = true
         XrLog.w(COMPONENT, "3D off: the decoder cannot keep up with both views", "video" to exo?.videoFormat?.run { "${width}x$height" })
-        detection.recheck()
+        detection.refresh()
         notice.show(com.nuvio.tv.R.string.xr_notice_3d_too_heavy)
     }
 

@@ -271,7 +271,7 @@ object XrViewMenuModel {
     /** Order of the stereo row (the arrows cycle and wrap). */
     val STEREO_MODES: List<XrStereoMode> = listOf(
         XrStereoMode.AUTO, XrStereoMode.MONO, XrStereoMode.SBS_HALF, XrStereoMode.SBS_FULL,
-        XrStereoMode.TB_HALF, XrStereoMode.TB_FULL,
+        XrStereoMode.TB_HALF, XrStereoMode.TB_FULL, XrStereoMode.FRAME_SEQUENTIAL,
     )
 
     /** Order of the projection row (the arrows cycle and wrap): the common ones first. */

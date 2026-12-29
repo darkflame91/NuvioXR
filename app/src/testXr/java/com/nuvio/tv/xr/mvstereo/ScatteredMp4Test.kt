@@ -182,8 +182,8 @@ class ScatteredMp4Test {
 
     private fun mbps(f: VirtualMp4) = f.length * 8.0 / 1e6 / (f.tracks[0].durationMs / 1000.0)
 
-    @Before fun in3d() { NativeFrameSequential.active = true }
-    @After fun out() { NativeFrameSequential.active = false }
+    @Before fun in3d() { NativeFrameSequential.detected = true }
+    @After fun out() { NativeFrameSequential.detected = false }
 
     /** Video in its place, the chunks of the other tracks [byMs] later in the file. */
     private fun shifted(chunkMs: Int, byMs: Int) = { t: List<VirtualMp4.Track> ->

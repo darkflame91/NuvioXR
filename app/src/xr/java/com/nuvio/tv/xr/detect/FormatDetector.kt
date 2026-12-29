@@ -161,6 +161,8 @@ object FormatDetector {
                 } else {
                     nameKind = if (family == Family.SBS) LayoutKind.SBS else LayoutKind.TB
                 }
+            } else if (hits.any { it.isFrameSequential }) {
+                hints += "FRAMESEQ (${name.source})"  // no layout within the frame; NativeFrameSequential goes by this
             } else if (has3d && !vrContext) {
                 // Bare "3D": only a clearly double-width or double-height frame picks the packing.
                 when {

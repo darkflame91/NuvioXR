@@ -113,6 +113,20 @@ class XrViewSettingsTest {
             XrViewResolver.resolve(XrViewSettings(stereoMode = XrStereoMode.SBS_FULL, swapEyes = true)).stereo)
     }
 
+    @Test
+    fun framesInTurnCanBeChosenForAnyFlatVideo() {
+        val chosen = XrTitleOverride(XrStereoMode.FRAME_SEQUENTIAL)
+        val fs = StereoLayout(StereoPacking.FRAME_SEQUENTIAL)
+        val e = XrViewResolver.resolve(XrViewSettings.DEFAULT, chosen, detected = StereoLayout.MONO)
+        assertEquals(fs, e.stereo)
+        assertEquals(XrStereoSource.TITLE, e.stereoSource)
+        assertEquals(fs.copy(swapEyes = true),
+            XrViewResolver.resolve(XrViewSettings.DEFAULT, chosen.copy(swapEyes = true), detected = StereoLayout.MONO).stereo)
+        // MV-HEVC / MVC: only detection knows whether there are two views to show.
+        assertEquals(StereoLayout.MONO, XrViewResolver.resolve(XrViewSettings.DEFAULT, chosen, detected = StereoLayout.MONO, multiview = true).stereo)
+        assertEquals(XrStereoSource.DETECTION, XrViewResolver.resolve(XrViewSettings.DEFAULT, chosen, detected = fs, multiview = true).stereoSource)
+    }
+
     // --- title key ---
 
     @Test

@@ -10,6 +10,9 @@ internal class LoaderStats {
     @Volatile var accessUnits = 0L
     @Volatile var videoBytes = 0L
 
+    /** The time of the video's first frame, 0 = at the start or unknown (from the seek map; [NativeFrameSequential]). */
+    @Volatile var firstFrameUs = 0L
+
     /** Time inside `Extractor.read`: waiting for the network, parsing and rewriting. The rest is the load control's pause. */
     @Volatile var readNs = 0L
 

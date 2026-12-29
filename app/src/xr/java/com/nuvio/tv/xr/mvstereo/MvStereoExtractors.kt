@@ -78,6 +78,10 @@ internal class MvStereoExtractor(
     /** Set before the first read, if the stream can be read in ranges. */
     var ranges: ScatteredReads.RangeSource? = null,
 ) : RewrappableExtractor {
+    private companion object {
+        const val MAX_FIRST_FRAME_US = 1_000_000L
+    }
+
     private val tracks = HashMap<Int, MvStereoTrackOutput>()
     private val stats = LoaderStats()
     /** The container's `stri` box says the base view is the right eye (the patch hides that from the parser). */
@@ -146,7 +150,12 @@ internal class MvStereoExtractor(
         }
 
         override fun endTracks() = output.endTracks()
-        override fun seekMap(seekMap: SeekMap) = output.seekMap(seekMap)
+        override fun seekMap(seekMap: SeekMap) {
+            // Files from some muxers start a frame or more after 0. A first key frame far from there is no first frame.
+            stats.firstFrameUs = runCatching { seekMap.getSeekPoints(0).first.timeUs }.getOrDefault(0L)
+                .takeIf { it in 1..MAX_FIRST_FRAME_US } ?: 0L
+            output.seekMap(seekMap)
+        }
     }
 }
 

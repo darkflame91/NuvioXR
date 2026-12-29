@@ -125,13 +125,14 @@ class XrViewMenuModelTest {
     @Test
     fun stereoCyclesAndParses() {
         assertEquals(XrStereoMode.MONO, XrViewMenuModel.nextStereo(XrStereoMode.AUTO, up = true))
-        assertEquals(XrStereoMode.TB_FULL, XrViewMenuModel.nextStereo(XrStereoMode.AUTO, up = false), "wraps")
-        assertEquals(XrStereoMode.AUTO, XrViewMenuModel.nextStereo(XrStereoMode.TB_FULL, up = true))
+        assertEquals(XrStereoMode.FRAME_SEQUENTIAL, XrViewMenuModel.nextStereo(XrStereoMode.AUTO, up = false), "wraps")
+        assertEquals(XrStereoMode.AUTO, XrViewMenuModel.nextStereo(XrStereoMode.FRAME_SEQUENTIAL, up = true))
         assertEquals(XrStereoMode.entries.toSet(), XrViewMenuModel.STEREO_MODES.toSet(), "every mode is offered")
         assertEquals(XrStereoMode.AUTO, XrViewMenuActions.parseStereo("Auto"))
         assertEquals(XrStereoMode.MONO, XrViewMenuActions.parseStereo("2d"))
         assertEquals(XrStereoMode.SBS_HALF, XrViewMenuActions.parseStereo("hsbs"))
         assertEquals(XrStereoMode.TB_FULL, XrViewMenuActions.parseStereo("TB_FULL"))
+        assertEquals(XrStereoMode.FRAME_SEQUENTIAL, XrViewMenuActions.parseStereo("frame_sequential"))
         assertNull(XrViewMenuActions.parseStereo("nope"))
         assertEquals(XrViewControl.SUBTITLE_DEPTH, XrViewControl.parse("subdepth"))
         assertNull(XrViewControl.parse("yaw"))

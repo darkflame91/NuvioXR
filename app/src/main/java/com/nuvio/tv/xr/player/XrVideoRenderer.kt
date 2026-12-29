@@ -54,7 +54,7 @@ internal class XrVideoRenderer private constructor(
     ): Boolean {
         val lastUs = lastBufferInStreamPresentationTimeUs
         isLastFrame = XrMediaHooks.isLastFrame(isLastBuffer, lastUs, bufferPresentationTimeUs)
-        if (codec != null && !isLastFrame && XrMediaHooks.skipsOutputFrame(format, bufferPresentationTimeUs)) {
+        if (codec != null && !isLastFrame && XrMediaHooks.skipsOutputFrame(format, bufferPresentationTimeUs - outputStreamOffsetUs)) {
             skipOutputBuffer(codec, bufferIndex, bufferPresentationTimeUs)
             return true
         }
@@ -165,6 +165,10 @@ internal class XrVideoRenderer private constructor(
         /** Adds the xr build's renderer to [out] in place of upstream's; false (nothing added) in the other builds. */
         @JvmStatic
         fun add(out: MutableList<Renderer>, builder: MediaCodecVideoRenderer.Builder, isInBackgroundProvider: () -> Boolean): Boolean =
-            BuildConfig.IS_XR_BUILD && out.add(XrVideoRenderer(builder, isInBackgroundProvider))
+            BuildConfig.IS_XR_BUILD && XrVideoRenderer(builder, isInBackgroundProvider).let {
+                // First: of two renderers that take a track, the player asks the one before.
+                out.add(0, UndecodableVideoRenderer(it.capabilities))
+                out.add(it)
+            }
     }
 }

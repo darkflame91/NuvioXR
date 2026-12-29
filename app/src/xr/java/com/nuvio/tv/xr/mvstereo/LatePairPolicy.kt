@@ -174,16 +174,19 @@ internal object LatePairs : XrMediaHooks.LateFrames {
     override fun onOutputFrame(format: Format, presentationTimeUs: Long) {
         val mv = MvStereoInfo.from(format)
         val wasOn = on
-        on = MvStereoWindowFilter.theaterBound && (mv != null || NativeFrameSequential.active && format.frameRate > 0f)
+        val inTheater = MvStereoWindowFilter.theaterBound
+        val nativeRate = if (inTheater && mv == null) NativeFrameSequential.onTheaterFrame(format, presentationTimeUs) else 0f
+        on = inTheater && (mv != null || nativeRate > 0f)
         if (!on) return
         if (!wasOn) policy.reset()
         val isLead = if (mv != null) {
             MvStereoTiming.eyeOf(presentationTimeUs) == (if (mv.baseIsLeft) MvStereoTiming.LEFT else MvStereoTiming.RIGHT)
         } else {
-            NativeFrameSequential.eyeOf(presentationTimeUs, format.frameRate) == MvStereoTiming.LEFT
+            NativeFrameSequential.eyeOf(presentationTimeUs, nativeRate) == MvStereoTiming.LEFT
         }
         // The eyes are half a source picture apart; the same 3/4 limit as EyePairTagger.
-        policy.onFrame(presentationTimeUs, isLead, if (format.frameRate > 0f) (1_500_000f / format.frameRate).toLong() else 30_000L)
+        val rate = if (mv != null) format.frameRate else nativeRate
+        policy.onFrame(presentationTimeUs, isLead, if (rate > 0f) (1_500_000f / rate).toLong() else 30_000L)
     }
 
     override fun drops(earlyUs: Long, elapsedRealtimeUs: Long, isLast: Boolean): Boolean? =

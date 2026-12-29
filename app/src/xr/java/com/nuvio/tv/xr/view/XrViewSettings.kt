@@ -21,14 +21,18 @@ import kotlin.math.min
  * - [XrViewResolver]: debug override > title override > profile default > detection (AUTO) > MONO.
  */
 
-/** Stereo mode of the view menu: [AUTO] follows detection, every other value forces a frame-packed layout. */
+/**
+ * Stereo mode of the view menu: [AUTO] follows detection, every other value forces a layout. [FRAME_SEQUENTIAL]: the
+ * file's frames are left and right in turn. The names are stored, so they stay.
+ */
 enum class XrStereoMode(val packing: StereoPacking?) {
     AUTO(null),
     MONO(StereoPacking.MONO),
     SBS_HALF(StereoPacking.SBS_HALF),
     SBS_FULL(StereoPacking.SBS_FULL),
     TB_HALF(StereoPacking.TB_HALF),
-    TB_FULL(StereoPacking.TB_FULL);
+    TB_FULL(StereoPacking.TB_FULL),
+    FRAME_SEQUENTIAL(StereoPacking.FRAME_SEQUENTIAL);
 
     companion object {
         /** Stored name back to the value; unknown or null gives null (the caller keeps its default). */
@@ -230,6 +234,8 @@ object XrViewResolver {
      * AUTO) > MONO. Swap eyes: [title] > [defaults], applied as a flip of the resolved layout (a detected RL layout
      * with swap on shows LR); it is ignored for MONO and for [debug], which carries its own order. Without [vrAround]
      * (no equirect layers) VR video is a film on the ordinary screen: its eyes are still found, nothing else is VR.
+     * [multiview]: MV-HEVC or MVC, whose frames alternate the eyes only if the track could be rewritten, and detection
+     * knows that; so [XrStereoMode.FRAME_SEQUENTIAL] means the same as AUTO there.
      */
     fun resolve(
         defaults: XrViewSettings,
@@ -241,6 +247,7 @@ object XrViewResolver {
         frameAspect: Float = 0f,
         unavailable: Set<XrEnvironmentMode> = emptySet(),
         vrAround: Boolean = true,
+        multiview: Boolean = false,
     ): XrEffectiveView {
         val d = defaults.clamped()
         val wanted = projectionFor(title, detectedProjection)
@@ -253,7 +260,7 @@ object XrViewResolver {
         } else {
             detected
         }
-        val (stereo, source) = stereoFor(d, title, auto, debug)
+        val (stereo, source) = stereoFor(d, title, auto, debug, multiview)
         val rig = if (vr != null) XrVrPanel.rig(yawDeg) else scene?.rig(yawDeg) ?: d.toRig(yawDeg)
         val subtitleDepthM = if (scene != null) d.subtitleDepthM * subtitleDepthScale(d, scene) else d.subtitleDepthM
         return XrEffectiveView(rig, stereo, source, subtitleDepthM, environment, d.depth3d && vr == null, d.depth3dModel,
@@ -284,10 +291,11 @@ object XrViewResolver {
         title: XrTitleOverride,
         detected: StereoLayout?,
         debug: StereoLayout?,
+        multiview: Boolean = false,
     ): Pair<StereoLayout, XrStereoSource> {
         if (debug != null) return debug to XrStereoSource.DEBUG
         val mode = title.stereoMode ?: defaults.stereoMode
-        val packing = mode.packing
+        val packing = mode.packing.takeUnless { multiview && mode == XrStereoMode.FRAME_SEQUENTIAL }
         val (base, source) = when {
             packing != null -> StereoLayout(packing) to (if (title.stereoMode != null) XrStereoSource.TITLE else XrStereoSource.PROFILE)
             detected != null -> detected to XrStereoSource.DETECTION

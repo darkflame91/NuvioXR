@@ -371,6 +371,10 @@ class XrTheater(
         val projectionChanged = view.projection != projection || view.flatVr != flatVr
         projection = view.projection
         flatVr = view.flatVr
+        val chosen = view.stereo.packing == StereoPacking.FRAME_SEQUENTIAL && view.stereoSource != com.nuvio.tv.xr.view.XrStereoSource.DETECTION
+        val eyesChanged = chosen && !com.nuvio.tv.xr.mvstereo.NativeFrameSequential.chosen ||
+            view.stereo.packing == stereoLayout.packing && view.stereo.swapEyes != stereoLayout.swapEyes
+        com.nuvio.tv.xr.mvstereo.NativeFrameSequential.chosen = chosen  // before the screen pairs the frames
         stereoLayout = view.stereo
         val glowChanged = view.glow != glow
         glow = view.glow
@@ -380,7 +384,7 @@ class XrTheater(
         val sharpnessChanged = view.sharpness != sharpness
         sharpness = view.sharpness
         if ((depthChanged || projectionChanged || sceneChanged || glowChanged || strengthChanged || sharpnessChanged) && !rigChanged) updateScreenQuad()
-        if (sharpnessChanged && videoTexture?.stereoFrames == true) {
+        if ((sharpnessChanged || eyesChanged) && videoTexture?.stereoFrames == true) {
             main.removeCallbacks(showPairAgain)
             main.postDelayed(showPairAgain, PAIR_AGAIN_MS)  // once after several steps
         }
@@ -752,6 +756,7 @@ class XrTheater(
         if (TheaterStereoOverride.listener === stereoListener) TheaterStereoOverride.listener = null
         XrHmdMenu.close(showControls = false)
         viewSettings.close()
+        com.nuvio.tv.xr.mvstereo.NativeFrameSequential.chosen = false
         input.close()
         com.nuvio.tv.xr.audio.SpatialScene.leave()
         environment.close()

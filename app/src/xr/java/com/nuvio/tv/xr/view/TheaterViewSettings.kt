@@ -268,7 +268,8 @@ class TheaterViewSettings(
         val effective = XrViewResolver.resolve(s.defaults, s.titleOverride, s.detected, debugLayout(), s.recenterYawDeg,
             s.detectedProjection, s.frameAspect,
             unavailable = s.failedEnvironments.keys + (XrEnvironmentMode.entries - s.environments.toSet()),
-            vrAround = vrAround())
+            vrAround = vrAround(),
+            multiview = s.detectedFormat == com.nuvio.tv.xr.detect.StereoLayout.MV_HEVC || s.detectedFormat == com.nuvio.tv.xr.detect.StereoLayout.MVC)
             .let { if (s.glowTooSlow) it.copy(glow = null) else it }
         if (effective != s.effective) _state.value = s.copy(effective = effective)
         if (effective == lastApplied) return
