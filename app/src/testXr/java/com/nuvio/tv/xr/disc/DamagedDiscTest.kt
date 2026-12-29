@@ -90,6 +90,22 @@ class DamagedDiscTest {
     }
 
     @Test
+    fun `sound of clips`() {
+        val streams = listOf(
+            0x80 to ClipTracksTest.lpcm(11, 8, 1, 3, 40) { channel, frame -> channel * frame },
+            0x84 to ClipTracksTest.core() + ClipTracksTest.plus(600, type = 1, map = ClipTracksTest.REAR),
+            0x84 to ClipTracksTest.plus(600) + ClipTracksTest.plus(600, type = 1, map = ClipTracksTest.REAR),
+        )
+        var samples = 0
+        Damage.check("sound of clips", 3_000) { random ->
+            val (type, packet) = streams.random(random)
+            val packets = List(4) { if (random.nextBoolean()) packet else Damage.of(packet, random) }
+            samples += ClipTracksTest.read(ClipTracksTest.clip(type, packets)).sumOf { it.samples.size }
+        }
+        assertTrue(samples > 6_000, "$samples samples read")
+    }
+
+    @Test
     fun `a sample without an end is passed through`() {
         var written = 0L
         val sink = object : TrackOutput by MvStereoTrackOutputTest.CapturingTrack() {

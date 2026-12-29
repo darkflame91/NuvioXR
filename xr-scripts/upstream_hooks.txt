@@ -27,6 +27,7 @@ app/src/main/java/com/nuvio/tv/ui/screens/home/ClassicHomeContent.kt	H21	1
 app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeRows.kt	H21	2
 app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeRowsList.kt	H21	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/BdavTrueHdReader.kt	H38	1
+app/src/main/java/com/nuvio/tv/ui/screens/player/CustomDefaultTrackNameProvider.kt	H90	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/HardwareVideoDecoderSelector.kt	H28	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerMediaSourceFactory.kt	H36	1
 app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerMediaSourceFactory.kt	H37	1

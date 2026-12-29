@@ -6,7 +6,17 @@ import java.io.ByteArrayOutputStream
 object TestClip {
     class Unit(val pts: Long, val data: ByteArray)
 
-    /** A clip with one video stream: PAT and PMT every hundred packets, one PES packet per unit. */
+    /** The checksum at the end of a table (CRC-32/MPEG-2). */
+    private fun crc(table: ByteArray): ByteArray {
+        var crc = -1
+        for (byte in table) {
+            crc = crc xor (byte.toInt() shl 24)
+            repeat(8) { crc = (crc shl 1) xor (if (crc < 0) 0x04C11DB7 else 0) }
+        }
+        return ByteArray(4) { (crc shr (24 - 8 * it)).toByte() }
+    }
+
+    /** A clip with one stream: PAT and PMT every hundred packets, one PES packet per unit. */
     fun m2ts(pid: Int, streamType: Int, units: List<Unit>, pmtTypes: List<Pair<Int, Int>> = listOf(streamType to pid)): ByteArray {
         val out = ByteArrayOutputStream()
         var packets = 0
@@ -26,11 +36,11 @@ object TestClip {
             packets++
             return from + count
         }
-        fun section(id: Int, table: ByteArray) = packet(id, true, (byteArrayOf(0) + table).let { it + ByteArray(184 - it.size) { -1 } }, 0)
+        fun section(id: Int, table: ByteArray) = packet(id, true, (byteArrayOf(0) + table + crc(table)).let { it + ByteArray(184 - it.size) { -1 } }, 0)
         fun tables() {
-            section(0, byteArrayOf(0, 0xB0.toByte(), 13, 0, 1, 0xC1.toByte(), 0, 0, 0, 1, 0xE1.toByte(), 0, 0, 0, 0, 0))
+            section(0, byteArrayOf(0, 0xB0.toByte(), 13, 0, 1, 0xC1.toByte(), 0, 0, 0, 1, 0xE1.toByte(), 0))
             val streams = pmtTypes.fold(ByteArray(0)) { all, (type, streamPid) -> all + byteArrayOf(type.toByte(), (0xE0 or (streamPid shr 8)).toByte(), streamPid.toByte(), 0xF0.toByte(), 0) }
-            section(0x100, byteArrayOf(2, 0xB0.toByte(), (13 + streams.size).toByte(), 0, 1, 0xC1.toByte(), 0, 0, 0xF0.toByte(), 1, 0xF0.toByte(), 0) + streams + ByteArray(4))
+            section(0x100, byteArrayOf(2, 0xB0.toByte(), (13 + streams.size).toByte(), 0, 1, 0xC1.toByte(), 0, 0, 0xF0.toByte(), 1, 0xF0.toByte(), 0) + streams)
         }
         tables()
         for (unit in units) {

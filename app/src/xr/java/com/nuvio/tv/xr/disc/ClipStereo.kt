@@ -52,7 +52,7 @@ internal class ClipStereo(private val separate: SeparateView?) : XrDiscHooks.Cli
                 PesReader(SecondPidReader(pairing).also { sameClip = it })
             streamType == DependentViewDemuxer.STREAM_TYPE_AVC && separate != null ->
                 delegate.createPayloadReader(streamType, esInfo)?.let(::ClockTap)
-            else -> delegate.createPayloadReader(streamType, esInfo)
+            else -> clipTrackReader(streamType, esInfo) ?: delegate.createPayloadReader(streamType, esInfo)
         }
     }
 

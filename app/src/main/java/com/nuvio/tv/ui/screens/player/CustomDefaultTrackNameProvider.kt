@@ -77,6 +77,7 @@ class CustomDefaultTrackNameProvider(resources: Resources) : DefaultTrackNamePro
                 MimeTypes.AUDIO_IAMF -> "IAMF"
                 MimeTypes.AUDIO_MPEGH_MHA1 -> "MPEG-H"
                 MimeTypes.AUDIO_MPEGH_MHM1 -> "MPEG-H"
+                MimeTypes.AUDIO_RAW -> if (com.nuvio.tv.BuildConfig.IS_XR_BUILD) "PCM" else null // NuvioXR H90
                 // Video codecs
                 MimeTypes.VIDEO_H264 -> "AVC"
                 MimeTypes.VIDEO_H265 -> "HEVC"

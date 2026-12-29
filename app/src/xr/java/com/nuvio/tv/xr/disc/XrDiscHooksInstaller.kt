@@ -5,13 +5,19 @@ import android.content.ContentValues
 import android.database.Cursor
 import android.net.Uri
 import androidx.media3.common.util.UnstableApi
+import com.nuvio.tv.R
+import com.nuvio.tv.xr.player.UndecodableVideoRenderer
 import com.nuvio.tv.xr.player.XrDiscHooks
 
-/** Registers disc images with hooks H35 to H37 at process start. xr manifest only; never exported. */
+/** Registers disc images with hooks H35 to H37, and the text for videos without a decoder, at process start. xr manifest only; never exported. */
 @UnstableApi
 class XrDiscHooksInstaller : ContentProvider() {
     override fun onCreate(): Boolean {
-        XrDiscHooks.images = XrDisc(context?.applicationContext ?: context ?: return false)
+        val context = context?.applicationContext ?: context ?: return false
+        XrDiscHooks.images = XrDisc(context)
+        UndecodableVideoRenderer.message = { name ->
+            if (name == null) context.getString(R.string.xr_error_no_decoder) else context.getString(R.string.xr_error_no_decoder_for, name)
+        }
         return true
     }
 
