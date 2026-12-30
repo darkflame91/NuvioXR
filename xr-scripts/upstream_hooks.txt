@@ -1,6 +1,5 @@
 # Our lines in upstream-owned files: path, hook ID (- = untagged), number of lines.
 # Generated: python3 xr-scripts/upstream_sync.py hooks generate. Commit it together with a hook change.
-README.md	-	10
 app/build.gradle.kts	H2	1
 app/src/main/java/com/nuvio/tv/MainActivity.kt	-	2
 app/src/main/java/com/nuvio/tv/MainActivity.kt	H10	1

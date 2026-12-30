@@ -248,7 +248,7 @@ def changed_places(old, new, path):
 
 def hook_files(ref):
     r = subprocess.run(["git", "grep", "-lE", r"NuvioXR|com\.nuvio\.tv\.xr\.|\":xr-", ref, "--", "app", "settings.gradle.kts",
-                        "build.gradle.kts", "README.md"], capture_output=True, text=True)
+                        "build.gradle.kts"], capture_output=True, text=True)
     return [p for p in (x.split(":", 1)[1] for x in r.stdout.split("\n") if x) if not OURS.match(p)]
 
 
