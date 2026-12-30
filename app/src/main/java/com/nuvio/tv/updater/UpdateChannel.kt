@@ -5,7 +5,7 @@ enum class UpdateChannel(val storedValue: String) {
     BETA("beta");
 
     companion object {
-        fun fromStoredValue(value: String?): UpdateChannel? = entries.firstOrNull {
+        fun fromStoredValue(value: String?): UpdateChannel? = if (com.nuvio.tv.BuildConfig.IS_XR_BUILD) BETA else entries.firstOrNull { // NuvioXR H92
             it.storedValue.equals(value, ignoreCase = true)
         }
 

@@ -110,7 +110,7 @@ internal fun UpdateChannelSettings(
                     title = stringResource(R.string.update_channel_beta),
                     description = stringResource(R.string.update_channel_beta_description)
                 )
-            ),
+            ).drop(if (com.nuvio.tv.BuildConfig.IS_XR_BUILD) 1 else 0), // NuvioXR H93
             selectedValue = state.updateChannel,
             onOptionSelected = { channel ->
                 viewModel.setUpdateChannel(channel)
