@@ -69,8 +69,10 @@ android.sourceSets.getByName(xrFlavor).assets.srcDir("../xr-licenses")
 // UDF image builder for the disc image tests.
 android.sourceSets.getByName("test${xrFlavor.capitalize()}").java.srcDir("../xr-bitstream/src/testShared/kotlin")
 // Tests that need large test media live outside the repository, in the git-ignored xr-local/ folder.
+// -PxrPublicTests leaves them out, as in a fresh clone and on GitHub.
 def xrLocalTests = rootProject.file("xr-local/app/testXr/java")
-if (xrLocalTests.isDirectory()) android.sourceSets.getByName("test${xrFlavor.capitalize()}").java.srcDir(xrLocalTests)
+def withLocalTests = xrLocalTests.isDirectory() && !project.hasProperty("xrPublicTests")
+if (withLocalTests) android.sourceSets.getByName("test${xrFlavor.capitalize()}").java.srcDir(xrLocalTests)
 
 // Every full-only dependency also applies to xr (and testFull* to testXr*).
 ["Implementation", "Api", "CompileOnly", "RuntimeOnly"].each { suffix ->
@@ -190,10 +192,8 @@ androidComponents {
     }
 }
 
-// The tests in xr-local/ read whole films; Gradle's default of 512 MB runs out and takes the tests after them along.
-if (xrLocalTests.isDirectory()) {
-    tasks.withType(Test).configureEach { if (name.startsWith("testXr")) maxHeapSize = "4g" }
-}
+// Gradle's default of 512 MB runs out and takes the tests after that along. The tests in xr-local/ read whole films.
+tasks.withType(Test).configureEach { if (name.startsWith("testXr")) maxHeapSize = withLocalTests ? "4g" : "2g" }
 
 // Our test runs leave out the tests that fail in upstream too (one list: xr-scripts/upstream_known_failures.txt, class#method).
 // -PxrAllTests runs them as well; the upstream release workflow does, so it sees when one of them passes again.
