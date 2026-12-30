@@ -50,7 +50,7 @@ android {
         // src/xr/AndroidManifest.xml). Same value as playstore, so start()/stop() returning early is a proven path.
         buildConfigField "boolean", "FEATURE_EXTERNAL_PLAYBACK_KEEP_ALIVE_ENABLED", "false"
         // In-app updater release coordinates (defaultConfig in app/build.gradle.kts: NuvioMedia/NuvioTV, whose APKs have
-        // another application ID). The repo doesn't exist before 1.0; XrUpdates (hook H70) turns its 404 into "no update".
+        // another application ID). XrUpdates (hook H70) turns GitHub's 404 for "no release" into "no update".
         // A release is found by its tag, which is our versionName; its APK must be signed with the installed app's key.
         buildConfigField "String", "GITHUB_OWNER", '"darkflame91"'
         buildConfigField "String", "GITHUB_REPO", '"NuvioXR"'
