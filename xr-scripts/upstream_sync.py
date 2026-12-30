@@ -171,7 +171,9 @@ def cmd_find(a):
 
 def merge_tree(ours, theirs):
     """The merged tree, None on a conflict; the files in conflict; git's messages. A conflict can name no file at all."""
-    r = subprocess.run(["git", "merge-tree", "--write-tree", "--name-only", "--messages", ours, theirs],
+    # README.md is ours altogether (gitattributes): upstream's changes to its own are left out.
+    r = subprocess.run(["git", "-c", "core.attributesFile=" + os.path.join(os.path.dirname(os.path.abspath(__file__)), "gitattributes"),
+                        "-c", "merge.ours.driver=true", "merge-tree", "--write-tree", "--name-only", "--messages", ours, theirs],
                        capture_output=True, text=True)
     if r.returncode not in (0, 1):
         sys.exit(f"git merge-tree failed: {r.stderr.strip()}")
