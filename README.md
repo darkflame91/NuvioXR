@@ -329,7 +329,8 @@ Many stream addons don't recognize `ISO` as a valid media format and refuse to p
 
 <br>
 
-> [!NOTE]
+> ℹ️ **Note**
+>
 > **Coming soon**<br>
 > Catalog only! You will still need to bring your own streams.
 
