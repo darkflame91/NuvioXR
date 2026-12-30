@@ -81,8 +81,7 @@ case "${1:-}" in
     # A draft for the maintainer gets an annotated tag instead, which "find" leaves alone, and xr stays (see the job promote).
     apk="${2:?APK}" notes="${3:?notes}"
     : "${VERSION:?}" "${COMMIT:?}" "${BASE:?}" "${GH_REPO:?}"
-    flags=() latest=(--latest)
-    if [[ "${PRERELEASE:?}" == "true" ]]; then flags=(--prerelease) latest=(); fi
+    # Always a full release, on a beta of upstream's too: GitHub shows a repo with nothing but pre-releases as if it had none.
 
     # "<draft: true or false> <ID>" for each release with our version.
     releases() {
@@ -107,7 +106,7 @@ case "${1:-}" in
     fi
 
     trap 'drop_drafts || true' EXIT
-    gh release create "${VERSION}" --draft ${flags[@]+"${flags[@]}"} --title "NuvioXR ${VERSION}" --notes-file "${notes}" "${apk}"
+    gh release create "${VERSION}" --draft --title "NuvioXR ${VERSION}" --notes-file "${notes}" "${apk}"
     # Left by an interrupted run, never published (checked above).
     if [[ -n "${tag}" && ( "${tag}" != "${COMMIT}" || "${DRAFT:-}" == "true" ) ]]; then
       git push origin ":refs/tags/${VERSION}"
@@ -123,7 +122,7 @@ case "${1:-}" in
     trap - EXIT
 
     for wait in 10 30 60 0; do
-      if gh release edit "${VERSION}" --draft=false --verify-tag ${latest[@]+"${latest[@]}"}; then exit 0; fi
+      if gh release edit "${VERSION}" --draft=false --verify-tag --latest; then exit 0; fi
       # The answer can get lost after GitHub has done it.
       if releases | grep -q '^false'; then exit 0; fi
       sleep "${wait}"

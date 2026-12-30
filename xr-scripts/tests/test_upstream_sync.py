@@ -241,10 +241,6 @@ class Repo(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.find("--xr-version", "1.1")
 
-    def test_beta_is_a_prerelease(self):
-        self.assertEqual(self.find()["prerelease"], "true")
-        self.assertEqual(self.find("--tag", "1.2.0", upstream=("1.2.0",))["prerelease"], "false")
-
     def test_warning_without_a_changelog_section(self):
         self.assertEqual(self.find()["skip"], "false")
         self.assertIn("::warning", self.warnings)

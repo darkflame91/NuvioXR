@@ -163,7 +163,7 @@ def cmd_find(a):
         warn_without_changelog(a.ref, xr)
     if skip and not a.scheduled:
         sys.exit(why)
-    print(f"upstream_tag={tag}\nxr_version={xr}\nversion={version}\nprerelease={str(not usable[tag]).lower()}\n"
+    print(f"upstream_tag={tag}\nxr_version={xr}\nversion={version}\n"
           f"skip={str(skip).lower()}\nreason={why}")
 
 

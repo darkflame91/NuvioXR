@@ -60,7 +60,6 @@ jobs:
       upstream_tag: ${{ steps.find.outputs.upstream_tag }}
       xr_version: ${{ steps.find.outputs.xr_version }}
       version: ${{ steps.find.outputs.version }}
-      prerelease: ${{ steps.find.outputs.prerelease }}
       base: ${{ steps.find.outputs.base }}
       commit: ${{ steps.merge.outputs.commit }}
       conflicts: ${{ steps.merge.outputs.conflicts }}
@@ -305,7 +304,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           BASE: ${{ needs.prepare.outputs.base }}
-          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
           DRAFT: ${{ inputs.draft }}
         run: |
           apk="NuvioXR-${VERSION}-arm64-v8a.apk"
