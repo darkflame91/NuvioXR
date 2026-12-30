@@ -109,6 +109,9 @@ configurations.configureEach { configuration ->
     }
 }
 
+// Uncompressed in the APK, so that the model is mapped instead of unpacked into memory; saves almost nothing packed.
+android.androidResources.noCompress.add("onnx")
+
 // The OpenXR runtime module (and with it the Khronos loader, libopenxr_loader.so) only ships in xr builds.
 dependencies {
     xrImplementation project(":xr-runtime")
@@ -118,6 +121,14 @@ dependencies {
 
 androidComponents {
     onVariants(selector().withFlavor(new kotlin.Pair("distribution", xrFlavor))) { variant ->
+        // Headsets are arm64: none of the other APKs of upstream's ABI splits, nor their native code. A build without
+        // splits (prCi, bundles) has one APK, which stays.
+        def abiOf = { output -> output.filters.find { it.filterType.name() == "ABI" }?.identifier }
+        if (variant.outputs.any { abiOf(it) == "arm64-v8a" }) {
+            variant.outputs.each { it.enabled.set(abiOf(it) == "arm64-v8a") }
+        }
+        variant.externalNativeBuild?.abiFilters?.set(["arm64-v8a"])
+
         // full's manifest (updater JobService and receivers, UPDATE_PACKAGES_WITHOUT_USER_ACTION), used in place, not
         // copied. Static manifests added through the variant API merge below src/xr/AndroidManifest.xml.
         variant.sources.manifests.addStaticManifestFile("src/full/AndroidManifest.xml")

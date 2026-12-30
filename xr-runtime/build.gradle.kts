@@ -94,9 +94,8 @@ android {
         consumerProguardFiles("consumer-rules.pro")
 
         ndk {
-            // The app's ABI splits; the loader exists for exactly these. arm64-v8a = headsets, x86_64 = emulator.
-            // Other ABIs (e.g. riscv64) simply get no native code: XrRuntime.loadNative() returns false there.
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+            // The headsets' ABI, the only one xr builds have.
+            abiFilters += "arm64-v8a"
         }
         externalNativeBuild {
             cmake {

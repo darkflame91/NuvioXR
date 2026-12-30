@@ -24,7 +24,7 @@ single-layer HEVC Annex B stream at twice the output picture rate: base view at 
 
 mvc: rewrites two-view H.264 MVC (Annex B byte stream with both views, or a base-view stream plus --dep with the
 non-base view stream, e.g. Blu-ray PIDs 0x1011 / 0x1012 extracted with ffmpeg) into one AVC Annex B stream at twice
-the picture rate: base view at POC 2k, second view at POC 2k + 1 (notes:ARCHITECTURE-bitstream-mvc).
+the picture rate: base view at POC 2k, second view at POC 2k + 1.
 --dep        separate non-base view stream, paired with the base stream access unit by access unit
 --input-out  also write the input MVC access units (both views, one Annex B stream; e.g. for a reference decoder)
 --start-au   skip the first n access units (their parameter sets are kept), as after a seek

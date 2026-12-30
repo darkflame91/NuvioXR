@@ -103,7 +103,7 @@ internal class OrtDepthEngine private constructor(private val handle: Long, over
         /** Null when the model does not load. Throws UnsatisfiedLinkError if a build ever drops the sherpa-onnx runtime. */
         fun create(assets: AssetManager, asset: String, threads: Int, tuning: DepthTuning): OrtDepthEngine? {
             System.loadLibrary("onnxruntime")
-            val handle = ZipDepthNative.nativeCreate(assets, asset, threads, xnnpack = true, tuning.cpuMask ?: 0L, tuning.spin ?: false)
+            val handle = ZipDepthNative.nativeCreate(assets, asset, threads, xnnpack = false, tuning.cpuMask ?: 0L, tuning.spin ?: false)
             if (handle == 0L) return null
             val size = ZipDepthNative.nativeInputSize(handle)
             if (size == null) {

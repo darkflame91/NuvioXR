@@ -659,4 +659,4 @@ dependencies {
 extra["usenetSdkDirectory"] = android.sdkDirectory.absolutePath
 extra["usenetNdkVersion"] = android.ndkVersion
 apply(from = rootProject.file("native/usenet/android.gradle.kts"))
-apply(from = "xr.gradle") // NuvioXR (fork-only): xr flavor, see notes:UPSTREAM_HOOKS H2
+apply(from = "xr.gradle") // NuvioXR (fork-only): xr flavor, hook H2

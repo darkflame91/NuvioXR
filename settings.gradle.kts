@@ -27,6 +27,6 @@ rootProject.name = "My Application"
 include(":app")
 include(":baselineprofile")
 include(":ffmpeg-decoder-downmix")
-// NuvioXR (fork-only, used by the xr flavor): hook H1 in notes:UPSTREAM_HOOKS
+// NuvioXR (fork-only, used by the xr flavor): hook H1
 include(":xr-runtime")
 include(":xr-bitstream")

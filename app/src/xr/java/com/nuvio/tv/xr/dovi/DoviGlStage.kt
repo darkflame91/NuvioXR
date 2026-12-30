@@ -80,7 +80,7 @@ class DoviGlStage private constructor(private val thread: HandlerThread, private
         drawMs = Float.NaN
         run("release") {
             texture?.setOnFrameAvailableListener(null)
-            input.release()
+            if (::input.isInitialized) input.release()
             texture?.release()
             texture = null
             if (display != EGL14.EGL_NO_DISPLAY) {
@@ -149,9 +149,9 @@ class DoviGlStage private constructor(private val thread: HandlerThread, private
         shader.draw(r, texName, matrix, size[0], size[1])
         val sample = drawn + 1 == FIRST_SAMPLE || (drawn + 1) % STATS_EVERY == 0L
         val report = drawn == 0L || sample
-        // Not for the first picture. Reading pixels waits for the GPU (over 100 ms while the theater starts), and the
+        // Debug builds only, and not for the first picture. Reading pixels waits for the GPU (over 100 ms while the theater starts), and the
         // decoder waits with it.
-        val pixels = if (sample) samplePixels() else null
+        val pixels = if (sample && com.nuvio.tv.BuildConfig.DEBUG) samplePixels() else null
         val error = GLES30.glGetError()
         EGLExt.eglPresentationTimeANDROID(display, window, time)
         val swapped = EGL14.eglSwapBuffers(display, window)
@@ -209,7 +209,7 @@ class DoviGlStage private constructor(private val thread: HandlerThread, private
             val thread = HandlerThread("NuvioXR-dovi", android.os.Process.THREAD_PRIORITY_DISPLAY).apply { start() }
             val stage = DoviGlStage(thread, Handler(thread.looper))
             if (stage.run("init") { stage.init() }) return stage
-            thread.quitSafely()
+            stage.release()
             return null
         }
     }

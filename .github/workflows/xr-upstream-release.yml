@@ -257,7 +257,7 @@ jobs:
           ./gradlew "${gradle_args[@]}" :app:assembleXrRelease
           python3 xr-scripts/upstream_sync.py apk app/build/outputs/apk/xr/release/output-metadata.json --version "${VERSION}"
           mkdir out
-          cp app/build/outputs/apk/xr/release/app-xr-arm64-v8a-release.apk out/unsigned.apk
+          cp app/build/outputs/apk/xr/release/app-xr-arm64-v8a-release.apk out/to-sign.apk
           cp app/build/outputs/mapping/xrRelease/mapping.txt out/
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
@@ -298,7 +298,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.XR_KEY_ALIAS }}
           STORE_PASSWORD: ${{ secrets.XR_KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.XR_KEY_PASSWORD }}
-        run: xr-scripts/upstream_ci.sh sign apk/unsigned.apk "NuvioXR-${VERSION}-arm64-v8a.apk"
+        run: xr-scripts/upstream_ci.sh sign apk/to-sign.apk "NuvioXR-${VERSION}-arm64-v8a.apk"
       - name: Write the notes and publish
         env:
           GH_TOKEN: ${{ github.token }}
