@@ -12,5 +12,5 @@
          names only: a Quest 1 aborts on one it doesn't know. -->
     <string name="xr_supported_devices" translatable="false">quest|quest2|questpro</string>
     <!-- mpv is not supported on VR headsets. English only: other locales keep the upstream label. -->
-    <string name="playback_engine_mvplayer">mpv — Here Be Dragons (unsupported)</string>
+    <string name="playback_engine_mvplayer">mpv (unsupported)</string>
 </resources>

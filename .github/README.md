@@ -42,8 +42,8 @@ NuvioXR is an **unofficial**, XR port of [NuvioTV](https://github.com/NuvioMedia
 Film in the pictures: "Big Buck Bunny", (c) Blender Foundation, [peach.blender.org](https://peach.blender.org), licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The pictures show the film inside the app.
 
 ## Major Features
- - **Plays pretty much ALL (popular!) 2D/3D/VR formats, with automatic format detection.**
-   - Yes, ALL. **4K 3D DV MV-HEVC**? Yeah. **3D-MVC ISO**? Yup. **EAC with spatial audio?** Yes. **SBS/HSBS/OU/HOU?** Of course, and more! 
+ - **Plays pretty much ALL popular 2D / 3D / VR formats, with automatic format detection.**
+   - Yes, ALL. **4K 3D DV MV-HEVC**? Yeah. **3D-MVC ISO**? Yup. **EAC with spatial audio?** Yes. **SBS / HSBS / OU / HOU?** Of course, and more! If its not on [this list](#formats-that-dont-work), it should work!
  - **Based on and kept updated with the official Nuvio TV project.**
    - So you always have that fresh beta-release goodness!
  - **Fullscreen theater view with complete customization.**
@@ -140,24 +140,26 @@ If you try one of these, please [share a Compatibility Report](https://github.co
 - The source of a disc image must allow jumping inside the file.
 - Signing in to Trakt, Simkl, MDBList and Premiumize is not possible yet.
 - TV features such as audio passthrough, frame rate matching settings and external players are left out.
-- The mpv player is still in the settings, but it is not supported here. Use ExoPlayer.
+- The mpv player is available, but unsupported and might behave unexpectedly. Use ExoPlayer.
+- No localization yet for XR-specific strings. English only for the time being.
 
 ## Formats that don't work
 
-What we know of. Most of it comes from reading the code, not from trying every file. If something else fails, please [report it](https://github.com/darkflame91/NuvioXR/issues/new?template=nuvioxr_problem.yml).
+This is pretty much an exhaustive list. These formats are rarely used, and will not be supported unless there's good reason to. If something else fails, please [report it](https://github.com/darkflame91/NuvioXR/issues/new?template=nuvioxr_problem.yml).
 
 **Depends on your headset**
 
-- **AV1:** needs a headset with an AV1 decoder, such as the Quest 3, 3S or Pico 4 Ultra. The Quest 2 and Quest Pro have none, and most likely the Pico 4 neither: take another version of the film there.
-- **Very large or fast video:** anything above 8K, or 4K at 60 frames per second in 3D, can be more than the decoder allows.
-- **10-bit H.264, and 4:2:2 or 4:4:4 video:** few headsets can decode these.
+- **AV1:** XR2 Gen1 and older devices (Quest 2 and equivalent) don't have AV1 hardware decoders. They can handle up to 1080p with software decoding, but struggle with anything higher. Gen2 and higher shouldn't face any issues.
+
+**HDR and Dolby Vision**
+- XR headsets do not support HDR and Dolby Vision. Videos will play correctly, but all HDR is converted to SDR for playback. For HDR10+ and Dolby Vision profile 7 (UHD Blu-ray) the app starts from the HDR10 picture and leaves out their extra scene-by-scene data.
 
 **3D and VR**
 
 Plays as an ordinary 2D video, with one eye's view:
 
-- MV-HEVC in MKV files. MP4 and MOV files play in 3D.
-- MVC or MV-HEVC in HLS or DASH streams. Files play in 3D.
+- MV-HEVC in MKV files only. (MP4 and MOV files play fine in 3D)
+- MVC or MV-HEVC in HLS or DASH streams only. (Files play fine in 3D)
 - MVC with interlaced video, 3D with more than two views, and 3D-HEVC.
 - A 3D Blu-ray as a folder. Disc images (ISO) play in 3D.
 
@@ -173,10 +175,10 @@ Will not play:
 - MV-HEVC in TS files.
 - Apple Immersive Video.
 
-**Video and HDR**
+**Video**
 
 - No VC-1 (some older Blu-rays) or WMV, H.266, ProRes or RealVideo.
-- All HDR is converted to standard dynamic range. For HDR10+ and Dolby Vision profile 7 (UHD Blu-ray) the app starts from the HDR10 picture and leaves out their extra scene-by-scene data.
+- No 10-bit H.264, and 4:2:2 or 4:4:4 video.
 
 **Sound**
 
