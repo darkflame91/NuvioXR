@@ -87,12 +87,12 @@ object ColorMath {
         u[2] = toneMapping.gamut.code.toFloat()
         // GL_EXT_YUV_target (and the YUV diagnostic, u[11]) only for video textures: a panel is RGBA, where sampling
         // through the Y2Y sampler is invalid. The `yuv=ext` debug override therefore applies to video only.
-        u[3] = if (!videoSource) 0f else when (toneMapping.yuv) {
+        u[3] = if (!videoSource || color.rgbBuffers) 0f else when (toneMapping.yuv) {
             XrToneMapping.YuvSampling.YUV_TARGET -> 1f
             XrToneMapping.YuvSampling.IMPLICIT -> 0f
             XrToneMapping.YuvSampling.AUTO -> if (color.isHdr) 1f else 0f
         }
-        u[11] = if (videoSource) 1f else 0f
+        u[11] = if (videoSource && !color.rgbBuffers) 1f else 0f
         val src = sourcePeakNits(color)
         val dst = targetPeakNits(toneMapping)
         val srcPq = nitsToPq(src)

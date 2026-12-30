@@ -57,3 +57,11 @@ target_link_libraries(nuvio_xr
 
 # 16 KB page alignment (required for Android 15+ devices with 16 KB pages; harmless elsewhere).
 target_link_options(nuvio_xr PRIVATE "-Wl,-z,max-page-size=16384")
+
+# AV1 in software: uses the libavcodec.so of the app's mpv at run time (dlopen, never linked).
+add_library(nuvio_av1 SHARED av1/av1_jni.cpp av1/av1_decoder.cpp av1/av1_frames.cpp)
+target_compile_options(nuvio_av1 PRIVATE -Wall -Wextra -Werror=return-type -fvisibility=hidden)
+# Per-pixel work: also optimised in debug builds.
+set_source_files_properties(av1/av1_frames.cpp PROPERTIES COMPILE_OPTIONS "-O3")
+target_link_libraries(nuvio_av1 android log dl)
+target_link_options(nuvio_av1 PRIVATE "-Wl,-z,max-page-size=16384")

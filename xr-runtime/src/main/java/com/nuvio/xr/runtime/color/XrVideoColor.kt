@@ -18,6 +18,8 @@ data class XrVideoColor(
     val maxFallNits: Int = 0,
     val masteringMaxNits: Int = 0,
     val source: Source = Source.DEFAULT,
+    /** The buffers are R'G'B' in this transfer and these primaries already, not Y'CbCr. */
+    val rgbBuffers: Boolean = false,
 ) {
     enum class Transfer { SDR, PQ, HLG }
 

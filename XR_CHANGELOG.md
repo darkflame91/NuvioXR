@@ -18,6 +18,7 @@ upstream's own notes follow by themselves. A release that only takes over an ups
 - Subtitles float in front of the picture in 3D, at a depth you can set.
 - Blu-ray images start with the main film and offer the disc's other titles and its chapters. Chapters need "Show Chapters" in the settings.
 - Dolby Vision and HDR films play, converted to standard dynamic range for the headset's screen.
+- AV1 films play on headsets without an AV1 decoder too, such as the Quest 2. They run smoothly up to 1080p; 4K may stutter.
 - VR180 and 360 degree videos surround you. If they carry spatial sound, it stays in its place when you turn your head.
 - Watch at a camp, in a grand theater, in a home theater, in your own room or in plain black. A soft glow behind the screen is available in black, in your room and in the home theater.
 - Use either controller as a pointer, or point with your hand and pinch.

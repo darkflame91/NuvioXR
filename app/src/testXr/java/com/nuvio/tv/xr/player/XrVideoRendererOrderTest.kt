@@ -12,6 +12,7 @@ import androidx.media3.exoplayer.RendererCapabilities
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.TrackGroupArray
 import androidx.media3.exoplayer.trackselection.MappingTrackSelector
+import com.nuvio.tv.xr.av1.Av1Renderer
 import kotlin.test.assertEquals
 import org.junit.Test
 
@@ -56,7 +57,7 @@ class XrVideoRendererOrderTest {
     private enum class Mode { OFF, ON, PREFER }
 
     /** As the factory and hook H28 build them. [hardwareAv1]: the device has a decoder for AV1. */
-    private fun renderers(mode: Mode, hardwareAv1: Boolean): List<Renderer> {
+    private fun renderers(mode: Mode, hardwareAv1: Boolean, softwareAv1: Boolean = true): List<Renderer> {
         val extension = Fake("extension") { answer(if (it.sampleMimeType == MimeTypes.VIDEO_AV1) C.FORMAT_HANDLED else C.FORMAT_UNSUPPORTED_TYPE) }
         val out = mutableListOf<Renderer>()
         if (mode == Mode.PREFER) out.add(extension)  // the factory puts a preferred one in before the hook runs
@@ -64,7 +65,11 @@ class XrVideoRendererOrderTest {
             val support = if (hardwareAv1 || it.sampleMimeType != MimeTypes.VIDEO_AV1) C.FORMAT_HANDLED else C.FORMAT_UNSUPPORTED_SUBTYPE
             answer(support)
         }
-        XrVideoRenderer.place(out, platform, UndecodableVideoRenderer(platform.capabilities))
+        val own = Fake("av1") {
+            val support = RendererCapabilities.getFormatSupport(platform.capabilities.supportsFormat(it))
+            answer(if (softwareAv1 && Av1Renderer.takes(support, it)) C.FORMAT_HANDLED else C.FORMAT_UNSUPPORTED_SUBTYPE)
+        }
+        XrVideoRenderer.place(out, platform, own, UndecodableVideoRenderer(platform.capabilities))
         if (mode == Mode.ON) out.add(extension)
         return out
     }
@@ -77,9 +82,10 @@ class XrVideoRendererOrderTest {
     }
 
     @Test
-    fun `AV1 alone is never left to the software decoder`() {
+    fun `AV1 alone goes to our software decoder, without it to the message, never to the extension`() {
         for (mode in Mode.entries) for (track in listOf(av1, av1TenBit)) {
-            assertEquals("UndecodableVideo", renderer(renderers(mode, hardwareAv1 = false), track), "$mode ${track.codecs}")
+            assertEquals("av1", renderer(renderers(mode, hardwareAv1 = false), track), "$mode ${track.codecs}")
+            assertEquals("UndecodableVideo", renderer(renderers(mode, hardwareAv1 = false, softwareAv1 = false), track), "$mode ${track.codecs}")
             assertEquals("platform", renderer(renderers(mode, hardwareAv1 = true), track), "$mode ${track.codecs}")
         }
     }

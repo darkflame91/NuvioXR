@@ -101,7 +101,7 @@ These parts come with NuvioTV and are used as it ships them. Licence texts are a
 
 ### Players and video
 
-- FFmpeg (sound decoding and downmix, file information, and inside mpv): Copyright (c) 2000-2026 the FFmpeg developers. LGPL-2.1 or later; the build inside mpv is GPL-3.0 or later. This software is based in part on the work of the Independent JPEG Group. https://git.ffmpeg.org/ffmpeg.git
+- FFmpeg (sound decoding and downmix, file information, and inside mpv, whose copy with dav1d also decodes AV1 for NuvioXR's own player): Copyright (c) 2000-2026 the FFmpeg developers. LGPL-2.1 or later; the build inside mpv is GPL-3.0 or later. This software is based in part on the work of the Independent JPEG Group. https://git.ffmpeg.org/ffmpeg.git
 - Downmix code from Kodi (inside the FFmpeg sound decoder): Copyright (C) 2010-2018 Team Kodi. GPL-2.0 or later. https://github.com/xbmc/xbmc
 - mpv / libmpv (second player): Copyright (c) 2000-2026 mpv/MPlayer/mplayer2 projects. GPL-2.0 or later. https://github.com/mpv-player/mpv
 - mpv-android library (runs mpv on Android): Copyright (c) 2016 Ilya Zhuravlev, Copyright (c) 2016 sfan5. MIT. Build scripts and versions of all parts inside mpv: https://github.com/abdallahmehiz/mpv-android/tree/v0.2.2

@@ -1,6 +1,7 @@
 package com.nuvio.tv.xr.player
 
 import android.media.MediaCrypto
+import android.os.Handler
 import android.view.Surface
 import androidx.annotation.VisibleForTesting
 import androidx.media3.common.C
@@ -8,10 +9,12 @@ import androidx.media3.common.Format
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.decoder.DecoderInputBuffer
 import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.RendererCapabilities
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoFrameMetadataListener
+import androidx.media3.exoplayer.video.VideoRendererEventListener
 import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.ui.screens.player.HardwareFirstVideoRenderer
 import java.nio.ByteBuffer
@@ -162,25 +165,41 @@ internal class XrVideoRenderer private constructor(
         }
     }
 
+    /** Makes the renderer that decodes AV1 in software, or null; it gets what the platform's decoders can do. */
+    fun interface SoftwareAv1 {
+        fun create(platform: RendererCapabilities, handler: Handler, listener: VideoRendererEventListener, allowedJoiningTimeMs: Long): Renderer?
+    }
+
     companion object {
-        /** Adds the xr build's renderer to [out] in place of upstream's; false (nothing added) in the other builds. */
+        /** Set once by the xr flavor; null everywhere else. */
+        @Volatile
+        var softwareAv1: SoftwareAv1? = null
+
+        /** Adds the xr build's renderers to [out] in place of upstream's; false (nothing added) in the other builds. */
         @JvmStatic
-        fun add(out: MutableList<Renderer>, builder: MediaCodecVideoRenderer.Builder, isInBackgroundProvider: () -> Boolean): Boolean {
+        fun add(
+            out: MutableList<Renderer>,
+            builder: MediaCodecVideoRenderer.Builder,
+            isInBackgroundProvider: () -> Boolean,
+            eventHandler: Handler,
+            eventListener: VideoRendererEventListener,
+            allowedJoiningTimeMs: Long,
+        ): Boolean {
             if (!BuildConfig.IS_XR_BUILD) return false
             val video = XrVideoRenderer(builder, isInBackgroundProvider)
-            place(out, video, UndecodableVideoRenderer(video.capabilities))
+            val av1 = softwareAv1?.create(video.capabilities, eventHandler, eventListener, allowedJoiningTimeMs)
+            place(out, video, av1, UndecodableVideoRenderer(video.capabilities))
             return true
         }
 
         /**
-         * [video], then [undecodable], then the extension renderers: of the renderers that play a track of a group equally
-         * well, the player takes the first. [out] holds the extension renderers that are preferred; the factory appends
-         * the others later.
+         * [video], then [av1], then [undecodable], then the extension renderers: of the renderers that play a track of a
+         * group equally well, the player takes the first. [out] holds the extension renderers that are preferred; the
+         * factory appends the others later.
          */
         @VisibleForTesting
-        fun place(out: MutableList<Renderer>, video: Renderer, undecodable: Renderer) {
-            out.add(0, video)
-            out.add(1, undecodable)
+        fun place(out: MutableList<Renderer>, video: Renderer, av1: Renderer?, undecodable: Renderer) {
+            out.addAll(0, listOfNotNull(video, av1, undecodable))
         }
     }
 }

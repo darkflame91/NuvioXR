@@ -2390,7 +2390,7 @@ private class SubtitleOffsetRenderersFactory(
                     .setEventListener(eventListener)
                     .setMaxDroppedFramesToNotify(DefaultRenderersFactory.MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY)
                     .setMapDV7ToHevc(mapDv7ToHevc)
-                if (com.nuvio.tv.xr.player.XrVideoRenderer.add(out, builder, isInBackgroundProvider)) continue // NuvioXR H28
+                if (com.nuvio.tv.xr.player.XrVideoRenderer.add(out, builder, isInBackgroundProvider, eventHandler, eventListener, allowedVideoJoiningTimeMs)) continue // NuvioXR H28
                 out.add(HardwareFirstVideoRenderer(builder, isInBackgroundProvider))
             } else {
                 out.add(renderer)

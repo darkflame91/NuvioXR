@@ -18,6 +18,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.SeekParameters
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.nuvio.tv.xr.XrAppLanguage
+import com.nuvio.tv.xr.av1.Av1Renderer
 import com.nuvio.tv.xr.env.EnvironmentCatalog
 import com.nuvio.tv.xr.env.EnvironmentSpec
 import com.nuvio.tv.xr.env.EnvironmentProblem
@@ -340,6 +341,7 @@ class XrTheater(
         stats.setActive(contentActive)
         updateScreenQuad()
         // Register the video output first; the broker enters IMMERSIVE and attaches the player to it.
+        Av1Renderer.onHeavyChanged = { main.post { if (!closed) updateDepthPerf() } }
         PlayerSessionBroker.video = video
         PlayerSessionBroker.onImmersiveReady()
     }
@@ -526,11 +528,11 @@ class XrTheater(
         updateDepthPerf()  // the graphics chip may have failed
     }
 
-    /** The load of the depth model: the CPU level, or the graphics chip shared with the film and the room. */
+    /** The load of the depth model or of a film decoded in software: the CPU level, or the graphics chip shared with the film and the room. */
     private fun updateDepthPerf() {
         val running = depthTexture != null && depthSynth != null
         val onProcessor = TheaterDepth3d.loadsProcessor(depthSynth, depth3dRuntime, DepthGpu.failed)
-        depthPerf.setEstimating(running && (onProcessor || DepthPerfOverride.level != null))
+        depthPerf.setEstimating(running && (onProcessor || DepthPerfOverride.level != null) || Av1Renderer.heavy)
         environment.setDepthOnGpu(running && !onProcessor && depthGpuRuns)
     }
 
@@ -766,6 +768,7 @@ class XrTheater(
         video.close()
         if (PlayerSessionBroker.video === video) PlayerSessionBroker.video = null
         contentActive = false
+        Av1Renderer.onHeavyChanged = null
         depthPerf.setEstimating(false)
         subtitles.close()
         stats.close()

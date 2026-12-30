@@ -132,7 +132,8 @@ class TheaterVideo(
         }
         val tex = texture ?: return@VideoFrameMetadataListener
         // The Dolby Vision stage already drew SDR; the format still says PQ.
-        val color = Media3VideoColor.ofFrame(format, com.nuvio.tv.xr.dovi.DoviVideoStage.converting)
+        val color = Media3VideoColor.ofFrame(format, com.nuvio.tv.xr.dovi.DoviVideoStage.converting,
+            rgbBuffers = com.nuvio.tv.xr.av1.Av1Renderer.isOwnFrame(format, mediaFormat))
         if (color != tex.videoColor) tex.videoColor = color
     }
 
