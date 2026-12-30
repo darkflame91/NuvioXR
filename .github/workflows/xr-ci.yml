@@ -1,4 +1,5 @@
 # Tests and builds every push and pull request to xr. The debug APK is signed with a throwaway key.
+# A push that changes only Markdown files is left out; pull requests always run.
 name: XR build and test
 
 on:
