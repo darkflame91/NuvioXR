@@ -409,3 +409,28 @@ jobs:
             echo "::error::xr has new commits since ${RELEASE_TAG} was built. Merge it by hand: git merge ${RELEASE_TAG}"
             exit 1
           fi
+
+  # A push that touches one of upstream's workflow files switches that workflow on here. They are made for upstream's repo;
+  # one closes issues without a label. Off stays off, so each needs this only once.
+  upstream-workflows-off:
+    needs: [publish, promote]
+    if: always() && !cancelled() && github.repository == 'darkflame91/NuvioXR'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Switch off upstream's own workflows
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUSHED: ${{ contains(needs.*.result, 'success') }}
+        run: |
+          # GitHub needs a moment to see the files of a push.
+          if [[ "${PUSHED}" == "true" ]]; then sleep 60; fi
+          workflows="repos/${GITHUB_REPOSITORY}/actions/workflows"
+          gh api --paginate "${workflows}" \
+            --jq '.workflows[] | select(.state == "active" and (.path | test("^\\.github/workflows/") and (test("^\\.github/workflows/xr-") | not))) | "\(.id) \(.path)"' > others.txt
+          while read -r id path; do
+            gh api --method PUT "${workflows}/${id}/disable"
+            echo "Switched off: ${path}"
+          done < others.txt
