@@ -284,7 +284,8 @@ class Repo(unittest.TestCase):
         self.commit("log", changelog=self.CHANGELOG)
         self.release("1.2.0-beta.9-xr-1.0")
         text = self.notes("1.2.0-beta.11-xr-1.0")
-        self.assertOrder(text, "NuvioXR itself is unchanged since [1.2.0-beta.9-xr-1.0]", "Text of beta 11", "Text of beta 10")
+        self.assertOrder(text, "NuvioXR itself is unchanged since [1.2.0-beta.9-xr-1.0]",
+                         "over the latest NuvioTV build.\nUpstream NuvioTV release changelog follows.", "Text of beta 11", "Text of beta 10")
         self.assertNotIn("Text of beta 9", text)
         self.assertNotIn("- First", text)
 

@@ -474,7 +474,8 @@ def cmd_notes(a):
     head = [f"NuvioXR {xr}, built on NuvioTV [{tag}]({theirs}/tag/{tag})."]
     if last and xr == last_xr:
         head.append(f"NuvioXR itself is unchanged since [{last}]({ours}/releases/tag/{last}). "
-                    "This release was built and tested automatically, without a try in a headset.")
+                    "This release was built and tested automatically, over the latest NuvioTV build.\n"
+                    "Upstream NuvioTV release changelog follows.")
     else:
         sections = {v: text for v, text in changelog(a.ref).items()
                     if text and xr_parts(v) <= xr_parts(xr) and (not last or xr_parts(v) > xr_parts(last_xr))}
